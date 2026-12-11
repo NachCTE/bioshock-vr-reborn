@@ -27,7 +27,7 @@
 ### Next steps
 
 - Headset pass on `staging-legacy`: hands, wrench swing and idle, stereo, FOV.
-- PR `staging-legacy` -> `staging` once the user OKs it. Never merge without the user.
+- Fast-forward this fork's `main` to `staging-legacy` and push to `origin` (main is the trunk; see CLAUDE.md "Branches").
 - BS2 and Infinite need the same port. Infinite's new build is 0x6AF67D46.
 
 ## Session 2026-10-25 (night) - BS1: dual-wielded plasmids, the dynamic reticle, one plasmid aim
