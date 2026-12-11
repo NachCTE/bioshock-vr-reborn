@@ -9065,7 +9065,10 @@ void m4_compose(bool late) {
         const int lo = fh ? patterns::kBoneRClusterFirst : patterns::kBoneLClusterFirst;
         const int hi = fh ? patterns::kBoneRClusterLast : patterns::kBoneLClusterLast;
         const int gw = m4_wrist(gunHand);
-        if (n > hi && n <= kMaxBones && gw < n && patterns::kBoneWeaponAttach < n) {
+        // 2026-12-11, gun + plasmid (headset: the plasmid hand never moved on a cast): while the second hands draw the
+        // left hand it is THEIR animation, already in A (m4_pose) - this engine rebuilds the free hand from the game's
+        // gun-hand pose and would lay relaxed fingers over the cast. Left alone, as the plasmid hand is in plasmid mode.
+        if (!(fh == 0 && g_gpLeftDrawn) && n > hi && n <= kMaxBones && gw < n && patterns::kBoneWeaponAttach < n) {
             void* curGun = nullptr;
             hands::current_holdable(&curGun);
             // 2026-10-23 late (the snapshots: the hand on the crossbow's lever stays open): the crossbow's own rest pose

@@ -8634,3 +8634,11 @@ Unverified in the headset.
 - **The left arm has to be composed from the pose it is drawn with.** The drive's per-hand corrections are made from
   the pose that `m4_pose` returns. Corrections made from the game's gun-hand left arm and applied to the second hands'
   plasmid arm tore the arm apart. With the second hands' left-arm bones swapped into that pose, the arm draws whole.
+- **A plasmid change on the second hands takes the gun off the game's hands** (simulator, 2026-12-11). The game's
+  hands stayed in `WeaponIdling`, but the holdable's `Base` became null and `bHidden` was set. This happened both
+  when the existing second hands equipped a new ability (`AbilitySlowEquipping`) and when a fresh pair was spawned.
+  The gun's `AttachmentBone` while held is `Launcher` for the grenade launcher. Calling the game's hands'
+  `AttachToBone(gun, AttachmentBone)` and clearing `bHidden` put the gun back in the hand.
+- **`InjectBioAmmo` on the controller does nothing while the game's hands hold a gun.** The call ran with 2 EVE hypos
+  in the inventory and EVE at 0, and EVE did not change. `GotoState('InjectingEve')` on the second hands did not take
+  either: the state stayed `AbilityIdling`.

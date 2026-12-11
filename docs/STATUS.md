@@ -130,11 +130,25 @@ it on 2026-12-11.** The upstream PR/staging rules are dropped for this fork; see
       with the other hand's trims, which is why the left beam stood off);
     - gun + plasmid: the left ray leaves the palm (grip +X, 4 cm out) along the palm normal
       (F10 Controls > Gun + plasmid > Cast from the palm, Palm aim tilt);
-    - a hidden gun actor (`bHidden`) with the game's hands in a weapon state is shown again and
-      logged `[gunplasmid] the gun ... was hidden` (a guess at the cause, not reproduced yet);
+    - (replaced below: showing a hidden gun only left it floating);
     - the plasmid wheel stays shut while the gun is held two-handed or a manual reload runs.
     - The user's DLSS was turned on (F10 Display > Upscaler = DLAA, written to
       menu-settings.ini; backup menu-settings.ini.pre-dlss), so the in-image aim path draws.
+  - Fifth headset run: the plasmid hand did not animate on a cast; a plasmid change left the gun
+    floating in the world; no way to refill EVE with a gun out. Done (simulator):
+    - the free-hand pose engine (bones.cpp, hand_pose) is skipped while the second hands draw the
+      left hand - it rebuilt that hand from the game's gun-hand pose with relaxed fingers;
+    - measured: a plasmid change on the second hands (an equip, or even a fresh pair) clears the
+      gun's `Base` and sets `bHidden` while the game's hands stay in `WeaponIdling`. The gun's
+      `AttachmentBone` is noted while it hangs on the game's hands, and a loose gun is hung back
+      with `Actor.AttachToBone` and shown (`[gunplasmid] the gun ... hung back on Launcher: done`);
+      the gun stayed in the hand over two changes.
+    - EVE refill: OPEN. Tried with the left trigger finding no EVE: the controller's
+      `InjectBioAmmo` ran and changed nothing (the game's hands hold a gun), and the second hands'
+      `GotoState('InjectingEve')` did not take. The mod's `exec` seam faulted on this build
+      (`viewport exec FAULTED`, eip exe+0x4F1BF4) - not ported or broken by the Legacy update.
+      Next: export the UnrealScript corpus (needs the .NET SDK, not installed here) to find how
+      the game injects EVE and which hands state plays it.
   - Seen in the simulator, not caused by this branch: after `vrcheat plasmids` the shotgun was
     not drawn in the right hand, with the mode on or off.
   - simulator trap: the game stops presenting while its window is in the background, which stalls

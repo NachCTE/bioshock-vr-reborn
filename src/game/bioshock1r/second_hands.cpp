@@ -657,16 +657,36 @@ void tick(void* mainHands, bool wanted, int hand) {
             g_effectsCheckMs = now + 5000; // then not again for 5 s
         }
     }
-    // 2026-12-11, gun + plasmid (headset): after a plasmid change the gun was gone from the right hand while the hand
-    // still held its pose. The gun actor hidden is put back while the game's hands are in a weapon state.
+    // 2026-12-11, gun + plasmid (headset: after a plasmid change the gun was gone, then floated where it was). The
+    // simulator: a plasmid change on these hands - an equip, or a fresh pair - takes the player's gun off the game's
+    // hands (its Base cleared, bHidden set) while those stay in a weapon state. While the gun hangs on the game's hands
+    // its bone is noted; once it is found loose with them still holding a weapon, it is hung back on that bone with the
+    // engine's own Actor.AttachToBone and shown.
     if (hand == 0) {
+        static void* s_gun = nullptr;
+        static int32_t s_bone[2] = {-1, 0};
         void* gun = nullptr;
-        bool hidden = false;
-        const wchar_t* ms = hands_state::current_name(mainHands);
-        if (hands::current_holdable(&gun) && gun && script::get_bool(gun, L"bHidden", &hidden) && hidden && ms &&
-            !wcsncmp(ms, L"Weapon", 6) && wcsncmp(ms, L"WeaponUnEquipping", 17)) {
-            script::set_bool(gun, L"bHidden", false);
-            BVR_LOG("[gunplasmid] the gun %p was hidden with the game's hands in %S - shown again", gun, ms);
+        hands::current_holdable(&gun);
+        void* const base = gun ? prop_ptr(gun, L"Base") : nullptr;
+        const int32_t bo = gun ? script::property_offset(gun, L"AttachmentBone") : -1;
+        if (gun && base == mainHands && bo >= 0) {
+            rd(static_cast<uint8_t*>(gun) + bo, &s_bone);
+            s_gun = gun;
+        } else if (gun && gun == s_gun && !base && s_bone[0] >= 0) {
+            const wchar_t* ms = hands_state::current_name(mainHands);
+            if (ms && !wcsncmp(ms, L"Weapon", 6) && wcsncmp(ms, L"WeaponUnEquipping", 17)) {
+                struct {
+                    void* attachment;
+                    int32_t bone[2];
+                    uint32_t ret;
+                    int32_t pad[4];
+                } p{gun, {s_bone[0], s_bone[1]}, 0, {}};
+                const bool called = script::call(mainHands, "AttachToBone", &p);
+                script::set_bool(gun, L"bHidden", false);
+                const wchar_t* bn = patterns::fname_text(s_bone[0]);
+                BVR_LOG("[gunplasmid] the gun %p came off the game's hands (%S) - hung back on %ls: %s", gun, ms,
+                        bn ? bn : L"?", called && p.ret ? "done" : called ? "the call ran, it REFUSED" : "the call FAILED");
+            }
         }
     }
     // The right hand's own Telekinesis object, ticked as the player ticks the active one.
