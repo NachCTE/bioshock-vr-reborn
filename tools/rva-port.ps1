@@ -86,7 +86,9 @@ public static class Port {
                 if (r.Count == 0) { if (first == null) first = len == 16 ? "NO MATCH" : "NO UNIQUE MATCH (lost at " + len + " B)"; break; }
             }
         }
-        return first ?? "AMBIGUOUS at 256 B";
+        if (first != null) return first;
+        var all = Find(old, neu, rva, 256, 8);
+        return "AMBIGUOUS at 256 B: " + string.Join(" ", all.Select(a => string.Format("0x{0:X}", a)));
     }
     // How far the masked bytes agree from the match on (cap 4096): a whole
     // function agreeing means every displacement in it - struct offsets,
