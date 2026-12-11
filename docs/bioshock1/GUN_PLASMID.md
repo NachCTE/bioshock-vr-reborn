@@ -1,7 +1,8 @@
 # BS1: a gun and a plasmid at once
 
 Branch `feat/bs1-gun-plasmid` (from `main` at 33550da, 2026-12-11). F10 > Controls > Gun + plasmid, off by
-default. Status: simulator-checked plus five headset runs; **not merged to `main`** (headset acceptance pending).
+default. Status: simulator-checked plus five headset runs; merged to `main` on 2026-12-11 (the user: works well
+enough, the open items below are fixed later).
 
 ## What the player gets
 
