@@ -8642,3 +8642,10 @@ Unverified in the headset.
 - **`InjectBioAmmo` on the controller does nothing while the game's hands hold a gun.** The call ran with 2 EVE hypos
   in the inventory and EVE at 0, and EVE did not change. `GotoState('InjectingEve')` on the second hands did not take
   either: the state stayed `AbilityIdling`.
+- **Why the gun comes off: anim notifies use the LOCAL player's hands** (script corpus, 2026-12-11).
+  `AnimNotify_SetHandsVisible.Notify` acts on `ShockPlayer(Owner.Level.GetLocalPlayerController().Pawn).GetHands()`,
+  not on the animation's owner, so a second hands actor's clips act on the player's own hands. The holdable's unequip
+  path is `Holdable.OnUnEquippingFinished`, which calls `HideHoldable` and then `Hands.OnUnEquippingFinished`
+  (`DetachFromBone`). `ShockPawn.Equip(Holdable, optional bool forceSwitch)` re-runs the full equip (`WeaponEquipping`,
+  `OnEquippingStarted` -> `AttachToBone(GetAttachBone)` and `UnHideHoldable`), which restores a working gun.
+  `AttachToBone` alone left the gun unusable.

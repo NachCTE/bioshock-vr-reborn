@@ -49,10 +49,14 @@ this rather than patching the engine.
    fscommand to hold. `dial_input.cpp` holds a shorter left-bumper press to the game for 400 ms
    (`kMinLbHoldMs`, a guess; the real window is between 156 and 406 ms). The wheel then opens and closes on no pick,
    and its swap is dropped.
-9. **The gun coming off.** Measured in the simulator: a plasmid change on the second hands clears the gun's `Base`
-   and sets `bHidden`, while the game's hands stay in `WeaponIdling`. This happens on an equip and even on a fresh
-   pair. While the gun hangs on the game's hands its `AttachmentBone` is noted. A loose gun is hung back with
-   `Actor.AttachToBone` and shown.
+9. **The gun coming off.** Measured in the simulator: a plasmid change on the second hands unequips the player's
+   gun inside the game. Its `Base` is cleared and `bHidden` is set, while the game's hands stay in a weapon state.
+   This happens on an equip and even on a fresh pair. The script corpus explains it: the hands' animation notifies
+   (for example `AnimNotify_SetHandsVisible`) act on the LOCAL PLAYER's hands
+   (`Level.GetLocalPlayerController().Pawn`), not on the actor playing the animation. The first fix hung the gun back
+   with `AttachToBone`; in the headset that drew it under the hand, left a ghost copy after a weapon change, and the
+   gun stopped firing. The game is now asked to equip the gun again with `ShockPawn.Equip(gun, forceSwitch)`, once
+   per loss. In the simulator the shotgun re-equipped with its animation and fired afterwards.
 10. **XR fallback colours.** Without DLSS or frame warp the aim is drawn as XR quads. The core runtime
     (`openxr_runtime.cpp`) now uses a five-tile colour atlas, one tile per consumer: slot 0 and 1 laser, slot 0 and
     1 aim dot, and the default red. Colours come from `LaserConfig::rgb` and `AimDotConfig::rgb`. Laser slot 1 now

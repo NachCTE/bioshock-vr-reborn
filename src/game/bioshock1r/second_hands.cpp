@@ -658,34 +658,30 @@ void tick(void* mainHands, bool wanted, int hand) {
         }
     }
     // 2026-12-11, gun + plasmid (headset: after a plasmid change the gun was gone, then floated where it was). The
-    // simulator: a plasmid change on these hands - an equip, or a fresh pair - takes the player's gun off the game's
-    // hands (its Base cleared, bHidden set) while those stay in a weapon state. While the gun hangs on the game's hands
-    // its bone is noted; once it is found loose with them still holding a weapon, it is hung back on that bone with the
-    // engine's own Actor.AttachToBone and shown.
+    // simulator: a plasmid change on these hands - an equip, or a fresh pair - unequips the player's gun inside the
+    // game (its Base cleared, bHidden set) while the game's hands stay in a weapon state; the corpus shows why: these
+    // hands' animation notifies act on the LOCAL PLAYER's hands and holdable, not on their owner. Hanging the gun back
+    // on its bone (the first fix) left it drawn wrong and dead to the trigger (headset), so the game is asked to equip
+    // it again properly - ShockPawn.Equip(gun, forceSwitch) - once per loss.
     if (hand == 0) {
-        static void* s_gun = nullptr;
-        static int32_t s_bone[2] = {-1, 0};
+        static void* s_asked = nullptr;
         void* gun = nullptr;
         hands::current_holdable(&gun);
         void* const base = gun ? prop_ptr(gun, L"Base") : nullptr;
-        const int32_t bo = gun ? script::property_offset(gun, L"AttachmentBone") : -1;
-        if (gun && base == mainHands && bo >= 0) {
-            rd(static_cast<uint8_t*>(gun) + bo, &s_bone);
-            s_gun = gun;
-        } else if (gun && gun == s_gun && !base && s_bone[0] >= 0) {
+        if (gun && base == mainHands) {
+            s_asked = nullptr;
+        } else if (gun && !base && gun != s_asked) {
             const wchar_t* ms = hands_state::current_name(mainHands);
             if (ms && !wcsncmp(ms, L"Weapon", 6) && wcsncmp(ms, L"WeaponUnEquipping", 17)) {
+                s_asked = gun;
                 struct {
-                    void* attachment;
-                    int32_t bone[2];
-                    uint32_t ret;
-                    int32_t pad[4];
-                } p{gun, {s_bone[0], s_bone[1]}, 0, {}};
-                const bool called = script::call(mainHands, "AttachToBone", &p);
-                script::set_bool(gun, L"bHidden", false);
-                const wchar_t* bn = patterns::fname_text(s_bone[0]);
-                BVR_LOG("[gunplasmid] the gun %p came off the game's hands (%S) - hung back on %ls: %s", gun, ms,
-                        bn ? bn : L"?", called && p.ret ? "done" : called ? "the call ran, it REFUSED" : "the call FAILED");
+                    void* holdable;
+                    uint32_t force;
+                    int32_t pad[6];
+                } p{gun, 1, {}};
+                const bool called = script::call(pawn, "Equip", &p);
+                BVR_LOG("[gunplasmid] the gun %p came off the game's hands (%S) - equipped again: %s", gun, ms,
+                        called ? "asked" : "the call FAILED");
             }
         }
     }
