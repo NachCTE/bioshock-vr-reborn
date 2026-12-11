@@ -9704,7 +9704,13 @@ void m4_compose(bool late) {
                     const float uu = g_m4.uuPerCm > 1e-4f ? g_m4.uuPerCm : 1.0f;
                     const float dz = (g_m4.camWorld[2] - F.p[2]) / uu;
                     const float dx = (g_m4.camWorld[0] - F.p[0]) / uu, dy = (g_m4.camWorld[1] - F.p[1]) / uu;
-                    mf.inPouch = dz > 38.0f && dz < 100.0f && std::sqrt(dx * dx + dy * dy) < 50.0f;
+                    // 2026-12-11 headset run: the Tommy Gun's fore-grip (~40 cm below the eye, 30-45 cm
+                    // ahead) sat inside this zone. The pouch buzzed the whole time the gun was held, and
+                    // its 0.25 offer beat the two-handed grip on every squeeze, so each one pulled a new
+                    // drum. The pouch is at the hip, so the hand must also be within 20 cm ahead of the
+                    // body. g_m4.F is the body's forward; while it is unset (zero) the test passes as before.
+                    const float fwd = -(dx * g_m4.F[0] + dy * g_m4.F[1] + dz * g_m4.F[2]); // (hand - cam) . F, cm
+                    mf.inPouch = dz > 38.0f && dz < 100.0f && std::sqrt(dx * dx + dy * dy) < 50.0f && fwd < 20.0f;
                 }
                 static ik::Quat s_gunQ;
                 static uint64_t s_gunMs = 0;
