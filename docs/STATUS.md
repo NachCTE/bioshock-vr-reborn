@@ -2,6 +2,34 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-11 - BS1: the Legacy Edition port
+
+### Current state
+
+- Steam shipped the "Legacy Edition" update on 2026-12-10/11. It relinked BioshockHD.exe
+  (0x6B186A75, 26,464,032 bytes), and Infinite got it too (issue #110). The build gate stood
+  the mod down, leaving head tracking and the mono quad only.
+- Branch `staging-legacy` (off `staging`) ports all 67 BS1 RVA constants with the new
+  `tools/rva-port.ps1`. The 2022 exe comes from DepotDownloader, manifest 2054297745673814910.
+  `UShockUserSettings::HorizontalFOV` moved +0x8C -> +0x9C. Table and evidence:
+  ENGINE_NOTES "Legacy Edition port".
+- `boot.ps1` presses B through the 4-5 promo screens the update put in front of the menu.
+- Sim-verified (flat, xrsim):
+  - Build gate VERIFIED; all aim impls resolve.
+  - UserSettings is accepted (probe 100).
+  - Auto VR preset arms; reentry stereo runs at 90 pairs/s, and both eyes render 63 mm apart.
+  - Palette hands compose with 0 refused.
+  - Wrench: `vrinput swing sim 4 200 3` fires 3 times. Handback logs
+    `source=SWING -> hand-back off` with owned mask 0, so the game's attack runs while the hand
+    stays on the controller. This covers upstream PR #96's goal, so #96 is not ported here.
+- Nothing has been checked in a headset yet.
+
+### Next steps
+
+- Headset pass on `staging-legacy`: hands, wrench swing and idle, stereo, FOV.
+- PR `staging-legacy` -> `staging` once the user OKs it. Never merge without the user.
+- BS2 and Infinite need the same port. Infinite's new build is 0x6AF67D46.
+
 ## Session 2026-10-25 (night) - BS1: dual-wielded plasmids, the dynamic reticle, one plasmid aim
 
 **Branch `claude/bs1-dual-plasmids`** off `staging` at da0015f (#105). Local commits, not pushed (the local-only
