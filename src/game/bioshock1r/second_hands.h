@@ -33,9 +33,13 @@
 
 namespace bvr::b1r::second_hands {
 
-// Game thread, once per frame (bones.cpp m4_frame): the main hands actor, and whether the second hands are wanted
-// (dual-wielded plasmids on, a plasmid in hand, gameplay).
-void tick(void* mainHands, bool wanted);
+// Game thread, once per frame (bones.cpp m4_frame): the main hands actor, whether the second hands are wanted
+// (dual-wielded plasmids on and a plasmid in hand, or gun + plasmid on and a gun in hand; gameplay), and the
+// physical hand they serve: 1 the right (dual plasmids), 0 the left (2026-12-11, gun + plasmid: the game's hands
+// keep the gun, the second hands hold the player's LastAbility). A change of hand makes a new pair.
+void tick(void* mainHands, bool wanted, int hand);
+// The physical hand the second hands serve (0 left, 1 right).
+int hand();
 
 // The second hands actor, or null.
 void* actor();
@@ -47,8 +51,8 @@ bool is_leftover(const void* owner);
 void set_right_plasmid(int family);
 int right_plasmid();
 
-// The right trigger as the player holds it (the XInput thread; dual plasmids only).
-void set_right_trigger(bool down);
+// The trigger of the hand they serve, as the player holds it (the XInput thread).
+void set_trigger(bool down);
 
 // Game thread, inside a cast (InitiateDamage on `ability`): is it the second hands' cast? Takes the armed cast.
 bool on_stack(const void* ability);

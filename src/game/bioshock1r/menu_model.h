@@ -96,6 +96,8 @@ enum class Setting {
     ReticleDynamic, PlasmidSharedAim, DualPlasmids, RightPlasmid, CastHandOnly,
     // 2026-10-25: the right hand drawn by the second hands' own mesh (palette.cpp), so it shows its own plasmid.
     RightHandOwnLook,
+    // 2026-12-11: a gun in the right hand and a plasmid in the left at once (aim.cpp, second_hands.h).
+    GunPlasmid,
     Count
 };
 struct Spec {

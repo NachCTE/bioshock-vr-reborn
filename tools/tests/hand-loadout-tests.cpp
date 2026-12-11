@@ -121,6 +121,21 @@ int main() {
         CastPlan p = r.take(single, 10, 0);
         check(p.hand[0] && !p.hand[1], "single: the right pull is not a cast");
     }
+    // gun + plasmid: the gun in the right hand, the plasmid on the left hand's own hands actor
+    {
+        const Loadout gp = resolve(false, "", true, "Pistol", false, true, true);
+        check(gp.weapon(1) && gp.plasmid(0) && gp.hand[0].ownHands, "gun+plasmid: the left hand's own plasmid");
+        CastRouter r;
+        const uint8_t both[2] = {255, 200};
+        GameTriggers g = r.route(gp, both, 0);
+        check(g.plasmid == 0 && g.weapon == 200 && g.own[0] && !g.own[1],
+              "gun+plasmid: the left pull never reaches the game, the right fires the gun", g.plasmid, 0);
+        // NEGATIVE CONTROL: no gunPlasmid, the left trigger is the game's (it swaps to the plasmids)
+        g = r.route(gun, both, 10);
+        check(g.plasmid == 255 && !g.own[0], "control: without it the left pull is the game's", g.plasmid, 255);
+        const Loadout bare = resolve(false, "", false, "", false, true, true);
+        check(bare.plasmid_hands() == 0, "gun+plasmid needs a weapon in hand");
+    }
     // a latch whose hand stopped holding a plasmid
     {
         CastRouter r;

@@ -8602,3 +8602,19 @@ until a switch away and back, twice it never appeared, and a few times a hand ef
   frame, putting each pick back to the plasmid before it. Now only the right hand's own write is undone: a change to
   the class the second hands hold while the game's hands hold another goes back to the value before it.
 Unverified in the headset.
+
+## 2026-12-11 (simulator) - A gun and a plasmid at once: the second hands beside Weapon-mode hands
+
+- **The second hands work beside game hands in Weapon mode.** Spawned the same way as for dual plasmids
+  (SetHandsMode Ability, owned by the player) while the game's hands hold a gun, they took the player's
+  `LastAbility` class (the plasmid the left trigger would switch to) and cast it from `UseActiveAbility`: an
+  Electro Bolt cost its usual 15 EVE once, and the game's hands stayed in `WeaponIdling` throughout. The shotgun
+  fired normally right after.
+- **The swap is avoided by keeping the left trigger off the game's input.** The swap comes from the left trigger
+  reaching `SwitchAndFireAbility`. With the left trigger routed only to the second hands (hand_loadout.h `own[0]`),
+  the game never runs `SwitchHandModes`. No engine patch is needed.
+- **Telekinesis** with a gun out takes the player's own object (as the dual-plasmid right hand does, the only path
+  proven on its native state), and its ray from the left controller.
+- **Not done yet:** the second hands' left palm is not placed on the drawn left palm (`rig2_place` only places
+  them for the right hand), so the effects leave from their unplaced left palm. The bolt started 55-100 cm from
+  the drawn palm, left-front of the view.

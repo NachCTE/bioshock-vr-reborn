@@ -10209,7 +10209,10 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         g_m4.copyLeft = c;
         // The right hand's own plasmid on its own hands actor (second_hands.h): only in gameplay, so a menu, a
         // cinematic or a load - every moment a save can happen - takes it away.
-        second_hands::tick(handsActor, c && aim::gameplay_view());
+        // 2026-12-11: gun + plasmid - the left hand's plasmid on the second hands while a gun is in the right
+        // (never with the gun handed to the left).
+        const bool gp = !m && !c && aim::gun_plasmid();
+        second_hands::tick(handsActor, (c || gp) && aim::gameplay_view(), gp ? 0 : 1);
         cheats::tick_hands(handsActor); // F10 > Cheats: plasmids, infinite EVE
     }
     const uint64_t now = GetTickCount64();

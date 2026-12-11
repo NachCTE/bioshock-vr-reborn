@@ -256,6 +256,10 @@ int g_castHand = -1; // game thread: the hand the cast now running is (AbilityIn
 bool g_forceRight = false; // == (g_castHand == 1), for the fire seam and the ray
 // A plasmid is in hand and the plasmids are dual-wielded.
 bool dual_casting() { return g_dualCast.load(std::memory_order_relaxed) && hands::active_hand() == 0; }
+// 2026-12-11: gun + plasmid - with a weapon in hand the left hand keeps the player's plasmid on its own hands actor
+// (second_hands.h) and the left trigger casts it, so the game never puts the gun away. F10 Controls. Off by default.
+std::atomic<bool> g_gunPlasmid{false};
+std::atomic<bool> g_weaponInHand{false}; // the loadout's (game thread, per frame)
 constexpr float kIdentQuat[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 std::atomic<int32_t> g_dumpBudget{0}; // per-seam detailed log budget
 
@@ -693,11 +697,11 @@ void __fastcall AbilityFireDetour(void* self, void* edx, void* instigator, float
         // whatever was learned (AbilityInitDetour).
         // The second hands' cast (second_hands.h) is the right hand's even outside InitiateDamage.
         const bool rig2 = g_castHand < 0 && second_hands::on_stack(self);
-        Hand h = rig2 ? Hand::Right
+        Hand h = rig2 ? (second_hands::hand() ? Hand::Right : Hand::Left)
                       : g_castHand >= 0 ? (g_castHand ? Hand::Right : Hand::Left) : hand_for_object(self, Hand::Left);
         float* outs[3] = {outA, outB, outC};
         const bool wasForced = g_forceRight;
-        if (rig2) g_forceRight = true;
+        if (rig2) g_forceRight = second_hands::hand() == 1;
         bool subbed = substitute(g_abilityFire, h, outs, 3);
         g_forceRight = wasForced;
         bones::note_bolt_cast(h == Hand::Right ? 1 : 0); // the bolt probe (bones.cpp), log only
@@ -729,15 +733,15 @@ int __fastcall AbilityInitDetour(void* self, void* edx, int32_t nameIndex, int32
     // says why.
     const bool rig2Cast = second_hands::on_stack(self); // takes the armed cast: called once per cast
     if (second_hands::actor())
-        BVR_LOG("[dualcast] a cast from the %s hands", rig2Cast ? "SECOND (right)" : "game's (left)");
+        BVR_LOG("[dualcast] a cast from the %s hands", rig2Cast ? (second_hands::hand() ? "SECOND (right)" : "SECOND (left, gun + plasmid)") : "game's");
     // The second hands' own cast (second_hands.h): the right hand's, aimed along its ray - once, as the game cast it.
     if (rig2Cast) {
-        g_castHand = 1;
-        g_forceRight = true;
+        g_castHand = second_hands::hand();
+        g_forceRight = g_castHand == 1;
         const int r = orig(self, edx, nameIndex, nameNumber);
+        (g_castHand ? g_castsR : g_castsL).fetch_add(1, std::memory_order_relaxed);
         g_castHand = -1;
         g_forceRight = false;
-        g_castsR.fetch_add(1, std::memory_order_relaxed);
         return r;
     }
     loadout::CastPlan plan;
@@ -780,7 +784,7 @@ std::atomic<uint32_t> g_tkRays[2] = {0, 0};
 void __fastcall TkRayDetour(void* self, void* edx, float* outOrigin, float* outDir) {
     using RayFn = void(__fastcall*)(void*, void*, float*, float*);
     const RayFn orig = reinterpret_cast<RayFn>(g_tkRay.original);
-    const int hand = second_hands::is_right_ability(self) ? 1 : 0;
+    const int hand = second_hands::is_right_ability(self) ? second_hands::hand() : 0;
     float o[3], d[3];
     const bool ok = g_enabled.load(std::memory_order_relaxed) && outOrigin && outDir &&
                     (hand ? plasmid_ray_right(o, d) : hand_ray(0, o, d));
@@ -815,18 +819,18 @@ bool dual_cast_pad_impl(bvr::input::PadOverride* pad) {
     std::lock_guard<std::mutex> lock(g_loadoutMutex);
     // The roles are composed with the gun handed to the left (leftHanded): the router is by physical hand, so it
     // stands aside then, as it does while no second hand holds a plasmid (the game's own triggers, untouched).
-    if (pad->leftHanded || !g_loadout.plasmid(1)) {
+    if (pad->leftHanded || !(g_loadout.plasmid(1) || g_loadout.hand[0].ownHands)) {
         static const loadout::Loadout kNone{};
         const uint8_t t[2] = {pad->lt, pad->rt};
         g_router.route(kNone, t, GetTickCount64()); // resets its edge state
-        second_hands::set_right_trigger(false);
+        second_hands::set_trigger(false);
         return false;
     }
     const uint8_t t[2] = {pad->lt, pad->rt}; // the plasmid role is the left hand, the weapon role the right
     const loadout::GameTriggers g = g_router.route(g_loadout, t, GetTickCount64());
     pad->lt = g.plasmid;
     pad->rt = g.weapon;
-    second_hands::set_right_trigger(g.own[1]); // the right hand's own plasmid (second_hands.h)
+    second_hands::set_trigger(g.own[0] || g.own[1]); // the second hands' own plasmid (second_hands.h)
     return true;
 }
 
@@ -1773,6 +1777,10 @@ void load_weapon_profiles() {
 
 bool dual_cast_pad(bvr::input::PadOverride* pad) { return dual_cast_pad_impl(pad); }
 bool dual_plasmids() { return dual_casting(); }
+bool gun_plasmid() {
+    return g_gunPlasmid.load(std::memory_order_relaxed) && g_weaponInHand.load(std::memory_order_relaxed) &&
+           hands::active_hand() == 1;
+}
 bool gameplay_view() { return g_gameplayView; }
 bool plasmid_ray_right(float origin[3], float dir[3]) {
     if (!g_plasmidRayR.valid) return false;
@@ -2358,9 +2366,12 @@ void on_calcview(const FrameContext& ctx) {
     // 2026-10-25: what each hand holds this frame (hand_loadout.h - today's rules).
     {
         const bool plasmid = hands::active_hand() == 0;
-        const loadout::Loadout l = loadout::resolve(plasmid, g_weaponKey.c_str(), !plasmid && !g_weaponKey.empty(),
-                                                    g_weaponKey.c_str(), g_dualCast.load(std::memory_order_relaxed),
-                                                    second_hands::actor() != nullptr);
+        const bool weapon = !plasmid && !g_weaponKey.empty();
+        g_weaponInHand.store(weapon, std::memory_order_relaxed);
+        const loadout::Loadout l = loadout::resolve(plasmid, g_weaponKey.c_str(), weapon, g_weaponKey.c_str(),
+                                                    g_dualCast.load(std::memory_order_relaxed),
+                                                    second_hands::actor() != nullptr,
+                                                    g_gunPlasmid.load(std::memory_order_relaxed));
         std::lock_guard<std::mutex> lock(g_loadoutMutex);
         g_loadout = l;
     }
@@ -3015,6 +3026,7 @@ float menu_read(menu::Setting id) {
         case S::ReticleDynamic: return g_dotDynamic.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case S::PlasmidSharedAim: return g_sharedPlasmidAim.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case S::DualPlasmids: return g_dualCast.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+        case S::GunPlasmid: return g_gunPlasmid.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case S::RightPlasmid: return static_cast<float>(second_hands::right_plasmid());
         case S::Laser: return static_cast<float>(g_laser.load(std::memory_order_relaxed));
         case S::LaserDots: return static_cast<float>(g_laserDots.load(std::memory_order_relaxed));
@@ -3048,6 +3060,12 @@ bool menu_write(menu::Setting id, float value) {
                         value != 0 ? "ON: either trigger casts the plasmid in hand, from its own hand" : "off");
             return true;
         case S::RightPlasmid: second_hands::set_right_plasmid(static_cast<int>(value + 0.5f)); return true;
+        case S::GunPlasmid:
+            if (g_gunPlasmid.exchange(value != 0, std::memory_order_relaxed) != (value != 0))
+                BVR_LOG("[gunplasmid] gun + plasmid %s",
+                        value != 0 ? "ON: with a gun in hand the left trigger casts the plasmid from the left hand"
+                                   : "off");
+            return true;
         case S::Laser: g_laser.store(static_cast<decltype(g_laser.load())>(value), std::memory_order_relaxed); return true;
         case S::LaserDots: g_laserDots.store(static_cast<decltype(g_laserDots.load())>(value), std::memory_order_relaxed); return true;
         case S::LaserReach: g_laserFarM.store(static_cast<decltype(g_laserFarM.load())>(value), std::memory_order_relaxed); return true;

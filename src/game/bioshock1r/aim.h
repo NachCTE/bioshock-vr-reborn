@@ -108,6 +108,9 @@ bool hand_ray(int hand, float origin[3], float dir[3]);
 // hand; the right hand's plasmid ray (the plasmid aim mirrored) while it is; and the pad step that makes the right
 // trigger cast (dial_input override_sticks, the XInput thread).
 bool dual_plasmids();
+// 2026-12-11: gun + plasmid (F10 Controls > Gun + plasmid) is on and a weapon is in hand: the left hand's plasmid
+// runs on the second hands (second_hands.h), cast by the left trigger, and the game keeps the gun out.
+bool gun_plasmid();
 // The camera is the gameplay view (no menu, cinematic or scripted camera) as of the last CalcView.
 bool gameplay_view();
 bool plasmid_ray_right(float origin[3], float dir[3]);

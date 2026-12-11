@@ -44,6 +44,7 @@ constexpr int kMaxZombies = 8;
 void* volatile g_zombie[kMaxZombies] = {};
 volatile int g_zombieN = 0;
 void* g_main = nullptr;             // the main hands it was made beside
+int g_hand = 1;                     // the physical hand it serves: 1 dual plasmids, 0 gun + plasmid (2026-12-11)
 std::atomic<bool> g_rightDown{false};
 bool g_rightWas = false;
 bool g_armed[2] = {false, false};   // a fire state entered and its cast not yet seen: [0] the game's hands, [1] ours
@@ -469,9 +470,11 @@ bool is_right_ability(const void* ability) {
     return rab == ability && rab != prop_ptr(g_main, L"CurrentAbility");
 }
 
-void set_right_trigger(bool down) { g_rightDown.store(down, std::memory_order_relaxed); }
+void set_trigger(bool down) { g_rightDown.store(down, std::memory_order_relaxed); }
 
-void tick(void* mainHands, bool wanted) {
+int hand() { return g_hand; }
+
+void tick(void* mainHands, bool wanted, int hand) {
     // Re-entered from inside one of its own script calls (they evaluate the hands, which runs the drive): nothing.
     static bool s_in = false;
     if (s_in) return;
@@ -482,6 +485,8 @@ void tick(void* mainHands, bool wanted) {
     } guard(s_in);
     if (g_zombieN) retry_zombies();
     void* rig = g_rig.load(std::memory_order_relaxed);
+    // A change of the hand it serves is a new pair: the old one goes (its placement and draw were the other hand's).
+    if (rig && hand != g_hand) wanted = false;
     if (rig && (!wanted || mainHands != g_main)) {
         // A new main hands is a new level (the old actors are the level's to free): forget, never touch.
         if (mainHands != g_main) {
@@ -554,6 +559,7 @@ void tick(void* mainHands, bool wanted) {
         }
         if (!prop_ptr(rig, L"PawnOwner")) set_prop_ptr(rig, L"PawnOwner", pawn);
         call_name(rig, "SetHandsMode", "Ability");
+        g_hand = hand;
         g_rig.store(rig, std::memory_order_relaxed);
         g_main = mainHands;
         g_casts = g_releases = g_equips = 0;
@@ -573,7 +579,16 @@ void tick(void* mainHands, bool wanted) {
     // flight (OldAbility none).
     void* const mainAb = prop_ptr(mainHands, L"CurrentAbility");
     void* const have = prop_ptr(rig, L"CurrentAbility");
-    const RightChoice c = right_choice(pawn, mainAb);
+    // Gun + plasmid (hand 0): the game's hands hold the gun, so the plasmid is the player's last one (LastAbility,
+    // the class the plasmid trigger would switch to) - Telekinesis on the player's own object, as right_choice does.
+    RightChoice c;
+    if (hand == 0) {
+        c.cls = prop_ptr(pawn, L"LastAbility");
+        const wchar_t* cn = name_of(c.cls);
+        if (cn && !wcsncmp(cn, L"Telekinesis", 11)) c.shared = ability_for(pawn, c.cls);
+    } else {
+        c = right_choice(pawn, mainAb);
+    }
     // The held object is kept while it is the one this choice makes: of the wanted class AND the right hand's own
     // (made for it, or the Telekinesis object it takes) - never the player's object the game's hands hold.
     const bool keep = have && class_of(have) == c.cls && (c.shared ? have == c.shared : own_ability::is_own(have));

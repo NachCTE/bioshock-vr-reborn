@@ -46,8 +46,10 @@ inline void set_key(Slot& s, const char* key) {
 // Today's rules. The game's own item goes to its own hand (a weapon in the right, a plasmid in the left); with
 // `dualPlasmids` the right hand holds the same plasmid while a plasmid is in hand - on its own hands actor when
 // `rightOwnHands` (second_hands.h made one), else on the game's one input (the cast run once per hand that asked).
+// 2026-12-11: with `gunPlasmid` and a weapon in hand, the LEFT hand holds the player's plasmid on its own hands
+// actor (second_hands.h) beside the gun, so the game never swaps hands modes for it.
 inline Loadout resolve(bool plasmidInHand, const char* plasmidKey, bool weaponInHand, const char* weaponKey,
-                       bool dualPlasmids, bool rightOwnHands = true) {
+                       bool dualPlasmids, bool rightOwnHands = true, bool gunPlasmid = false) {
     Loadout l;
     if (plasmidInHand) {
         l.hand[0].kind = Kind::Plasmid;
@@ -59,6 +61,10 @@ inline Loadout resolve(bool plasmidInHand, const char* plasmidKey, bool weaponIn
     } else if (weaponInHand) {
         l.hand[1].kind = Kind::Weapon;
         set_key(l.hand[1], weaponKey);
+        if (gunPlasmid) {
+            l.hand[0].kind = Kind::Plasmid;
+            l.hand[0].ownHands = true;
+        }
     }
     return l;
 }

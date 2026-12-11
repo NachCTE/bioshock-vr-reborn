@@ -74,6 +74,22 @@ it on 2026-12-11.** The upstream PR/staging rules are dropped for this fork; see
      reticle. Keep the dial and wheels working: the weapon wheel feeds the gun, the plasmid wheel
      the second actor.
   4. Gate it behind an F10 toggle, default off until a headset run accepts it.
+
+  **Stage 1 done (branch `feat/bs1-gun-plasmid`, simulator only):** F10 Controls > Gun + plasmid.
+  With a weapon in hand the second hands spawn on the LEFT (`second_hands::tick(..., hand 0)`)
+  holding the player's `LastAbility`; LT goes only to them (`resolve(..., gunPlasmid)`, router
+  `own[0]`), RT fires the gun. Simulator: an Electro Bolt cast from them cost 15 EVE while the
+  game's hands stayed in `WeaponIdling`; the shotgun fired after it; Telekinesis takes its ray
+  from the left hand. Still to do:
+  - stage 2, the look: their left palm placed on the drawn left palm (`rig2_place` is right-hand
+    only, so the bolt now leaves ~0.5-1 m left-front of the view), their left arm drawn in place
+    of the game's (palette `second_right_now` is right-hand only), the game's left arm back while
+    the left hand grips the gun;
+  - stage 3, the plasmid wheel/dial with a gun out: drop the wheel's `SwitchHandModes` (swap_hold
+    already holds it) and turn its pick into the second hands' plasmid;
+  - simulator trap: the game stops presenting while its window is in the background, which stalls
+    the simulator's frames; send a `game-cmd` first (it foregrounds the window) before `xrsim-cmd`
+    trigger pulls.
 - Port BS2 and Infinite to the Legacy Edition builds the same way (`tools/rva-port.ps1`, old exes
   via DepotDownloader). BS2 is now installed here (D:\steam\...).
 
