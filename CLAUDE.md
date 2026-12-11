@@ -10,17 +10,13 @@ registry picks by host exe name (`BioshockHD.exe` -> bioshock1r, `Bioshock2HD.ex
 The two remasters are Vengeance (UE2.5). **BioShock Infinite is Unreal Engine 3 build 6829** - a
 different engine, so no number transfers, and even shapes are suspect.
 
-**`main` is THE branch: all three mods live there, all three work, all three shipped in v0.8.0
-(2026-08-13, session 59)** - but day-to-day work no longer merges straight into it. Branch every
-new session off `staging` and open a **pull request back to `staging`**; `main` moves only through
-a `staging` -> `main` PR at release time. See "Branches, PRs and staging" below. The old per-game
-branches (`bioshock-2`, `bioshock-infinite`) are historical and fully contained in `main`; do not
-start work on them.
+**This repo is a fork** (`origin` = NachCTE/bioshock-vr-reborn) of VR-Stereo-Hub/bioshock-trilogy-vr
+(`upstream`). Its trunk is **`main`**: branch every session off `main` and merge back into it locally
+when the work is tested. `upstream` is a source to pull from (its `staging` carries BioVRDev's BS1
+work), never a PR target. See "Branches" below. The old per-game branches (`bioshock-2`,
+`bioshock-infinite`) are historical; do not start work on them.
 
-**Read `CONTRIBUTING.md` before your first commit.** More than one person works here now:
-`main` is never committed to directly, every change reaches it through a reviewed PR, and
-one commit is one logical change. `docs/ORG-PRACTICES.md` covers the repo and org settings
-that back those rules up.
+One commit is one logical change.
 
 ## Hard rules
 
@@ -62,45 +58,24 @@ that back those rules up.
   no BS1 path changes behaviour. Consolidation and de-duplication are deferred to a dedicated
   "healing" session in the polish milestone.
 
-## Branches, PRs and staging
-
-Direction from VOID (2026-08-23), and it applies to everyone working here.
+## Branches
 
 ```
-feature branch --PR--> staging --PR (at release time)--> main --> tagged release
+feature branch --(local merge)--> main --> push origin
+upstream/staging, upstream/main --(pull in when wanted)--> feature branch
 ```
 
-- **Open a PR to merge a branch anywhere.** Never merge branch-to-branch by hand. The PR is
-  what tells you whether there are merge conflicts; when there are, fix them on the branch
-  and **re-test** before merging, rather than discovering them inside someone's unrelated
-  work later.
-- **`staging` is the day-to-day target**, not `main`. It holds work that is tested but not
-  yet ready for a release. Both contributors PR into it, which is what keeps the conflicts
-  small and early.
-- **PR at every good stopping point** - a feature that works and has been tested - not once
-  at the end. Small and frequent beats one large PR: it is what lets the other contributor
-  join a subject while it is still in flight. A large roll-up is for the end of a cycle.
-- **A PR does not have to be merged, and can be a draft.** An open or draft PR leaves
-  `staging`, `main` and the release completely untouched, while still surfacing conflicts
-  and still signalling that the subject is taken. Open it early as a draft by default.
-- **`main` changes only through a `staging` -> `main` PR**, and the release is cut from
-  `main` after that merge.
-- **Always PR a feature branch into `staging`, never into another feature branch.**
-  VOID, 2026-08-23: stacked feature-to-feature PRs "can get quite dirty real quick".
-  If your work depends on another branch that has not merged yet, wait for it to land
-  in `staging` and rebase onto it, rather than opening a PR that targets it.
-
-**NEVER MERGE without the user confirming it first.** Agents may commit and open pull
-requests on their own judgement - that is the point of the flow above, and an open or
-draft PR changes nothing until someone merges it. The merge is the irreversible step and
-the one that needs a human saying yes (VOID, 2026-08-23). Show what is about to land and
-wait; finishing a feature is not permission to merge it.
+- `main` is the fork's trunk. Feature branches merge into it locally once tested; no PRs needed.
+- The upstream repo's PR/staging process (CONTRIBUTING.md, docs/ORG-PRACTICES.md) belongs to its
+  maintainers and does not apply here. Do not open PRs against `upstream`.
+- Upstream work comes in by merging or cherry-picking `upstream/*` into a feature branch, then
+  re-testing in the simulator. That includes porting any RVAs it adds to the current game build.
 
 ## Session protocol
 
 - **START**: read `docs/STATUS.md`, then the current milestone in `docs/ROADMAP.md`, then
-  `git log --oneline -10`. **ALWAYS BRANCH FROM `staging`** - every game ships from the same
-  trunk; there is no per-game branch to hunt for. **Working on Infinite?** Same `staging`, but
+  `git log --oneline -10`. **ALWAYS BRANCH FROM `main`** - every game ships from the same
+  trunk; there is no per-game branch to hunt for. **Working on Infinite?** Same `main`, but
   the ladder is `docs/bioshockinfinite/ROADMAP.md` (milestones I0-I11 after the 2026-08-05
   BS2-shaped restructure), which is separate from M0-M10.
 - Touching engine internals? Read the game's `docs/<game>/ENGINE_NOTES.md` first
@@ -196,8 +171,8 @@ the parts that are actually fixed.
 
 | File | Purpose |
 |---|---|
-| `CONTRIBUTING.md` | **Branch, commit and PR rules.** Read before your first commit of a session |
-| `docs/ORG-PRACTICES.md` | Repo and `VR-Stereo-Hub` settings that enforce the above (admin) |
+| `CONTRIBUTING.md` | Upstream's branch, commit and PR rules - NOT this fork's (see "Branches") |
+| `docs/ORG-PRACTICES.md` | Upstream `VR-Stereo-Hub` org settings - reference only |
 | `docs/STATUS.md` | **Session handoff**: current state, next steps, blockers, session log |
 | `docs/KNOWN-ISSUES.md` | **Known issues + review findings** per game: what is open, what was fixed and in which session, cleanup deferred to the healing session |
 | `docs/ROADMAP.md` | BS1/BS2 milestones M0–M10 with acceptance criteria and checkboxes |
