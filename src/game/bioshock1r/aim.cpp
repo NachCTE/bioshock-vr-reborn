@@ -279,6 +279,12 @@ bool dual_casting() { return g_dualCast.load(std::memory_order_relaxed) && hands
 // (second_hands.h) and the left trigger casts it, so the game never puts the gun away. F10 Controls. Off by default.
 std::atomic<bool> g_gunPlasmid{false};
 std::atomic<bool> g_weaponInHand{false}; // the loadout's (game thread, per frame)
+// 2026-12-11: with a gun + plasmid the left hand casts from its PALM, outward (the headset: aimed like a pistol it
+// read as off). OpenXR's grip pose: +X is out of the left palm (hand_grip.h). F10 Controls > Gun + plasmid. The tilt
+// is a calibration knob: a real controller sits in the hand at its own angle.
+std::atomic<bool> g_palmAim{true};
+std::atomic<float> g_palmAimTiltDeg{0.0f}; // about the hand's own forward axis: + turns the palm ray up
+constexpr float kPalmOutM = 0.04f;         // the palm's surface, from the grip's centre along +X
 constexpr float kIdentQuat[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 std::atomic<int32_t> g_dumpBudget{0}; // per-seam detailed log budget
 
@@ -2325,6 +2331,36 @@ void on_calcview(const FrameContext& ctx) {
                                        lock ? 0.0f : g_yawOffsetDeg[i].load(std::memory_order_relaxed));
         out.origin = gp.loc;
         out.rot = gp.rot;
+        // 2026-12-11, gun + plasmid: the left hand's ray from the palm, out of it (the grip pose: +X out of the left
+        // palm). Its pose turned so its forward (-Z) is +X: a -90 deg turn about its own Y, then the tilt about its
+        // new X. No profile trims or offsets on it (the palm is the origin), and never the aim pose.
+        bool palm = false;
+        bvr::vr::HeadPose gpz{};
+        if (i == 0 && g_palmAim.load(std::memory_order_relaxed) && gun_plasmid() &&
+            bvr::vr::get_hand_pose(0, false, gpz)) {
+            auto qmul = [](const float a[4], const float b[4], float o[4]) {
+                o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+                o[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+                o[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+                o[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+            };
+            const float q[4] = {gpz.qx, gpz.qy, gpz.qz, gpz.qw};
+            const float h = 0.70710678f;
+            const float turn[4] = {0.0f, -h, 0.0f, h};
+            const float t = g_palmAimTiltDeg.load(std::memory_order_relaxed) * 0.5f * 3.14159265f / 180.0f;
+            const float tilt[4] = {sinf(t), 0.0f, 0.0f, cosf(t)};
+            float q1[4], q2[4];
+            qmul(q, turn, q1);
+            qmul(q1, tilt, q2);
+            // +X of the grip in XR: the first column of its rotation.
+            const float x[3] = {1 - 2 * (q[1] * q[1] + q[2] * q[2]), 2 * (q[0] * q[1] + q[3] * q[2]),
+                                2 * (q[0] * q[2] - q[3] * q[1])};
+            const float pp[3] = {gpz.px + x[0] * kPalmOutM, gpz.py + x[1] * kPalmOutM, gpz.pz + x[2] * kPalmOutM};
+            const GamePose pg = ray_pose_from_xr(ctx, pp, q2, 0.0f, 0.0f);
+            out.origin = pg.loc;
+            out.rot = pg.rot;
+            palm = true;
+        }
 
         // Muzzle ray (session 20, right hand only): the bullet leaves along
         // the RENDERED barrel. The model's target rotation is recomputed here
@@ -2377,7 +2413,7 @@ void on_calcview(const FrameContext& ctx) {
             base.rayRot = out.rot;
         }
 
-        apply_origin_offset(i, out, ctx.worldScale);
+        if (!palm) apply_origin_offset(i, out, ctx.worldScale);
         out.valid = true;
     }
     g_prevBase = base;
@@ -2540,6 +2576,7 @@ void on_calcview(const FrameContext& ctx) {
         l2.enabled = lc.enabled && r2 && !(inImage && g_seg.laser2);
         l2.hand = h2;
         l2.muzzle = false;
+        memcpy(l2.rgb, laser_rgb(h2), sizeof l2.rgb);
         if (l2.enabled) {
             float dir[3];
             ue_rot_to_dir(r2->rot, dir);
@@ -2562,6 +2599,7 @@ void on_calcview(const FrameContext& ctx) {
         bvr::vr::set_laser_slot(1, l2);
     }
     if (inImage && g_seg.laser) lc.enabled = false;
+    memcpy(lc.rgb, laser_rgb(lh), sizeof lc.rgb);
     bvr::vr::set_laser(lc);
 
     // Session 29: publish the aim DOT from the finished ray, not from a second
@@ -2571,6 +2609,7 @@ void on_calcview(const FrameContext& ctx) {
     bvr::vr::AimDotConfig dc{};
     dc.enabled = g_dot.load(std::memory_order_relaxed) && !(inImage && g_seg.reticle);
     dc.sizeDeg = reticle_deg(lh);
+    memcpy(dc.rgb, reticle_rgb(lh), sizeof dc.rgb);
     const Ray& dr = g_ray[lh];
     if (dc.enabled && g_enabled.load(std::memory_order_relaxed) && g_gameplayView && dr.valid) {
         float dir[3];
@@ -2607,6 +2646,7 @@ void on_calcview(const FrameContext& ctx) {
     bvr::vr::AimDotConfig d2{};
     d2.enabled = g_dot.load(std::memory_order_relaxed) && r2 && !(inImage && g_seg.reticle2);
     d2.sizeDeg = reticle_deg(h2);
+    memcpy(d2.rgb, reticle_rgb(h2), sizeof d2.rgb);
     if (d2.enabled && g_enabled.load(std::memory_order_relaxed) && g_gameplayView) {
         float dir[3];
         ue_rot_to_dir(r2->rot, dir);
@@ -3104,6 +3144,8 @@ float menu_read(menu::Setting id) {
         case S::ReticleSizeL: return g_dotSizeDegL.load(std::memory_order_relaxed);
         case S::ReticleColorL: return static_cast<float>(g_reticleColor[0].load(std::memory_order_relaxed));
         case S::ReticleColorR: return static_cast<float>(g_reticleColor[1].load(std::memory_order_relaxed));
+        case S::PalmAim: return g_palmAim.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+        case S::PalmAimTilt: return g_palmAimTiltDeg.load(std::memory_order_relaxed);
         case S::LaserColorL: return static_cast<float>(g_laserColor[0].load(std::memory_order_relaxed));
         case S::LaserColorR: return static_cast<float>(g_laserColor[1].load(std::memory_order_relaxed));
         case S::RightPlasmid: return static_cast<float>(second_hands::right_plasmid());
@@ -3142,6 +3184,8 @@ bool menu_write(menu::Setting id, float value) {
         case S::ReticleSizeL: g_dotSizeDegL.store(value, std::memory_order_relaxed); return true;
         case S::ReticleColorL: g_reticleColor[0].store(static_cast<int>(value + 0.5f), std::memory_order_relaxed); return true;
         case S::ReticleColorR: g_reticleColor[1].store(static_cast<int>(value + 0.5f), std::memory_order_relaxed); return true;
+        case S::PalmAim: g_palmAim.store(value != 0, std::memory_order_relaxed); return true;
+        case S::PalmAimTilt: g_palmAimTiltDeg.store(value, std::memory_order_relaxed); return true;
         case S::LaserColorL: g_laserColor[0].store(static_cast<int>(value + 0.5f), std::memory_order_relaxed); return true;
         case S::LaserColorR: g_laserColor[1].store(static_cast<int>(value + 0.5f), std::memory_order_relaxed); return true;
         case S::GunPlasmid:

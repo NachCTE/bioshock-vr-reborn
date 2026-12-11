@@ -80,6 +80,24 @@ ID3D11DeviceContext* g_context = nullptr;  // immediate context, AddRef'd
 // the dot count is capped well under that with the game's own layer included.
 constexpr int kMaxLaserDots = 8;
 constexpr uint32_t kLaserTexSize = 64;
+// 2026-12-11: the dot texture is an atlas of kLaserTiles dots side by side, one colour each, so every consumer of the
+// one swapchain (one acquire a frame) can have its own colour: 0 the default red (the hand reference quad), 1 the
+// laser of slot 0, 2 of slot 1, 3 the aim dot of slot 0, 4 of slot 1. Colours packed 0x00BBGGRR; the render thread
+// rebuilds the texture when one changes.
+constexpr uint32_t kLaserTiles = 5;
+constexpr uint32_t kDefaultLaserRgb = 40u << 16 | 60u << 8 | 255u;
+std::atomic<uint32_t> g_tileRgb[kLaserTiles] = {kDefaultLaserRgb, kDefaultLaserRgb, kDefaultLaserRgb,
+                                                kDefaultLaserRgb, kDefaultLaserRgb};
+uint32_t g_tileBuilt[kLaserTiles] = {kDefaultLaserRgb, kDefaultLaserRgb, kDefaultLaserRgb, kDefaultLaserRgb,
+                                     kDefaultLaserRgb};
+uint32_t pack_rgb(const float c[3]) {
+    auto b = [](float v) { return static_cast<uint32_t>((v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v) * 255.0f + 0.5f); };
+    return b(c[2]) << 16 | b(c[1]) << 8 | b(c[0]);
+}
+XrRect2Di tile_rect(uint32_t tile) {
+    return {{static_cast<int32_t>(tile * kLaserTexSize), 0},
+            {static_cast<int32_t>(kLaserTexSize), static_cast<int32_t>(kLaserTexSize)}};
+}
 XrSwapchain g_laserSwapchain = XR_NULL_HANDLE;
 std::vector<XrSwapchainImageD3D11KHR> g_laserImages;
 ID3D11Texture2D* g_laserDot = nullptr; // CPU-generated source, copied in per frame
@@ -114,6 +132,9 @@ std::atomic<float> g_laser2PitchTrim{0.0f}, g_laser2YawTrim{0.0f};
 std::atomic<float> g_laser2PosFwdCm{0.0f}, g_laser2PosRightCm{0.0f}, g_laser2PosUpCm{0.0f};
 std::atomic<int> g_laser2Dots{4};
 std::atomic<float> g_laser2NearM{0.30f}, g_laser2FarM{6.0f}, g_laser2SizeDeg{0.7f};
+std::atomic<bool> g_laser2Fixed{false}; // 2026-12-11: slot 1's fixed ray (LaserConfig::fixedRay)
+std::atomic<float> g_laser2FixedStart[3] = {0.0f, 0.0f, 0.0f};
+std::atomic<float> g_laser2FixedDir[3] = {0.0f, 0.0f, -1.0f};
 
 // Session 29 aim dot: one more quad off the SAME tiny swapchain, positioned
 // from a point the game thread already converted into XR space (see
@@ -2635,28 +2656,37 @@ void teardown_session(const char* why) {
 // blend it with plain source-alpha. Generated on the CPU once per session -
 // this is a handful of kilobytes and needs no shader, no render target and no
 // interaction with the game's own D3D state.
-void create_laser(int64_t format) {
-    uint32_t px[kLaserTexSize * kLaserTexSize];
-    for (uint32_t y = 0; y < kLaserTexSize; ++y) {
-        for (uint32_t x = 0; x < kLaserTexSize; ++x) {
-            float dx = (x + 0.5f) / kLaserTexSize * 2.0f - 1.0f;
-            float dy = (y + 0.5f) / kLaserTexSize * 2.0f - 1.0f;
-            float r = sqrtf(dx * dx + dy * dy);
-            float a = r >= 1.0f ? 0.0f : powf(1.0f - r, 1.5f);
-            if (r < 0.25f) a = 1.0f; // bright core, so the beam stays readable
-            // Red laser, premultiplied (rgb already scaled by alpha).
-            uint8_t rr = static_cast<uint8_t>(255.0f * a);
-            uint8_t gg = static_cast<uint8_t>(60.0f * a);
-            uint8_t bb = static_cast<uint8_t>(40.0f * a);
-            uint8_t aa = static_cast<uint8_t>(255.0f * a);
-            px[y * kLaserTexSize + x] = (static_cast<uint32_t>(aa) << 24) |
-                                        (static_cast<uint32_t>(bb) << 16) |
-                                        (static_cast<uint32_t>(gg) << 8) | rr;
+// The atlas, one dot per tile in its colour (packed 0x00BBGGRR), premultiplied (rgb already scaled by alpha).
+void fill_laser_atlas(uint32_t* px, const uint32_t* rgb) {
+    const uint32_t w = kLaserTexSize * kLaserTiles;
+    for (uint32_t t = 0; t < kLaserTiles; ++t) {
+        const float cr = static_cast<float>(rgb[t] & 0xFF), cg = static_cast<float>(rgb[t] >> 8 & 0xFF),
+                    cb = static_cast<float>(rgb[t] >> 16 & 0xFF);
+        for (uint32_t y = 0; y < kLaserTexSize; ++y) {
+            for (uint32_t x = 0; x < kLaserTexSize; ++x) {
+                float dx = (x + 0.5f) / kLaserTexSize * 2.0f - 1.0f;
+                float dy = (y + 0.5f) / kLaserTexSize * 2.0f - 1.0f;
+                float r = sqrtf(dx * dx + dy * dy);
+                float a = r >= 1.0f ? 0.0f : powf(1.0f - r, 1.5f);
+                if (r < 0.25f) a = 1.0f; // bright core, so the beam stays readable
+                uint8_t rr = static_cast<uint8_t>(cr * a);
+                uint8_t gg = static_cast<uint8_t>(cg * a);
+                uint8_t bb = static_cast<uint8_t>(cb * a);
+                uint8_t aa = static_cast<uint8_t>(255.0f * a);
+                px[y * w + t * kLaserTexSize + x] = (static_cast<uint32_t>(aa) << 24) |
+                                                    (static_cast<uint32_t>(bb) << 16) |
+                                                    (static_cast<uint32_t>(gg) << 8) | rr;
+            }
         }
     }
+}
+
+void create_laser(int64_t format) {
+    static uint32_t px[kLaserTexSize * kLaserTiles * kLaserTexSize];
+    fill_laser_atlas(px, g_tileBuilt);
 
     D3D11_TEXTURE2D_DESC td{};
-    td.Width = kLaserTexSize;
+    td.Width = kLaserTexSize * kLaserTiles;
     td.Height = kLaserTexSize;
     td.MipLevels = 1;
     td.ArraySize = 1;
@@ -2664,7 +2694,7 @@ void create_laser(int64_t format) {
     td.SampleDesc.Count = 1;
     td.Usage = D3D11_USAGE_DEFAULT;
     td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    D3D11_SUBRESOURCE_DATA init{px, kLaserTexSize * 4, 0};
+    D3D11_SUBRESOURCE_DATA init{px, kLaserTexSize * kLaserTiles * 4, 0};
     if (FAILED(g_device->CreateTexture2D(&td, &init, &g_laserDot))) {
         BVR_LOG("xr: laser dot texture creation failed - aim laser unavailable");
         g_laserDot = nullptr;
@@ -2675,7 +2705,7 @@ void create_laser(int64_t format) {
     sci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
     sci.format = format;
     sci.sampleCount = 1;
-    sci.width = kLaserTexSize;
+    sci.width = kLaserTexSize * kLaserTiles;
     sci.height = kLaserTexSize;
     sci.faceCount = 1;
     sci.arraySize = 1;
@@ -3779,6 +3809,7 @@ struct LaserSnapshot {
     float modelPitch = 0.0f, modelYaw = 0.0f, modelRoll = 0.0f;
     bool fixed = false;               // LaserConfig::fixedRay
     float fixedStart[3] = {}, fixedDir[3] = {0.0f, 0.0f, -1.0f};
+    uint32_t tile = 1;                // the atlas tile (its colour)
 };
 
 // Fill `quads` with the dots along one laser's ray and return how many were
@@ -3878,8 +3909,7 @@ uint32_t build_laser_from(const LaserSnapshot& ls, XrCompositionLayerQuad* quads
 
     XrSwapchainSubImage sub{};
     sub.swapchain = g_laserSwapchain;
-    sub.imageRect = {{0, 0},
-                     {static_cast<int32_t>(kLaserTexSize), static_cast<int32_t>(kLaserTexSize)}};
+    sub.imageRect = tile_rect(ls.tile);
 
     uint32_t built = 0;
     for (int i = 0; i < n; ++i) {
@@ -3931,6 +3961,14 @@ LaserSnapshot snapshot_laser_slot(int slot) {
         ls.nearM = g_laser2NearM.load(std::memory_order_relaxed);
         ls.farM = g_laser2FarM.load(std::memory_order_relaxed);
         ls.sizeDeg = g_laser2SizeDeg.load(std::memory_order_relaxed);
+        // 2026-12-11: its fixed ray too (BS1's second hand) - it was slot 0 only, so slot 1 re-derived the beam from
+        // the controller with the other hand's trims and stood off the hand's real aim.
+        ls.fixed = g_laser2Fixed.load(std::memory_order_relaxed);
+        for (int i = 0; i < 3; ++i) {
+            ls.fixedStart[i] = g_laser2FixedStart[i].load(std::memory_order_relaxed);
+            ls.fixedDir[i] = g_laser2FixedDir[i].load(std::memory_order_relaxed);
+        }
+        ls.tile = 2;
         return ls;
     }
     ls.on = g_laserOn.load(std::memory_order_relaxed);
@@ -3968,6 +4006,20 @@ uint32_t build_laser_layers(XrCompositionLayerQuad* quads) {
 // anything. Every quad then references this most recently released image.
 bool publish_laser_image() {
     if (g_laserSwapchain == XR_NULL_HANDLE || !g_laserDot) return false;
+    // A colour changed since the atlas was built: rebuilt before this copy.
+    bool dirty = false;
+    for (uint32_t t = 0; t < kLaserTiles; ++t) {
+        const uint32_t c = g_tileRgb[t].load(std::memory_order_relaxed);
+        if (c != g_tileBuilt[t]) {
+            g_tileBuilt[t] = c;
+            dirty = true;
+        }
+    }
+    if (dirty) {
+        static uint32_t px[kLaserTexSize * kLaserTiles * kLaserTexSize];
+        fill_laser_atlas(px, g_tileBuilt);
+        g_context->UpdateSubresource(g_laserDot, 0, nullptr, px, kLaserTexSize * kLaserTiles * 4, 0);
+    }
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     if (XR_FAILED(xrAcquireSwapchainImage(g_laserSwapchain, &ai, &index))) return false;
@@ -4019,8 +4071,7 @@ uint32_t build_aim_dot_slot(XrCompositionLayerQuad* quad, int slot) {
     q.space = g_space;
     q.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
     q.subImage.swapchain = g_laserSwapchain;
-    q.subImage.imageRect = {
-        {0, 0}, {static_cast<int32_t>(kLaserTexSize), static_cast<int32_t>(kLaserTexSize)}};
+    q.subImage.imageRect = tile_rect(two ? 4 : 3);
     q.pose.position = {p[0], p[1], p[2]};
     q.pose.orientation = quat_facing(toHead);
     float side = 2.0f * len * tanf(sizeRad * 0.5f);
@@ -6421,10 +6472,12 @@ void set_laser(const LaserConfig& cfg) {
         g_laserFixedDir[i].store(cfg.fixedDirXr[i], std::memory_order_relaxed);
     }
     g_laserFixed.store(cfg.fixedRay, std::memory_order_relaxed);
+    g_tileRgb[1].store(pack_rgb(cfg.rgb), std::memory_order_relaxed);
 }
 
 void set_aim_dot(const AimDotConfig& cfg) {
     g_dotOn.store(cfg.enabled, std::memory_order_relaxed);
+    g_tileRgb[3].store(pack_rgb(cfg.rgb), std::memory_order_relaxed);
     g_dotSizeDeg.store(cfg.sizeDeg, std::memory_order_relaxed);
     g_dotValid.store(cfg.valid, std::memory_order_relaxed);
     if (!cfg.valid) return; // keep the last point; the stamp is what expires it
@@ -6450,6 +6503,12 @@ void set_laser_slot(int slot, const LaserConfig& cfg) {
     g_laser2NearM.store(cfg.nearM, std::memory_order_relaxed);
     g_laser2FarM.store(cfg.farM, std::memory_order_relaxed);
     g_laser2SizeDeg.store(cfg.sizeDeg, std::memory_order_relaxed);
+    g_laser2Fixed.store(cfg.fixedRay, std::memory_order_relaxed);
+    for (int i = 0; i < 3; ++i) {
+        g_laser2FixedStart[i].store(cfg.fixedStartXr[i], std::memory_order_relaxed);
+        g_laser2FixedDir[i].store(cfg.fixedDirXr[i], std::memory_order_relaxed);
+    }
+    g_tileRgb[2].store(pack_rgb(cfg.rgb), std::memory_order_relaxed);
     // The muzzle-ray lane stays slot-0 only: it exists for BS1's rendered
     // barrel and has no second-hand meaning yet.
 }
@@ -6460,6 +6519,7 @@ void set_aim_dot_slot(int slot, const AimDotConfig& cfg) {
         return;
     }
     g_dot2On.store(cfg.enabled, std::memory_order_relaxed);
+    g_tileRgb[4].store(pack_rgb(cfg.rgb), std::memory_order_relaxed);
     g_dot2SizeDeg.store(cfg.sizeDeg, std::memory_order_relaxed);
     g_dot2Valid.store(cfg.valid, std::memory_order_relaxed);
     if (!cfg.valid) return;

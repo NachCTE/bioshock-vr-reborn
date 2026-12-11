@@ -280,6 +280,16 @@ bool override_sticks(bvr::input::PadOverride* pad) {
         static uint64_t s_downMs = 0;
         static bool s_held = false;
         const uint64_t t = GetTickCount64();
+        // 2026-12-11 (headset): the plasmid wheel never opens while the hands work the gun - held two-handed, or a
+        // manual reload under way. A press that began then stays withheld until it is let go.
+        static bool s_blocked = false;
+        const bool busy = aim::gun_plasmid() && (two_hand::held() || manual_reload::active());
+        if (!(pad->buttons & kLB)) s_blocked = false;
+        else if (busy && !s_held) s_blocked = true;
+        if (s_blocked) {
+            pad->buttons = static_cast<uint16_t>(pad->buttons & ~kLB);
+            changed = true;
+        }
         if (pad->buttons & kLB) {
             if (!s_held) s_downMs = t;
             s_held = true;

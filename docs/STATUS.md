@@ -119,6 +119,22 @@ it on 2026-12-11.** The upstream PR/staging rules are dropped for this fork; see
       (an open wheel pauses their evaluation);
     - the game's hand for a whole manual reload (`manual_reload::active()`);
     - `set_second_draws_left(false)` takes effect at once (a 250 ms lapse was the gap).
+  - Fourth headset run (DLSS and frame warp off, so the XR fallback quads drew the aim): the
+    colours never changed, the left aim stood off the hand, a plasmid change left the right hand
+    without its gun model, and the plasmid wheel opened while working the gun. Changed (built;
+    the colour atlas checked in the simulator's layer dump only, the rest untested):
+    - the XR dot texture is an atlas of five coloured dots (`kLaserTiles`), one per consumer
+      (slot 0/1 laser, slot 0/1 aim dot, the default red), `LaserConfig::rgb`/`AimDotConfig::rgb`,
+      rebuilt on the render thread when a colour changes; still one acquire a frame;
+    - slot 1 of the XR laser now keeps its fixed ray (it re-derived the beam from the controller
+      with the other hand's trims, which is why the left beam stood off);
+    - gun + plasmid: the left ray leaves the palm (grip +X, 4 cm out) along the palm normal
+      (F10 Controls > Gun + plasmid > Cast from the palm, Palm aim tilt);
+    - a hidden gun actor (`bHidden`) with the game's hands in a weapon state is shown again and
+      logged `[gunplasmid] the gun ... was hidden` (a guess at the cause, not reproduced yet);
+    - the plasmid wheel stays shut while the gun is held two-handed or a manual reload runs.
+    - The user's DLSS was turned on (F10 Display > Upscaler = DLAA, written to
+      menu-settings.ini; backup menu-settings.ini.pre-dlss), so the in-image aim path draws.
   - Seen in the simulator, not caused by this branch: after `vrcheat plasmids` the shotgun was
     not drawn in the right hand, with the mode on or off.
   - simulator trap: the game stops presenting while its window is in the background, which stalls

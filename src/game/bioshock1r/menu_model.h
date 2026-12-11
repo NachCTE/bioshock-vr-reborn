@@ -100,6 +100,8 @@ enum class Setting {
     GunPlasmid,
     // 2026-12-11: each hand's reticle its own colour and size (aim.cpp; ReticleSize is the right hand's).
     ReticleSizeL, ReticleColorL, ReticleColorR, LaserColorL, LaserColorR,
+    // 2026-12-11: gun + plasmid, the left hand casts from its palm (aim.cpp).
+    PalmAim, PalmAimTilt,
     Count
 };
 struct Spec {

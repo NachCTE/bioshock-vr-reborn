@@ -45,7 +45,7 @@ void __cdecl hook(void* movie, const char* command, const char* args, void* user
     // hold below). Any hand swap is dropped; every other command is logged (a few) to learn what a tap sends.
     if (g_enabled.load(std::memory_order_relaxed) && !g_replaying && command && aim::gun_plasmid()) {
         static unsigned s_logged = 0;
-        if (s_logged < 40) {
+        if (s_logged < 40 && !(args && strstr(args, "StickChanging"))) { // the sticks' chatter left out
             ++s_logged;
             BVR_LOG("[swaphold] gun + plasmid: the movie sent %s (%s)", command, args ? args : "");
         }

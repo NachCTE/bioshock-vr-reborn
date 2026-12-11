@@ -622,6 +622,8 @@ struct LaserConfig {
     bool fixedRay = false;
     float fixedStartXr[3] = {0.0f, 0.0f, 0.0f};
     float fixedDirXr[3] = {0.0f, 0.0f, -1.0f};
+    // 2026-12-11 (additive): the dots' colour, 0..1. The default is the red every laser has always been.
+    float rgb[3] = {1.0f, 60.0f / 255.0f, 40.0f / 255.0f};
 };
 
 // Publish the laser state (game thread, once per frame). The render thread
@@ -648,6 +650,7 @@ struct AimDotConfig {
     bool valid = false;      // the ray passed the same gate ray_for() applies
     float posXr[3] = {0.0f, 0.0f, 0.0f};
     float sizeDeg = 0.5f;    // angular diameter, like the laser's dots
+    float rgb[3] = {1.0f, 60.0f / 255.0f, 40.0f / 255.0f}; // 2026-12-11: its colour (the laser's red by default)
 };
 
 void set_aim_dot(const AimDotConfig& cfg);

@@ -1,6 +1,7 @@
 #include "game/bioshock1r/second_hands.h"
 
 #include "core/util/log.h"
+#include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/own_ability.h"
 #include "game/bioshock1r/patterns.h"
@@ -654,6 +655,18 @@ void tick(void* mainHands, bool wanted, int hand) {
             BVR_LOG("[hands2] the right hand's plasmid effect was still off after it settled - turned on: %s",
                     called && on ? "done" : called ? "the call ran, the effect is still off" : "the call FAILED");
             g_effectsCheckMs = now + 5000; // then not again for 5 s
+        }
+    }
+    // 2026-12-11, gun + plasmid (headset): after a plasmid change the gun was gone from the right hand while the hand
+    // still held its pose. The gun actor hidden is put back while the game's hands are in a weapon state.
+    if (hand == 0) {
+        void* gun = nullptr;
+        bool hidden = false;
+        const wchar_t* ms = hands_state::current_name(mainHands);
+        if (hands::current_holdable(&gun) && gun && script::get_bool(gun, L"bHidden", &hidden) && hidden && ms &&
+            !wcsncmp(ms, L"Weapon", 6) && wcsncmp(ms, L"WeaponUnEquipping", 17)) {
+            script::set_bool(gun, L"bHidden", false);
+            BVR_LOG("[gunplasmid] the gun %p was hidden with the game's hands in %S - shown again", gun, ms);
         }
     }
     // The right hand's own Telekinesis object, ticked as the player ticks the active one.
