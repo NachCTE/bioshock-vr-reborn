@@ -2,33 +2,80 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
-## Session 2026-12-11 - BS1: the Legacy Edition port
+## Session 2026-12-11 - BS1: the Legacy Edition port, staging adopted, first headset fixes
 
 ### Current state
 
-- Steam shipped the "Legacy Edition" update on 2026-12-10/11. It relinked BioshockHD.exe
-  (0x6B186A75, 26,464,032 bytes), and Infinite got it too (issue #110). The build gate stood
-  the mod down, leaving head tracking and the mono quad only.
-- Branch `staging-legacy` (off `staging`) ports all 67 BS1 RVA constants with the new
-  `tools/rva-port.ps1`. The 2022 exe comes from DepotDownloader, manifest 2054297745673814910.
-  `UShockUserSettings::HorizontalFOV` moved +0x8C -> +0x9C. Table and evidence:
-  ENGINE_NOTES "Legacy Edition port".
-- `boot.ps1` presses B through the 4-5 promo screens the update put in front of the menu.
-- Sim-verified (flat, xrsim):
-  - Build gate VERIFIED; all aim impls resolve.
-  - UserSettings is accepted (probe 100).
-  - Auto VR preset arms; reentry stereo runs at 90 pairs/s, and both eyes render 63 mm apart.
-  - Palette hands compose with 0 refused.
-  - Wrench: `vrinput swing sim 4 200 3` fires 3 times. Handback logs
-    `source=SWING -> hand-back off` with owned mask 0, so the game's attack runs while the hand
-    stays on the controller. This covers upstream PR #96's goal, so #96 is not ported here.
-- Nothing has been checked in a headset yet.
+**This fork now runs on upstream `staging` (BioVRDev's BS1 work, which already contains
+upstream PR #91, the Dishonored-style hands) plus the fixes below. `main` was fast-forwarded to
+it on 2026-12-11.** The upstream PR/staging rules are dropped for this fork; see CLAUDE.md
+"Branches".
+
+- **Legacy Edition port.** Steam shipped the "Legacy Edition" update on 2026-12-10/11, and it
+  relinked BioshockHD.exe (0x6B186A75, 26,464,032 bytes). The build gate stood the mod down to
+  head tracking and the mono quad.
+  - All 67 BS1 RVA constants were re-derived with the new `tools/rva-port.ps1`, against the 2022
+    exe from DepotDownloader (depot 409711, manifest 2054297745673814910).
+  - Cross-checks: RTTI, the import table, vtable slots, and a caller census (FindField has a
+    duplicate copy in the new build).
+  - `UShockUserSettings::HorizontalFOV` moved from +0x8C to +0x9C.
+  - Table and evidence: ENGINE_NOTES "Legacy Edition port".
+  - Infinite got the update too (upstream issue #110, new build 0x6AF67D46). BS2 has probably
+    changed as well.
+- **Controls: main's scheme on top of staging** (`bioshock1r_adapter.cpp`). The first headset
+  run on staging's BRVR layout had Y jumping on the walking hand, and walking stopped under a
+  resting right thumb. The fork now uses:
+  - the session-19 face map (A use, B jump, X reload/hack/EVE, Y first aid);
+  - the legacy ammo modifier (R3 held + right stick); R3 alone does nothing.
+  - StickPrecomp stays on. TurnAxisMax is back to 1.0 (`TurnAxisMax=0.95` in BioshockVR.ini
+    restores staging's cap).
+  - Staging's features stay on: the hand dial, manual reload, two-handed guns and the hand-over.
+- **Hand dial fix** (`wheel_dial.h`). The wheel movie takes a wedge only when the stick enters
+  it from the centre, so only the first pick of a press reached the game. Each slot change now
+  passes through neutral for 60 ms.
+  - Host suite: 88/88.
+  - Sim, same hand path: before, 2 `UpdateRadialAxis` and the first pick equipped; after, 6
+    and the last pick equipped.
+- **Pouch fix** (`bones.cpp`). The magazine pouch zone covered the Tommy Gun's fore-grip, so it
+  buzzed nonstop and every squeeze pulled a new drum instead of the two-handed grip. The pouch
+  is now hip-only: the hand must be within 20 cm ahead of the body. This applies to every gun,
+  since all of them read the same zone. Sim: at the fore-grip there is no spare offer, at the
+  hip the spare comes out.
+- **Wrench:** staging's handback already keeps the hand on the controller during gesture swings
+  (`source=SWING -> hand-back off`). Upstream PR #96 is not ported; the main-based branches
+  `wrench-anim-off` and `bs1-exe-port` are superseded.
+- **Tools:**
+  - `boot.ps1` presses B through the 4-5 promo screens.
+  - `tools/rva-port.ps1` maps code RVAs by masked signature and data RVAs by exact-xref voting.
+- **Headset:** the port and the restored controls were accepted by the user. The dial and pouch
+  fixes are sim-verified only.
+- **Decided to keep:** X stays the reload/eject button on manual-reload guns (user, 2026-12-11).
+  Dual-cast plasmids exist (F10, off) but the user does not want them.
 
 ### Next steps
 
-- Headset pass on `staging-legacy`: hands, wrench swing and idle, stereo, FOV.
-- Fast-forward this fork's `main` to `staging-legacy` and push to `origin` (main is the trunk; see CLAUDE.md "Branches").
-- BS2 and Infinite need the same port. Infinite's new build is 0x6AF67D46.
+- **Headset pass:**
+  - dial: move across several slots before releasing;
+  - Tommy Gun: fore-grip hold, a hand reload, and the left hand free afterwards;
+  - pouch reach at the hip for the pistol, shotgun and launcher;
+  - hacking with the pistol or Tommy in hand (X never reaches the game with a manual-reload gun
+    held; unverified whether hacking survives).
+- **WEAPON AND PLASMID AT THE SAME TIME (the next feature the user wants).** BS1 equips one hands
+  mode at a time. Firing a plasmid (LT) makes the game swap modes, so the gun is put away and
+  both hands take the plasmid pose. Plan:
+  1. Find the mode swap. Read how LT reaches `SwitchAndFireAbility` / `SwitchHandModes`
+     (ENGINE_NOTES "UnrealScript findings", the `swap_hold` module) and whether the swap can be
+     held off while the gun stays equipped.
+  2. Reuse staging's second hands actor (`second_hands.cpp`, built for dual plasmids:
+     its own cast, animation, effects and EVE). Keep the gun on the main hands actor in the right
+     hand and cast the plasmid from the second actor on the left, so LT casts and RT fires with
+     no swap.
+  3. Give each hand its own aim (the ability seam already takes the left hand's ray) and its own
+     reticle. Keep the dial and wheels working: the weapon wheel feeds the gun, the plasmid wheel
+     the second actor.
+  4. Gate it behind an F10 toggle, default off until a headset run accepts it.
+- Port BS2 and Infinite to the Legacy Edition builds the same way (`tools/rva-port.ps1`, old exes
+  via DepotDownloader). BS2 is now installed here (D:\steam\...).
 
 ## Session 2026-10-25 (night) - BS1: dual-wielded plasmids, the dynamic reticle, one plasmid aim
 
