@@ -75,6 +75,9 @@ it on 2026-12-11.** The upstream PR/staging rules are dropped for this fork; see
      the second actor.
   4. Gate it behind an F10 toggle, default off until a headset run accepts it.
 
+  **Summary and open items: `docs/bioshock1/GUN_PLASMID.md`** (branch `feat/bs1-gun-plasmid`, pushed, not
+  merged; EVE refill with a gun out is the open bug). The log of each run follows.
+
   **Stage 1 done (branch `feat/bs1-gun-plasmid`, simulator only):** F10 Controls > Gun + plasmid.
   With a weapon in hand the second hands spawn on the LEFT (`second_hands::tick(..., hand 0)`)
   holding the player's `LastAbility`; LT goes only to them (`resolve(..., gunPlasmid)`, router
