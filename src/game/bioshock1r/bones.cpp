@@ -7555,6 +7555,18 @@ const Qts* m4_pose(const Qts* A, int n) {
             return g_evMirror;
         }
     }
+    // 2026-12-11, gun + plasmid: the second hands' skeleton for the evaluation hook (ev2_post), which rig2_place
+    // reads; the game's own pose is drawn as it is.
+    if (!g_m4.copyLeft && !g_m4.mirror && second_hands::actor() && second_hands::hand() == 0) {
+        Skel s2;
+        if (resolve_skel(second_hands::actor(), s2) && s2.count >= n) {
+            g_bones2 = s2.bones;
+            g_boneCount2 = s2.count;
+            g_skelInst2 = s2.inst;
+        } else {
+            g_skelInst2 = nullptr;
+        }
+    }
     if (g_m4.copyLeft && b && !g_m4.mirror) {
         // Dual-wielded plasmids: the right hand and arm take the left's, mirrored - exactly the right hand of the
         // mirrored hold - and the left keeps its own. No gun to place.
@@ -8695,7 +8707,11 @@ uint64_t g_rig2HomeLogMs = 0;
 void rig2_place(const palette::HandXform X[2], const Qts* A, float k) {
     namespace ik = arm_ik;
     void* rig = second_hands::actor();
-    if (!rig || !g_m4.copyLeft || !X[1].valid || !g_m4.actor) return;
+    // 2026-12-11: the hand they serve - the right (dual plasmids) or the left (gun + plasmid: their left palm onto
+    // the drawn LEFT palm, the cast socket along the left hand's ray).
+    const int h = second_hands::hand();
+    if (!rig || (h == 1 && !g_m4.copyLeft) || !X[h].valid || !g_m4.actor) return;
+    auto ray = [h](float* o, float* d) { return h ? aim::plasmid_ray_right(o, d) : aim::hand_ray(0, o, d); };
     Skel s2;
     const bool skel = resolve_skel(rig, s2) && s2.count > patterns::kBoneLPalm && s2.count > kBoneHead;
     // Its pose as evaluated (ev2_post, checked sound there), not the array read now.
@@ -8706,7 +8722,7 @@ void rig2_place(const palette::HandXform X[2], const Qts* A, float k) {
     // Both actors stand at the pawn turned by the view, so an actor-local offset is a component point times its
     // DrawScale: the drawn right palm (this mesh) against the second hands' own left palm.
     ik::Vec delta{0.0f, 0.0f, 0.0f};
-    if (posed) delta = fx_palm_drawn(X[1], 1, A, k) * k - ik::vec(palm.p) * k2;
+    if (posed) delta = fx_palm_drawn(X[h], h, A, k) * k - ik::vec(palm.p) * k2;
     // Never further than a hand can be from the other hands: anything else is a bad pose, and an actor sent off out of
     // sight is no longer drawn or evaluated, so it would never come back. With no sound pose the second hands stand
     // on the game's hands (no offset), where they are drawn and evaluated again; the next sound pose places them.
@@ -8743,6 +8759,9 @@ void rig2_place(const palette::HandXform X[2], const Qts* A, float k) {
     int fire = -1;
     for (int i = 0; i < g_sock.count && fire < 0; ++i)
         if (g_sock.bone[i] == kBoneHead && g_sock.hand[i] == 0) fire = i;
+    // 2026-12-11 (gun + plasmid): with the game's hands in Weapon mode their FireballSocket is already aliased to the
+    // wrist (socket_follow), so the head-bone search finds nothing: the socket by name.
+    if (fire < 0) fire = g_sock.fireIdx;
     if (fire >= 0 && read_n(static_cast<uint8_t*>(rig) + patterns::kActorMeshInstOffset, &inst, sizeof inst) && inst &&
         read_n(static_cast<uint8_t*>(inst) + 0xE8, &tn, sizeof tn) &&
         read_n(static_cast<uint8_t*>(inst) + 0x100, &coords, sizeof coords) && tn.names && coords && tn.count > 0 &&
@@ -8781,15 +8800,14 @@ void rig2_place(const palette::HandXform X[2], const Qts* A, float k) {
                 const Qts& hand = g_rig2Eval[patterns::kBoneLWrist];
                 const ik::Quat hq = ik::normalized(ik::quat(hand.q));
                 ik::put(ik::rotate(ik::conj(hq), ik::vec(palm.p) - ik::vec(hand.p)), w);
-                if (g_beamAim.load(std::memory_order_relaxed) && aim::plasmid_ray_right(o, d))
-                    beam_axes(g_rig2Sock.orig, hq, d, w);
+                if (g_beamAim.load(std::memory_order_relaxed) && ray(o, d)) beam_axes(g_rig2Sock.orig, hq, d, w);
             } else {
                 if (g_attachOriginOk) {
                     const ik::Quat hq = ik::normalized(ik::quat(head.q));
                     const ik::Vec hp = ik::vec(head.p) + g_attachOriginComp;
                     ik::put(ik::rotate(ik::conj(hq), ik::vec(palm.p) - hp), w);
                 }
-                if (g_beamAim.load(std::memory_order_relaxed) && aim::plasmid_ray_right(o, d))
+                if (g_beamAim.load(std::memory_order_relaxed) && ray(o, d))
                     beam_axes(g_rig2Sock.orig, ik::normalized(ik::quat(head.q)), d, w);
             }
             if (write_n(coords + 12 * i, w, 48)) memcpy(g_rig2Sock.wrote, w, 48);
@@ -8798,9 +8816,10 @@ void rig2_place(const palette::HandXform X[2], const Qts* A, float k) {
     const uint64_t now = GetTickCount64();
     if (now - g_rig2LogMs >= 2000) {
         g_rig2LogMs = now;
-        BVR_LOG("[hands2] placed: its left palm moved %.1f %.1f %.1f (actor-local) onto the drawn right palm (%d "
+        BVR_LOG("[hands2] placed: its left palm moved %.1f %.1f %.1f (actor-local) onto the drawn %s palm (%d "
                 "offset field(s) written); cast socket %s",
-                delta.x, delta.y, delta.z, wrote, g_rig2Sock.index >= 0 ? "aimed along the right hand" : "NOT found");
+                delta.x, delta.y, delta.z, h ? "right" : "left", wrote,
+                g_rig2Sock.index >= 0 ? (h ? "aimed along the right hand" : "aimed along the left hand") : "NOT found");
     }
 }
 
@@ -10213,6 +10232,10 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         // (never with the gun handed to the left).
         const bool gp = !m && !c && aim::gun_plasmid();
         second_hands::tick(handsActor, (c || gp) && aim::gameplay_view(), gp ? 0 : 1);
+        // Their left arm drawn in place of the game's - except while the left hand is on the gun (the fore-grip, a
+        // part or a magazine of the manual reload), when the game's left arm is the one that holds it.
+        palette::set_second_draws_left(gp && second_hands::actor() && !two_hand::held() &&
+                                       !manual_reload::hand_closed_on_part() && !manual_reload::dragging());
         cheats::tick_hands(handsActor); // F10 > Cheats: plasmids, infinite EVE
     }
     const uint64_t now = GetTickCount64();

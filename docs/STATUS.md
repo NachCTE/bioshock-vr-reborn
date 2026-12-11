@@ -80,13 +80,26 @@ it on 2026-12-11.** The upstream PR/staging rules are dropped for this fork; see
   holding the player's `LastAbility`; LT goes only to them (`resolve(..., gunPlasmid)`, router
   `own[0]`), RT fires the gun. Simulator: an Electro Bolt cast from them cost 15 EVE while the
   game's hands stayed in `WeaponIdling`; the shotgun fired after it; Telekinesis takes its ray
-  from the left hand. Still to do:
-  - stage 2, the look: their left palm placed on the drawn left palm (`rig2_place` is right-hand
-    only, so the bolt now leaves ~0.5-1 m left-front of the view), their left arm drawn in place
-    of the game's (palette `second_right_now` is right-hand only), the game's left arm back while
-    the left hand grips the gun;
-  - stage 3, the plasmid wheel/dial with a gun out: drop the wheel's `SwitchHandModes` (swap_hold
-    already holds it) and turn its pick into the second hands' plasmid;
+  from the left hand.
+  from the left hand. The user's first headset run: the gun stayed out, but the plasmid left from
+  nowhere near the hand, no plasmid effect on the hand, and a wheel pick still put the gun away.
+
+  **Stages 2 and 3 done (simulator):**
+  - the second hands' left palm is placed on the drawn left palm (`rig2_place` takes the hand
+    they serve), and their cast socket is aimed along the left hand's ray (found by name: in
+    Weapon mode the game's FireballSocket is already aliased to the wrist);
+  - their own left arm is drawn in place of the game's (`palette::set_second_draws_left`), so the
+    left hand wears the plasmid's look; the game's left arm comes back while the left hand holds
+    the fore-grip or a manual-reload part or magazine;
+  - a plasmid wheel/dial pick with a gun out drops the wheel's `SwitchHandModes` and makes the
+    pick the player's `LastAbility` (`second_hands::pick_left_plasmid`), which the left hand takes.
+  - Simulator: an Incinerate cast left the left hand (aim seam `hand=L sub=1`, origin at the
+    hand), cost 8 EVE, and the game's hands stayed in `WeaponIdling`. A wheel pick
+    (IncinerationAbility) reached the left hand and the gun stayed out.
+  - Headset to check: the effect on the hand and the bolt's start, the arm swap when the
+    fore-grip is taken, and the Electro Bolt's beams (its own follow code is right-hand only).
+  - Seen in the simulator, not caused by this branch: after `vrcheat plasmids` the shotgun was
+    not drawn in the right hand, with the mode on or off.
   - simulator trap: the game stops presenting while its window is in the background, which stalls
     the simulator's frames; send a `game-cmd` first (it foregrounds the window) before `xrsim-cmd`
     trigger pulls.

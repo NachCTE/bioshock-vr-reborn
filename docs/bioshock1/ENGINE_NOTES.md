@@ -8618,3 +8618,12 @@ Unverified in the headset.
 - **Not done yet:** the second hands' left palm is not placed on the drawn left palm (`rig2_place` only places
   them for the right hand), so the effects leave from their unplaced left palm. The bolt started 55-100 cm from
   the drawn palm, left-front of the view.
+- **Later the same day: placed and drawn on the left hand.** `rig2_place` now puts the second hands' left palm on
+  the drawn LEFT palm. The game's hands in Weapon mode have their FireballSocket already aliased to the wrist bone,
+  so the head-bone search for the cast socket found nothing; the socket is now taken by its name. A cast then left
+  from the hand: the aim seam logged `hand=L sub=1`, with the origin 49.5 UU from the engine's. The second hands'
+  own left arm is drawn unmirrored, placed as the game's left hand is (finish_hand 0, then mapped into their actor
+  space), while the game's mesh folds its left arm away.
+- **A plasmid wheel pick with a gun out** arrives as the movie's `SelectPlasmid "class=<name>"`. Making that class
+  the pawn's `LastAbility` (an owned class from `AvailableAbilities`) and dropping the held `SwitchHandModes` gives
+  the plasmid to the second hands, and the game's hands never leave the gun.

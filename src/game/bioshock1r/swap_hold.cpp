@@ -1,5 +1,7 @@
 #include "swap_hold.h"
+#include "aim.h"
 #include "patterns.h"
+#include "second_hands.h"
 #include "wheel_state.h"
 #include "core/hooks/pattern_scan.h"
 #include "core/util/log.h"
@@ -101,6 +103,14 @@ void poll(const uint8_t* image) {
 void on_release() {
     if (!g_swap.valid && !g_select.valid) return;
     if (!g_original) { clear(); return; }
+    // 2026-12-11, gun + plasmid: the gun stays out - no swap, and the pick goes to the left hand's second hands.
+    if (aim::gun_plasmid()) {
+        if (g_select.valid) second_hands::pick_left_plasmid(g_select.args);
+        BVR_LOG("[swaphold] the wheel closed with a gun out (gun + plasmid): the hand swap dropped%s",
+                g_select.valid ? ", the pick sent to the left hand" : "");
+        clear();
+        return;
+    }
     g_replaying = true;
     // The game's own order: the swap the opening asked for, then the last plasmid picked.
     if (g_swap.valid) g_original(g_swap.movie, "RunConsoleCommand", g_swap.args, g_swap.user);

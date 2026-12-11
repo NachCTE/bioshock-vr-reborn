@@ -40,6 +40,10 @@ namespace bvr::b1r::second_hands {
 void tick(void* mainHands, bool wanted, int hand);
 // The physical hand the second hands serve (0 left, 1 right).
 int hand();
+// 2026-12-11, gun + plasmid: a plasmid wheel pick (the movie's SelectPlasmid args, "class=<name>") made the player's
+// LastAbility, which the left hand's second hands take - instead of the game equipping it, which puts the gun away.
+// Game thread. False when the player does not own that class.
+bool pick_left_plasmid(const char* args);
 
 // The second hands actor, or null.
 void* actor();

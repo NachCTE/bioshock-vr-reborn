@@ -167,6 +167,8 @@ std::atomic<uint32_t> g_secondDrawn{0}, g_mainRightHidden{0};
 // the right hand is never missing - the 20:31 run ended with no right hand at all.
 std::atomic<uint64_t> g_secondDrawMs{0};
 constexpr uint64_t kSecondDrawGraceMs = 100;
+// 2026-12-11, gun + plasmid: when the second hands last were asked to draw the LEFT arm (set_second_draws_left).
+std::atomic<uint64_t> g_secondLeftMs{0};
 
 // Main-hands space to the second hands' space, from the two actors as they stand (Location, Rotation, DrawScale): a
 // palette point p is at L + DrawScale * p * B in the world (B the rotation's axes as rows - the model rig2_place puts
@@ -575,6 +577,13 @@ bool second_right_now(const Published& p) {
            g_mirrorState.load(std::memory_order_acquire) == 1 && second_hands::actor() != nullptr;
 }
 
+// Gun + plasmid: the second hands draw the left hand this frame (no mirror: their own left arm, placed as the game's).
+bool second_left_now(const Published& p) {
+    return g_enabled.load(std::memory_order_relaxed) && !p.copyLeft && !p.mirror && p.hand[0].valid &&
+           GetTickCount64() - p.ms <= 250 && GetTickCount64() - g_secondLeftMs.load(std::memory_order_relaxed) <= 250 &&
+           second_hands::actor() != nullptr && second_hands::hand() == 0;
+}
+
 int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, void* out, int a5) {
     g_calls.fetch_add(1, std::memory_order_relaxed);
     Published p;
@@ -664,6 +673,33 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
                         BVR_LOG("[palette] the right hand drawn by the second hands (its own plasmid's look): %u draws, "
                                 "the game's right arm hidden %u | the two actors %.1f uu apart, DrawScale %.3f / %.3f",
                                 n + 1, g_mainRightHidden.load(std::memory_order_relaxed), dist, k1, k2);
+                    }
+                    return call_with_copy(self, inst, lod, out, a5, sslot, sengine, vslot, vengine, vcopy);
+                }
+                // 2026-12-11, gun + plasmid: their own LEFT arm, placed as the game's left hand is, carried into their
+                // space; the rest folded away at the head.
+                if (liveSecond && sn == patterns::kHandsRigBoneCount && second_left_now(p) &&
+                    space_map(p.instance, owner, &m, &dist, &k1, &k2)) {
+                    finish_hand(p, 0, g_copy, sn, false);
+                    float fold[16] = {};
+                    collapse(g_headAt, fold);
+                    map_entry(m, fold);
+                    for (int i = 0; i < sn; ++i) {
+                        if (in_pair_list(mirror::kPairRight, i)) collapse(fold + 12, g_copy + i * 16);
+                        else map_entry(m, g_copy + i * 16);
+                    }
+                    void** vslot = nullptr;
+                    void *vengine = nullptr, *vcopy = nullptr;
+                    rigid_wrist_slot(b, lod, false, &vslot, &vengine, &vcopy);
+                    const uint32_t n = g_secondDrawn.fetch_add(1, std::memory_order_relaxed);
+                    static uint64_t s_logL = 0;
+                    const uint64_t now = GetTickCount64();
+                    g_secondDrawMs.store(now, std::memory_order_relaxed);
+                    if (n == 0 || now - s_logL >= 5000) {
+                        s_logL = now;
+                        BVR_LOG("[palette] gun + plasmid: the left hand drawn by the second hands: %u draws | the two "
+                                "actors %.1f uu apart",
+                                n + 1, dist);
                     }
                     return call_with_copy(self, inst, lod, out, a5, sslot, sengine, vslot, vengine, vcopy);
                 }
@@ -772,6 +808,11 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
         GetTickCount64() - g_secondDrawMs.load(std::memory_order_relaxed) <= kSecondDrawGraceMs) {
         for (int k = 0; k < mirror::kPairs; ++k) collapse(g_headAt, g_copy + mirror::kPairRight[k] * 16);
         g_mainRightHidden.fetch_add(1, std::memory_order_relaxed);
+    }
+    // 2026-12-11, gun + plasmid: the second hands draw the left arm - this mesh's left arm folds away while they do.
+    if (second_left_now(p) &&
+        GetTickCount64() - g_secondDrawMs.load(std::memory_order_relaxed) <= kSecondDrawGraceMs) {
+        for (int k = 0; k < mirror::kPairs; ++k) collapse(g_headAt, g_copy + mirror::kPairLeft[k] * 16);
     }
     void** vslot = nullptr;
     void* vengine = nullptr;
@@ -1081,6 +1122,9 @@ void set_second_draws_right(bool on) {
                                                                      : "off - the game's hands draw both");
 }
 bool second_draws_right() { return g_secondRight.load(std::memory_order_relaxed); }
+void set_second_draws_left(bool on) {
+    if (on) g_secondLeftMs.store(GetTickCount64(), std::memory_order_relaxed);
+}
 void set_probe(bool on) {
     g_probeState[0] = g_probeState[1] = ProbeState{};
     g_probe.store(on, std::memory_order_relaxed);

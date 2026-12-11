@@ -470,6 +470,25 @@ bool is_right_ability(const void* ability) {
     return rab == ability && rab != prop_ptr(g_main, L"CurrentAbility");
 }
 
+bool pick_left_plasmid(const char* args) {
+    void* pawn = g_main ? prop_ptr(g_main, L"PawnOwner") : nullptr;
+    if (!pawn || !args) return false;
+    // "class=<name>", the name possibly package-qualified: the part after the last '.' (or '=').
+    const char* name = args;
+    for (const char* c = args; *c; ++c)
+        if (*c == '=' || *c == '.') name = c + 1;
+    wchar_t w[96] = {};
+    size_t i = 0;
+    for (; name[i] && name[i] != ' ' && name[i] != '\r' && name[i] != '\n' && i + 1 < 96; ++i)
+        w[i] = static_cast<wchar_t>(name[i]);
+    w[i] = 0;
+    void* cls = class_in(pawn, L"AvailableAbilities", [&w](const wchar_t* n) { return !_wcsicmp(n, w) ? 1 : 0; });
+    const bool ok = cls && set_prop_ptr(pawn, L"LastAbility", cls);
+    BVR_LOG("[gunplasmid] the plasmid wheel picked %ls for the left hand: %s", w,
+            ok ? "the second hands take it" : "NOT one the player owns - nothing changed");
+    return ok;
+}
+
 void set_trigger(bool down) { g_rightDown.store(down, std::memory_order_relaxed); }
 
 int hand() { return g_hand; }
@@ -673,7 +692,7 @@ void tick(void* mainHands, bool wanted, int hand) {
             const wchar_t* sr = hands_state::current_name(rig);
             void* ab = prop_ptr(rig, L"CurrentAbility");
             const wchar_t* cn = ab ? patterns::object_class_name(ab) : nullptr;
-            BVR_LOG("[hands2] state %S, plasmid %S, right trigger %s | casts %u, releases %u", sr ? sr : L"?",
+            BVR_LOG("[hands2] state %S, plasmid %S, its trigger %s | casts %u, releases %u", sr ? sr : L"?",
                     cn ? cn : L"none", g_rightDown.load() ? "DOWN" : "up", g_casts, g_releases);
             // Telekinesis: what each hand's object holds (its Target), and the right one's own ticks.
             void* lab = prop_ptr(mainHands, L"CurrentAbility");
