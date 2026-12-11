@@ -98,6 +98,15 @@ it on 2026-12-11.** The upstream PR/staging rules are dropped for this fork; see
     (IncinerationAbility) reached the left hand and the gun stayed out.
   - Headset to check: the effect on the hand and the bolt's start, the arm swap when the
     fore-grip is taken, and the Electro Bolt's beams (its own follow code is right-hand only).
+  - Second headset run (12:3x): the plasmid arm broke apart, and a short left-grip squeeze still
+    put the gun away (both hands then showed the plasmid). Fixed (simulator):
+    - the left hand is composed from the second hands' own pose while their arm is drawn
+      (`m4_pose`), so the drive's corrections fit the arm on screen;
+    - with a gun out the left bumper reaches the game for at least 400 ms (`dial_input.cpp`):
+      the game answers a bumper TAP natively by switching to the plasmids, with no fscommand to
+      hold; the longer press opens and closes the wheel instead, and its swap is dropped. Any
+      `SwitchHandModes` fscommand outside an open wheel is dropped too, and the first 40
+      fscommands in gun mode are logged. A tap no longer cycles the plasmid in this mode.
   - Seen in the simulator, not caused by this branch: after `vrcheat plasmids` the shotgun was
     not drawn in the right hand, with the mode on or off.
   - simulator trap: the game stops presenting while its window is in the background, which stalls

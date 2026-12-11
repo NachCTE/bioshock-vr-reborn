@@ -1422,6 +1422,9 @@ __declspec(naked) void ev_ret_stub() {
 // stopped drawing and evaluating them, so no sound pose ever came. A pose is taken only when every bone is a finite
 // point within kRig2PoseReachUu of the root, and is stamped with the skeleton it came from.
 Qts g_rig2Eval[kMaxBones];
+// 2026-12-11, gun + plasmid: the second hands draw the left arm this frame (set where they are ticked; m4_pose then
+// composes the left hand from their pose).
+bool g_gpLeftDrawn = false;
 std::atomic<uint64_t> g_rig2EvalMs{0};
 std::atomic<void*> g_rig2EvalInst{nullptr};
 std::atomic<uint32_t> g_rig2EvalRejects{0};
@@ -7563,6 +7566,14 @@ const Qts* m4_pose(const Qts* A, int n) {
             g_bones2 = s2.bones;
             g_boneCount2 = s2.count;
             g_skelInst2 = s2.inst;
+            // While their left arm is the one drawn, the left hand is composed from THEIR pose (the plasmid's idle and
+            // cast), not the game's gun-hand left arm: the drive's corrections are then made for the arm that is drawn.
+            // (The headset run of 12:33: composed from the game's pose and applied to theirs, the left arm broke apart.)
+            if (g_gpLeftDrawn && rig2_pose_fresh(s2.inst)) {
+                memcpy(g_evMirror, A, sizeof(Qts) * static_cast<size_t>(n));
+                for (int k = 0; k < mirror::kPairs; ++k) g_evMirror[mirror::kPairLeft[k]] = g_rig2Eval[mirror::kPairLeft[k]];
+                return g_evMirror;
+            }
         } else {
             g_skelInst2 = nullptr;
         }
@@ -10234,8 +10245,9 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         second_hands::tick(handsActor, (c || gp) && aim::gameplay_view(), gp ? 0 : 1);
         // Their left arm drawn in place of the game's - except while the left hand is on the gun (the fore-grip, a
         // part or a magazine of the manual reload), when the game's left arm is the one that holds it.
-        palette::set_second_draws_left(gp && second_hands::actor() && !two_hand::held() &&
-                                       !manual_reload::hand_closed_on_part() && !manual_reload::dragging());
+        g_gpLeftDrawn = gp && second_hands::actor() && !two_hand::held() && !manual_reload::hand_closed_on_part() &&
+                        !manual_reload::dragging();
+        palette::set_second_draws_left(g_gpLeftDrawn);
         cheats::tick_hands(handsActor); // F10 > Cheats: plasmids, infinite EVE
     }
     const uint64_t now = GetTickCount64();

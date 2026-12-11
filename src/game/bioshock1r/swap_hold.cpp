@@ -40,6 +40,21 @@ void hold(Held& h, void* movie, const char* args, void* user) {
 }
 
 void __cdecl hook(void* movie, const char* command, const char* args, void* user) {
+    // 2026-12-11, gun + plasmid: with a gun out the game must never swap hands modes - the headset run of 12:32 lost
+    // the gun to a bumper TAP (the wheel closed on no pick within ~150 ms and the swap came after it closed, past the
+    // hold below). Any hand swap is dropped; every other command is logged (a few) to learn what a tap sends.
+    if (g_enabled.load(std::memory_order_relaxed) && !g_replaying && command && aim::gun_plasmid()) {
+        static unsigned s_logged = 0;
+        if (s_logged < 40) {
+            ++s_logged;
+            BVR_LOG("[swaphold] gun + plasmid: the movie sent %s (%s)", command, args ? args : "");
+        }
+        if (!strcmp(command, "RunConsoleCommand") && args && strstr(args, "SwitchHandModes") &&
+            wheel_state::open_kind() < 0) {
+            BVR_LOG("[swaphold] gun + plasmid: a hand swap outside an open wheel dropped - the gun stays out");
+            return;
+        }
+    }
     if (g_enabled.load(std::memory_order_relaxed) && !g_replaying && command && wheel_state::open_kind() >= 0) {
         if (!strcmp(command, "RunConsoleCommand") && args && strstr(args, "SwitchHandModes")) {
             hold(g_swap, movie, args, user);

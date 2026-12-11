@@ -271,6 +271,27 @@ bool override_sticks(bvr::input::PadOverride* pad) {
         }
     }
     bool changed = grab(pad);
+    // 2026-12-11, gun + plasmid: the left bumper is never a TAP while a gun is out. The game answers a bumper tap
+    // natively by switching to the plasmids (the headset run of 12:32 lost the gun to 125-156 ms grip squeezes; no
+    // fscommand to hold). A shorter press is held to the game for kMinLbHoldMs: it opens the plasmid wheel and closes
+    // it on no pick, whose hand swap swap_hold drops.
+    {
+        constexpr uint64_t kMinLbHoldMs = 400; // ponytail: a guess at the game's tap window; tune if a tap still swaps
+        static uint64_t s_downMs = 0;
+        static bool s_held = false;
+        const uint64_t t = GetTickCount64();
+        if (pad->buttons & kLB) {
+            if (!s_held) s_downMs = t;
+            s_held = true;
+        } else if (s_held) {
+            if (aim::gun_plasmid() && t - s_downMs < kMinLbHoldMs) {
+                pad->buttons = static_cast<uint16_t>(pad->buttons | kLB);
+                changed = true;
+            } else {
+                s_held = false;
+            }
+        }
+    }
     // 2026-10-25: dual-wielded plasmids - the right trigger casts too (aim.cpp).
     changed = aim::dual_cast_pad(pad) || changed;
     changed = (g_gripTrigger.load(std::memory_order_relaxed) && combine_grip_trigger(pad)) || changed;

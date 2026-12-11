@@ -8627,3 +8627,10 @@ Unverified in the headset.
 - **A plasmid wheel pick with a gun out** arrives as the movie's `SelectPlasmid "class=<name>"`. Making that class
   the pawn's `LastAbility` (an owned class from `AvailableAbilities`) and dropping the held `SwitchHandModes` gives
   the plasmid to the second hands, and the game's hands never leave the gun.
+- **Headset, same day: the bumper TAP swaps natively.** A short press of the plasmid bumper (125-156 ms) opened the
+  plasmid wheel, closed it on no pick, and the game then switched to plasmid mode with no `SwitchHandModes` fscommand
+  from the movie. The tap is handled outside the movie. With the press held for 400 ms the wheel closes the same way,
+  but no swap follows. The exact tap window is unknown (it is somewhere between 156 and 406 ms).
+- **The left arm has to be composed from the pose it is drawn with.** The drive's per-hand corrections are made from
+  the pose that `m4_pose` returns. Corrections made from the game's gun-hand left arm and applied to the second hands'
+  plasmid arm tore the arm apart. With the second hands' left-arm bones swapped into that pose, the arm draws whole.
