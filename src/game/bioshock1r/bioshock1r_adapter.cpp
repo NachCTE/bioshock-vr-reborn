@@ -100,20 +100,23 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     // armed here and only here. The F10 toggle and `vrsnap off` turn it off; a
     // saved preset overrides.
     bvr::vr::set_room_snapshot(true);
-    // Face buttons pass straight through by default (user directive,
-    // 2026-08-22): A=use, B=med hypo, X=reload/hack/EVE, Y=jump, which is the
-    // game's own pad layout and the BRVR mod's stock semantics. The session-19
-    // rearrangement (Touch B=jump, Touch Y=first aid) is still one line away -
-    // `profile = session19` in controls.ini - and is what BioShock 2 keeps,
-    // since it shares the profile and has never been in a headset with this.
-    bvr::input::set_pad_passthrough_default(true);
-    // ...and the BRVR mod's control defaults with it (user directive): d-pad
-    // modifier on the RIGHT thumbrest with the LEFT stick selecting, which is
-    // where a d-pad lives on a real pad, and R3 jumping since zoom is already
-    // unreachable here. BRVR ships ControllerDpadModifier=1, ControllerDpadFlip=0,
-    // JumpOnR3=1. BioShock 2 shares this pad profile and keeps the older
-    // heuristic until somebody puts a headset on for it.
-    bvr::input::set_pad_brvr_defaults(true);
+    // This fork keeps main's control scheme (user directive, 2026-12-11), after
+    // the first headset run on staging's BRVR layout. Two problems showed up:
+    // Y jumped, and Y is on the left hand with the walking stick. Walking also
+    // stopped whenever the right thumb rested on its thumbrest (the d-pad
+    // modifier). So:
+    //  - session-19 face map: Touch A=use, B=jump, X=reload/hack/EVE, Y=first
+    //    aid. FaceLayout=passthrough in BioshockVR.ini gives the game's layout.
+    //  - the legacy d-pad heuristic: right-stick click HELD + right stick
+    //    up/down/left = ammo, and R3 alone does nothing. ControllerDpadModifier
+    //    and ControllerDpadFlip in the ini still pick the BRVR modes.
+    // StickPrecomp, which the BRVR defaults used to bring along, stays on: it
+    // belongs to head-relative walking (moveDirInstant), not to the layout.
+    // The BRVR turn cap (TurnAxisMax 0.95) goes back to main's 1.0 and is
+    // still one ini key away.
+    bvr::input::set_pad_passthrough_default(false);
+    bvr::input::set_pad_brvr_defaults(false);
+    bvr::input::set_stick_precomp(true);
 
     // ---- THE BS1 OPT-IN BLOCK. COPY IT WHOLE, DO NOT RE-DERIVE IT. ---------
     //
