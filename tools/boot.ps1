@@ -70,6 +70,15 @@ Start-Sleep -Seconds 3
 & "$repo\tools\game-cmd.ps1" "vrinput on" | Out-Null
 Start-Sleep -Seconds 2
 
+# Phase 1b (2026-12 Legacy Edition update): 4-5 promo screens now sit in front
+# of the main menu and only B closes them - A on one of them stalls the boot.
+# Extra B presses at the main menu are harmless.
+for ($i = 0; $i -lt 7; $i++) {
+    [W]::SetForegroundWindow($game.MainWindowHandle) | Out-Null
+    & "$repo\tools\game-cmd.ps1" "vrinput test press B 250" | Out-Null
+    Start-Sleep -Milliseconds 2500
+}
+
 # Phase 2: A-press loop until the strict gameplay-view transition logs. The
 # line fires once per menu->gameplay transition, so search the whole log (it
 # is truncated at DLL attach, small, and the one-shot line would scroll out
