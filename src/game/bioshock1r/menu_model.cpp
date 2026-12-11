@@ -34,7 +34,7 @@ constexpr Spec kSpecs[] = {
     {S::ElbowOut,"ElbowOut",T::IK,"Arm length and elbows",L::Basic,"Elbows outward",K::Slider,0,1,"%.2f",nullptr},
     {S::Reticle,"Reticle",T::Aim,"Reticle",L::Basic,"Show the reticle",K::Toggle,0,1},
     {S::ReticleDistance,"ReticleDistance",T::Aim,"Reticle",L::Basic,"Reticle distance",K::Slider,.5f,20,"%.1f m",nullptr,P::Global,C::Reticle},
-    {S::ReticleSize,"ReticleSize",T::Aim,"Reticle",L::Basic,"Reticle size",K::Slider,.1f,3,"%.2f deg",nullptr,P::Global,C::Reticle},
+    {S::ReticleSize,"ReticleSize",T::Aim,"Reticle",L::Basic,"Reticle size (right hand)",K::Slider,.1f,3,"%.2f deg",nullptr,P::Global,C::Reticle},
     {S::Laser,"Laser",T::Aim,"Aim laser",L::Basic,"Show the aim laser",K::Toggle,0,1},
     {S::LaserDots,"LaserDots",T::Aim,"Aim laser",L::Advanced,"Laser dots",K::Slider,1,8,"%.0f",nullptr,P::Global,C::Laser},
     {S::LaserReach,"LaserReach",T::Aim,"Aim laser",L::Advanced,"Laser reach",K::Slider,1,20,"%.1f m",nullptr,P::Global,C::Laser},
@@ -218,6 +218,11 @@ constexpr Spec kSpecs[] = {
     {S::CastHandOnly,"CastHandOnly",T::Controls,"Dual plasmids",L::Basic,"Only the casting hand animates",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"The game's plasmid cast moves both hands. On: only the hand that casts plays it; the other hand keeps its pose. With dual plasmids each hand is already its own."},
     {S::RightHandOwnLook,"RightHandOwnLook",T::Controls,"Dual plasmids",L::Basic,"Right hand shows its own plasmid",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"With a different plasmid in each hand, the right hand is drawn by its own plasmid's hands, so it looks like that plasmid (ice, fire, electricity) instead of copying the left hand. Off: the right hand copies the left hand's look."},
     {S::GunPlasmid,"GunPlasmid",T::Controls,"Gun + plasmid",L::Basic,"Plasmid in the left hand with a gun out",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"With a gun in hand, the left trigger casts your last plasmid from your left hand and the gun stays in your right; the right trigger still fires the gun. Off: the left trigger puts the gun away and switches to the plasmids, as the game does."},
+    {S::ReticleSizeL,"ReticleSizeL",T::Aim,"Reticle",L::Basic,"Reticle size (left hand)",K::Slider,.1f,3,"%.2f deg",nullptr,P::Global,C::Reticle},
+    {S::ReticleColorL,"ReticleColorL",T::Aim,"Reticle",L::Basic,"Reticle color (left hand)",K::Choice,0,7,nullptr,"White\0Red\0Green\0Blue\0Yellow\0Light blue\0Pink\0Orange\0",P::Global,C::Reticle,"The colour of the reticle of whatever your left hand holds (a plasmid, or a gun handed to it), so with a gun and a plasmid out you can tell the two dots apart."},
+    {S::ReticleColorR,"ReticleColorR",T::Aim,"Reticle",L::Basic,"Reticle color (right hand)",K::Choice,0,7,nullptr,"White\0Red\0Green\0Blue\0Yellow\0Light blue\0Pink\0Orange\0",P::Global,C::Reticle,"The colour of the reticle of whatever your right hand holds."},
+    {S::LaserColorL,"LaserColorL",T::Aim,"Laser",L::Basic,"Laser color (left hand)",K::Choice,0,7,nullptr,"White\0Red\0Green\0Blue\0Yellow\0Light blue\0Pink\0Orange\0",P::Global,C::Always,"The colour of the laser of whatever your left hand holds. With a gun and a plasmid out each hand has its own laser. (Drawn in the image; the fallback XR laser stays red.)"},
+    {S::LaserColorR,"LaserColorR",T::Aim,"Laser",L::Basic,"Laser color (right hand)",K::Choice,0,7,nullptr,"White\0Red\0Green\0Blue\0Yellow\0Light blue\0Pink\0Orange\0",P::Global,C::Always,"The colour of the laser of whatever your right hand holds."},
 };
 static_assert(std::size(kSpecs) == static_cast<std::size_t>(S::Count));
 // spec(id) indexes this table by the enum value, so a row out of the enum's order makes

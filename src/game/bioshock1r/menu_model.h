@@ -98,6 +98,8 @@ enum class Setting {
     RightHandOwnLook,
     // 2026-12-11: a gun in the right hand and a plasmid in the left at once (aim.cpp, second_hands.h).
     GunPlasmid,
+    // 2026-12-11: each hand's reticle its own colour and size (aim.cpp; ReticleSize is the right hand's).
+    ReticleSizeL, ReticleColorL, ReticleColorR, LaserColorL, LaserColorR,
     Count
 };
 struct Spec {

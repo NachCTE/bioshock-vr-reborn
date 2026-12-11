@@ -1123,7 +1123,9 @@ void set_second_draws_right(bool on) {
 }
 bool second_draws_right() { return g_secondRight.load(std::memory_order_relaxed); }
 void set_second_draws_left(bool on) {
-    if (on) g_secondLeftMs.store(GetTickCount64(), std::memory_order_relaxed);
+    // Off is at once: the game's left arm must be back the same frame (headset 2026-12-11: a 250 ms lapse here left
+    // the left hand missing on every grab of the fore-grip).
+    g_secondLeftMs.store(on ? GetTickCount64() : 0, std::memory_order_relaxed);
 }
 void set_probe(bool on) {
     g_probeState[0] = g_probeState[1] = ProbeState{};

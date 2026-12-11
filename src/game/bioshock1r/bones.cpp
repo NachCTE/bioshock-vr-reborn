@@ -7569,7 +7569,9 @@ const Qts* m4_pose(const Qts* A, int n) {
             // While their left arm is the one drawn, the left hand is composed from THEIR pose (the plasmid's idle and
             // cast), not the game's gun-hand left arm: the drive's corrections are then made for the arm that is drawn.
             // (The headset run of 12:33: composed from the game's pose and applied to theirs, the left arm broke apart.)
-            if (g_gpLeftDrawn && rig2_pose_fresh(s2.inst)) {
+            // Their last sound pose of THIS skeleton, however old: an open wheel pauses the game and their evaluation
+            // with it, and composing from the game's pose then broke the arm again (headset, 2026-12-11).
+            if (g_gpLeftDrawn && s2.inst && g_rig2EvalInst.load(std::memory_order_relaxed) == s2.inst) {
                 memcpy(g_evMirror, A, sizeof(Qts) * static_cast<size_t>(n));
                 for (int k = 0; k < mirror::kPairs; ++k) g_evMirror[mirror::kPairLeft[k]] = g_rig2Eval[mirror::kPairLeft[k]];
                 return g_evMirror;
@@ -8726,7 +8728,9 @@ void rig2_place(const palette::HandXform X[2], const Qts* A, float k) {
     Skel s2;
     const bool skel = resolve_skel(rig, s2) && s2.count > patterns::kBoneLPalm && s2.count > kBoneHead;
     // Its pose as evaluated (ev2_post, checked sound there), not the array read now.
-    const bool posed = skel && rig2_pose_fresh(s2.inst);
+    // (Gun + plasmid: any sound pose of this skeleton - the game, and their evaluation, pause under an open wheel.)
+    const bool posed = skel && (h == 0 ? s2.inst && g_rig2EvalInst.load(std::memory_order_relaxed) == s2.inst
+                                       : rig2_pose_fresh(s2.inst));
     const Qts palm = g_rig2Eval[patterns::kBoneLPalm], head = g_rig2Eval[kBoneHead];
     float k2 = 1.0f;
     if (!ds_read(rig, &k2) || !(k2 > 0.01f)) k2 = 1.0f;
@@ -10245,8 +10249,10 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         second_hands::tick(handsActor, (c || gp) && aim::gameplay_view(), gp ? 0 : 1);
         // Their left arm drawn in place of the game's - except while the left hand is on the gun (the fore-grip, a
         // part or a magazine of the manual reload), when the game's left arm is the one that holds it.
-        g_gpLeftDrawn = gp && second_hands::actor() && !two_hand::held() && !manual_reload::hand_closed_on_part() &&
-                        !manual_reload::dragging();
+        // ...and the game's hand for a whole manual reload: its grips and alignments are built on the game's hand
+        // (headset 2026-12-11: drawn with the plasmid hand, the reload's hand sat off its marks).
+        g_gpLeftDrawn = gp && second_hands::actor() && !two_hand::held() && !manual_reload::active() &&
+                        !manual_reload::hand_closed_on_part() && !manual_reload::dragging();
         palette::set_second_draws_left(g_gpLeftDrawn);
         cheats::tick_hands(handsActor); // F10 > Cheats: plasmids, infinite EVE
     }

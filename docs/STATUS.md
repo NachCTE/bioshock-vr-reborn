@@ -107,6 +107,18 @@ it on 2026-12-11.** The upstream PR/staging rules are dropped for this fork; see
       hold; the longer press opens and closes the wheel instead, and its swap is dropped. Any
       `SwitchHandModes` fscommand outside an open wheel is dropped too, and the first 40
       fscommands in gun mode are logged. A tap no longer cycles the plasmid in this mode.
+  - Third headset run: no aim for the plasmid hand; the arm broke while the plasmid wheel was
+    open; manual-reload marks off with the plasmid hand; the left hand vanished for a moment when
+    the fore-grip was taken. Fixed (simulator for the aim and the wheel; the reload and the gap
+    are logic only, headset to check):
+    - a second laser and reticle on the plasmid hand's ray (in-image `Segment` laser2/reticle2,
+      XR slot 1 `set_laser_slot` / `set_aim_dot_slot`), each hand its own colour (F10 Aim >
+      Reticle/Laser color, left/right) and reticle size. Defaults: the right as before (white
+      reticle, red laser), the left light blue. The fallback XR quads have no per-hand colour;
+    - the left hand composed from the second hands' LAST pose of the same skeleton, however old
+      (an open wheel pauses their evaluation);
+    - the game's hand for a whole manual reload (`manual_reload::active()`);
+    - `set_second_draws_left(false)` takes effect at once (a 250 ms lapse was the gap).
   - Seen in the simulator, not caused by this branch: after `vrcheat plasmids` the shotgun was
     not drawn in the right hand, with the mode on or off.
   - simulator trap: the game stops presenting while its window is in the background, which stalls

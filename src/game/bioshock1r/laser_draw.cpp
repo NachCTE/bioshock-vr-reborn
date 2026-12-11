@@ -29,6 +29,8 @@ cbuffer C : register(b0) {
     float4 color;      // the laser: rgb, a = opacity
     float4 reticle;    // the reticle's fill: rgb, a = opacity
     float4 rim;        // the reticle's rim: rgb, a = opacity
+    float4 reticle2;   // 2026-12-11: the second reticle's fill (style.x 2)
+    float4 color2;     // 2026-12-11: the second laser (style.x 3)
 };
 struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; nointerpolation float2 st : TEXCOORD1; };
 V vs(uint id : SV_VertexID) {
@@ -44,20 +46,22 @@ V vs(uint id : SV_VertexID) {
 }
 float4 ps(V i) : SV_Target {
     float r = length(i.uv);
-    if (i.st.x > 0.5f) {
+    if (i.st.x > 0.5f && i.st.x < 2.5f) {
         // 2026-10-25, the reticle as BO3 Zombies VR's aim aid draws it: a solid disc on a dark rim, edges
         // softened over a few percent so it does not shimmer.
         float fill = 1.0f - smoothstep(i.st.y - 0.06f, i.st.y, r);
         float ring = 1.0f - smoothstep(0.94f, 1.0f, r);
-        float a = lerp(ring * rim.a, reticle.a, fill);
-        float3 c = lerp(rim.rgb, reticle.rgb, fill);
+        float4 f = i.st.x > 1.5f ? reticle2 : reticle;
+        float a = lerp(ring * rim.a, f.a, fill);
+        float3 c = lerp(rim.rgb, f.rgb, fill);
         return float4(c * a, a);
     }
     // The XR laser's own dot (openxr_runtime.cpp create_laser): a solid core to a quarter of
     // the radius, then (1 - r)^1.5, so the two lasers read the same size.
     float a = r >= 1.0f ? 0.0f : (r < 0.25f ? 1.0f : pow(1.0f - r, 1.5f));
-    a *= color.a;
-    return float4(color.rgb * a, a);
+    float4 lc = i.st.x > 2.5f ? color2 : color;
+    a *= lc.a;
+    return float4(lc.rgb * a, a);
 }
 )";
 
@@ -67,6 +71,8 @@ struct alignas(16) CB {
     float color[4];
     float reticle[4];
     float rim[4];
+    float reticle2[4];
+    float color2[4];
 };
 
 // ---- 2026-10-25: the dynamic reticle distance (measure) ---------------------------------------------------------
@@ -452,7 +458,7 @@ float measured_uu(int i) {
 
 bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h, const tgpu::Camera& cam,
           const Segment& s) {
-    if (!ctx || !dst || !w || !h || !s.valid || (!s.laser && !s.reticle && !s.reticle2)) return false;
+    if (!ctx || !dst || !w || !h || !s.valid || (!s.laser && !s.laser2 && !s.reticle && !s.reticle2)) return false;
     ID3D11Device* dev = nullptr;
     ctx->GetDevice(&dev);
     if (!dev) return false;
@@ -464,7 +470,7 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
 
     CB cb = {};
     int n = 0;
-    auto add_at = [&](const float* o, const float* d, float distUu, float diamDeg, bool isReticle) {
+    auto add_at = [&](const float* o, const float* d, float distUu, float diamDeg, int isReticle) {
         if (n >= kMaxDots) return -1;
         const float p[3] = {o[0] + d[0] * distUu, o[1] + d[1] * distUu, o[2] + d[2] * distUu};
         float x, y, z;
@@ -484,37 +490,44 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         cb.dots[n][1] = y;
         cb.dots[n][2] = rx;
         cb.dots[n][3] = ry;
-        cb.style[n][0] = isReticle ? 1.0f : 0.0f;
+        cb.style[n][0] = static_cast<float>(isReticle); // 0 a laser dot, 1 the first reticle, 2 the second
         cb.style[n][1] = share;
         return n++;
     };
-    auto add = [&](float distUu, float diamDeg) { return add_at(s.origin, s.dir, distUu, diamDeg, false); };
-    if (s.laser) {
-        const int dots = s.dots < 1 ? 1 : s.dots > kMaxDots - 1 ? kMaxDots - 1 : s.dots;
-        const float nearUu = s.nearUu > 0.1f ? s.nearUu : 0.1f;
-        const float farUu = s.farUu > nearUu * 1.01f ? s.farUu : nearUu * 1.01f;
-        // Geometric spacing, as the XR laser: a beam receding into the distance.
-        for (int i = 0; i < dots; ++i) {
-            const float t = dots == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(dots - 1);
-            add(nearUu * powf(farUu / nearUu, t), s.dotDeg);
-        }
+    auto add = [&](float distUu, float diamDeg) { return add_at(s.origin, s.dir, distUu, diamDeg, 0); };
+    // Two lasers share the dot budget, two dots kept for the reticles.
+    const int maxDots = s.laser && s.laser2 ? (kMaxDots - 2) / 2 : kMaxDots - 1;
+    const int dots = s.dots < 1 ? 1 : s.dots > maxDots ? maxDots : s.dots;
+    const float nearUu = s.nearUu > 0.1f ? s.nearUu : 0.1f;
+    const float farUu = s.farUu > nearUu * 1.01f ? s.farUu : nearUu * 1.01f;
+    // Geometric spacing, as the XR laser: a beam receding into the distance.
+    for (int i = 0; s.laser && i < dots; ++i) {
+        const float t = dots == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(dots - 1);
+        add(nearUu * powf(farUu / nearUu, t), s.dotDeg);
+    }
+    for (int i = 0; s.laser2 && i < dots; ++i) {
+        const float t = dots == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(dots - 1);
+        add_at(s.origin2, s.dir2, nearUu * powf(farUu / nearUu, t), s.dotDeg, 3);
     }
     // The reticle is a dot of the slider's diameter, as the XR aim dot (build_aim_dot_layer) is.
     // 2026-10-14: it was a ring at twice that size, which read as a circle, not the dot.
     // 2026-10-25: at the measured hit (measure()) while one is recent, else the set distance.
     if (s.reticle) {
         const float m = s.dynamic ? measured_uu(0) : -1.0f;
-        add_at(s.origin, s.dir, m > 0.0f ? m : s.reticleUu, s.reticleDeg, true);
+        add_at(s.origin, s.dir, m > 0.0f ? m : s.reticleUu, s.reticleDeg, 1);
     }
     if (s.reticle2) {
         const float m = s.dynamic ? measured_uu(1) : -1.0f;
-        add_at(s.origin2, s.dir2, m > 0.0f ? m : s.reticle2Uu, s.reticleDeg, true);
+        add_at(s.origin2, s.dir2, m > 0.0f ? m : s.reticle2Uu, s.reticle2Deg, 2);
     }
     if (n == 0) return false;
-    cb.color[0] = 1.0f; cb.color[1] = 60.0f / 255.0f; cb.color[2] = 40.0f / 255.0f; cb.color[3] = 1.0f;
+    cb.color[0] = s.laserRgb[0]; cb.color[1] = s.laserRgb[1]; cb.color[2] = s.laserRgb[2]; cb.color[3] = 1.0f;
+    cb.color2[0] = s.laser2Rgb[0]; cb.color2[1] = s.laser2Rgb[1]; cb.color2[2] = s.laser2Rgb[2]; cb.color2[3] = 1.0f;
     // 2026-10-25: the reticle as BO3 Zombies VR ships its aim aid - white at 90 %, on a dark rim (12, 0, 0) at
     // 150/255 of that.
-    cb.reticle[0] = 1.0f; cb.reticle[1] = 1.0f; cb.reticle[2] = 1.0f; cb.reticle[3] = 0.9f;
+    cb.reticle[0] = s.reticleRgb[0]; cb.reticle[1] = s.reticleRgb[1]; cb.reticle[2] = s.reticleRgb[2]; cb.reticle[3] = 0.9f;
+    cb.reticle2[0] = s.reticle2Rgb[0]; cb.reticle2[1] = s.reticle2Rgb[1]; cb.reticle2[2] = s.reticle2Rgb[2];
+    cb.reticle2[3] = 0.9f;
     cb.rim[0] = 12.0f / 255.0f; cb.rim[1] = 0.0f; cb.rim[2] = 0.0f; cb.rim[3] = 0.9f * 150.0f / 255.0f;
 
     Saved saved(ctx);
