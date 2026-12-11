@@ -6702,6 +6702,12 @@ open state (`wheel_mirror.h`). The wheels ignore the stick until their open anim
 5 (`weaponScrollCycling`/`abilityScrollCycling` = false, about 210 ms) and act only when the stick
 crosses into a wedge (`CheckRadialForChange`), so the hand dial holds neutral for 250 ms after the
 wheel shows and then steps to the slot.
+**2026-12-11 (headset + sim):** a wedge only counts when the stick enters it FROM THE CENTRE.
+Before this fix the dial stepped straight from one slot's vector to the next. Only the first pick
+of a press reached the game (6 slot changes, 2 `UpdateRadialAxis`), and the wheel committed that
+first pick. Now, on each change, the dial sends neutral for `Config::reenterMs` (60 ms) before
+the new vector. Sim, same hand path: before, 2 calls and the first pick equipped; after, 6 calls
+and the last one (Shotgun).
 
 ## 2026-10-20 - A hand the clip puts on the gun is on the AUTHORED gun
 

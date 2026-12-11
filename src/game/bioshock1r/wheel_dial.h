@@ -88,6 +88,12 @@ struct Config {
     // acts when the stick CROSSES into a wedge. So the dial holds neutral this long after
     // the wheel shows; the step from neutral to the slot then counts as the crossing.
     unsigned armMs = 250;
+    // The movie takes a new pick only when the stick enters a wedge FROM the centre.
+    // The dial used to step straight from one slot's vector to the next, so only the
+    // first pick of a press reached the game (2026-12-11 headset run: 6 slot changes,
+    // 2 UpdateRadialAxis calls, and the wheel committed the first pick). On every
+    // change the dial now goes back through neutral for this long, as a thumb would.
+    unsigned reenterMs = 60;
 };
 
 struct Input {
@@ -113,10 +119,13 @@ struct Dial {
     float center[3] = {};
     float q[4] = {0, 0, 0, 1}; // frozen dial orientation (+Z toward the viewer)
     int slot = -1;
+    int sent = -1;             // the slot last sent to the game
+    bool changing = false;     // the pick has moved off `sent` ...
+    uint64_t changeMs = 0;     // ... at this time
     bool shown = false;        // the game's wheel has been up during this press
     uint64_t shownMs = 0;
 
-    void reset() { held = valid = lost = shown = false; slot = -1; }
+    void reset() { held = valid = lost = shown = false; slot = sent = -1; changing = false; }
 
     // Upright, facing the opening eye position; or the head's yaw/tilt when asked.
     bool seed(const Config& c, const Input& in) {
@@ -195,6 +204,12 @@ struct Dial {
         // Inside the neutral radius the last pick holds: a weapon commits on release,
         // and drifting back toward the centre must not lose it.
         if (armed && slot >= 0 && slot < in.filled) {
+            if (sent >= 0 && slot != sent) {
+                if (!changing) { changing = true; changeMs = in.nowMs; }
+                if (in.nowMs - changeMs < c.reenterMs) return out; // neutral: steer on, (0, 0)
+            }
+            sent = slot;
+            changing = false;
             slot_vector(slot, &out.x, &out.y);
             out.slot = slot;
         }

@@ -140,11 +140,19 @@ int main() {
         for (int s = 0; s < 8; ++s) {
             move_in_plane(d, in, c, dial::slot_angle_deg(s), 0.03f);
             o = d.update(cfg, in);
+            if (s > 0) {
+                // A change goes back through the centre first: the movie only takes a wedge entered from it.
+                check(o.steer && o.slot == -1 && o.x == 0 && o.y == 0, "a slot change passes through neutral", o.slot, -1);
+                in.nowMs += cfg.reenterMs;
+                o = d.update(cfg, in);
+            }
             check(o.slot == s && dial::movie_slot(o.x, o.y) == s, "every direction picks its slot", o.slot, s);
         }
         // The head moves after the opening: nothing about the dial changes.
         in.head[0] += 0.4f; in.headQ[1] = 0.5f; in.headQ[3] = 0.866f;
         move_in_plane(d, in, c, dial::slot_angle_deg(3), 0.03f);
+        d.update(cfg, in);
+        in.nowMs += cfg.reenterMs;
         o = d.update(cfg, in);
         check(o.slot == 3, "frozen orientation: head motion after opening changes nothing", o.slot, 3);
         // Back to the centre: the last pick holds.
