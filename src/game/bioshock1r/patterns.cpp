@@ -284,7 +284,7 @@ bool resolve(const bvr::pattern_scan::ProcessImage& image, Symbols& out) {
         BVR_LOG("[b1r]   expected: pe-timestamp 0x%08X size-of-image 0x%08X bytes %llu",
                 kHostTimeDateStamp, kHostSizeOfImage,
                 static_cast<unsigned long long>(kHostFileBytes));
-        BVR_LOG("[b1r] Every offset this mod hardcodes was derived from the 2022-04-13 Steam");
+        BVR_LOG("[b1r] Every offset this mod hardcodes targets the 2026-12 Legacy Edition Steam");
         BVR_LOG("[b1r] build. Applying them to a different binary is how a mod corrupts a");
         BVR_LOG("[b1r] game rather than failing to work, so they stand down and the game");
         BVR_LOG("[b1r] stays fully playable. Head tracking still uses a pattern scan and is");

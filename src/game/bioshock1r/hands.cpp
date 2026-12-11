@@ -2359,7 +2359,7 @@ static void actor_write_now(); // defined just below; the detour calls it
 //     build moved - and we refuse rather than hook a guess.
 //
 // NEVER copy a number between the games: this is BS1's, derived against BS1.
-inline constexpr uint32_t kProcessEventRva = 0x375140;
+inline constexpr uint32_t kProcessEventRva = 0x380350;
 inline constexpr uint32_t kProcessEventStateFrameOffset = 0xF8;
 
 using ProcessEventFn = void(__fastcall*)(void*, void*, void*, void*, void*);

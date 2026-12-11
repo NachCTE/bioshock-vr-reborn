@@ -5,8 +5,129 @@ offset, and hook point used in code is documented here **with its derivation met
 be re-derived after a game patch. Never paste decompiled UnrealScript or game code here -
 summaries and struct layouts only.
 
-Game build reference: `BioshockHD.exe`, 21,214,720 bytes, linker timestamp 2022-04-13
-(Steam buildid 8552765, depot 409711). Update this line when Steam ships a new build.
+Game build reference: `BioshockHD.exe` **"Legacy Edition"**, 26,464,032 bytes, PE timestamp
+0x6B186A75, SizeOfImage 0x01B94000 (Steam buildid 27242374, depot 409711 manifest
+3462052501577891138, shipped 2026-12-10/11). Update this line when Steam ships a new build.
+Everything below this section was derived on the 2022-04-13 build (21,214,720 bytes,
+0x6256F776, buildid 8552765, depot manifest 2054297745673814910): **RVAs quoted in the
+older sections are 2022 RVAs** - translate them through the port table below.
+
+## Legacy Edition port (2026-12-11)
+
+The 2026-12 update is a full relink: `.text` grew from 0xBCD8EB to 0xED053B, a new `.2k`
+section appeared, `.rdata`/`.data` moved, and the window title now reads "BioShock: Legacy
+Edition". Four or five promo screens sit in front of the main menu; only B closes them.
+Image base is unchanged (0x10900000, still ASLR-rebased at runtime).
+
+**Method:** `tools/rva-port.ps1 -Old <2022 exe> -New <2026 exe> -Rva ...`. Get the 2022 exe with
+DepotDownloader (`-app 409710 -depot 409711 -manifest 2054297745673814910 -filelist` with a
+`regex:(?i).*BioshockHD\.exe$` line; the full depot is 23 GB). Code RVAs are matched by a byte
+signature with relocated dwords and in-text rel32 calls wildcarded, grown until unique. The
+"same" column is how many bytes agree from there on (cap 4096). Data RVAs are matched through
+every relocated text xref that points EXACTLY at them, by matching the xref's code and reading
+the new operand; the result is the vote. An earlier `[rva, rva+8)` window picked up neighbouring
+globals and mis-voted `kRenderMgrGlobalRva` and `kThreadDivisorRva`. Exact-only voting is
+unanimous for every entry.
+
+**Independent checks:**
+- All 11 named vtables agree with an RTTI-name lookup in the new exe (TypeDescriptor, then
+  COL, then vtable).
+- The XInput IAT slots were read from the import table (ord 2 GetState, ord 3 SetState; their
+  order swapped).
+- `kRenderMgrGlobalRva` is the `A1` load at flush +4 in both builds.
+- `kPadConnectedFlagRva` is compared and written (`A3`) inside the new `UpdateInput`, which is
+  viewport vtable +0x118; the runner-up candidate is never referenced there.
+- Vtable slots were re-read: PlayerWeapon +0x304/+0x2FC give the ported impls, and AShockPlayer
+  +0x360/+0x35C are overrides in both builds with the same +0x40 spacing.
+
+| Constant | 2022 | Legacy Edition | Evidence |
+|---|---|---|---|
+| kRenderFlushRva | 0x61D0F0 | 0x62F5A0 | sig 16, same 3792 |
+| kDrainRva | 0x61CAE0 | 0x62EF90 | sig 32, same 208 |
+| kPumpLoopRva | 0x61D1D0 | 0x62F680 | sig 16, same 3568 |
+| kFrameSubmitRva | 0x585AC0 | 0x597920 | sig 24, same 887 |
+| kSceneBuildRva | 0x4CCE70 | 0x4DAEE0 | sig 64, same 70 |
+| kSceneBuildGameplayRetRva | 0x850EF0 | 0x842430 | sig 16, same 229 |
+| kFlushPointRva | 0x61D260 | 0x62F710 | sig 16, same 3424 |
+| kViewportExecRva | 0x8525C0 | 0x843AB0 | sig 32, same 277 |
+| kClientExecRva | 0x850DE0 | 0x842320 | sig 32, same 168 |
+| kEngineExecRva | 0x4C5970 | 0x4D3A10 | sig 24, same 127 |
+| kExpectedWeaponFireStartImplRva | 0x226840 | 0x22E1A0 | sig 16, same 1129; vtable +0x304 |
+| kAbilityFireStartImplRva | 0x1BC220 | 0x1C1250 | sig 16, same 4096 |
+| kExpectedWeaponInitDamageRva | 0x226050 | 0x22D9B0 | sig 32, same 3161; vtable +0x2FC |
+| kAbilityInitDamageRva | 0x1BBD80 | 0x1C0DB0 | sig 16, same 4096 |
+| kExpectedWeaponFireStartRva | 0x225B20 | 0x22D490 | sig 16, same 976 |
+| kExpectedWeaponAimErrorRva | 0x226A00 | 0x22E360 | sig 16, same 681 |
+| kExpectedPawnViewPointRva | 0x3CB990 | 0x3D6BF0 | sig 24, same 4096 |
+| kExpectedPawnViewDirRva | 0x3CB9D0 | 0x3D6C30 | sig 24, same 4096 |
+| kExpectedActorTraceRva | 0x547BD0 | 0x55A440 | sig 16, same 4096 |
+| kFgSceneNodeCtorRva | 0x56DC30 | 0x580610 | sig 32, same 186 |
+| kRenderTidGlobalRva | 0x13784E4 | 0x1888E94 | 5/5 xrefs |
+| kRenderMgrGlobalRva | 0x1356590 | 0x1866FE4 | 9/9 matched xrefs; flush `A1` |
+| kFrameIdPairRva | 0x13AF7E8 | 0x18B7248 | 4/4 |
+| kPumpKickEventPtrRva | 0x13566C4 | 0x18670F4 | 2/2 |
+| kRenderThreadObjRva | 0x13566CC | 0x1867100 | 38/38 matched |
+| kForceNonThreadedRenderRva | 0x1375BD4 | 0x1888610 | 32/32 matched |
+| kNumHwThreadsRva | 0x11B69FC | 0x16855F0 | 10/10 |
+| kThreadDivisorRva | 0x11B7A00 | 0x16855F4 | 8/8 (now adjacent to the numerator) |
+| kGameEnginePtrRva | 0x1375368 | 0x1885DE4 | 27/27 matched |
+| kPadConnectedFlagRva | 0x11B7A10 | 0x1888638 | 10 matched; written in UpdateInput |
+| kXInputGetStateIatRva | 0xBCF8E0 | 0xED29C4 | import table, ord 2 |
+| kXInputSetStateIatRva | 0xBCF8DC | 0xED29C8 | import table, ord 3 |
+| kGNamesDataRva | 0x13904EC | 0x1897F14 | 38/38 matched |
+| kFNameHashRva | 0x1370EC0 | 0x187D8C0 | 12/12 matched |
+| kEventVtableRva | 0xE2D584 | 0x11A40C0 | 38/38 matched (no RTTI name) |
+| kFgSceneNodeVtableRva | 0xE1846C | 0x119118C | 2/2 (ctor store) |
+| kUserSettingsVtableRva | 0xDA3878 | 0x111B284 | RTTI |
+| kClientVtableRva | 0xE4DBE0 | 0x11C1978 | RTTI |
+| kViewportVtableRva | 0xE4E448 | 0x11C2100 | RTTI |
+| kEngineVtableRva | 0xE0DFF4 | 0x1186F18 | RTTI |
+| kAttackAbilityVtableRva | 0xD7E9D4 | 0x10F588C | RTTI |
+| kShockPlayerVtableRva | 0xD82BB8 | 0x10F9A80 | RTTI |
+| kPlayerWeaponVtableRva | 0xD8FF58 | 0x1106F50 | RTTI |
+| kHandsVtableRva | 0xD8A28C | 0x1101280 | RTTI |
+| kSkeletonInstanceVtableRva | 0xE19ACC | 0x11926E0 | RTTI |
+| kUClassVtableRva | 0xE2F04C | 0x11A5BB4 | RTTI |
+| kNativeConstantAnchorRva / kProcessEventRva (hands.cpp) | 0x375140 | 0x380350 | sig 16, same 4096 |
+| kFrameDeltaRva | 0x53D850 | 0x5500C0 | sig 32, same 4096 |
+| kActorAttachToBoneRva | 0x379EF0 | 0x3850F0 | sig 16, same 2618 |
+| kLevelDestroyActorRva | 0x52D350 | 0x53FBA0 | sig 48, same 2186 |
+| kStaticConstructObjectRva | 0x700500 | 0x6EFDF0 | sig 16, same 4096 |
+| kTkViewRayRva | 0x1C0F70 | 0x1C5F90 | sig 16, same 4096 |
+| kActorGetBoneCoordsRva | 0x544FA0 | 0x557810 | sig 16, same 3958 |
+| kFindFunctionRva | 0x6F5F70 | 0x6E5820 | sig 16, same 1395 |
+| kFindFieldRva | 0x1AE5A0 | 0x1B35E0 | two byte-identical copies in the new exe (0x1B35E0, 0x410730). 0x1B35E0 has the same 14 E8 callers as the old one, including console GET/SET (new 0x6EA4D0) at the same +0x356/+0x474. 0x410730 has 2 callers, both in new code |
+| kFlashCallMethodRva | 0x427220 | 0x432510 | sig 32, same 3968 |
+| kFsCallbackTestRva | 0x804105 | 0x7F4A45 | instruction read back: `39 05` + slot |
+| kFsCallbackUserRva | 0x804118 | 0x7F4A58 | instruction read back: `FF 35` + slot-4 |
+| kFsCallbackCallRva | 0x80412E | 0x7F4A6E | instruction read back: `FF 15` + slot |
+| kFsCallbackSlotRva | 0x1380D68 | 0x1891780 | 4/4 matched, and all three sites agree |
+| kPostEffectRunRva | 0x7C9CB0 | 0x7A9EC0 | sig 48, same 1013 |
+| kSkinGatherRva | 0x3ED660 | 0x3F88A0 | sig 16, same 1840 |
+| kStaticMeshDrawRva | 0x3DBCF0 | 0x3E6F40 | sig 16, same 765 |
+| kSkelInstEvaluateRva | 0x597CF0 | 0x5A9E20 | sig 48, same 4096 |
+| kRenderDeviceVtableRva | 0xE38E7C | 0x11AE2C0 | 21 votes; RTTI `.?AVUD3DRenderDevice11@@` |
+| kRenderDeviceSetResRva | 0x75F940 | 0x74EB50 | body changed (no signature past 24 B). Taken from slot 61 of the new render-device vtable; the old slot 61 is exactly 0x75F940. Head `55 8B EC 6A FF 68` matches kRenderDeviceSetResPrologue |
+
+**Struct offsets.** The engine functions match byte for byte for hundreds to thousands of bytes,
+so the displacements inside them are unchanged. The one layout change found is
+**`UShockUserSettings::HorizontalFOV`, which moved from +0x8C to +0x9C**: the scan rejected the
+object at +0x8C. A live read of the object lines up with the ini order: MouseIconScale (+0x94,
++0x98), HorizontalFOV=100 (+0x9C), the mouse bool bitfield (+0xA0), SettingVersion=2 (+0xA4).
+The update also added ini keys after it (bHasSeenLegalDocument, PromoBootCount, ...). The
+accepted probe reads 100, and the claimed hfov is 100.
+
+**Sim-verified (2026-12-11, xrsim, flat) on the main-based port; the staging run is in STATUS:**
+- The host build is VERIFIED.
+- All four aim impls resolve.
+- VRSTEREO READY: reentry doubles the frame (`nested`, `2nd=15/s`).
+- The AHands scan accepts the rig.
+- The UserSettings scan accepts the object, and the projection layer claims hfov 100.
+- The game renders in gameplay.
+
+**Wrench:** staging has no #96 pose pin - its palette hands and handback cover the same ground
+(see STATUS). Nothing has been checked in a headset.
+
 
 ## Process / module layout
 

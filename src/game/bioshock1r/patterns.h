@@ -12,10 +12,14 @@
 namespace bvr::b1r::patterns {
 
 // ---- host build identity (session 27) ---------------------------------------
-// Every RVA in this header was derived from ONE build of BioshockHD.exe:
-// 2022-04-13, PE TimeDateStamp 0x6256F776, SizeOfImage 0x01677000, 21214720
-// bytes on disk (measured from the live Steam install; the exe carries no PE
-// checksum, so that field is not part of the test).
+// Every RVA in this header targets ONE build of BioshockHD.exe: the 2026-12
+// "Legacy Edition" Steam update, PE TimeDateStamp 0x6B186A75, SizeOfImage
+// 0x01B94000, 26464032 bytes on disk (Steam buildid 27242374). The values were
+// ported from the 2022-04-13 build (0x6256F776 / 0x01677000 / 21214720) with
+// tools/rva-port.ps1; the old -> new table and the per-entry evidence are in
+// ENGINE_NOTES "Legacy Edition port". RVAs quoted in COMMENTS (here and in
+// ENGINE_NOTES' older sections) are still the 2022 ones - translate them
+// through that table.
 //
 // The adapter is chosen by exe BASENAME, and every storefront ships this same
 // file name - so an Epic, GOG or repatched build is not rejected, it is accepted
@@ -23,16 +27,16 @@ namespace bvr::b1r::patterns {
 // vtable-gated and refuse), but the object-scan KEYS degrade to "search memory
 // for an arbitrary constant, then write to whatever passes a plausibility
 // test". Those are gated on rva_trusted() instead.
-inline constexpr uint32_t kHostTimeDateStamp = 0x6256F776;
-inline constexpr uint32_t kHostSizeOfImage = 0x01677000;
-inline constexpr uint64_t kHostFileBytes = 21214720;
+inline constexpr uint32_t kHostTimeDateStamp = 0x6B186A75;
+inline constexpr uint32_t kHostSizeOfImage = 0x01B94000;
+inline constexpr uint64_t kHostFileBytes = 26464032;
 
 // ---- offline native-constant derivation (2026-10-11, local only) -------------
 // Read by tools/ida/nr1_stereo_constants.py, never used to hook/call engine code.
 // Derived from named shader-parameter string xrefs, material vtables and calls;
 // ENGINE_NOTES "Native eye-constant derivation" records each routine's role.
 inline constexpr char kNativeConstantResearchMd5[] = "b4db411ab3e5994b6cd39f8dd91fd990";
-inline constexpr uint32_t kNativeConstantAnchorRva = 0x375140; // ProcessEvent
+inline constexpr uint32_t kNativeConstantAnchorRva = 0x380350; // ProcessEvent
 inline constexpr char kNativeConstantAnchorBytes[] = "558BEC8B81F8000000";
 inline constexpr uint32_t kNativeConstantResearchRvas[] = {
     0x7727C0, 0x772880, 0x7BDFE0, 0x7BE8E0, 0x7BECB0,
@@ -77,8 +81,8 @@ inline constexpr uint32_t kFovLiveOffset = 0xE0;
 // slots the ptr-scan surfaced were coincidental range matches that a float
 // later overwrote); the object itself is stable for the session, so we locate
 // it by scanning the heap for its fixed-RVA vtable and caching the instance.
-inline constexpr uint32_t kUserSettingsVtableRva = 0xDA3878;  // .?AVUShockUserSettings@@
-inline constexpr uint32_t kUserSettingsHfovOffset = 0x8C;     // int32, degrees
+inline constexpr uint32_t kUserSettingsVtableRva = 0x111B284;  // .?AVUShockUserSettings@@
+inline constexpr uint32_t kUserSettingsHfovOffset = 0x9C;     // int32, degrees (0x8C before the Legacy Edition)
 
 // Plausibility window for the accept filter. The options UI clamps to 75-130,
 // so anything outside that is debris rather than a settings object. The scanner
@@ -110,18 +114,18 @@ inline constexpr int kScanMissesBeforeDormant = 3;
 // 0x61D1D0 (frameless `push esi` prologue - session 4's CC-55-8B-EC
 // prologue walk overshot it into 0x61D0F0). All void __thiscall, zero stack
 // args; the flush never reads its ECX.
-inline constexpr uint32_t kRenderFlushRva = 0x61D0F0; // flush/join, NOT per-frame
-inline constexpr uint32_t kDrainRva = 0x61CAE0;       // per-frame render entry
-inline constexpr uint32_t kPumpLoopRva = 0x61D1D0;    // render-thread main loop
+inline constexpr uint32_t kRenderFlushRva = 0x62F5A0; // flush/join, NOT per-frame
+inline constexpr uint32_t kDrainRva = 0x62EF90;       // per-frame render entry
+inline constexpr uint32_t kPumpLoopRva = 0x62F680;    // render-thread main loop
 // Pump-loop internals (session-5 byte walk + live import resolution): it
 // registers GetCurrentThreadId() into the global below, then loops
 // WaitForSingleObject(INFINITE) -> drain -> SetEvent. [queue+0x58] != 0 is
 // the pump-loop EXIT condition (not a per-frame latch).
-inline constexpr uint32_t kRenderTidGlobalRva = 0x13784E4;
+inline constexpr uint32_t kRenderTidGlobalRva = 0x1888E94;
 // Static render-manager global (loaded via A1 in the flush prologue):
 // [mgr+4] = command-queue object (queue vtable RVA 0xE0DFD0, mgr vtable
 // 0xE1CF14, both live session 5); the flush stamps [mgr+0x58] = 1.
-inline constexpr uint32_t kRenderMgrGlobalRva = 0x1356590;
+inline constexpr uint32_t kRenderMgrGlobalRva = 0x1866FE4;
 inline constexpr uint32_t kQueueDrainGuardOffset = 0x58; // pump exit flag
 // Expected first bytes (build-identity check before patching a prologue).
 inline constexpr uint8_t kRenderFlushPrologue[5] = {0x55, 0x8B, 0xEC, 0x51, 0xA1};
@@ -137,7 +141,7 @@ inline constexpr uint8_t kDrainPrologue[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};
 // disk-image byte walk confirmed: arg2 IS the FRotator* (3 dwords copied to
 // the frame block +0x14), ECX is dead at entry (`push ecx` = stack alloc),
 // literal `C2 0C 00` ret, SetEvent call site 0x585C62 / ret RVA 0x585C68.
-inline constexpr uint32_t kFrameSubmitRva = 0x585AC0;
+inline constexpr uint32_t kFrameSubmitRva = 0x597920;
 inline constexpr uint8_t kFrameSubmitPrologue[10] = {0x55, 0x8B, 0xEC, 0x51,
                                                      0x64, 0xA1, 0x2C, 0x00,
                                                      0x00, 0x00};
@@ -159,13 +163,13 @@ inline constexpr uint8_t kFrameSubmitPrologue[10] = {0x55, 0x8B, 0xEC, 0x51,
 // absorbed (presents did not double, yawed camera never rendered): the view
 // data is baked into the queue during THIS function, so SequentialReentry
 // must re-enter here.
-inline constexpr uint32_t kSceneBuildRva = 0x4CCE70;
+inline constexpr uint32_t kSceneBuildRva = 0x4DAEE0;
 // The STEADY-STATE GAMEPLAY caller's return RVA for the scene build (live
 // hook telemetry, sessions 6-7). Loads/transitions call the build from other
 // sites; pass 2 doubles ONLY gameplay-caller builds - doubling (or any 1t
 // inline-forcing) during a level load is the 2026-07-24 19:54 loader-thread
 // crash (ENGINE_NOTES "1t load hazard").
-inline constexpr uint32_t kSceneBuildGameplayRetRva = 0x850EF0;
+inline constexpr uint32_t kSceneBuildGameplayRetRva = 0x842430;
 inline constexpr uint8_t kSceneBuildPrologue[9] = {0x53, 0x8B, 0xDC, 0x83,
                                                    0xEC, 0x08, 0x83, 0xE4,
                                                    0xF0};
@@ -178,7 +182,7 @@ inline constexpr uint8_t kSceneBuildPrologue[9] = {0x53, 0x8B, 0xDC, 0x83,
 // 47-byte signature, bytes 6..9 = an SEH scope-table address, wildcarded);
 // re-derived on this exe with disasm-rva: the signature tail (bytes 10..46) occurs
 // exactly once in .text, at 0x53D85A, and the prologue + `ret 8` are as below.
-inline constexpr uint32_t kFrameDeltaRva = 0x53D850;
+inline constexpr uint32_t kFrameDeltaRva = 0x5500C0;
 inline constexpr uint8_t kFrameDeltaPrologue[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};
 // Bytes 10..46 (after the wildcarded scope-table push): checked at install as well.
 inline constexpr uint32_t kFrameDeltaTailOffset = 10;
@@ -199,7 +203,7 @@ inline constexpr uint8_t kFrameDeltaTail[37] = {
 // wait has a lost-wakeup race (two live hangs, 2026-07-24 session 6), and a
 // bounded poll on these flags cannot lose a wakeup - and with the pipeline
 // drained the racy engine waiter never engages at all.
-inline constexpr uint32_t kFrameIdPairRva = 0x13AF7E8;
+inline constexpr uint32_t kFrameIdPairRva = 0x18B7248;
 inline constexpr uint32_t kFrameIdSecondOffset = 0x10;
 
 // Command-queue state on the scene-build's `this` (the queue object), live
@@ -223,8 +227,8 @@ inline constexpr uint32_t kQueueSegConsOffset = 0x12C;
 // (queue = [[kRenderMgrGlobalRva]]+4). Re-SetEvent-ing these is exactly the
 // wakeup the deadlocked protocol lost; the watchdog verifies the vtable
 // before touching a handle.
-inline constexpr uint32_t kPumpKickEventPtrRva = 0x13566C4;
-inline constexpr uint32_t kEventVtableRva = 0xE2D584;
+inline constexpr uint32_t kPumpKickEventPtrRva = 0x18670F4;
+inline constexpr uint32_t kEventVtableRva = 0x11A40C0;
 inline constexpr uint32_t kQueueEventAOffset = 0xC;
 inline constexpr uint32_t kQueueEventBOffset = 0x10;
 
@@ -235,7 +239,7 @@ inline constexpr uint32_t kQueueEventBOffset = 0x10;
 // is the live THREADED-renderer detector (session 7: used to refuse stereo
 // on the deadlock/crash-prone threaded substrate, and for the mode tag in
 // the reentry heartbeat).
-inline constexpr uint32_t kRenderThreadObjRva = 0x13566CC;
+inline constexpr uint32_t kRenderThreadObjRva = 0x1867100;
 
 // Drain-head layout (session-7 minidump forensics + disk disasm of the head
 // at kDrainRva): after EnterCriticalSection([this+8]+4) the drain loads the
@@ -259,7 +263,7 @@ inline constexpr uint32_t kQueueFrameCtxOffset = 0xC;
 // runtime is the candidate stereo-safe mode.
 // DEAD END (session 6): 500+ references engine-wide (GIsEditor-class);
 // poking it crashed the next level load. Kept for the decision-chain doc.
-inline constexpr uint32_t kForceNonThreadedRenderRva = 0x1375BD4;
+inline constexpr uint32_t kForceNonThreadedRenderRva = 0x1888610;
 
 // THE render-mode selector pair (session-7 full decode of the flush-point
 // decision chain at 0x61D260; ENGINE_NOTES has the complete chain). The
@@ -290,8 +294,8 @@ inline constexpr uint32_t kForceNonThreadedRenderRva = 0x1375BD4;
 // [[sceneObj+0x3DC]]+0x4C (live: scene vtable 0xE1846C, client obj vtable
 // 0xE127CC, +0x4C == 1) - a per-client "use render thread" bool; zeroing
 // it flips only the render chain but lives in heap object memory.
-inline constexpr uint32_t kNumHwThreadsRva = 0x11B69FC;
-inline constexpr uint32_t kThreadDivisorRva = 0x11B7A00;
+inline constexpr uint32_t kNumHwThreadsRva = 0x16855F0;
+inline constexpr uint32_t kThreadDivisorRva = 0x16855F4;
 
 // The flush-point FUNCTION itself (session-7 decision-chain decode; every
 // byte re-confirmed by a capstone disk walk 2026-07-24 session 8): entry
@@ -306,7 +310,7 @@ inline constexpr uint32_t kThreadDivisorRva = 0x11B7A00;
 // never touched, so its OTHER quotient-family consumers (load-path site
 // 0x4D0E24 - the 19:54 loader crash) see the true core count, and the
 // inline behavior is confined to exactly the per-frame scene flush.
-inline constexpr uint32_t kFlushPointRva = 0x61D260;
+inline constexpr uint32_t kFlushPointRva = 0x62F710;
 inline constexpr uint8_t kFlushPointPrologue[7] = {0x55, 0x8B, 0xEC, 0x51,
                                                    0x8B, 0x4D, 0x0C};
 // Render-manager fields the flush-point writes (mgr is also the drain's
@@ -331,10 +335,10 @@ inline constexpr uint32_t kMgrFlushSeenOffset = 0x54;    // stamped 1 per flush
 // engine's own setter so game-level checks (`client+0xDC && connected
 // global`) light up. UWindowsClient::Exec also handles a
 // "ToggleUseController" console command that calls the same setter.
-inline constexpr uint32_t kGameEnginePtrRva = 0x1375368;  // [.]->UGameEngine, +0x4C = Client
+inline constexpr uint32_t kGameEnginePtrRva = 0x1885DE4;  // [.]->UGameEngine, +0x4C = Client
 inline constexpr uint32_t kEngineClientOffset = 0x4C;
-inline constexpr uint32_t kClientVtableRva = 0xE4DBE0;    // RTTI .?AVUWindowsClient@@
-inline constexpr uint32_t kViewportVtableRva = 0xE4E448;  // RTTI .?AVUWindowsViewport@@
+inline constexpr uint32_t kClientVtableRva = 0x11C1978;    // RTTI .?AVUWindowsClient@@
+inline constexpr uint32_t kViewportVtableRva = 0x11C2100;  // RTTI .?AVUWindowsViewport@@
 inline constexpr uint32_t kClientViewportsDataOffset = 0x44; // TArray<UViewport*> data
 inline constexpr uint32_t kClientViewportsCountOffset = 0x4C;
 inline constexpr uint32_t kClientUseControllerOffset = 0xDC; // BOOL, ini UseController is dead
@@ -346,15 +350,15 @@ inline constexpr uint32_t kClientUseControllerOffset = 0xDC; // BOOL, ini UseCon
 // -> processes pad into engine input, else retries and re-stamps the
 // connected global at kPadConnectedFlagRva).
 inline constexpr uint32_t kVtblSlot70Offset = 0x118;
-inline constexpr uint32_t kPadConnectedFlagRva = 0x11B7A10; // written by UpdateInput
+inline constexpr uint32_t kPadConnectedFlagRva = 0x1888638; // written by UpdateInput
 // The game's IAT slots for its XINPUT1_3 ordinal imports (from the PE import
 // directory). The STEAM OVERLAY code-hooks the proxy's export thunk (E9 jmp
 // into gameoverlayrenderer, observed live 2026-07-25) and swallows GetState
 // before the proxy body runs - so the bridge re-points the ord-2 IAT slot at
 // its own wrapper (previous target kept as passthrough; Steam-served real
 // pads still work). Ord-3 (SetState/vibration) is untouched until M7 haptics.
-inline constexpr uint32_t kXInputGetStateIatRva = 0xBCF8E0;
-inline constexpr uint32_t kXInputSetStateIatRva = 0xBCF8DC;
+inline constexpr uint32_t kXInputGetStateIatRva = 0xED29C4;
+inline constexpr uint32_t kXInputSetStateIatRva = 0xED29C8;
 // Render-device SetRes: slot and viewport fields derived in vp2/vp3 (2026-10-11).
 // Vtable, entry and first bytes observed on every confirmed resize in headset run 9,
 // build v0.8.3-239-g720c9f7. See ENGINE_NOTES 2026-10-11, "Pin the SetRes door".
@@ -363,8 +367,8 @@ inline constexpr uint32_t kViewportReentryOffset = 0x208;
 inline constexpr uint32_t kViewportFlagsOffset = 0x20C;
 inline constexpr uint32_t kViewportAltFullscreenOffset = 0xFC;
 inline constexpr uint32_t kDeviceSetResSlot = 61;
-inline constexpr uint32_t kRenderDeviceVtableRva = 0xE38E7C;
-inline constexpr uint32_t kRenderDeviceSetResRva = 0x75F940;
+inline constexpr uint32_t kRenderDeviceVtableRva = 0x11AE2C0;
+inline constexpr uint32_t kRenderDeviceSetResRva = 0x74EB50;
 inline constexpr uint8_t kRenderDeviceSetResPrologue[] = {0x55, 0x8B, 0xEC, 0x6A};
 // Exec chain entries (UBOOL __thiscall Exec(const wchar_t* cmd,
 // FOutputDevice& ar), ret 8; found via ParseCommand string clusters + RTTI):
@@ -372,8 +376,8 @@ inline constexpr uint8_t kRenderDeviceSetResPrologue[] = {0x55, 0x8B, 0xEC, 0x6A
 // UWindowsClient::Exec handles ToggleUseController/ResetFlashMovies and
 // forwards to its base chain (call 0x4E2790 at its tail). Exec is vtable
 // slot 65 (+0x104) on UWindowsClient; the seam calls the entries directly.
-inline constexpr uint32_t kViewportExecRva = 0x8525C0;
-inline constexpr uint32_t kClientExecRva = 0x850DE0;
+inline constexpr uint32_t kViewportExecRva = 0x843AB0;
+inline constexpr uint32_t kClientExecRva = 0x842320;
 // UGameEngine::Exec (start via SEH-prologue walk from the SERVERTRAVEL /
 // SAVEGAME / GETMAXTICKRATE ParseCommand cluster 0x4C5D75..0x4C6324; common
 // epilogue 0x4C71C7, `ret 8`). Expects `this` to be the FExec SUBOBJECT at
@@ -381,14 +385,14 @@ inline constexpr uint32_t kClientExecRva = 0x850DE0;
 // to reach the real object - calling it with the plain engine pointer faulted).
 // Its unhandled-command tail forwards to the chain walker 0x3528C0
 // (engine, cmd, Ar) which reaches the player/actor ScriptConsoleExec path.
-inline constexpr uint32_t kEngineExecRva = 0x4C5970;
+inline constexpr uint32_t kEngineExecRva = 0x4D3A10;
 inline constexpr uint32_t kEngineExecThisOffset = 0x40; // FExec subobject
 // UObject::Exec is vtable slot 65 == byte offset 0x104 (verified on
 // UWindowsClient/UWindowsViewport/UGameEngine). The player-object entry that
 // runs UnrealScript exec commands needs its exact signature reversed before it
 // can be called safely - a naive slot-65 call unbalanced the stack (session 9).
 // Parked M6 groundwork.
-inline constexpr uint32_t kEngineVtableRva = 0xE0DFF4; // RTTI .?AVUGameEngine@@ (offset 0)
+inline constexpr uint32_t kEngineVtableRva = 0x1186F18; // RTTI .?AVUGameEngine@@ (offset 0)
 // FOutputDevice contract (from the Logf helper 0x6E7AC0): vtbl+0x10 is a
 // 2-arg log-filter (return 0 = suppress -> the helper skips formatting and
 // Serialize entirely); vtbl+0x4 is Serialize(text, event), 2 args. The seam's
@@ -415,10 +419,10 @@ inline constexpr uint32_t kEngineVtableRva = 0xE0DFF4; // RTTI .?AVUGameEngine@@
 //   (void* instigator, FVector* outA, FVector* outB, void* outC)
 //   same two sources, one slot over; the probe logs both so the labels are
 //   confirmed live rather than assumed.
-inline constexpr uint32_t kAttackAbilityVtableRva = 0xD7E9D4;   // .?AVUAttackAbility@@
+inline constexpr uint32_t kAttackAbilityVtableRva = 0x10F588C;   // .?AVUAttackAbility@@
 inline constexpr uint32_t kWeaponFireStartVtblOffset = 0x304;    // AWeapon vtable slot
-inline constexpr uint32_t kExpectedWeaponFireStartImplRva = 0x226840;
-inline constexpr uint32_t kAbilityFireStartImplRva = 0x1BC220;   // direct call target
+inline constexpr uint32_t kExpectedWeaponFireStartImplRva = 0x22E1A0;
+inline constexpr uint32_t kAbilityFireStartImplRva = 0x1C1250;   // direct call target
 inline constexpr uint8_t kAbilityFireStartPrologue[6] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8};
 inline constexpr uint32_t kWeaponOwnerOffset = 0x454;      // AWeapon -> owning pawn
 // 2026-10-20 (the manual reload): the animation handles a weapon's reload waits on. Weapon.uc
@@ -449,7 +453,7 @@ inline constexpr uint32_t kActorTriggerEffectEventVtbl = 0x290;
 // initializer at +0x3BA32 with the exec thunk +0x541650, which calls this). thiscall(this = the parent actor, AActor*
 // Attachment, FName BoneName by value - index, number), int result; 11 call sites, the effects system's among them.
 // The Electro Bolt's effect reaches the hands' FireballSocket through it at each cast (ENGINE_NOTES 2026-10-25).
-inline constexpr uint32_t kActorAttachToBoneRva = 0x379EF0;
+inline constexpr uint32_t kActorAttachToBoneRva = 0x3850F0;
 inline constexpr uint8_t kActorAttachToBonePrologue[16] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8, 0x83, 0xEC,
                                                           0x10, 0x56, 0x57, 0x8B, 0xF9, 0x83, 0xBF, 0x28};
 // 2026-10-25 (tools\ida\at2_destroy_actor.py): ULevel::DestroyActor, the C++ behind Actor.Destroy - the native table
@@ -460,7 +464,7 @@ inline constexpr uint8_t kActorAttachToBonePrologue[16] = {0x55, 0x8B, 0xEC, 0x8
 // bNetForce 0, so a script Destroy of an actor whose Role is not Authority is refused with no log.
 inline constexpr uint32_t kActorXLevelOffset = 0xFC;
 inline constexpr uint32_t kLevelDestroyActorVtbl = 0x134;
-inline constexpr uint32_t kLevelDestroyActorRva = 0x52D350;
+inline constexpr uint32_t kLevelDestroyActorRva = 0x53FBA0;
 inline constexpr uint32_t kActorDestroyFlagsOffset = 0xCC; // & 0xA0: never destroyed
 inline constexpr uint32_t kActorRoleOffset = 0xE9;         // ENetRole, 4 = ROLE_Authority
 // 2026-10-25 (tools\ida\at3_construct_object.py): StaticConstructObject, the constructor behind the script's `new` -
@@ -468,7 +472,7 @@ inline constexpr uint32_t kActorRoleOffset = 0xE9;         // ENetRole, 4 = ROLE
 // cdecl, ten dwords (UClass*, UObject* Outer - null is the transient package, FName by value (index, number), flags
 // (exec New masks them with 0x8784085), 0, 0, FOutputDevice* Error (exec New passes its FFrame), 0, 0), returns the
 // object. Object flags sit at +0x20 (its own check reads 0x800 there).
-inline constexpr uint32_t kStaticConstructObjectRva = 0x700500;
+inline constexpr uint32_t kStaticConstructObjectRva = 0x6EFDF0;
 inline constexpr uint8_t kStaticConstructObjectPrologue[16] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8, 0x51, 0x53,
                                                                0x56, 0x57, 0xFF, 0x75, 0x2C, 0x8B, 0x7D, 0x18};
 // M7 session-11 actor-field probes, recorded honestly: a TRUE DrawScale has
@@ -490,12 +494,12 @@ inline constexpr uint32_t kActorBaseOffset = 0x450;     // attach parent (AActor
 // and it came from this family" signal, which is how the flat verification
 // tells a gun shot from a plasmid cast from a Havok melee swing.
 inline constexpr uint32_t kWeaponInitDamageVtblOffset = 0x2FC;
-inline constexpr uint32_t kExpectedWeaponInitDamageRva = 0x226050;
-inline constexpr uint32_t kAbilityInitDamageRva = 0x1BBD80;
+inline constexpr uint32_t kExpectedWeaponInitDamageRva = 0x22D9B0;
+inline constexpr uint32_t kAbilityInitDamageRva = 0x1C0DB0;
 // 2026-10-25 (docs/bioshock1/TELEKINESIS_RE.md, tools\ida\tk1-tk9): UTelekinesisAbility's VIEW RAY - the one function
 // the target pick, the hold point and the throw all take their origin and direction from (it asks the camera:
 // PlayerCalcView). thiscall (this = the ability, FVector* outOrigin, FVector* outDir), ret 8.
-inline constexpr uint32_t kTkViewRayRva = 0x1C0F70;
+inline constexpr uint32_t kTkViewRayRva = 0x1C5F90;
 inline constexpr uint8_t kTkViewRayPrologue[12] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x1C, 0x53, 0x8B, 0xD9, 0x56, 0x57, 0x8B};
 // UTelekinesisAbility fields: the held/pulled Target and the CurrentState object (its vtable slot 1 is the state's
 // Tick(ability, dt), thiscall, ret 8 - the player's own tick calls it for the ACTIVE ability only, at 30 Hz).
@@ -515,11 +519,11 @@ inline constexpr uint8_t kAbilityInitDamagePrologue[6] = {0x55, 0x8B, 0xEC, 0x83
 //   void __thiscall execFoo(FFrame& Stack, void* Result)
 // FFrame layout used by the probe: +4 Node (UStruct* = the calling script
 // function), +8 Object (UObject* = the script object executing), +0xC Code.
-inline constexpr uint32_t kExpectedWeaponFireStartRva = 0x225B20; // AWeapon::GetPerfectFireStart
-inline constexpr uint32_t kExpectedWeaponAimErrorRva = 0x226A00;  // AWeapon::ApplyAimError
-inline constexpr uint32_t kExpectedPawnViewPointRva = 0x3CB990;   // APawn::GetViewPoint
-inline constexpr uint32_t kExpectedPawnViewDirRva = 0x3CB9D0;     // APawn::GetViewDirection
-inline constexpr uint32_t kExpectedActorTraceRva = 0x547BD0;      // AActor::Trace
+inline constexpr uint32_t kExpectedWeaponFireStartRva = 0x22D490; // AWeapon::GetPerfectFireStart
+inline constexpr uint32_t kExpectedWeaponAimErrorRva = 0x22E360;  // AWeapon::ApplyAimError
+inline constexpr uint32_t kExpectedPawnViewPointRva = 0x3D6BF0;   // APawn::GetViewPoint
+inline constexpr uint32_t kExpectedPawnViewDirRva = 0x3D6C30;     // APawn::GetViewDirection
+inline constexpr uint32_t kExpectedActorTraceRva = 0x55A440;      // AActor::Trace
 // APawn::GetViewPoint/GetViewDirection are thin exec wrappers around virtual
 // slots on the pawn vtable (byte offsets, from the disassembly of the thunks):
 // +0x360 returns the view point FVector*, +0x35C the view direction FVector*.
@@ -533,9 +537,9 @@ inline constexpr uint32_t kFFrameCodeOffset = 0xC;
 // `.?AV<name>@@` -> CompleteObjectLocator -> vtable). AShockPlayer is the
 // player's own pawn, which is what CalcView reports as the view actor during
 // normal gameplay - the cutscene guard is "view actor still has this vtable".
-inline constexpr uint32_t kShockPlayerVtableRva = 0xD82BB8;   // .?AVAShockPlayer@@
-inline constexpr uint32_t kPlayerWeaponVtableRva = 0xD8FF58;  // .?AVAPlayerWeapon@@
-inline constexpr uint32_t kHandsVtableRva = 0xD8A28C;         // .?AVAHands@@ (M7)
+inline constexpr uint32_t kShockPlayerVtableRva = 0x10F9A80;   // .?AVAShockPlayer@@
+inline constexpr uint32_t kPlayerWeaponVtableRva = 0x1106F50;  // .?AVAPlayerWeapon@@
+inline constexpr uint32_t kHandsVtableRva = 0x1101280;         // .?AVAHands@@ (M7)
 
 // ---- M7-v2 skeleton internals (session 12, 2026-07-26) ----------------------
 // Derivations in ENGINE_NOTES "Skeleton / bone internals": native impl walks
@@ -550,7 +554,7 @@ inline constexpr uint32_t kHandsVtableRva = 0xD8A28C;         // .?AVAHands@@ (M
 // WEAPON rendered at the poked transform of the attach bone (engine-side
 // attachment follows the array). Two arrays: A (+0x48/+0x4C) feeds the by-index
 // path and the renderer; B (+0x54/+0x58) is the lazily-filled by-name path.
-inline constexpr uint32_t kSkeletonInstanceVtableRva = 0xE19ACC; // .?AVSkeletonInstance@@
+inline constexpr uint32_t kSkeletonInstanceVtableRva = 0x11926E0; // .?AVSkeletonInstance@@
 inline constexpr uint32_t kActorMeshInstOffset = 0x128;  // AActor -> USkeletalMeshInstance*
 inline constexpr uint32_t kActorSkelInstOffset = 0x3FC;  // AActor -> SkeletonInstance*
 // The mesh instance's SOCKET TABLE (rs14, rs18): +0xE8 socket FNames (8 bytes each), +0xEC their
@@ -563,7 +567,7 @@ inline constexpr uint32_t kMeshInstSocketCountOffset = 0xEC;
 // bone (+0x3F4BD0); with bGetSocketCoords the socket's own offset is applied too (+0x3F9D80) -
 // the script corpus calls it that way for every socket. Its early returns (no mesh instance, a
 // failed LOD check) leave `out` unwritten.
-inline constexpr uint32_t kActorGetBoneCoordsRva = 0x544FA0;
+inline constexpr uint32_t kActorGetBoneCoordsRva = 0x557810;
 inline constexpr uint8_t kActorGetBoneCoordsPrologue[12] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8,
                                                             0x83, 0xEC, 0x30, 0x56, 0x8B, 0xF1};
 // ---- 2026-10-20: CALLING SCRIPT FUNCTIONS BY NAME (the manual reload, script_call.h) ----------
@@ -573,7 +577,7 @@ inline constexpr uint8_t kActorGetBoneCoordsPrologue[12] = {0x55, 0x8B, 0xEC, 0x
 // 3) at 70 sites. It returns null unless the engine's two script-ready globals are set, and null
 // for a name the class does not have - never asserts. Head: push ebp; mov ebp,esp; and esp,-8;
 // cmp dword ptr [global],0.
-inline constexpr uint32_t kFindFunctionRva = 0x6F5F70;
+inline constexpr uint32_t kFindFunctionRva = 0x6E5820;
 inline constexpr uint8_t kFindFunctionPrologue[8] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8, 0x83, 0x3D};
 // UObject::ProcessEvent outer (kNativeConstantAnchorRva): (UFunction*, void* parms, void* result),
 // ret 0xC. Head: push ebp; mov ebp,esp; mov eax,[ecx+0xF8].
@@ -585,7 +589,7 @@ inline constexpr uint8_t kProcessEventPrologue[9] = {0x55, 0x8B, 0xEC, 0x8B, 0x8
 // UStruct::Children (+0x5C) by UField::Next (+0x44), names at +0x28, up the super chain, and returns
 // only UProperty fields. Head: push ebp; mov ebp,esp; push -1; push <seh>; and at +0x18
 // sub esp,0x20; mov [ebp-0x18],ecx; push ebx; mov ebx,edx.
-inline constexpr uint32_t kFindFieldRva = 0x1AE5A0;
+inline constexpr uint32_t kFindFieldRva = 0x1B35E0;
 inline constexpr uint8_t kFindFieldPrologue[6] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68};
 inline constexpr uint32_t kFindFieldBodyOffset = 0x18;
 inline constexpr uint8_t kFindFieldBody[9] = {0x83, 0xEC, 0x20, 0x89, 0x4D, 0xE8, 0x53, 0x8B, 0xDA};
@@ -604,7 +608,7 @@ inline constexpr uint32_t kClassDefaultsOffset = 0x54C;
 // movie's filename is the string at movie+0x40 (screens.cpp reads the same field).
 // Prologue: push ebp / mov ebp,esp / mov eax,fs:0 / push -1 | push <SEH, relocated> | push eax /
 // mov fs:0,esp / sub esp,130h / push esi / push edi / mov edi,[ebp+8] / cmp [edi+114h],0 / jz.
-inline constexpr uint32_t kFlashCallMethodRva = 0x427220;
+inline constexpr uint32_t kFlashCallMethodRva = 0x432510;
 inline constexpr uint8_t kFlashCallMethodHead[11] = {0x55, 0x8B, 0xEC, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x6A, 0xFF};
 inline constexpr uint32_t kFlashCallMethodTailAt = 0x10; // after the relocated 68 <imm32>
 inline constexpr uint8_t kFlashCallMethodTail[29] = {0x50, 0x64, 0x89, 0x25, 0x00, 0x00, 0x00, 0x00, 0x81, 0xEC,
@@ -627,12 +631,12 @@ inline constexpr uint32_t kFlashMovieInterfaceOffset = 0x114;
 //   +0x804118  FF 35 <user>   push [slot-4]    (the user data)
 //   +0x80412E  FF 15 <slot>   call [slot]
 // Measured slot RVA 0x1380D68.
-inline constexpr uint32_t kFsCallbackTestRva = 0x804105; // 39 05 imm32
-inline constexpr uint32_t kFsCallbackUserRva = 0x804118; // FF 35 imm32
-inline constexpr uint32_t kFsCallbackCallRva = 0x80412E; // FF 15 imm32
-inline constexpr uint32_t kFsCallbackSlotRva = 0x1380D68;
+inline constexpr uint32_t kFsCallbackTestRva = 0x7F4A45; // 39 05 imm32
+inline constexpr uint32_t kFsCallbackUserRva = 0x7F4A58; // FF 35 imm32
+inline constexpr uint32_t kFsCallbackCallRva = 0x7F4A6E; // FF 15 imm32
+inline constexpr uint32_t kFsCallbackSlotRva = 0x1891780;
 
-inline constexpr uint32_t kPostEffectRunRva = 0x7C9CB0;
+inline constexpr uint32_t kPostEffectRunRva = 0x7A9EC0;
 inline constexpr uint8_t kPostEffectRunHead[6] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68};
 inline constexpr uint32_t kPostEffectRunTailAt = 0x0A; // after the relocated <imm32>
 inline constexpr uint8_t kPostEffectRunTail[25] = {0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x50, 0x64, 0x89,
@@ -659,7 +663,7 @@ inline constexpr uint32_t kSkelInstDirtyOffset = 0x88;   // evaluate-if-dirty fl
 // calls the dispatch +0x5EC080, which runs VertexSkinTask (+0x5EBAB0: rigid 60-byte and skinned
 // 64-byte vertices, 4 weights / 255) inline or on a worker. The gather is the hook: thiscall,
 // 4 stack args, retn 10h, a plain frame prologue (bytes below, verified before hooking).
-inline constexpr uint32_t kSkinGatherRva = 0x3ED660;
+inline constexpr uint32_t kSkinGatherRva = 0x3F88A0;
 inline constexpr uint8_t kSkinGatherPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x8B,
                                                   0x45, 0x08, 0x53, 0x8B, 0xD9, 0x8B, 0x4D, 0x0C};
 inline constexpr uint32_t kMeshInstPaletteOffset = 0x170;      // FMatrix* (64 bytes each)
@@ -691,7 +695,7 @@ inline constexpr uint32_t kSkinnedVertexWeightsOffset = 60;
 // +0x3DBCF0 (tools\ida\rs12/rs13), hands the renderer a per-draw record's LocalToWorld (+160)
 // and WorldToLocal (+224), row-vector 4x4: Dishonored's per-draw component transform (1.5).
 // thiscall (mesh, record, renderer, a4), retn 0Ch, prologue verified before hooking.
-inline constexpr uint32_t kStaticMeshDrawRva = 0x3DBCF0;
+inline constexpr uint32_t kStaticMeshDrawRva = 0x3E6F40;
 inline constexpr uint8_t kStaticMeshDrawPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x24, 0x83,
                                                       0x7D, 0x10, 0x00, 0x53, 0x56, 0x57};
 // 2026-10-25 (gun_flip.cpp): the hands' one CPU-skinned DrawIndexed - NEWPlayerHands LOD 0, 8,726 triangles
@@ -707,7 +711,7 @@ inline constexpr uint32_t kDrawRecWorldToLocalOffset = 224;
 // positive. The slot's target is read from the vtable at runtime and must equal the RVA
 // below, or the hook refuses. BS1's twin of BS2's wfix target (BS2 s74).
 inline constexpr uint32_t kSkelInstEvaluateSlot = 0x9C;
-inline constexpr uint32_t kSkelInstEvaluateRva = 0x597CF0;
+inline constexpr uint32_t kSkelInstEvaluateRva = 0x5A9E20;
 inline constexpr uint32_t kSkelInstLastEvalTimeOffset = 0x80; // float
 // Session 20: bone NAMES. SkeletonInstance +0x08 -> SharedSkeletonData, whose
 // +0xAC map is FName -> bone index (lookup fn 0x5F6500, disassembled): a
@@ -889,9 +893,9 @@ inline constexpr float kFgViewPitchBiasDeg = 1.1f;
 // +0x190. The build writes FPlayerSceneNode's vtable and viewport+0x1B0.
 // The live override must use the build's COMMITTED eye, since CalcView has already
 // advanced the next eye. Keep the existing symbol names to avoid a broad rename.
-inline constexpr uint32_t kFgSceneNodeCtorRva = 0x56DC30;
+inline constexpr uint32_t kFgSceneNodeCtorRva = 0x580610;
 inline constexpr uint8_t kFgSceneNodeCtorPrologue[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};
-inline constexpr uint32_t kFgSceneNodeVtableRva = 0xE1846C; // written by the build after ctor
+inline constexpr uint32_t kFgSceneNodeVtableRva = 0x119118C; // written by the build after ctor
 inline constexpr uint32_t kSceneViewOffset = 0x118;   // viewport-supplied view argument
 inline constexpr uint32_t kSceneFgNodeOffset = 0x1B0; // viewport -> player scene node (per frame)
 inline constexpr uint32_t kScenePcOffset = 0x48;      // viewport -> PlayerController
@@ -941,7 +945,7 @@ inline constexpr uint32_t kHandsCurrentAbilityOffset = 0x454;
 // kUClassVtableRva validates the +0x30 target before it is trusted.
 inline constexpr uint32_t kUObjectNameIndexOffset = 0x28; // FName index (+0x2C = number)
 inline constexpr uint32_t kUObjectClassOffset = 0x30;     // UClass*
-inline constexpr uint32_t kUClassVtableRva = 0xE2F04C;
+inline constexpr uint32_t kUClassVtableRva = 0x11A5BB4;
 
 // ---- Name system (session 20) ----------------------------------------------
 // Derived by capstone disassembly of the FName constructor the event scan
@@ -953,8 +957,8 @@ inline constexpr uint32_t kUClassVtableRva = 0xE2F04C;
 // FindType==2 path ORs 0x4000000 into +0x4), +0xC FNameEntry* hash next,
 // +0x10 UTF-16 text in place. An FName field is 8 bytes {index, number}.
 // The 4096-bucket string->index hash lives at kFNameHashRva (bonus oracle).
-inline constexpr uint32_t kGNamesDataRva = 0x13904EC;
-inline constexpr uint32_t kFNameHashRva = 0x1370EC0;
+inline constexpr uint32_t kGNamesDataRva = 0x1897F14;
+inline constexpr uint32_t kFNameHashRva = 0x187D8C0;
 inline constexpr uint32_t kFNameEntryHashNextOffset = 0xC;
 inline constexpr uint32_t kFNameEntryTextOffset = 0x10;
 
