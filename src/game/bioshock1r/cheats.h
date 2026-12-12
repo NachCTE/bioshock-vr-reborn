@@ -27,6 +27,8 @@ void tick(void* holdable);
 void request_all_plasmids();
 // The plasmid in hand, by its ability class name (ShockPlayer.EquipAbilityByClassName) - the harness's `vrcheat plasmid`.
 void request_equip_plasmid(const char* abilityClass);
+// The harness's `vrcheat die`: the player killed (the death screen and the Vita-Chamber, without a fight).
+void request_die();
 void set_infinite_eve(bool on);
 bool infinite_eve();
 // Game thread, once per frame: the hands actor.

@@ -276,6 +276,10 @@ bool write_bmp(const wchar_t* path, const std::vector<uint8_t>& bgra, uint32_t w
     return ok;
 }
 
+void dump_hud(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex);
+} // namespace
+void request_dump() { g_dumpRequest.store(true, std::memory_order_relaxed); }
+namespace {
 void dump_hud(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex) {
     D3D11_TEXTURE2D_DESC d{};
     tex->GetDesc(&d);
