@@ -424,8 +424,8 @@ static void on_calcview_impl(void* pc, void* viewActor);
 
 // 2026-12-12 (headset: dying put the Vita-Chamber on a flat screen in the middle of the view). While the player is in
 // ShockPlayer's death states the game renders the Vita-Chamber with its own field of view (the core's fov-mismatch leg
-// then drops to the flat screen) and shows the popup Warning.swf (a panel). For that stretch the stereo-cinematics mode
-// keeps the projection and the popup is not a panel; both go back as they were when the player lives again.
+// then drops to the flat screen). For that stretch the stereo-cinematics mode keeps the projection; it goes back as it
+// was when the player lives again. The first death's popup (Warning.swf) stays a readable panel.
 bool g_dying = false;
 bool g_stereoWas = false;
 // The resurrection's white fade outlasts the death states by a few seconds (headset: with no popup to stretch the
@@ -461,7 +461,7 @@ void death_watch(void* pc) {
     }
     g_lastTop = nullptr; // the top movie is judged again with the new answer
     BVR_LOG("[b1r] screens: the player %s (pawn state %ls) - %s", dying ? "is DYING" : "lives again", st ? st : L"?",
-            dying ? "the Vita-Chamber stays in stereo, its popup is no panel" : "stereo cinematics back as they were");
+            dying ? "the Vita-Chamber stays in stereo" : "stereo cinematics back as they were");
 }
 
 void on_calcview(void* pc, void* viewActor) {
@@ -542,9 +542,8 @@ static void on_calcview_impl(void* pc, void* viewActor) {
     }
 
     strncpy_s(g_top, name, _TRUNCATE);
-    // 2026-12-12: the death's "sent to a Resurrection Station" popup (Warning.swf) is no menu - the Vita-Chamber
-    // stays in the headset around you (death_watch).
-    const bool panel = is_panel_movie(name) && !(g_dying && contains_ci(name, "Warning"));
+    // (2026-12-12: the first-death popup, Warning.swf, stays a panel - full-view it was too large to read.)
+    const bool panel = is_panel_movie(name);
     g_kind.store(static_cast<int>(panel ? classify_panel(name) : PanelKind::None), std::memory_order_relaxed);
     const bool was = g_panelUp.exchange(panel, std::memory_order_relaxed);
     // The Pauser hunt rides the panel edges - see its banner. Baseline while
