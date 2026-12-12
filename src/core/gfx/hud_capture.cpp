@@ -1898,7 +1898,11 @@ void fix_blend_alpha(ID3D11DeviceContext* ctx) {
         d.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
         d.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
         d.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-        d.RenderTarget[0].RenderTargetWriteMask |= D3D11_COLOR_WRITE_ENABLE_ALPHA;
+        // 2026-12-12: only a draw that writes colour gets the alpha write. gameswf draws its MASKS with every channel off
+        // (they go to the stencil only); forcing alpha on there wrote each mask's shape into the capture as a dark,
+        // half-transparent patch - BS1's enemy health arc showed its Darkener mask as a polygon (a headset dump).
+        if (d.RenderTarget[0].RenderTargetWriteMask & D3D11_COLOR_WRITE_ENABLE_ALL)
+            d.RenderTarget[0].RenderTargetWriteMask |= D3D11_COLOR_WRITE_ENABLE_ALPHA;
         ID3D11Device* dev = nullptr;
         ctx->GetDevice(&dev);
         if (dev) {
