@@ -1,0 +1,235 @@
+#pragma once
+// 2026-12-12: THE MOD'S OWN CONTROLLER ICONS - a Quest Touch icon set drawn in code (no game art), at the size of the
+// game's own button glyphs (64 x 64, the Button_* sprites in sharedlibrary.swf). Each icon says WHICH HAND by colour
+// (left blue, right orange) and a small L / R badge, and WHAT by its shape:
+//   A B X Y          a letter in a round button, with its hand's badge
+//   triggers, grips  a trigger / grip shape labelled LT RT / LG RG
+//   sticks           a stick with four arrows (L / R), and its click (L3 / R3) with press rings
+//   menu             the menu (pause) button, three lines - left hand
+//   thumb rests      the rest pad with touch waves (L / R)
+// Pure code: RGBA (straight alpha) into a caller's buffer. Host suite tools\tests\button-glyphs-tests.cpp, which also
+// writes a preview sheet into build\host-tests\.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+
+namespace bvr::b1r::button_glyphs {
+
+constexpr int kSize = 64;
+
+enum class Icon : int {
+    A, B, X, Y,
+    TriggerL, TriggerR, GripL, GripR,
+    StickL, StickR, StickClickL, StickClickR,
+    Menu, ThumbRestL, ThumbRestR,
+    Count
+};
+
+namespace detail {
+
+struct Rgb {
+    float r, g, b;
+};
+constexpr Rgb kLeft{0.33f, 0.70f, 1.00f};   // blue
+constexpr Rgb kRight{1.00f, 0.62f, 0.22f};  // orange
+constexpr Rgb kBody{0.13f, 0.13f, 0.15f};   // the button's face
+constexpr Rgb kInk{0.97f, 0.97f, 0.97f};    // letters and marks
+
+struct Canvas {
+    float px[kSize * kSize][4] = {}; // premultiplied while drawing
+    // Paints colour c over the canvas wherever the signed distance d(x, y) (pixels, < 0 inside) says, with a one-pixel
+    // anti-aliased edge.
+    template <class Dist>
+    void fill(const Rgb& c, float alpha, Dist d) {
+        for (int y = 0; y < kSize; ++y)
+            for (int x = 0; x < kSize; ++x) {
+                const float cov = std::clamp(0.5f - d(x + 0.5f, y + 0.5f), 0.0f, 1.0f) * alpha;
+                if (cov <= 0.0f) continue;
+                float* p = px[y * kSize + x];
+                p[0] = c.r * cov + p[0] * (1.0f - cov);
+                p[1] = c.g * cov + p[1] * (1.0f - cov);
+                p[2] = c.b * cov + p[2] * (1.0f - cov);
+                p[3] = cov + p[3] * (1.0f - cov);
+            }
+    }
+};
+
+inline float len(float x, float y) { return std::sqrt(x * x + y * y); }
+inline float circle(float x, float y, float cx, float cy, float r) { return len(x - cx, y - cy) - r; }
+inline float ring(float x, float y, float cx, float cy, float r, float w) {
+    return std::fabs(len(x - cx, y - cy) - r) - w * 0.5f;
+}
+inline float segment(float x, float y, float ax, float ay, float bx, float by, float w) {
+    const float vx = bx - ax, vy = by - ay, wx = x - ax, wy = y - ay;
+    const float l2 = vx * vx + vy * vy;
+    const float t = l2 > 0.0f ? std::clamp((wx * vx + wy * vy) / l2, 0.0f, 1.0f) : 0.0f;
+    return len(wx - vx * t, wy - vy * t) - w * 0.5f;
+}
+// An arc of radius r about (cx, cy) from angle a0 to a1 (degrees, 0 = +x, clockwise on screen: y grows down).
+inline float arc(float x, float y, float cx, float cy, float r, float a0, float a1, float w) {
+    const float kDeg = 3.14159265f / 180.0f;
+    float a = std::atan2(y - cy, x - cx) / kDeg;
+    while (a < a0) a += 360.0f;
+    if (a <= a1) return std::fabs(len(x - cx, y - cy) - r) - w * 0.5f;
+    const float e0 = len(x - (cx + r * std::cos(a0 * kDeg)), y - (cy + r * std::sin(a0 * kDeg)));
+    const float e1 = len(x - (cx + r * std::cos(a1 * kDeg)), y - (cy + r * std::sin(a1 * kDeg)));
+    return std::min(e0, e1) - w * 0.5f;
+}
+inline float round_rect(float x, float y, float cx, float cy, float hw, float hh, float r) {
+    const float qx = std::fabs(x - cx) - hw + r, qy = std::fabs(y - cy) - hh + r;
+    return len(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - r;
+}
+
+// One letter's strokes in a box of half-height h centred on (cx, cy): the distance to the nearest stroke.
+inline float letter(char ch, float x, float y, float cx, float cy, float h, float w) {
+    // Unit coordinates: u across (-0.5 .. 0.5), v down (-0.7 .. 0.7); s scales them to pixels.
+    const float s = h / 0.7f;
+    auto S = [&](float u0, float v0, float u1, float v1) {
+        return segment(x, y, cx + u0 * s, cy + v0 * s, cx + u1 * s, cy + v1 * s, w);
+    };
+    auto C = [&](float u, float v, float r, float a0, float a1) { return arc(x, y, cx + u * s, cy + v * s, r * s, a0, a1, w); };
+    switch (ch) {
+        case 'A': return std::min({S(-0.42f, 0.7f, 0.0f, -0.7f), S(0.0f, -0.7f, 0.42f, 0.7f), S(-0.24f, 0.18f, 0.24f, 0.18f)});
+        case 'B':
+            return std::min({S(-0.36f, -0.7f, -0.36f, 0.7f), S(-0.36f, -0.7f, 0.02f, -0.7f), C(0.02f, -0.35f, 0.35f, -90, 90),
+                             S(0.02f, 0.0f, -0.36f, 0.0f), S(-0.36f, 0.0f, 0.06f, 0.0f), C(0.06f, 0.35f, 0.35f, -90, 90),
+                             S(0.06f, 0.7f, -0.36f, 0.7f)});
+        case 'X': return std::min(S(-0.42f, -0.7f, 0.42f, 0.7f), S(0.42f, -0.7f, -0.42f, 0.7f));
+        case 'Y': return std::min({S(-0.42f, -0.7f, 0.0f, 0.0f), S(0.42f, -0.7f, 0.0f, 0.0f), S(0.0f, 0.0f, 0.0f, 0.7f)});
+        case 'L': return std::min(S(-0.3f, -0.7f, -0.3f, 0.7f), S(-0.3f, 0.7f, 0.34f, 0.7f));
+        case 'R':
+            return std::min({S(-0.36f, -0.7f, -0.36f, 0.7f), S(-0.36f, -0.7f, 0.02f, -0.7f), C(0.02f, -0.35f, 0.35f, -90, 90),
+                             S(0.02f, 0.0f, -0.36f, 0.0f), S(-0.02f, 0.0f, 0.38f, 0.7f)});
+        case 'T': return std::min(S(-0.42f, -0.7f, 0.42f, -0.7f), S(0.0f, -0.7f, 0.0f, 0.7f));
+        case 'G':
+            return std::min({C(0.0f, 0.0f, 0.62f, 35, 325), S(0.06f, 0.06f, 0.5f, 0.06f), S(0.5f, 0.06f, 0.5f, 0.38f)});
+        case '3': return std::min(C(0.0f, -0.35f, 0.35f, -160, 90), C(0.0f, 0.35f, 0.35f, -90, 160));
+        default: return 1e9f;
+    }
+}
+// A short string centred on (cx, cy), letters of half-height h, advance per letter adv.
+inline float text(const char* t, float x, float y, float cx, float cy, float h, float w, float adv) {
+    const int n = static_cast<int>(std::strlen(t));
+    float d = 1e9f;
+    for (int i = 0; i < n; ++i) d = std::min(d, letter(t[i], x, y, cx + (i - (n - 1) * 0.5f) * adv, cy, h, w));
+    return d;
+}
+
+inline void badge(Canvas& c, const Rgb& side, bool left) {
+    c.fill(kBody, 1.0f, [](float x, float y) { return circle(x, y, 51.0f, 12.0f, 9.5f); });
+    c.fill(side, 1.0f, [](float x, float y) { return ring(x, y, 51.0f, 12.0f, 8.6f, 2.0f); });
+    c.fill(kInk, 1.0f, [left](float x, float y) { return letter(left ? 'L' : 'R', x, y, 51.5f, 12.0f, 4.8f, 1.9f); });
+}
+
+} // namespace detail
+
+// Draws `icon` into rgba (kSize * kSize * 4 bytes, straight alpha, rows top down).
+inline void draw(Icon icon, uint8_t* rgba) {
+    using namespace detail;
+    Canvas c;
+    auto face = [&](char ch, bool left) {
+        const Rgb& side = left ? kLeft : kRight;
+        c.fill(kBody, 1.0f, [](float x, float y) { return circle(x, y, 29.0f, 35.0f, 24.0f); });
+        c.fill(side, 1.0f, [](float x, float y) { return ring(x, y, 29.0f, 35.0f, 23.0f, 3.6f); });
+        c.fill(kInk, 1.0f, [ch](float x, float y) { return letter(ch, x, y, 29.0f, 35.0f, 12.0f, 4.0f); });
+        badge(c, side, left);
+    };
+    auto label = [&](const char* t, float cy, float h) {
+        c.fill(kInk, 1.0f, [t, cy, h](float x, float y) { return text(t, x, y, 32.0f, cy, h, 3.0f, h * 1.55f); });
+    };
+    switch (icon) {
+        case Icon::A: face('A', false); break;
+        case Icon::B: face('B', false); break;
+        case Icon::X: face('X', true); break;
+        case Icon::Y: face('Y', true); break;
+        case Icon::TriggerL: case Icon::TriggerR: {
+            const bool left = icon == Icon::TriggerL;
+            const Rgb& side = left ? kLeft : kRight;
+            // A trigger: a tall body whose front face curves in, as the finger meets it.
+            auto body = [](float x, float y) {
+                const float r = round_rect(x, y, 32.0f, 34.0f, 18.0f, 26.0f, 9.0f);
+                return std::max(r, -(circle(x, y, 2.0f, 34.0f, 14.0f)));
+            };
+            c.fill(kBody, 1.0f, body);
+            c.fill(side, 1.0f, [body](float x, float y) { return std::fabs(body(x, y)) - 2.0f; });
+            label(left ? "LT" : "RT", 36.0f, 8.0f);
+            break;
+        }
+        case Icon::GripL: case Icon::GripR: {
+            const bool left = icon == Icon::GripL;
+            const Rgb& side = left ? kLeft : kRight;
+            auto body = [](float x, float y) { return round_rect(x, y, 32.0f, 33.0f, 18.0f, 28.0f, 13.0f); };
+            c.fill(kBody, 1.0f, body);
+            c.fill(side, 1.0f, [body](float x, float y) { return std::fabs(body(x, y)) - 2.0f; });
+            // the squeeze ribs
+            c.fill(side, 0.55f, [](float x, float y) {
+                return std::min({segment(x, y, 22, 12, 42, 12, 2.4f), segment(x, y, 22, 54, 42, 54, 2.4f)});
+            });
+            label(left ? "LG" : "RG", 33.0f, 7.5f);
+            break;
+        }
+        case Icon::StickL: case Icon::StickR: case Icon::StickClickL: case Icon::StickClickR: {
+            const bool left = icon == Icon::StickL || icon == Icon::StickClickL;
+            const bool click = icon == Icon::StickClickL || icon == Icon::StickClickR;
+            const Rgb& side = left ? kLeft : kRight;
+            c.fill(kBody, 1.0f, [](float x, float y) { return circle(x, y, 32.0f, 32.0f, 27.0f); });
+            c.fill(side, 1.0f, [](float x, float y) { return ring(x, y, 32.0f, 32.0f, 26.0f, 3.0f); });
+            if (click) {
+                // press rings: the cap pushed in
+                c.fill(side, 0.6f, [](float x, float y) { return ring(x, y, 32.0f, 32.0f, 20.0f, 2.0f); });
+                c.fill(side, 0.35f, [](float x, float y) { return ring(x, y, 32.0f, 32.0f, 15.0f, 2.0f); });
+                label(left ? "L3" : "R3", 32.0f, 7.0f);
+            } else {
+                // four arrows around the cap
+                c.fill(kInk, 1.0f, [](float x, float y) {
+                    float d = 1e9f;
+                    const float tips[4][2] = {{32, 9}, {32, 55}, {9, 32}, {55, 32}};
+                    const float dirs[4][2] = {{0, 1}, {0, -1}, {1, 0}, {-1, 0}};
+                    for (int k = 0; k < 4; ++k) {
+                        const float tx = tips[k][0], ty = tips[k][1], dx = dirs[k][0], dy = dirs[k][1];
+                        d = std::min({d, segment(x, y, tx, ty, tx + dx * 6 + dy * 5, ty + dy * 6 + dx * 5, 2.6f),
+                                      segment(x, y, tx, ty, tx + dx * 6 - dy * 5, ty + dy * 6 - dx * 5, 2.6f)});
+                    }
+                    return d;
+                });
+                label(left ? "L" : "R", 32.0f, 9.0f);
+            }
+            break;
+        }
+        case Icon::Menu:
+            c.fill(kBody, 1.0f, [](float x, float y) { return round_rect(x, y, 32.0f, 33.0f, 24.0f, 22.0f, 8.0f); });
+            c.fill(kLeft, 1.0f, [](float x, float y) { return std::fabs(round_rect(x, y, 32.0f, 33.0f, 24.0f, 22.0f, 8.0f)) - 2.0f; });
+            c.fill(kInk, 1.0f, [](float x, float y) {
+                return std::min({segment(x, y, 20, 23, 44, 23, 3.6f), segment(x, y, 20, 33, 44, 33, 3.6f),
+                                 segment(x, y, 20, 43, 44, 43, 3.6f)});
+            });
+            break;
+        case Icon::ThumbRestL: case Icon::ThumbRestR: {
+            const bool left = icon == Icon::ThumbRestL;
+            const Rgb& side = left ? kLeft : kRight;
+            auto pad = [](float x, float y) {
+                const float dx = (x - 32.0f) / 22.0f, dy = (y - 40.0f) / 14.0f;
+                return (std::sqrt(dx * dx + dy * dy) - 1.0f) * 14.0f;
+            };
+            c.fill(kBody, 1.0f, pad);
+            c.fill(side, 1.0f, [pad](float x, float y) { return std::fabs(pad(x, y)) - 1.8f; });
+            // touch waves above the pad
+            c.fill(kInk, 0.9f, [](float x, float y) { return arc(x, y, 32.0f, 30.0f, 10.0f, 215, 325, 2.6f); });
+            c.fill(kInk, 0.6f, [](float x, float y) { return arc(x, y, 32.0f, 30.0f, 17.0f, 220, 320, 2.4f); });
+            label(left ? "L" : "R", 41.0f, 7.0f);
+            break;
+        }
+        default: break;
+    }
+    for (int p = 0; p < kSize * kSize; ++p) {
+        const float a = c.px[p][3];
+        for (int k = 0; k < 3; ++k) {
+            const float v = a > 0.0f ? c.px[p][k] / a : 0.0f; // back to straight alpha
+            rgba[p * 4 + k] = static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+        }
+        rgba[p * 4 + 3] = static_cast<uint8_t>(std::clamp(a, 0.0f, 1.0f) * 255.0f + 0.5f);
+    }
+}
+
+} // namespace bvr::b1r::button_glyphs
