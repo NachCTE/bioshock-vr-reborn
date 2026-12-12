@@ -80,6 +80,11 @@ this rather than patching the engine.
   - the per-hand colours, in both the in-image and the XR quad paths;
   - the wheel lock;
   - the arm swap at the fore-grip.
+- **TODO (the user, 2026-12-12): the plasmid quick switch always opens the wheel.** A short left-grip squeeze is
+  held to the game for 400 ms with a gun out (point 8), so the game never reads it as a tap and the wheel opens
+  instead. That was done so the tap could not put the gun away. Now that a dropped gun is re-equipped (point 9), the
+  hold may no longer be needed. Try letting the tap through, and check that the gun survives the tap's switch to
+  plasmids.
 - **The 400 ms bumper hold** may need tuning, both if a tap still swaps and if the wheel feels slow.
 - **The mod's `exec` seam faults** on the Legacy build (`viewport exec FAULTED`, eip exe+0x4F1BF4). It was not
   ported or not checked by the Legacy RVA port, and it is not caused by this branch.
