@@ -151,6 +151,9 @@ bool postfx_rt_only();
 // it). Scoped workaround, not a root-cause fix. `vrcine postfx cine on|off`.
 void set_postfx_cine_size(bool on);
 bool postfx_cine_size();
+// 2026-12-12 (additive, off by default): while on, every draw that reaches the HUD target stays in the frame - none
+// is redirected to the HUD panel. For a stretch an adapter knows has no HUD to protect (BS1: the player dying).
+void set_all_in_frame(bool on);
 
 // ---- Session 30: routing telemetry -----------------------------------------
 // PassThrough is the absence of a routing instruction, so where a passed draw

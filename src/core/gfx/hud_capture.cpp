@@ -264,6 +264,10 @@ std::atomic<bool> g_postFxRtOnly{true};
 // INSIDE the scene (auto-fired on the cinematic edge), which is the next
 // instrument to build. `vrcine postfx cine on|off` disables the exception.
 std::atomic<bool> g_postFxCineSize{true};
+// 2026-12-12 (additive, off by default): every draw that reaches the HUD target stays in the frame, as an adapter asks
+// for a stretch it knows has no HUD to protect (BS1: the player dying - the Vita-Chamber's full-screen effect samples
+// a texture of its own size, so it was redirected and floated on the HUD panel in the middle of the view).
+std::atomic<bool> g_allInFrame{false};
 bool g_postFxCineLogged = false;
 bool g_squareWarned = false;
 struct SrvCacheEntry { ID3D11Resource* res; UINT w, h, bind; };
@@ -1281,6 +1285,10 @@ DrawDecision on_draw(ID3D11DeviceContext* ctx, UINT vertexCount) {
     }
 
     if (g_curRt != g_hudTarget) return pass_verdict(ctx, kRouteNotHud);
+    if (g_allInFrame.load(std::memory_order_relaxed)) {
+        g_cPostFx.fetch_add(1, std::memory_order_relaxed);
+        return pass_verdict(ctx, kRoutePostFx);
+    }
 
     // Session 22 kind (c): the engine's own post effects (alcohol blur) are
     // also post-tonemap non-indexed draws here, but they sample a
@@ -1612,6 +1620,11 @@ void set_postfx_rt_only(bool on) {
 }
 
 bool postfx_rt_only() { return g_postFxRtOnly.load(std::memory_order_relaxed); }
+
+void set_all_in_frame(bool on) {
+    if (g_allInFrame.exchange(on, std::memory_order_relaxed) != on)
+        BVR_LOG("[hud] every HUD-target draw %s", on ? "stays IN THE FRAME (adapter request)" : "is routed as usual again");
+}
 
 void set_postfx_cine_size(bool on) {
     bool was = g_postFxCineSize.exchange(on, std::memory_order_relaxed);

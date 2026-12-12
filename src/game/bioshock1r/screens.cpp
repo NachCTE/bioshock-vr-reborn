@@ -11,6 +11,7 @@
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
+#include "core/gfx/hud_capture.h"
 
 #include <cwchar>
 
@@ -441,6 +442,9 @@ void death_watch(void* pc) {
     } else {
         bvr::vr::set_cinematic_stereo(g_stereoWas);
     }
+    // The Vita-Chamber's full-screen effect is no HUD: it stays in the eye images instead of floating on the HUD panel
+    // (headset 2026-12-12: the death still showed it as a screen in the middle with the projection held).
+    bvr::hud::set_all_in_frame(dying);
     g_lastTop = nullptr; // the top movie is judged again with the new answer
     BVR_LOG("[b1r] screens: the player %s (pawn state %ls) - %s", dying ? "is DYING" : "lives again", st ? st : L"?",
             dying ? "the Vita-Chamber stays in stereo, its popup is no panel" : "stereo cinematics back as they were");
