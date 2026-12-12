@@ -8681,17 +8681,25 @@ Unverified in the headset.
   the second hands, after `UseHypoByClassName` has set `CurrentHypo`, completes the chain: EVE went 0 -> 35 in the
   simulator.
 
-## 2026-12-11 (night) - How the game shows pad buttons in its prompts
+## 2026-12-11/12 - How the game shows pad buttons, and the mod's own icons
 
-- **Training messages and tips carry the button as an image tag in the text**: `Text="Press <img src=Button_X> to
-  LOAD your weapon."`, with a `TextPC` twin that uses `<Mapping=...>` tags (TrainingMessageManager defaults; the tags
-  seen are `Button_A/B/X/Y/LB/RB/LT/RT/LS/RS/DPad/Back`). Prompts built with
-  `FlashGUIController.SubstituteKeyMappingTags` (the context help, the unread-logs indicator) produce the same tags
-  for the pad. The texts reach the movies as string arguments of the Flash call the mod already hooks
-  (wheel_state.cpp, `kFlashCallMethodRva`). `button_prompts.cpp` rewrites them there. A face-button tag becomes the
-  game's own glyph for the Touch button that sends that pad button, since Touch and Xbox share A/B/X/Y. Grips,
-  triggers and sticks become text.
-- **Not covered by text: the reticle's use icon.** `ShockHUD` sends only `SetReticleInfo(<reticle type>)`, and the
-  HUD movie draws the button icon itself. The movies are told which glyph set to use through `UseXBoxController(%d)`.
-  Not verified yet: whether every training message passes the hooked call. The first 60 tagged texts are logged
-  (`[prompts] a movie text with a tag`).
+- **Every pad button glyph is an exported sprite in `sharedlibrary.swf`**: `Button_A`, `Button_B`, `Button_X`,
+  `Button_Y`, `Button_LB`/`RB`/`LT`/`RT`, `Button_LS`/`RS` (with `_Click` and `_DNA` variants), `Button_Start`,
+  `Button_Back`, `Button_DPad` and its four directions. Each sprite has one frame per platform: `WINDOWS`, `XBOX360`,
+  `PS3`, `DURANGO`, `ORBIS`, `NX`. The PC shows `WINDOWS`, which shares its bitmap with `DURANGO`.
+  - **The bitmaps** are 64 x 64 DXT5 in the movies' custom bitmap tag (code 512). The d-pad directions are
+    128 x 128.
+  - **They are shared:** `Button_LS` and `Button_LS_Click` use the same bitmap, and so do `RS` and `RS_Click`.
+  - **They are everywhere:** the menus, the HUD and the reticle's use icon (the HUD movie draws it from
+    `SetReticleInfo(<type>)`) all place these sprites. Prompts reach them too, through `<img src=Button_X>` tags
+    in the training messages and tips, and through `SubstituteKeyMappingTags`.
+- **The mod replaces the art, not the text** (`button_icons.cpp`). At adapter init it parses the file and finds each
+  sprite's `WINDOWS` bitmap and its byte range. kernel32 `CreateFileW`, `ReadFile` and `CloseHandle` are hooked.
+  - **How the game reads the file:** synchronously, in 1 KB to 4 KB chunks, so each read is patched in the game's
+    buffer at its file offset.
+  - **What goes in:** the mod's icon for the Touch control that sends that pad button (`button_glyphs.h`, encoded
+    with `dxt_encode.h`).
+  - **Result:** 13 glyphs replaced in the simulator, and accepted by the user in the headset on 2026-12-12.
+  - **Limit:** the glyphs are read once, so a change of mapping shows from the next launch.
+- **A text-tag rewrite does not work here.** The first cut rewrote `<img src=Button_X>` tags. It missed everything
+  that is not text, and with the art replaced it would swap twice. It was removed.
