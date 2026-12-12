@@ -2,6 +2,33 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-12 - BS1: v0.9.0 released; enemy bar, death and saved second hands fixed
+
+### Current state
+
+**v0.9.0 is out** (tag `v0.9.0`, GitHub release on NachCTE/bioshock-vr-reborn, notes in
+`docs/releases/v0.9.0.md`). It is the fork's first release, measured against upstream `main` v0.8.3,
+with staging's work credited to its authors. The fixes below are on `main` and accepted in the headset:
+
+- **Enemy health arc:** the translucent patch is gone. gameswf masks no longer leak into the HUD capture
+  (`hud_capture.cpp` `fix_blend_alpha`).
+- **Death:** the Vita-Chamber stays in stereo, and its effect and white fade stay in the frame instead
+  of the HUD panel. The first death's `Warning.swf` popup stays a readable panel (`screens.cpp`
+  `death_watch`, `bvr::hud::set_all_in_frame`). Details are in `docs/bioshock1/ENGINE_NOTES.md`.
+- **Saved second hands:** second hands that a save carried over are destroyed on load
+  (`second_hands::note_stray`, fed by the palette gather).
+- **Boot:** `tools/boot.ps1` no longer presses B for the Legacy promo screens.
+
+### Next steps
+
+1. **The plasmid quick switch:** it always opens the wheel. Try dropping the 400 ms LB hold in
+   `dial_input.cpp` now that the gun is re-equipped when dropped (TODO in `docs/bioshock1/GUN_PLASMID.md`).
+2. **Port BS2 and Infinite to their Legacy Edition updates.**
+3. **Old captures:** the 2026-12-11 captures are still in `%LOCALAPPDATA%\BioshockVR\dumps\`. Delete them
+   once nothing more is needed from them.
+4. **Release tooling:** `gh` lives in `C:\Program Files\GitHub CLI\` (not on the old shell's PATH).
+   `tools/package.ps1` copies the local README, so stash the local README change before packaging.
+
 ## Session 2026-12-11 - BS1: the Legacy Edition port, staging adopted, first headset fixes
 
 ### Current state
