@@ -1,7 +1,6 @@
 #include "wheel_state.h"
 #include "wheel_mirror.h"
 #include "swap_hold.h"
-#include "button_prompts.h"
 #include "patterns.h"
 #include "core/util/log.h"
 
@@ -154,31 +153,7 @@ void __cdecl detour(void* movie, const char* method, const char* fmt, ...) {
     // dwords at the 158 known call sites: SetHackingParameters' five doubles and 17
     // ints), so passing the caller's next 40 stack dwords along is exact for every
     // call; the extra ones are the caller's own frame and are never read.
-    // 2026-12-11: the game's button tags in a prompt become the player's own buttons (button_prompts.h) - on a copy
-    // of the arguments, so the caller's frame is never written.
-    uint32_t a[40];
-    memcpy(a, reinterpret_cast<const uint32_t*>(&fmt) + 1, sizeof a);
-    __try {
-        // DIAG: the first 60 movie texts holding a tag (headset: which prompts pass this call; then drop it).
-        static int s_textN = 0;
-        if (method && fmt && s_textN < 60 && fmt[0] == '%' && (fmt[1] == 's' || (fmt[1] == 'l' && fmt[2] == 's')) && a[0] &&
-            !IsBadReadPtr(reinterpret_cast<void*>(static_cast<uintptr_t>(a[0])), 4)) {
-            char t[200] = {};
-            if (fmt[1] == 'l') {
-                const wchar_t* w = reinterpret_cast<const wchar_t*>(static_cast<uintptr_t>(a[0]));
-                for (int i = 0; i < 199 && w[i]; ++i) t[i] = w[i] < 128 ? static_cast<char>(w[i]) : '?';
-            } else {
-                strncpy_s(t, reinterpret_cast<const char*>(static_cast<uintptr_t>(a[0])), _TRUNCATE);
-            }
-            if (strchr(t, '<')) {
-                ++s_textN;
-                BVR_LOG("[prompts] a movie text with a tag: %s: %s", method, t);
-            }
-        }
-        button_prompts::rewrite(fmt, a, 40);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        memcpy(a, reinterpret_cast<const uint32_t*>(&fmt) + 1, sizeof a);
-    }
+    const uint32_t* a = reinterpret_cast<const uint32_t*>(&fmt) + 1;
     g_original(movie, method, fmt, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11],
                a[12], a[13], a[14], a[15], a[16], a[17], a[18], a[19], a[20], a[21], a[22], a[23], a[24],
                a[25], a[26], a[27], a[28], a[29], a[30], a[31], a[32], a[33], a[34], a[35], a[36], a[37],

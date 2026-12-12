@@ -38,6 +38,7 @@
 #include "game/bioshock1r/game_ini.h"
 #include "game/bioshock1r/probe_bob.h"
 #include "game/bioshock1r/screens.h"
+#include "game/bioshock1r/button_icons.h"
 
 namespace bvr::b1r {
 
@@ -215,6 +216,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)
     dial_input::init();       // pick from those wheels with the hand (F10 > Controls; on by default)
     menu::load_preferences(); // player choices win after legacy startup defaults
+    button_icons::install();  // 2026-12-12: the game's button glyphs become the mod's icons (after the button map)
     BVR_LOG("[b1r] adapter ready, capabilities 0x%X", capabilities());
     return true;
 }

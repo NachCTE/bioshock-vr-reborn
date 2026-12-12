@@ -230,7 +230,7 @@ constexpr Spec kSpecs[] = {
     {S::TouchX,"TouchX",T::Controls,"Buttons",L::Basic,"X button does",K::Choice,0,6,nullptr,"None\0Use / interact\0First aid\0Reload / hack / EVE\0Jump\0Crouch\0Zoom\0",P::Global,C::Always,"What the X button (left controller) does in the game."},
     {S::TouchY,"TouchY",T::Controls,"Buttons",L::Basic,"Y button does",K::Choice,0,6,nullptr,"None\0Use / interact\0First aid\0Reload / hack / EVE\0Jump\0Crouch\0Zoom\0",P::Global,C::Always,"What the Y button (left controller) does in the game."},
     {S::TouchStickClickL,"TouchStickClickL",T::Controls,"Buttons",L::Basic,"Left stick click does",K::Choice,0,6,nullptr,"None\0Use / interact\0First aid\0Reload / hack / EVE\0Jump\0Crouch\0Zoom\0",P::Global,C::Always,"What clicking the left stick does in the game."},
-    {S::ButtonPrompts,"ButtonPrompts",T::Controls,"Buttons",L::Basic,"Show your buttons in prompts",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"The game's hints and prompts show the button you press on your controllers (as set above), instead of the Xbox controller's. Grips, triggers and sticks show as text."},
+    {S::ButtonPrompts,"ButtonPrompts",T::Controls,"Buttons",L::Basic,"Show your buttons",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"The game's button icons - menus, prompts, the HUD - show your controllers' buttons (as set above) instead of the Xbox controller's. A change here, or to a button above, shows from the next launch."},
 };
 static_assert(std::size(kSpecs) == static_cast<std::size_t>(S::Count));
 // spec(id) indexes this table by the enum value, so a row out of the enum's order makes
