@@ -8,6 +8,11 @@
 
 #include "core/util/log.h"
 #include "game/bioshock1r/patterns.h"
+#include "game/bioshock1r/hands_state.h"
+#include "game/bioshock1r/script_call.h"
+#include "core/vr/openxr_runtime.h"
+
+#include <cwchar>
 
 namespace bvr::b1r::screens {
 namespace {
@@ -416,6 +421,31 @@ const wchar_t* map_name() { return g_map; }
 
 static void on_calcview_impl(void* pc, void* viewActor);
 
+// 2026-12-12 (headset: dying put the Vita-Chamber on a flat screen in the middle of the view). While the player is in
+// ShockPlayer's death states the game renders the Vita-Chamber with its own field of view (the core's fov-mismatch leg
+// then drops to the flat screen) and shows the popup Warning.swf (a panel). For that stretch the stereo-cinematics mode
+// keeps the projection and the popup is not a panel; both go back as they were when the player lives again.
+bool g_dying = false;
+bool g_stereoWas = false;
+void death_watch(void* pc) {
+    void* pawn = nullptr;
+    const int32_t off = pc ? script::property_offset(pc, L"Pawn") : -1;
+    if (off >= 0) read_ptr_at(pc, static_cast<size_t>(off), &pawn);
+    const wchar_t* st = pawn ? hands_state::current_name(pawn) : nullptr;
+    const bool dying = st && (!wcsncmp(st, L"Dying", 5) || !wcsncmp(st, L"Dead", 4) || !wcsncmp(st, L"Teleporting", 11));
+    if (dying == g_dying) return;
+    g_dying = dying;
+    if (dying) {
+        g_stereoWas = bvr::vr::cinematic_stereo();
+        bvr::vr::set_cinematic_stereo(true);
+    } else {
+        bvr::vr::set_cinematic_stereo(g_stereoWas);
+    }
+    g_lastTop = nullptr; // the top movie is judged again with the new answer
+    BVR_LOG("[b1r] screens: the player %s (pawn state %ls) - %s", dying ? "is DYING" : "lives again", st ? st : L"?",
+            dying ? "the Vita-Chamber stays in stereo, its popup is no panel" : "stereo cinematics back as they were");
+}
+
 void on_calcview(void* pc, void* viewActor) {
     on_calcview_impl(pc, viewActor);
     if (g_level && pc) update_map(pc);
@@ -446,6 +476,7 @@ static void on_calcview_impl(void* pc, void* viewActor) {
     const uint64_t now = GetTickCount64();
     if (now - g_lastScanMs < 33) return;
     g_lastScanMs = now;
+    death_watch(pc);
 
     if (!g_ctrl || !looks_like_object(g_ctrl)) {
         const char* stop = nullptr;
@@ -493,7 +524,9 @@ static void on_calcview_impl(void* pc, void* viewActor) {
     }
 
     strncpy_s(g_top, name, _TRUNCATE);
-    const bool panel = is_panel_movie(name);
+    // 2026-12-12: the death's "sent to a Resurrection Station" popup (Warning.swf) is no menu - the Vita-Chamber
+    // stays in the headset around you (death_watch).
+    const bool panel = is_panel_movie(name) && !(g_dying && contains_ci(name, "Warning"));
     g_kind.store(static_cast<int>(panel ? classify_panel(name) : PanelKind::None), std::memory_order_relaxed);
     const bool was = g_panelUp.exchange(panel, std::memory_order_relaxed);
     // The Pauser hunt rides the panel edges - see its banner. Baseline while
