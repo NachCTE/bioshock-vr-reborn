@@ -77,15 +77,20 @@ SplatOut ps_splat_depth(VSOut i) {
     o.d = depthTex.SampleLevel(samp0, uv, 0).r * sqrt(1 + dot(t, t)) / params.z;
     return o;
 }
-// The screen over the room: black keyed out, premultiplied, and when asked a
-// circle (radius in fractions of the frame's height, centred) with a soft rim.
+// The screen over the room, premultiplied: black keyed out (params.x > 0.5), and when asked a circle (params.z: radius
+// in fractions of the frame's height, centred) with a soft rim - or else, 2026-12-12, the whole frame with rounded
+// corners (params.y: the corner radius, same unit).
 float4 ps_key(VSOut i) : SV_Target {
     float3 c = eyeTex.Sample(samp0, i.uv).rgb;
     float lum = dot(c, float3(0.299, 0.587, 0.114));
-    float a = saturate((lum - 0.012) / 0.05);
+    float a = params.x > 0.5 ? saturate((lum - 0.012) / 0.05) : 1.0;
+    float2 d = (i.uv - 0.5) * float2(params.w, 1);
     if (params.z > 0) {
-        float2 d = (i.uv - 0.5) * float2(params.w, 1);
         a *= 1 - smoothstep(params.z - 0.006, params.z + 0.006, length(d));
+    } else if (params.y > 0) {
+        float2 q = abs(d) - float2(params.w * 0.5, 0.5) + params.y;
+        float sd = length(max(q, 0)) + min(max(q.x, q.y), 0) - params.y;
+        a *= 1 - smoothstep(-0.004, 0.0, sd);
     }
     return float4(c * a, a);
 }
@@ -153,6 +158,8 @@ ID3D11RenderTargetView* g_faceRtv[6] = {};
 DXGI_FORMAT g_cubeFmt = DXGI_FORMAT_UNKNOWN;
 ID3D11Texture2D* g_saved = nullptr; // a room loaded from disk, shown in place of the live cube
 float g_circle = 0.42f; // 2026-10-23: 0.16 was "way too small" in the headset; 0.5 touches the frame's top and bottom
+bool g_keyDark = true;  // 2026-12-12: dark pixels keyed out (the shipped behaviour; BS1 turns it off)
+float g_corner = 0.0f;  // 2026-12-12: rounded corners when there is no circle (0 = square)
 ID3D11Texture2D* g_src = nullptr; // a sampleable copy of the eye image
 ID3D11ShaderResourceView* g_srcSrv = nullptr;
 uint32_t g_srcW = 0, g_srcH = 0;
@@ -533,6 +540,8 @@ bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image) {
     SavedState saved(ctx);
     bind_pass(ctx, g_psKey, static_cast<float>(g_srcW), static_cast<float>(g_srcH));
     SplatCB cb{};
+    cb.params[0] = g_keyDark ? 1.0f : 0.0f;
+    cb.params[1] = g_corner;
     cb.params[2] = g_circle;
     cb.params[3] = g_srcH ? static_cast<float>(g_srcW) / static_cast<float>(g_srcH) : 1.0f;
     D3D11_MAPPED_SUBRESOURCE m{};
@@ -634,6 +643,10 @@ bool draw_backdrop(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, ID3D11Texture
 }
 
 void set_screen_circle(float radiusFrac) { g_circle = radiusFrac < 0.0f ? 0.0f : radiusFrac; }
+void set_screen_key_dark(bool on) { g_keyDark = on; }
+bool screen_key_dark() { return g_keyDark; }
+void set_screen_corner(float radiusFrac) { g_corner = radiusFrac < 0.0f ? 0.0f : radiusFrac; }
+float screen_corner() { return g_corner; }
 float screen_circle() { return g_circle; }
 
 static bool download_cube(ID3D11Texture2D* cube, std::vector<uint8_t>& out) {

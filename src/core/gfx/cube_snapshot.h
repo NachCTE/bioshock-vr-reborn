@@ -69,6 +69,13 @@ bool draw_backdrop(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, ID3D11Texture
 // height, centred; 0 = the whole frame.
 void set_screen_circle(float radiusFrac);
 float screen_circle();
+// 2026-12-12 (additive; defaults keep the shipped look): whether the screen's dark pixels are keyed out to show the room
+// through them (on by default), and the corner radius of the screen when it is not cut to a circle (fractions of the
+// frame's height; 0, the default, keeps square corners).
+void set_screen_key_dark(bool on);
+bool screen_key_dark();
+void set_screen_corner(float radiusFrac);
+float screen_corner();
 
 // A room kept on disk (2026-10-23, one per level): the live cube's six faces as
 // RGBA8 rows (6 * kFaceSize * kFaceSize * 4 bytes, face order +X -X +Y -Y +Z

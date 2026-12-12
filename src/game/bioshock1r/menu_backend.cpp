@@ -12,6 +12,7 @@
 #include "handback.h"
 #include "room_capture.h"
 #include "core/gfx/anim_shots.h"
+#include "core/gfx/cube_snapshot.h"
 #include "hands.h"
 #include "hud_elements.h"
 #include "dial_input.h"
@@ -146,6 +147,8 @@ float raw_read(Setting id,int hand) {
         case S::RoomSnapshot: return vr::room_snapshot();
         case S::RoomCapture: return room_capture::active();
         case S::RoomCircle: return room_capture::circle();
+        case S::ScreenKeyDark: return bvr::cube_snapshot::screen_key_dark() ? 1.0f : 0.0f;
+        case S::ScreenCorner: return bvr::cube_snapshot::screen_corner();
         case S::AnimShots: return bvr::anim_shots::enabled();
         case S::CutsceneDisplay: return vr::cinematic_stereo();
         case S::InputEnabled: return input::enabled();
@@ -259,6 +262,8 @@ bool raw_write(Setting id,int hand,float value) {
         case S::RoomSnapshot: vr::set_room_snapshot(value!=0);break;
         case S::RoomCapture: if(value!=0) room_capture::start(); else room_capture::cancel();break;
         case S::RoomCircle: room_capture::set_circle(value);break;
+        case S::ScreenKeyDark: bvr::cube_snapshot::set_screen_key_dark(value!=0);break;
+        case S::ScreenCorner: bvr::cube_snapshot::set_screen_corner(value);break;
         case S::AnimShots: bvr::anim_shots::set_enabled(value!=0);break;
         case S::CutsceneDisplay: vr::set_cinematic_stereo(value!=0);break;
         case S::InputEnabled: input::set_enabled(value!=0);break;

@@ -39,6 +39,7 @@
 #include "game/bioshock1r/probe_bob.h"
 #include "game/bioshock1r/screens.h"
 #include "game/bioshock1r/button_icons.h"
+#include "core/gfx/cube_snapshot.h"
 
 namespace bvr::b1r {
 
@@ -215,6 +216,11 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     wheel_state::install(image); // the HUD movie's own calls: which wheel is up, how many slots
     menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)
     dial_input::init();       // pick from those wheels with the hand (F10 > Controls; on by default)
+    // 2026-12-12 (the headset: menus cut to a see-through circle were hard to read): BS1's flat screen is solid with
+    // rounded corners, the room around it; F10 Display can bring the circle and the dark keying back.
+    bvr::cube_snapshot::set_screen_circle(0.0f);
+    bvr::cube_snapshot::set_screen_key_dark(false);
+    bvr::cube_snapshot::set_screen_corner(0.04f);
     menu::load_preferences(); // player choices win after legacy startup defaults
     button_icons::install();  // 2026-12-12: the game's button glyphs become the mod's icons (after the button map)
     BVR_LOG("[b1r] adapter ready, capabilities 0x%X", capabilities());
