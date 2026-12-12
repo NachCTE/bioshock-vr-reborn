@@ -5,9 +5,13 @@ offset, and hook point used in code is documented here **with its derivation met
 be re-derived after a game patch. Never paste decompiled UnrealScript or game code here -
 summaries and struct layouts only.
 
-Game build reference: `BioshockHD.exe` **"Legacy Edition"**, 26,464,032 bytes, PE timestamp
-0x6B186A75, SizeOfImage 0x01B94000 (Steam buildid 27242374, depot 409711 manifest
-3462052501577891138, shipped 2026-12-10/11). Update this line when Steam ships a new build.
+Game build reference: `BioshockHD.exe` **"Legacy Edition" hotfix**, 26,464,024 bytes, PE timestamp
+0x6B1C5B22, SizeOfImage 0x01B94000 (Steam buildid 27327739, depot 409711 manifest
+4772977936328587249, Version.ini ChangeNumber 29852, shipped 2026-12-11 evening). It replaced the first
+Legacy build (26,464,032 bytes, 0x6B186A75, buildid 27242374, manifest 3462052501577891138) the same day.
+Only the exe and Version.ini changed (the script packages did not); all 66 RVAs of the port table, ported
+again from the 2022 exe, came out at exactly the Legacy values (render-device vtable slot 61 still
+0x74EB50). Update this line when Steam ships a new build.
 Everything below this section was derived on the 2022-04-13 build (21,214,720 bytes,
 0x6256F776, buildid 8552765, depot manifest 2054297745673814910): **RVAs quoted in the
 older sections are 2022 RVAs** - translate them through the port table below.
@@ -8649,3 +8653,22 @@ Unverified in the headset.
   (`DetachFromBone`). `ShockPawn.Equip(Holdable, optional bool forceSwitch)` re-runs the full equip (`WeaponEquipping`,
   `OnEquippingStarted` -> `AttachToBone(GetAttachBone)` and `UnHideHoldable`), which restores a working gun.
   `AttachToBone` alone left the gun unusable.
+
+
+## 2026-12-11 (evening) - the Legacy hotfix build, and the viewport fields the port missed
+
+- **Hotfix build accepted.** See the build reference line at the top: all 66 RVAs are unchanged.
+- **UWindowsViewport moved +4 from +0xA4 on (Legacy Edition).** Every resize since the port was refused: the
+  viewport's +0xA4 now holds a `UInput` object (RTTI `.?AVUInput@@`, vtable +0x1194E40), not the render device.
+  Byte-comparing the window procedure's WM_SIZE path (2022 file offset of `F6 C2 90 74 7B 83 FE 01`, and the same
+  bytes in the new exe) shows every viewport field there moved by +4:
+  - `cmp [edi+0xA4],0` became `+0xA8` (the device);
+  - the fullscreen flag word `+0x20C` became `+0x210`;
+  - the reentry counter `+0x208` became `+0x20C`;
+  - `+0x1F8` and `+0x228..+0x234` moved likewise.
+  The alternate-fullscreen word (+0xFC) was not found referenced in the compared code, so +0x100 is inferred.
+  With the new offsets the simulator logged `[resize] engine SetRes ... SetRes returned 1` and then
+  `CONFIRMED: the backbuffer is 1376x1472`. The fields below +0xA4 that the mod reads are unaffected:
+  PlayerController at +0x48, the FExec subobject at +0x44, and the client viewport array.
+- **The mod's `exec` seam fault** (`viewport exec FAULTED`, exe+0x4F1BF4) may be the same shift, inside an engine
+  structure the Exec path reads. It is not investigated yet.

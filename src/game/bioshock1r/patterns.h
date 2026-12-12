@@ -13,11 +13,12 @@ namespace bvr::b1r::patterns {
 
 // ---- host build identity (session 27) ---------------------------------------
 // Every RVA in this header targets ONE build of BioshockHD.exe: the 2026-12
-// "Legacy Edition" Steam update, PE TimeDateStamp 0x6B186A75, SizeOfImage
-// 0x01B94000, 26464032 bytes on disk (Steam buildid 27242374). The values were
+// "Legacy Edition" Steam update, as hot-fixed on 2026-12-11 (ChangeNumber 29852): PE TimeDateStamp
+// 0x6B1C5B22, SizeOfImage 0x01B94000, 26464024 bytes on disk (Steam buildid 27327739). The values were
 // ported from the 2022-04-13 build (0x6256F776 / 0x01677000 / 21214720) with
 // tools/rva-port.ps1; the old -> new table and the per-entry evidence are in
-// ENGINE_NOTES "Legacy Edition port". RVAs quoted in COMMENTS (here and in
+// ENGINE_NOTES "Legacy Edition port". The hotfix (from 0x6B186A75, 26464032 bytes, buildid 27242374)
+// moved none of them: all 66 ported again to the same values. RVAs quoted in COMMENTS (here and in
 // ENGINE_NOTES' older sections) are still the 2022 ones - translate them
 // through that table.
 //
@@ -27,9 +28,9 @@ namespace bvr::b1r::patterns {
 // vtable-gated and refuse), but the object-scan KEYS degrade to "search memory
 // for an arbitrary constant, then write to whatever passes a plausibility
 // test". Those are gated on rva_trusted() instead.
-inline constexpr uint32_t kHostTimeDateStamp = 0x6B186A75;
+inline constexpr uint32_t kHostTimeDateStamp = 0x6B1C5B22;
 inline constexpr uint32_t kHostSizeOfImage = 0x01B94000;
-inline constexpr uint64_t kHostFileBytes = 26464032;
+inline constexpr uint64_t kHostFileBytes = 26464024;
 
 // ---- offline native-constant derivation (2026-10-11, local only) -------------
 // Read by tools/ida/nr1_stereo_constants.py, never used to hook/call engine code.
@@ -362,10 +363,15 @@ inline constexpr uint32_t kXInputSetStateIatRva = 0xED29C8;
 // Render-device SetRes: slot and viewport fields derived in vp2/vp3 (2026-10-11).
 // Vtable, entry and first bytes observed on every confirmed resize in headset run 9,
 // build v0.8.3-239-g720c9f7. See ENGINE_NOTES 2026-10-11, "Pin the SetRes door".
-inline constexpr uint32_t kViewportDeviceOffset = 0xA4;
-inline constexpr uint32_t kViewportReentryOffset = 0x208;
-inline constexpr uint32_t kViewportFlagsOffset = 0x20C;
-inline constexpr uint32_t kViewportAltFullscreenOffset = 0xFC;
+// Legacy Edition: UWindowsViewport grew by 4 bytes before +0xA4, so every field from there on moved +4 (the
+// window procedure's WM_SIZE path, byte-compared: device 0xA4->0xA8, reentry 0x208->0x20C, flags 0x20C->0x210,
+// and 0x1F8/0x228-0x234 likewise). The port missed it: a resize read the viewport's UInput as the render device and
+// refused, so DLSS SR could never resize (headset and simulator logs since the port). The alternate-fullscreen word
+// is INFERRED to have moved with them (no reference to it was found to compare).
+inline constexpr uint32_t kViewportDeviceOffset = 0xA8;
+inline constexpr uint32_t kViewportReentryOffset = 0x20C;
+inline constexpr uint32_t kViewportFlagsOffset = 0x210;
+inline constexpr uint32_t kViewportAltFullscreenOffset = 0x100;
 inline constexpr uint32_t kDeviceSetResSlot = 61;
 inline constexpr uint32_t kRenderDeviceVtableRva = 0x11AE2C0;
 inline constexpr uint32_t kRenderDeviceSetResRva = 0x74EB50;
