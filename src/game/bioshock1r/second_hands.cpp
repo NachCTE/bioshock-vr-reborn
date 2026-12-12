@@ -50,6 +50,10 @@ std::atomic<bool> g_rightDown{false};
 bool g_rightWas = false;
 bool g_armed[2] = {false, false};   // a fire state entered and its cast not yet seen: [0] the game's hands, [1] ours
 bool g_wasFiring[2] = {false, false};
+// 2026-12-11, gun + plasmid: the last pull of the left trigger, and whether these hands began a cast since.
+uint64_t g_pullMs = 0;
+bool g_pullFired = true;
+constexpr uint64_t kNoCastMs = 450; // a pull with no cast state by then found no EVE for it
 uint64_t g_spawnFailMs = 0;
 uint32_t g_casts = 0, g_releases = 0, g_equips = 0;
 
@@ -695,6 +699,7 @@ void tick(void* mainHands, bool wanted, int hand) {
             const wchar_t* st = hands_state::current_name(both[i]);
             const bool firing = st && !wcsncmp(st, L"AbilityFiring", 13);
             if (firing && !g_wasFiring[i]) g_armed[i] = true;
+            if (firing && i == 1) g_pullFired = true;
             g_wasFiring[i] = firing;
         }
     }
@@ -767,10 +772,41 @@ void tick(void* mainHands, bool wanted, int hand) {
                 int32_t pad[7];
             } p{0, {}};
             if (script::call(rig, "UseActiveAbility", &p)) ++g_casts;
+            // Gun + plasmid: watched for a cast that never starts (no EVE for it) - see below.
+            if (hand == 0) {
+                g_pullMs = now;
+                g_pullFired = false;
+            }
         } else {
             uint8_t none[32] = {};
             if (script::call(rig, "UseActiveAbilityRelease", none)) ++g_releases;
         }
+    }
+    // 2026-12-11, gun + plasmid: an EVE hypo from the plasmid hand (headset: no way to refill EVE with a gun out). The
+    // game's chain (script corpus): ShockPlayer.UseHypoByClassName('BioAmmoHypo') uses the hypo item, whose use calls
+    // ShockPlayer.BeginInjectingEveHypo - CurrentHypo set, then GetHands().UseBioAmmoHypo(), the GAME's hands' 'UseEveHypo'
+    // transition, which goes nowhere while they hold a gun (simulator). These hands take that transition instead
+    // (InjectingEve: the Eve_ArmJab clip), and its end calls ShockPlayer.OnCompletedInjectingEve ->
+    // CurrentHypo.FinishedUsing, which fills the EVE and spends the hypo. CurrentHypo is cleared first, so it is set
+    // only when the game accepted the use now (a hypo owned, the bar not full) - a stale one would give free EVE.
+    // Asked by a left-trigger pull that started no cast (no EVE for it).
+    if (hand == 0 && !g_pullFired && now - g_pullMs >= kNoCastMs) {
+        g_pullFired = true;
+        set_prop_ptr(pawn, L"CurrentHypo", nullptr);
+        struct {
+            int32_t name[2];
+            uint32_t ret;
+            int32_t pad[5];
+        } u{{script::name_index("BioAmmoHypo"), 0}, 0, {}};
+        const bool used = u.name[0] >= 0 && script::call(pawn, "UseHypoByClassName", &u);
+        void* const hypo = prop_ptr(pawn, L"CurrentHypo");
+        uint8_t none[32] = {};
+        const bool injecting = hypo && script::call(rig, "UseBioAmmoHypo", none);
+        const wchar_t* st = hands_state::current_name(rig);
+        BVR_LOG("[gunplasmid] the left trigger found no EVE for a cast - EVE hypo: %s (hypo %p, plasmid hand now %S)",
+                !used ? "the game's use call FAILED" : !hypo ? "the game did not take it (no hypo, or the bar is full)"
+                : injecting ? "the plasmid hand injects it" : "the injection call FAILED",
+                hypo, st ? st : L"?");
     }
 }
 

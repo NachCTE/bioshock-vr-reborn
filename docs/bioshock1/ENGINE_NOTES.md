@@ -8672,3 +8672,11 @@ Unverified in the headset.
   PlayerController at +0x48, the FExec subobject at +0x44, and the client viewport array.
 - **The mod's `exec` seam fault** (`viewport exec FAULTED`, exe+0x4F1BF4) may be the same shift, inside an engine
   structure the Exec path reads. It is not investigated yet.
+- **The EVE hypo chain** (script corpus, 2026-12-11): `ShockPlayerController.InjectBioAmmo` ->
+  `ShockPlayer.UseHypoByClassName('BioAmmoHypo')` -> `InventoryManager.UseItem` -> the hypo's use ->
+  `ShockPlayer.BeginInjectingEveHypo(hypo)` (`CurrentHypo = hypo`; `GetHands().UseBioAmmoHypo()`, which is
+  `ExecuteStateTransition('UseEveHypo')`) -> Hands state `InjectingEve` (the `Eve_ArmJab` clip and the hypo tool's
+  clip) -> `Hands.OnCompletedInjectingEve` -> `ShockPlayer.OnCompletedInjectingEve` -> `CurrentHypo.FinishedUsing`,
+  which fills the EVE. With the game's hands holding a gun, their 'UseEveHypo' transition goes nowhere. Running it on
+  the second hands, after `UseHypoByClassName` has set `CurrentHypo`, completes the chain: EVE went 0 -> 35 in the
+  simulator.

@@ -64,10 +64,15 @@ this rather than patching the engine.
 
 ## Open
 
-- **EVE refill with a gun out: not working.** The controller's `InjectBioAmmo` ran but changed nothing.
-  `GotoState('InjectingEve')` on the second hands did not take. Next step: export the UnrealScript corpus (UE
-  Explorer is at `C:\Users\Nacho\Desktop\Tools\ue-explorer`, and `ExportScripts.exe` is built; the game was being
-  reinstalled) and read how the game injects EVE and which hands state plays it. Workaround: put the gun away.
+- **EVE refill with a gun out: done (2026-12-11, simulator).** A left-trigger pull that starts no cast (no
+  EVE for it) asks for an EVE hypo. The steps:
+  1. `CurrentHypo` is cleared.
+  2. `ShockPlayer.UseHypoByClassName('BioAmmoHypo')` is called. Through the item's use it sets `CurrentHypo`, but
+     only when the game accepts: a hypo is owned and the bar is not full.
+  3. The second hands get `UseBioAmmoHypo()`. Their `InjectingEve` state plays `Eve_ArmJab` on the plasmid hand,
+     and its end runs `OnCompletedInjectingEve` -> `CurrentHypo.FinishedUsing`.
+
+  The simulator went from EVE 0 to 35. The jab drops the gun as plasmid changes do, and point 9 re-equips it.
 - **Headset checks:**
   - the cast animation on the plasmid hand;
   - the gun staying in the hand over several plasmid changes;
