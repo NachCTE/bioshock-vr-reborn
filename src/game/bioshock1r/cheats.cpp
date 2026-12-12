@@ -279,11 +279,6 @@ void top_up_eve(void* pawn) {
 // 2026-10-25, for the harness: the plasmid in hand by its ability class (ShockPlayer.EquipAbilityByClassName).
 char g_equipName[64] = "";
 std::atomic<bool> g_equipRequest{false};
-// 2026-12-12, for the harness: the player sent to ShockPlayer's Dying state, to reach the death screen and the
-// Vita-Chamber in the simulator.
-std::atomic<bool> g_dieRequest{false};
-void request_die() { g_dieRequest.store(true, std::memory_order_relaxed); }
-
 void request_equip_plasmid(const char* abilityClass) {
     strncpy_s(g_equipName, abilityClass, _TRUNCATE);
     for (char* c = g_equipName; *c; ++c) // the command file's line end and spaces
@@ -309,20 +304,6 @@ void tick_hands(void* handsActor) {
     const bool plasmids = g_plasmidRequest.load(std::memory_order_relaxed);
     const bool eve = g_infiniteEve.load(std::memory_order_relaxed);
     const bool equip = g_equipRequest.load(std::memory_order_acquire);
-    if (g_dieRequest.exchange(false, std::memory_order_relaxed)) {
-        const int32_t po = script::property_offset(handsActor, L"PawnOwner");
-        void* who = nullptr;
-        if (po >= 0 && rd(static_cast<uint8_t*>(handsActor) + po, &who) && is_player(who)) {
-            // ShockPlayer's Dying state is the whole sequence (the Died effect, the delay, the death screen, the
-            // Vita-Chamber); entered directly, health untouched.
-            struct {
-                int32_t name[2];
-                int32_t label[2];
-                int32_t pad[4];
-            } p{{script::name_index("Dying"), 0}, {0, 0}, {}};
-            BVR_LOG("[cheats] the player sent to Dying: %s", p.name[0] >= 0 && script::call(who, "GotoState", &p) ? "asked" : "the call FAILED");
-        }
-    }
     if (!plasmids && !eve && !equip) return;
     const uint64_t now = GetTickCount64();
     if (!plasmids && !equip && now - g_eveMs < 1000) return;

@@ -27,6 +27,5 @@ void set_plasmid_in_hand(bool plasmid);   // aim.cpp, on every held-item change
 bool screen_rides(int panelKind);
 void set_riding_screen(int panelKind);    // 0 = none
 bool hide_backdrop();                     // F10 HUD > Menus > Hide the blurred backdrop
-void request_dump();                      // the HUD written to dumps\ at its next capture (as F10's button)
 
 } // namespace bvr::b1r::hud_elements

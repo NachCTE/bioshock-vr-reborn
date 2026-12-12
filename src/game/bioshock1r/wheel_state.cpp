@@ -1,8 +1,6 @@
 #include "wheel_state.h"
 #include "wheel_mirror.h"
 #include "swap_hold.h"
-#include "hud_elements.h"
-#include "temporal.h"
 #include "patterns.h"
 #include "core/util/log.h"
 
@@ -131,22 +129,6 @@ void __cdecl detour(void* movie, const char* method, const char* fmt, ...) {
         want = false;
     }
     swap_hold::poll(g_image); // one pointer compare once it is in
-    // 2026-12-12: the death screen and enemy damage reach the movies here (the Vita-Chamber and enemy-bar fixes).
-    // DIAG (until both are fixed): the first time each comes, the HUD is dumped, and the death screen also takes an
-    // eye capture (F10's 6 presents), so the headset run brings back what was on screen.
-    if (method && (!strcmp(method, "ShowDeathScreen") || !strcmp(method, "EnemyDamaged"))) {
-        static unsigned s_n = 0;
-        static bool s_death = false, s_damage = false;
-        if (s_n++ < 20) BVR_LOG("[screens] movie %p: %s", movie, method);
-        bool& once = method[0] == 'S' ? s_death : s_damage;
-        if (!once) {
-            once = true;
-            hud_elements::request_dump();
-            if (method[0] == 'S') temporal::request_dump(6, 1500);
-            BVR_LOG("[screens] %s: the HUD dumped%s (diagnostic, once per launch)", method,
-                    method[0] == 'S' ? " and 6 eye frames captured" : "");
-        }
-    }
     if (want) {
         va_list ap;
         va_start(ap, fmt);
