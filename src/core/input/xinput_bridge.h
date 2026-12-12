@@ -247,6 +247,13 @@ void set_pad_passthrough_default(bool on);
 bool pad_brvr_defaults();
 void set_pad_brvr_defaults(bool on);
 
+// 2026-12-11 (additive): the XInput bit each Touch button sends, read and changed at run time (a game's own
+// controls menu). Buttons: 0 A, 1 B, 2 X, 3 Y, 4 left stick click, 5 right stick click, 6 left grip, 7 right grip.
+// 0 = the button is swallowed. Any thread; nothing calls the setter unless a game does.
+enum class PadButton : int { A, B, X, Y, StickClickL, StickClickR, GripL, GripR, Count };
+uint16_t pad_button_bit(PadButton b);
+void set_pad_button_bit(PadButton b, uint16_t bit);
+
 // s63/s64: pre-compensate the GAME's per-axis movement deadzone, so rotating
 // the movement stick for head-relative locomotion does not bend the direction.
 // Applied in compose(), immediately after that rotation and only when one

@@ -102,6 +102,8 @@ enum class Setting {
     ReticleSizeL, ReticleColorL, ReticleColorR, LaserColorL, LaserColorR,
     // 2026-12-11: gun + plasmid, the left hand casts from its palm (aim.cpp).
     PalmAim, PalmAimTilt,
+    // 2026-12-11: each Touch button's game action, and the prompts showing them (button_prompts.h).
+    TouchA, TouchB, TouchX, TouchY, TouchStickClickL, ButtonPrompts,
     Count
 };
 struct Spec {

@@ -1651,6 +1651,41 @@ void input_draw_debug_ui() {
 // composed-state readers; the state itself is the XR composer's (same TU).
 namespace bvr::input {
 
+namespace {
+uint16_t* pad_button_field(bvr::vr::PadMap& m, PadButton b) {
+    switch (b) {
+        case PadButton::A: return &m.faceA;
+        case PadButton::B: return &m.faceB;
+        case PadButton::X: return &m.faceX;
+        case PadButton::Y: return &m.faceY;
+        case PadButton::StickClickL: return &m.stickClickL;
+        case PadButton::StickClickR: return &m.stickClickR;
+        case PadButton::GripL: return &m.gripL;
+        case PadButton::GripR: return &m.gripR;
+        default: return nullptr;
+    }
+}
+} // namespace
+
+uint16_t pad_button_bit(PadButton b) {
+    bvr::vr::PadMap m = bvr::vr::active_pad_map();
+    const uint16_t* f = pad_button_field(m, b);
+    return f ? *f : 0;
+}
+
+void set_pad_button_bit(PadButton b, uint16_t bit) {
+    // The first change takes over from the compiled table (no BioshockVR.ini), as loading the ini would.
+    if (!bvr::vr::g_padOverride.loaded) {
+        bvr::vr::g_padOverride.map = bvr::vr::compiled_pad_map();
+        bvr::vr::g_padOverride.loaded = true;
+    }
+    uint16_t* f = pad_button_field(bvr::vr::g_padOverride.map, b);
+    if (!f || *f == bit) return;
+    *f = bit;
+    BVR_LOG("xr-input: Touch button %d now sends %s (the game's controls menu)", static_cast<int>(b),
+            bvr::vr::xinput_bit_name(bit));
+}
+
 void arm_flourish_chord(bool on) {
     const bool was = bvr::vr::g_flourishChordArmed.exchange(on, std::memory_order_relaxed);
     if (was != on)

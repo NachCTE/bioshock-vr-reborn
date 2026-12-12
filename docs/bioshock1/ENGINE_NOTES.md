@@ -8680,3 +8680,18 @@ Unverified in the headset.
   which fills the EVE. With the game's hands holding a gun, their 'UseEveHypo' transition goes nowhere. Running it on
   the second hands, after `UseHypoByClassName` has set `CurrentHypo`, completes the chain: EVE went 0 -> 35 in the
   simulator.
+
+## 2026-12-11 (night) - How the game shows pad buttons in its prompts
+
+- **Training messages and tips carry the button as an image tag in the text**: `Text="Press <img src=Button_X> to
+  LOAD your weapon."`, with a `TextPC` twin that uses `<Mapping=...>` tags (TrainingMessageManager defaults; the tags
+  seen are `Button_A/B/X/Y/LB/RB/LT/RT/LS/RS/DPad/Back`). Prompts built with
+  `FlashGUIController.SubstituteKeyMappingTags` (the context help, the unread-logs indicator) produce the same tags
+  for the pad. The texts reach the movies as string arguments of the Flash call the mod already hooks
+  (wheel_state.cpp, `kFlashCallMethodRva`). `button_prompts.cpp` rewrites them there. A face-button tag becomes the
+  game's own glyph for the Touch button that sends that pad button, since Touch and Xbox share A/B/X/Y. Grips,
+  triggers and sticks become text.
+- **Not covered by text: the reticle's use icon.** `ShockHUD` sends only `SetReticleInfo(<reticle type>)`, and the
+  HUD movie draws the button icon itself. The movies are told which glyph set to use through `UseXBoxController(%d)`.
+  Not verified yet: whether every training message passes the hooked call. The first 60 tagged texts are logged
+  (`[prompts] a movie text with a tag`).
