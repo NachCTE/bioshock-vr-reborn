@@ -428,7 +428,16 @@ static void on_calcview_impl(void* pc, void* viewActor);
 // keeps the projection and the popup is not a panel; both go back as they were when the player lives again.
 bool g_dying = false;
 bool g_stereoWas = false;
+// The resurrection's white fade outlasts the death states by a few seconds (headset: with no popup to stretch the
+// sequence, it showed as a white square on the HUD panel once the player lived again), so the in-frame routing is
+// kept this long after.
+constexpr uint64_t kFadeGraceMs = 4000; // ponytail: a measured guess; lengthen if the square still shows at the end
+uint64_t g_inFrameUntil = 0;
 void death_watch(void* pc) {
+    if (!g_dying && g_inFrameUntil && GetTickCount64() >= g_inFrameUntil) {
+        g_inFrameUntil = 0;
+        bvr::hud::set_all_in_frame(false);
+    }
     void* pawn = nullptr;
     const int32_t off = pc ? script::property_offset(pc, L"Pawn") : -1;
     if (off >= 0) read_ptr_at(pc, static_cast<size_t>(off), &pawn);
@@ -444,7 +453,12 @@ void death_watch(void* pc) {
     }
     // The Vita-Chamber's full-screen effect is no HUD: it stays in the eye images instead of floating on the HUD panel
     // (headset 2026-12-12: the death still showed it as a screen in the middle with the projection held).
-    bvr::hud::set_all_in_frame(dying);
+    if (dying) {
+        g_inFrameUntil = 0;
+        bvr::hud::set_all_in_frame(true);
+    } else {
+        g_inFrameUntil = GetTickCount64() + kFadeGraceMs; // released by the check above
+    }
     g_lastTop = nullptr; // the top movie is judged again with the new answer
     BVR_LOG("[b1r] screens: the player %s (pawn state %ls) - %s", dying ? "is DYING" : "lives again", st ? st : L"?",
             dying ? "the Vita-Chamber stays in stereo, its popup is no panel" : "stereo cinematics back as they were");
