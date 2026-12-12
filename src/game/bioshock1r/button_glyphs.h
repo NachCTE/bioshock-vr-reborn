@@ -1,7 +1,7 @@
 #pragma once
 // 2026-12-12: THE MOD'S OWN CONTROLLER ICONS - a Quest Touch icon set drawn in code (no game art), at the size of the
 // game's own button glyphs (64 x 64, the Button_* sprites in sharedlibrary.swf). Each icon says WHICH HAND by colour
-// (left blue, right orange) and a small L / R badge, and WHAT by its shape:
+// (left silver, right gold) and a small L / R badge, and WHAT by its shape:
 //   A B X Y          a letter in a round button, with its hand's badge
 //   triggers, grips  a trigger / grip shape labelled LT RT / LG RG
 //   sticks           a stick with four arrows (L / R), and its click (L3 / R3) with press rings
@@ -31,10 +31,14 @@ namespace detail {
 struct Rgb {
     float r, g, b;
 };
-constexpr Rgb kLeft{0.33f, 0.70f, 1.00f};   // blue
-constexpr Rgb kRight{1.00f, 0.62f, 0.22f};  // orange
-constexpr Rgb kBody{0.13f, 0.13f, 0.15f};   // the button's face
-constexpr Rgb kInk{0.97f, 0.97f, 0.97f};    // letters and marks
+// The games' art-deco brass and steel (2026-12-12, the owner's pick): the left hand silver, the right gold, on a warm
+// near-black with cream marks.
+constexpr Rgb kLeft{0.76f, 0.78f, 0.82f};   // silver
+constexpr Rgb kRight{0.85f, 0.66f, 0.30f};  // gold
+constexpr Rgb kBody{0.11f, 0.095f, 0.085f}; // the button's face
+constexpr Rgb kInk{0.97f, 0.93f, 0.82f};    // letters and marks
+constexpr Rgb kOutline{0.03f, 0.025f, 0.02f}; // a thin dark edge, so the silver reads on a light background too
+constexpr float kOutlinePx = 1.6f;
 
 struct Canvas {
     float px[kSize * kSize][4] = {}; // premultiplied while drawing
@@ -117,9 +121,10 @@ inline float text(const char* t, float x, float y, float cx, float cy, float h, 
 }
 
 inline void badge(Canvas& c, const Rgb& side, bool left) {
-    c.fill(kBody, 1.0f, [](float x, float y) { return circle(x, y, 51.0f, 12.0f, 9.5f); });
-    c.fill(side, 1.0f, [](float x, float y) { return ring(x, y, 51.0f, 12.0f, 8.6f, 2.0f); });
-    c.fill(kInk, 1.0f, [left](float x, float y) { return letter(left ? 'L' : 'R', x, y, 51.5f, 12.0f, 4.8f, 1.9f); });
+    c.fill(kOutline, 0.9f, [](float x, float y) { return circle(x, y, 50.0f, 13.0f, 9.0f + kOutlinePx); });
+    c.fill(kBody, 1.0f, [](float x, float y) { return circle(x, y, 50.0f, 13.0f, 9.0f); });
+    c.fill(side, 1.0f, [](float x, float y) { return ring(x, y, 50.0f, 13.0f, 8.1f, 2.0f); });
+    c.fill(kInk, 1.0f, [left](float x, float y) { return letter(left ? 'L' : 'R', x, y, 50.5f, 13.0f, 4.6f, 1.9f); });
 }
 
 } // namespace detail
@@ -130,6 +135,7 @@ inline void draw(Icon icon, uint8_t* rgba) {
     Canvas c;
     auto face = [&](char ch, bool left) {
         const Rgb& side = left ? kLeft : kRight;
+        c.fill(kOutline, 0.9f, [](float x, float y) { return circle(x, y, 29.0f, 35.0f, 24.8f + kOutlinePx); });
         c.fill(kBody, 1.0f, [](float x, float y) { return circle(x, y, 29.0f, 35.0f, 24.0f); });
         c.fill(side, 1.0f, [](float x, float y) { return ring(x, y, 29.0f, 35.0f, 23.0f, 3.6f); });
         c.fill(kInk, 1.0f, [ch](float x, float y) { return letter(ch, x, y, 29.0f, 35.0f, 12.0f, 4.0f); });
@@ -148,23 +154,25 @@ inline void draw(Icon icon, uint8_t* rgba) {
             const Rgb& side = left ? kLeft : kRight;
             // A trigger: a tall body whose front face curves in, as the finger meets it.
             auto body = [](float x, float y) {
-                const float r = round_rect(x, y, 32.0f, 34.0f, 18.0f, 26.0f, 9.0f);
+                const float r = round_rect(x, y, 32.0f, 33.0f, 18.0f, 24.0f, 9.0f);
                 return std::max(r, -(circle(x, y, 2.0f, 34.0f, 14.0f)));
             };
+            c.fill(kOutline, 0.9f, [body](float x, float y) { return body(x, y) - 2.0f - kOutlinePx; });
             c.fill(kBody, 1.0f, body);
             c.fill(side, 1.0f, [body](float x, float y) { return std::fabs(body(x, y)) - 2.0f; });
-            label(left ? "LT" : "RT", 36.0f, 8.0f);
+            label(left ? "LT" : "RT", 35.0f, 8.0f);
             break;
         }
         case Icon::GripL: case Icon::GripR: {
             const bool left = icon == Icon::GripL;
             const Rgb& side = left ? kLeft : kRight;
-            auto body = [](float x, float y) { return round_rect(x, y, 32.0f, 33.0f, 18.0f, 28.0f, 13.0f); };
+            auto body = [](float x, float y) { return round_rect(x, y, 32.0f, 33.0f, 18.0f, 25.0f, 13.0f); };
+            c.fill(kOutline, 0.9f, [body](float x, float y) { return body(x, y) - 2.0f - kOutlinePx; });
             c.fill(kBody, 1.0f, body);
             c.fill(side, 1.0f, [body](float x, float y) { return std::fabs(body(x, y)) - 2.0f; });
             // the squeeze ribs
             c.fill(side, 0.55f, [](float x, float y) {
-                return std::min({segment(x, y, 22, 12, 42, 12, 2.4f), segment(x, y, 22, 54, 42, 54, 2.4f)});
+                return std::min({segment(x, y, 22, 14, 42, 14, 2.4f), segment(x, y, 22, 52, 42, 52, 2.4f)});
             });
             label(left ? "LG" : "RG", 33.0f, 7.5f);
             break;
@@ -173,6 +181,7 @@ inline void draw(Icon icon, uint8_t* rgba) {
             const bool left = icon == Icon::StickL || icon == Icon::StickClickL;
             const bool click = icon == Icon::StickClickL || icon == Icon::StickClickR;
             const Rgb& side = left ? kLeft : kRight;
+            c.fill(kOutline, 0.9f, [](float x, float y) { return circle(x, y, 32.0f, 32.0f, 27.5f + kOutlinePx); });
             c.fill(kBody, 1.0f, [](float x, float y) { return circle(x, y, 32.0f, 32.0f, 27.0f); });
             c.fill(side, 1.0f, [](float x, float y) { return ring(x, y, 32.0f, 32.0f, 26.0f, 3.0f); });
             if (click) {
@@ -198,6 +207,7 @@ inline void draw(Icon icon, uint8_t* rgba) {
             break;
         }
         case Icon::Menu:
+            c.fill(kOutline, 0.9f, [](float x, float y) { return round_rect(x, y, 32.0f, 33.0f, 24.0f, 22.0f, 8.0f) - 2.0f - kOutlinePx; });
             c.fill(kBody, 1.0f, [](float x, float y) { return round_rect(x, y, 32.0f, 33.0f, 24.0f, 22.0f, 8.0f); });
             c.fill(kLeft, 1.0f, [](float x, float y) { return std::fabs(round_rect(x, y, 32.0f, 33.0f, 24.0f, 22.0f, 8.0f)) - 2.0f; });
             c.fill(kInk, 1.0f, [](float x, float y) {
@@ -212,6 +222,7 @@ inline void draw(Icon icon, uint8_t* rgba) {
                 const float dx = (x - 32.0f) / 22.0f, dy = (y - 40.0f) / 14.0f;
                 return (std::sqrt(dx * dx + dy * dy) - 1.0f) * 14.0f;
             };
+            c.fill(kOutline, 0.9f, [pad](float x, float y) { return pad(x, y) - 1.8f - kOutlinePx; });
             c.fill(kBody, 1.0f, pad);
             c.fill(side, 1.0f, [pad](float x, float y) { return std::fabs(pad(x, y)) - 1.8f; });
             // touch waves above the pad
