@@ -64,7 +64,7 @@ this rather than patching the engine.
 
 ## Open
 
-- **EVE refill with a gun out: done (2026-12-11, simulator).** A left-trigger pull that starts no cast (no
+- **EVE refill with a gun out: done (2026-12-11; simulator, then accepted by the user in the headset).** A left-trigger pull that starts no cast (no
   EVE for it) asks for an EVE hypo. The steps:
   1. `CurrentHypo` is cleared.
   2. `ShockPlayer.UseHypoByClassName('BioAmmoHypo')` is called. Through the item's use it sets `CurrentHypo`, but
