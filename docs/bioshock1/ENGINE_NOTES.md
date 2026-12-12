@@ -8703,3 +8703,8 @@ Unverified in the headset.
   - **Limit:** the glyphs are read once, so a change of mapping shows from the next launch.
 - **A text-tag rewrite does not work here.** The first cut rewrote `<img src=Button_X>` tags. It missed everything
   that is not text, and with the art replaced it would swap twice. It was removed.
+- **Hacking with a hand-reloaded gun out** (2026-12-12). X is contextual for the game
+  (`Hack | Reload | InjectBioAmmo`). `ShockPlayerController.Hack` acts when the controller's `CurrentHackFocus` (an
+  `ICanBeHacked`) is set. The manual reload withheld every X on a gun it reloads, so nothing could be hacked except
+  with the wrench, which has no manual reload. `manual_reload.cpp` now reads `PawnOwner.Controller.CurrentHackFocus`
+  every tick, and while it is set X reaches the game.

@@ -108,6 +108,11 @@ std::atomic<bool> g_active{false};
 std::atomic<bool> g_handles{false}; // handles_reloads()
 std::atomic<bool> g_sticky{false};  // sticky_grip(): the shotgun
 std::atomic<uint64_t> g_reloadButtonMs{0}; // the last time the reload button was down
+// 2026-12-12 (headset: nothing could be hacked with a hand-reloaded gun out - only with the wrench): the game's X is
+// contextual (Hack | Reload | InjectBioAmmo), and the hack wins while the controller has a CurrentHackFocus (a
+// hackable machine in view: ShockPlayerController.Hack). The manual reload took every X; while a hack focus is there
+// X is the game's again. Game thread writes, the pad reads.
+std::atomic<bool> g_hackFocus{false};
 // 2026-10-20: with the manual reload on, the reload button ejects instead (the gun in hand has a
 // program that fetches a new magazine): game thread -> XInput thread, and the press back.
 std::atomic<bool> g_ejectable{false};
@@ -787,6 +792,20 @@ float spare_reach() {
     return g_spareReach.load(std::memory_order_relaxed);
 }
 
+// A pointer property of a script object (null when absent or unreadable).
+static void* read_ptr_prop(void* obj, const wchar_t* name) {
+    if (!obj) return nullptr;
+    const int32_t off = script::property_offset(obj, name);
+    if (off < 0) return nullptr;
+    void* v = nullptr;
+    __try {
+        v = *reinterpret_cast<void**>(static_cast<uint8_t*>(obj) + off);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        v = nullptr;
+    }
+    return v;
+}
+
 bool pad(bvr::input::PadOverride* pad, bool* changed, bool locked) {
     constexpr uint16_t kLB = 0x0100; // the hand without the gun is always the plasmid role
     constexpr uint16_t kX = 0x4000;  // the pad's X: the game's reload (XENON_X)
@@ -797,7 +816,8 @@ bool pad(bvr::input::PadOverride* pad, bool* changed, bool locked) {
     // 2026-10-21 ("it still let me press x to reload which shouldnt happen"): on every gun the hands reload, the
     // game never sees the reload button - the shotgun's, which ejects nothing, too: its reload began a reload the
     // hands then had to finish ("automatically reloaded one round ... wouldnt let me fire it").
-    if (g_on.load(std::memory_order_relaxed) && fresh && g_handsReload.load(std::memory_order_relaxed)) {
+    const bool hack = fresh && g_hackFocus.load(std::memory_order_relaxed);
+    if (g_on.load(std::memory_order_relaxed) && fresh && g_handsReload.load(std::memory_order_relaxed) && !hack) {
         // The reload button ejects: the game never sees it (its own reload would play the whole clip).
         if (x) {
             pad->buttons = static_cast<uint16_t>(pad->buttons & ~kX);
@@ -1696,6 +1716,13 @@ void tick(const Frame& f) {
     g_reach.store(o.reach, std::memory_order_relaxed);
     g_spareReach.store(o.spareReach, std::memory_order_relaxed);
     g_claimMs.store(f.now, std::memory_order_relaxed);
+    {
+        void* const pawn = read_ptr_prop(f.hands, L"PawnOwner");
+        void* const focus = read_ptr_prop(read_ptr_prop(pawn, L"Controller"), L"CurrentHackFocus");
+        if (g_hackFocus.exchange(focus != nullptr, std::memory_order_relaxed) != (focus != nullptr))
+            BVR_LOG("[reload] %s", focus ? "a hackable machine in view: X is the game's (hack), not the reload's"
+                                          : "no hackable machine in view: X is the reload's again");
+    }
     g_active.store(o.active, std::memory_order_relaxed);
     g_handFree.store(g_machine.hand_free(), std::memory_order_relaxed);
     // `vrreload watch on`: twice a second, where the free hand should go next - the current phase's
