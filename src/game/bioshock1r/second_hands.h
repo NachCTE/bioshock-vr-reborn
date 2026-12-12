@@ -49,6 +49,10 @@ bool pick_left_plasmid(const char* args);
 void* actor();
 // A second hands actor whose Destroy did not take yet (2026-10-25): its draw stays collapsed until it is gone.
 bool is_leftover(const void* owner);
+// 2026-12-12 (headset: a save made with the second hands up brought them back on load, floating in front of the player
+// or trailing them): the skin gather (render thread) reports a hands-sized skeleton that is neither the game's hands
+// nor these. The next tick checks it is the game's hands' class and destroys it as a leftover.
+void note_stray(void* owner);
 
 // The right hand's plasmid (F10 RightPlasmid): 0 the left's, else a family (1 Incinerate! ... 11 Hypnotize Big
 // Daddy, the row's order). The right hand takes the player's own class of that family (its highest owned level).

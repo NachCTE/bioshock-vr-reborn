@@ -40,6 +40,7 @@ bool wr(void* p, const T& v) {
 }
 
 std::atomic<void*> g_rig{nullptr}; // the second hands (game thread writes)
+std::atomic<void*> g_stray{nullptr}; // a hands actor the skin gather saw that is not ours nor the game's (note_stray)
 // Second hands whose Destroy did not take (destroy): still collapsed in the skin gather, destroyed again each tick.
 constexpr int kMaxZombies = 8;
 void* volatile g_zombie[kMaxZombies] = {};
@@ -494,6 +495,11 @@ bool pick_left_plasmid(const char* args) {
     return ok;
 }
 
+void note_stray(void* owner) {
+    if (owner && owner != g_rig.load(std::memory_order_relaxed) && !is_leftover(owner))
+        g_stray.store(owner, std::memory_order_relaxed);
+}
+
 void set_trigger(bool down) { g_rightDown.store(down, std::memory_order_relaxed); }
 
 int hand() { return g_hand; }
@@ -508,6 +514,19 @@ void tick(void* mainHands, bool wanted, int hand) {
         ~Guard() { f = false; }
     } guard(s_in);
     if (g_zombieN) retry_zombies();
+    // A stray from a saved game: the game's hands' class, and neither the game's hands nor ours - a second hands actor
+    // that a save carried over. Destroyed as one of ours that refused to go.
+    if (void* stray = g_stray.exchange(nullptr, std::memory_order_relaxed)) {
+        if (mainHands && stray != mainHands && stray != g_rig.load(std::memory_order_relaxed) && !is_leftover(stray) &&
+            script::ready() && class_of(stray) == class_of(mainHands)) {
+            int role = 0;
+            uint32_t flags = 0;
+            const bool gone = destroy_actor(stray, &role, &flags);
+            if (!gone && g_zombieN < kMaxZombies) g_zombie[g_zombieN++] = stray; // collapsed, tried again
+            BVR_LOG("[hands2] a stray hands actor %p (from a saved game) found: %s", stray,
+                    gone ? "destroyed" : "kept collapsed, destroyed when it lets go");
+        }
+    }
     void* rig = g_rig.load(std::memory_order_relaxed);
     // A change of the hand it serves is a new pair: the old one goes (its placement and draw were the other hand's).
     if (rig && hand != g_hand) wanted = false;

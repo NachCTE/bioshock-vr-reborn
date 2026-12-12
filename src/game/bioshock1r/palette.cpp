@@ -634,6 +634,13 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
     // A second hands actor whose Destroy has not taken yet stays collapsed too (its skins are not captured): the 12:39
     // run left one standing in the room as "an extra pair of arms".
     const bool liveSecond = owner && owner == second_hands::actor();
+    // 2026-12-12: a hands-sized skeleton that is neither the game's hands nor the second hands - a saved game's leftover
+    // second hands, checked and destroyed on the game thread.
+    if (owner && inst && owner != p.instance && !liveSecond && !second_hands::is_leftover(owner) &&
+        readable(static_cast<uint8_t*>(inst) + patterns::kMeshInstPaletteCountOffset, 4) &&
+        *reinterpret_cast<int*>(static_cast<uint8_t*>(inst) + patterns::kMeshInstPaletteCountOffset) ==
+            patterns::kHandsRigBoneCount)
+        second_hands::note_stray(owner);
     if (owner && inst && (liveSecond || second_hands::is_leftover(owner))) {
         uint8_t* b = static_cast<uint8_t*>(inst);
         if (readable(b + patterns::kMeshInstPaletteOffset, 8)) {
