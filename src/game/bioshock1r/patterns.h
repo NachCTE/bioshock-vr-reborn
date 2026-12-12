@@ -363,10 +363,15 @@ inline constexpr uint32_t kXInputSetStateIatRva = 0xED29C8;
 // Render-device SetRes: slot and viewport fields derived in vp2/vp3 (2026-10-11).
 // Vtable, entry and first bytes observed on every confirmed resize in headset run 9,
 // build v0.8.3-239-g720c9f7. See ENGINE_NOTES 2026-10-11, "Pin the SetRes door".
-inline constexpr uint32_t kViewportDeviceOffset = 0xA4;
-inline constexpr uint32_t kViewportReentryOffset = 0x208;
-inline constexpr uint32_t kViewportFlagsOffset = 0x20C;
-inline constexpr uint32_t kViewportAltFullscreenOffset = 0xFC;
+// Legacy Edition: UWindowsViewport grew by 4 bytes before +0xA4, so every field from there on moved +4 (the
+// window procedure's WM_SIZE path, byte-compared: device 0xA4->0xA8, reentry 0x208->0x20C, flags 0x20C->0x210,
+// and 0x1F8/0x228-0x234 likewise). The port missed it: a resize read the viewport's UInput as the render device and
+// refused, so DLSS SR could never resize (headset and simulator logs since the port). The alternate-fullscreen word
+// is INFERRED to have moved with them (no reference to it was found to compare).
+inline constexpr uint32_t kViewportDeviceOffset = 0xA8;
+inline constexpr uint32_t kViewportReentryOffset = 0x20C;
+inline constexpr uint32_t kViewportFlagsOffset = 0x210;
+inline constexpr uint32_t kViewportAltFullscreenOffset = 0x100;
 inline constexpr uint32_t kDeviceSetResSlot = 61;
 inline constexpr uint32_t kRenderDeviceVtableRva = 0x11AE2C0;
 inline constexpr uint32_t kRenderDeviceSetResRva = 0x74EB50;

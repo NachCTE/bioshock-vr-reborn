@@ -8646,3 +8646,21 @@ Unverified in the headset.
 - **`InjectBioAmmo` on the controller does nothing while the game's hands hold a gun.** The call ran with 2 EVE hypos
   in the inventory and EVE at 0, and EVE did not change. `GotoState('InjectingEve')` on the second hands did not take
   either: the state stayed `AbilityIdling`.
+
+## 2026-12-11 (evening) - the Legacy hotfix build, and the viewport fields the port missed
+
+- **Hotfix build accepted.** See the build reference line at the top: all 66 RVAs are unchanged.
+- **UWindowsViewport moved +4 from +0xA4 on (Legacy Edition).** Every resize since the port was refused: the
+  viewport's +0xA4 now holds a `UInput` object (RTTI `.?AVUInput@@`, vtable +0x1194E40), not the render device.
+  Byte-comparing the window procedure's WM_SIZE path (2022 file offset of `F6 C2 90 74 7B 83 FE 01`, and the same
+  bytes in the new exe) shows every viewport field there moved by +4:
+  - `cmp [edi+0xA4],0` became `+0xA8` (the device);
+  - the fullscreen flag word `+0x20C` became `+0x210`;
+  - the reentry counter `+0x208` became `+0x20C`;
+  - `+0x1F8` and `+0x228..+0x234` moved likewise.
+  The alternate-fullscreen word (+0xFC) was not found referenced in the compared code, so +0x100 is inferred.
+  With the new offsets the simulator logged `[resize] engine SetRes ... SetRes returned 1` and then
+  `CONFIRMED: the backbuffer is 1376x1472`. The fields below +0xA4 that the mod reads are unaffected:
+  PlayerController at +0x48, the FExec subobject at +0x44, and the client viewport array.
+- **The mod's `exec` seam fault** (`viewport exec FAULTED`, exe+0x4F1BF4) may be the same shift, inside an engine
+  structure the Exec path reads. It is not investigated yet.
