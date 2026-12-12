@@ -8720,3 +8720,21 @@ Unverified in the headset.
   Accepted in the headset on 2026-12-12.
 - **A captured room** ("Capture this room now") is saved per level as `%LOCALAPPDATA%\BioshockVR\rooms\<map>.cube`
   and reloads for that level every time. Delete the file to get rid of it.
+
+## 2026-12-12 - Enemy health arc mask, and the death sequence in the headset
+
+- **gameswf masks were leaking into the HUD capture.** `hud_capture.cpp` `fix_blend_alpha` forced the alpha write
+  on, including on the blend states gameswf uses for MASKS, which have every channel off and go to the stencil only.
+  Each mask's shape was then written into the capture as a dark, half-transparent patch. The enemy health arc's
+  `Darkener` (HUDPC sprite 154, an animated clip mask over a dark fill) showed as a polygon. Alpha is now forced
+  only on states that already write colour. Accepted in the headset.
+- **The death, as the headset shows it.** The pawn's `Dying` state, then `Teleporting`, then back to
+  `ShockPlayer`, lasts about 7 to 8 seconds. The first death of a game also pushes a popup, `Warning.swf` ("being
+  sent to a Resurrection Station"), which is kept as a readable panel; full-view it was too large to read.
+  - **The Vita-Chamber camera** renders with its own field of view, which trips the core's fov-mismatch leg.
+    `screens.cpp` `death_watch` turns on stereo cinematics for the stretch.
+  - **The effect's full-screen draw** samples a texture of its own size, so the HUD capture redirected it to the
+    HUD panel, where it floated as a screen in the middle of the view. `bvr::hud::set_all_in_frame` keeps every
+    HUD-target draw in the frame.
+  - **The resurrection's white fade** outlasts the death states, so the in-frame routing is held 4 s longer.
+    Accepted in the headset.
