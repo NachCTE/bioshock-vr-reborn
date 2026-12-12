@@ -44,6 +44,10 @@ bool hide_rig();
 void start();
 void cancel();
 bool active();
+// 2026-12-12 (the headset: a captured room could not be turned off - it reloads for its level every time): every
+// saved room deleted from disk and the one shown dropped; the live room around the screen builds again as you play.
+// Returns how many files were deleted.
+int forget_saved_rooms();
 
 // The circle the loading board is cut to (fractions of the frame's height; 0 = none).
 float circle();

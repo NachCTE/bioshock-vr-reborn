@@ -105,7 +105,7 @@ enum class Setting {
     // 2026-12-11: each Touch button's game action, and the prompts showing them (button_prompts.h).
     TouchA, TouchB, TouchX, TouchY, TouchStickClickL, ButtonPrompts,
     // 2026-12-12: the flat screen over the room - opaque with rounded corners, or keyed as before.
-    ScreenKeyDark, ScreenCorner,
+    ScreenKeyDark, ScreenCorner, RoomForget,
     Count
 };
 struct Spec {

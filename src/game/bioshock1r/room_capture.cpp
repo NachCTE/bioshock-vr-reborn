@@ -228,6 +228,27 @@ void cancel() {
 
 bool active() { return g_active.load(std::memory_order_relaxed); }
 
+int forget_saved_rooms() {
+    wchar_t pattern[MAX_PATH];
+    swprintf_s(pattern, L"%s\rooms\*.cube", bvr::log::data_dir());
+    int deleted = 0;
+    WIN32_FIND_DATAW fd{};
+    const HANDLE h = FindFirstFileW(pattern, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            wchar_t path[MAX_PATH];
+            swprintf_s(path, L"%s\rooms\%s", bvr::log::data_dir(), fd.cFileName);
+            if (DeleteFileW(path)) ++deleted;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    bvr::vr::request_room_file(3, nullptr); // the saved room shown, dropped
+    bvr::vr::reset_room_snapshot();         // and the live one starts over
+    g_loadedFor[0] = 0;                     // the map watch looks again (and finds nothing)
+    BVR_LOG("[room] the saved rooms were forgotten: %d file(s) deleted", deleted);
+    return deleted;
+}
+
 float circle() { return bvr::cube_snapshot::screen_circle(); }
 void set_circle(float radiusFrac) { bvr::cube_snapshot::set_screen_circle(radiusFrac); }
 
