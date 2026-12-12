@@ -5,9 +5,13 @@ offset, and hook point used in code is documented here **with its derivation met
 be re-derived after a game patch. Never paste decompiled UnrealScript or game code here -
 summaries and struct layouts only.
 
-Game build reference: `BioshockHD.exe` **"Legacy Edition"**, 26,464,032 bytes, PE timestamp
-0x6B186A75, SizeOfImage 0x01B94000 (Steam buildid 27242374, depot 409711 manifest
-3462052501577891138, shipped 2026-12-10/11). Update this line when Steam ships a new build.
+Game build reference: `BioshockHD.exe` **"Legacy Edition" hotfix**, 26,464,024 bytes, PE timestamp
+0x6B1C5B22, SizeOfImage 0x01B94000 (Steam buildid 27327739, depot 409711 manifest
+4772977936328587249, Version.ini ChangeNumber 29852, shipped 2026-12-11 evening). It replaced the first
+Legacy build (26,464,032 bytes, 0x6B186A75, buildid 27242374, manifest 3462052501577891138) the same day.
+Only the exe and Version.ini changed (the script packages did not); all 66 RVAs of the port table, ported
+again from the 2022 exe, came out at exactly the Legacy values (render-device vtable slot 61 still
+0x74EB50). Update this line when Steam ships a new build.
 Everything below this section was derived on the 2022-04-13 build (21,214,720 bytes,
 0x6256F776, buildid 8552765, depot manifest 2054297745673814910): **RVAs quoted in the
 older sections are 2022 RVAs** - translate them through the port table below.

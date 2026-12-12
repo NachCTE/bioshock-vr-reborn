@@ -13,11 +13,12 @@ namespace bvr::b1r::patterns {
 
 // ---- host build identity (session 27) ---------------------------------------
 // Every RVA in this header targets ONE build of BioshockHD.exe: the 2026-12
-// "Legacy Edition" Steam update, PE TimeDateStamp 0x6B186A75, SizeOfImage
-// 0x01B94000, 26464032 bytes on disk (Steam buildid 27242374). The values were
+// "Legacy Edition" Steam update, as hot-fixed on 2026-12-11 (ChangeNumber 29852): PE TimeDateStamp
+// 0x6B1C5B22, SizeOfImage 0x01B94000, 26464024 bytes on disk (Steam buildid 27327739). The values were
 // ported from the 2022-04-13 build (0x6256F776 / 0x01677000 / 21214720) with
 // tools/rva-port.ps1; the old -> new table and the per-entry evidence are in
-// ENGINE_NOTES "Legacy Edition port". RVAs quoted in COMMENTS (here and in
+// ENGINE_NOTES "Legacy Edition port". The hotfix (from 0x6B186A75, 26464032 bytes, buildid 27242374)
+// moved none of them: all 66 ported again to the same values. RVAs quoted in COMMENTS (here and in
 // ENGINE_NOTES' older sections) are still the 2022 ones - translate them
 // through that table.
 //
@@ -27,9 +28,9 @@ namespace bvr::b1r::patterns {
 // vtable-gated and refuse), but the object-scan KEYS degrade to "search memory
 // for an arbitrary constant, then write to whatever passes a plausibility
 // test". Those are gated on rva_trusted() instead.
-inline constexpr uint32_t kHostTimeDateStamp = 0x6B186A75;
+inline constexpr uint32_t kHostTimeDateStamp = 0x6B1C5B22;
 inline constexpr uint32_t kHostSizeOfImage = 0x01B94000;
-inline constexpr uint64_t kHostFileBytes = 26464032;
+inline constexpr uint64_t kHostFileBytes = 26464024;
 
 // ---- offline native-constant derivation (2026-10-11, local only) -------------
 // Read by tools/ida/nr1_stereo_constants.py, never used to hook/call engine code.
