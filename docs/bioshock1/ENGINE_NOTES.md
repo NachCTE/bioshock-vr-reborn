@@ -8708,3 +8708,15 @@ Unverified in the headset.
   `ICanBeHacked`) is set. The manual reload withheld every X on a gun it reloads, so nothing could be hacked except
   with the wrench, which has no manual reload. `manual_reload.cpp` now reads `PawnOwner.Controller.CurrentHackFocus`
   every tick, and while it is set X reaches the game.
+
+## 2026-12-12 - The flat screen over the room: solid, rounded
+
+- **Why menus were hard to read.** The cube-snapshot key pass (`core/gfx/cube_snapshot.cpp` `ps_key`) keyed out
+  every dark pixel (luminance 0.012 to 0.062), and BioShock's menus are mostly dark, so they read see-through. It also
+  cut the frame to a circle (`RoomCircle`, 0.52 on the tester's machine).
+- **Two additive core options**, with defaults that keep the old look for BS2 and Infinite:
+  `set_screen_key_dark` (on) and `set_screen_corner` (0).
+- **BS1's settings:** no keying, no circle, corners at 0.04 of the frame's height. All three are in F10 Display.
+  Accepted in the headset on 2026-12-12.
+- **A captured room** ("Capture this room now") is saved per level as `%LOCALAPPDATA%\BioshockVR\rooms\<map>.cube`
+  and reloads for that level every time. Delete the file to get rid of it.
