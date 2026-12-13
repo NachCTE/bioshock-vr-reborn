@@ -25,6 +25,7 @@
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/probe_bob.h"
 #include "game/bioshock1r/screens.h"
+#include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/input_drive.h"
@@ -1368,6 +1369,45 @@ UeAngles hmd_angles(const bvr::vr::HeadPose& hp) {
     return ue_angles_from_xr_quat(hp.qx, hp.qy, hp.qz, hp.qw);
 }
 
+bool read_ptr(const void* base, int32_t off, void** out) {
+    __try {
+        *out = *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(base) + off);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The F10 menu pauses the game with the call the weapon wheel uses, which keeps the world and the hands drawing.
+// A pause somebody else holds (a wheel, the pause menu) stays theirs. Game thread.
+void menu_pause(void* pc, void* pawn, bool gameplay) {
+    static bool s_ours = false;
+    static uint64_t s_next = 0;
+    const bool menu = bvr::overlay::visible();
+    if ((!menu && !s_ours) || !pc || !pawn || !script::ready() || !script::properties_ready(pawn)) return;
+    const int32_t levelOff = script::property_offset(pc, L"Level");
+    void* level = nullptr;
+    void* pauser = nullptr;
+    if (levelOff < 0 || !read_ptr(pc, levelOff, &level) || !level) return;
+    const int32_t pauserOff = script::property_offset(level, L"Pauser");
+    if (pauserOff < 0 || !read_ptr(level, pauserOff, &pauser)) return;
+    if (!pauser) s_ours = false; // resumed by the game, or a new level
+    struct { int32_t pause, ret; } p{};
+    if (menu) {
+        const uint64_t now = GetTickCount64();
+        if (pauser || !gameplay || now < s_next) return;
+        s_next = now + 250; // the game refuses while the player dies or teleports
+        p.pause = 1;
+        s_ours = script::call(pc, "SetPause", &p) && p.ret;
+        if (s_ours) BVR_LOG("[menu] game paused while the menu is up");
+    } else if (s_ours) {
+        s_ours = false;
+        if (screens::panel_screen_up() || wheel_state::open_kind() >= 0) return; // theirs to end now
+        script::call(pc, "SetPause", &p);
+        BVR_LOG("[menu] menu closed, game resumed");
+    }
+}
+
 // eventPlayerCalcView is __thiscall; __fastcall with a dummy EDX slot is
 // register/stack/cleanup-identical and works as a plain free function.
 void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
@@ -2319,6 +2359,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // flows draw over a live world, so no render-side signal can see them; the
     // engine's own movie stack names them exactly.
     screens::on_calcview(self, viewActor ? *viewActor : nullptr);
+    menu_pause(self, viewActor ? *viewActor : nullptr, strictGameplay);
     room_capture::on_calcview(strictGameplay); // the per-level room and the capture sweep
     // 2026-10-23 the animation snapshots' label (core/gfx/anim_shots): what is playing now, empty when nothing is -
     // the hands' state when it is not an idle, a reload step, or a two-handed hold.
