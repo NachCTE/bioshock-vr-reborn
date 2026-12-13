@@ -8857,3 +8857,29 @@ the floor (`head pos 0 0.1 0`).
 
 **Measure frame rate on Release only.** The Debug DLL ran the sim at about 80 fps against Release's 90 cap.
 Against that cap, these features cost nothing visible. `[contact]` logs its own game-thread cost every 5 s.
+
+## 2026-12-14 - Pickup size: which actors, which size, what saves keep
+
+`item_scale.cpp` resizes the pickups in the world (F10 Hands > "Resize pickups", on by default, and
+"Pickup size", default 0.76). It sweeps the level's actor list every 250 ms from the hands tick.
+
+- **Which actors.** The class name decides: a name ending in `Pickup` (every placed or dropped subclass
+  of ShockGame's Pickup), `Smoking_Pipe`, or a name starting with `NarrativeCollectibleItem` (the
+  collectibles). The list comes from `attach_census::level_actors`, read through the live hands actor;
+  with no hands (the main menu, a load) the sweep waits and tries again.
+- **Which size.** The target is the class default DrawScale times the setting times the hands' size
+  over 0.78: `class_defaults(cls)` + `kActorDrawScaleOffset` (Actor +0x2AC, the field derived in
+  "DrawScale, finally"), x setting x `bones::m4_arm_size()` / 0.78. So the pickups follow "Hands and
+  arms size" as the weapons do. A class default outside 0.01-20 is not trusted and the class is left
+  alone. The write goes through `bones::write_draw_scale`, the same dirty protocol as the weapons.
+- **Never from the live value.** The game saves an actor's DrawScale, so a save made with resizing on
+  holds the written size. Scaling the actor's own value would shrink the item again on every load;
+  scaling the class default gives the same target every time. Shortcut: a pickup a mapper gave its
+  own size gets the class size instead. Keep a per-actor record of the authored value if one of
+  those looks wrong.
+- **Turning it off.** From then on the sweep writes nothing. Once, it puts back the class default on
+  each pickup in the loaded level whose DrawScale still equals what the sweep last wrote. A pickup
+  at any other size is left alone. Levels not loaded now are not touched: a save made with it on
+  keeps the written size there, also when the level is visited later with resizing off.
+- **Checking it.** `vrhands iscale <f>` sets the size and logs every pickup with its DrawScale now and
+  its class default (TESTING "Visible hands + weapon").

@@ -238,6 +238,9 @@ fields from the CalcView detour (ENGINE_NOTES "Viewmodel / AHands").
   are stack debris whose fields read `-107374176.0` / `-858993460`
   (`0xCCCCCCCC` debug fill). If the live one is missing, no world is loaded.
 - `vrhands on|off`, `vrhands status`, `vrhands hand l|r|auto`.
+- `vrhands iscale <f>` - set the F10 "Pickup size" (0.05-5.0, the size against hands at 0.78)
+  and log every pickup in the level: class, address, location, its DrawScale now and its
+  class's own DrawScale. With no number it only logs. See ENGINE_NOTES "Pickup size".
 - `vrhands pos <fwdCm> <rightCm> <upCm>` / `vrhands rot <pitch> <yaw> <roll>` -
   model offsets, also live overlay sliders. `vrhands save` writes
   `%LOCALAPPDATA%\BioshockVR\hands.ini`, `vrhands reload` re-reads it.

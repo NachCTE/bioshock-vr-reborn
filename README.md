@@ -206,6 +206,12 @@ during stereo gameplay; "HUD distance/width/height offset" sliders place it, `vr
 disables the capture entirely, and the inactive hand's model is hidden while the other hand
 is raised (`vrhands hideinactive off` shows both).
 
+**Pickups are resized by default.** Money, audio diaries, ammo, food and weapons lying in the
+world are drawn smaller than in the game (about 0.83 of its size with the default hands), so
+they match the VR hands. The size is saved into your games. F10 "Resize pickups" turns it off: the mod then
+writes no sizes, and the pickups in the loaded level go back to the game's own size. Other
+levels saved while it was on keep the smaller pickups. "Pickup size" sets the size.
+
 The desktop window mirrors the **left eye** while stereo runs (`vrmirror off` restores the raw
 alternating view), and the game keeps running at full speed on the monitor when you take the
 headset off (`vrpace off` restores the old blocking behavior).

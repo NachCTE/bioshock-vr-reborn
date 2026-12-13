@@ -16,6 +16,7 @@
 #include "core/gfx/cube_snapshot.h"
 #include "hands.h"
 #include "hud_elements.h"
+#include "item_scale.h"
 #include "dial_input.h"
 #include "button_prompts.h"
 #include "cheats.h"
@@ -98,6 +99,8 @@ float raw_read(Setting id,int hand) {
 #endif
         case S::HandSize: return bones::scale(hand);
         case S::WeaponSize: return bones::weapon_scale();
+        case S::ItemResize: return item_scale::enabled() ? 1.0f : 0.0f;
+        case S::ItemSize: return item_scale::get();
         case S::PlaceForward: case S::PlaceRight: case S::PlaceUp:
             hands::view_offset_cm(hand,&a,&b,&c);return id==S::PlaceForward?a:id==S::PlaceRight?b:c;
         case S::GripForward: case S::GripRight: case S::GripUp:
@@ -217,6 +220,8 @@ bool raw_write(Setting id,int hand,float value) {
 #endif
         case S::HandSize: bones::set_scale(hand,value);break;
         case S::WeaponSize: bones::set_weapon_scale(value);break;
+        case S::ItemResize: item_scale::set_enabled(value!=0);break;
+        case S::ItemSize: item_scale::set(value);break;
         case S::PlaceForward: case S::PlaceRight: case S::PlaceUp:
             hands::view_offset_cm(hand,&a,&b,&c);
             hands::set_view_offset_cm(hand,id==S::PlaceForward?value:a,id==S::PlaceRight?value:b,id==S::PlaceUp?value:c);break;

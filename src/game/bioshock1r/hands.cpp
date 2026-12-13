@@ -33,6 +33,7 @@
 #include "game/bioshock1r/bones.h"
 #include "game/bioshock1r/attach_census.h"
 #include "game/bioshock1r/handback.h"
+#include "game/bioshock1r/item_scale.h"
 #include "game/bioshock1r/menu_backend.h"
 #include "game/bioshock1r/palette.h"
 #include "game/bioshock1r/patterns.h"
@@ -1439,6 +1440,7 @@ static void drive_off_hand(const FrameContext& ctx, void* target, int heldHand,
 void on_calcview(const FrameContext& ctx) {
     poll_numpad_tuner(); // in-headset grip/trim tuning - see its banner
     attach_census::tick(); // s91: the spawn watch, when armed
+    item_scale::tick();
     // s71: the reapply cache is shared by both hands now, so exactly one caller
     // may zero it and it has to happen before either drive.
     bones::begin_write_frame();
@@ -2121,6 +2123,10 @@ void handle_command(const char* args) {
                     "probe mode via vrbones scalemode)",
                     bones::scale(0), bones::scale(1));
         }
+    } else if (strcmp(verb, "iscale") == 0) {
+        float f = 0.0f;
+        if (sscanf_s(rest, "%f", &f) == 1) item_scale::set(f);
+        item_scale::log_items();
     } else if (strcmp(verb, "wscale") == 0) {
         float f = 0.0f;
         if (sscanf_s(rest, "%f", &f) == 1 && f > 0.0f) {

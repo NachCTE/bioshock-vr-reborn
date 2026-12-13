@@ -2753,6 +2753,8 @@ float weapon_scale() {
     return g_wScale.load(std::memory_order_relaxed);
 }
 
+bool write_draw_scale(void* actor, float v) { return ds_write(actor, v); }
+
 void wskel_drive() {
     float ws = g_wScale.load(std::memory_order_relaxed);
     g_wDrawnScale.store(1.0f, std::memory_order_relaxed); // authored, until the skeleton lane writes below
