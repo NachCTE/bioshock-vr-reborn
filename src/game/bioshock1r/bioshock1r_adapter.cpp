@@ -141,6 +141,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     bvr::input::set_flick_fourth_direction(true);   // right flick + the held hint bit
     bvr::input::set_menu_modifier_context_help(true); // modifier + menu -> BACK, held
     bvr::input::set_chord_tap_opens_panel(true);    // both-sticks TAP opens F10
+    bvr::input::set_intro_skip_enter(true);
     bvr::input::set_flick_press_threshold(0.5f);    // was 0.65 with no dominance test
     bvr::overlay::set_separate_layer(true);         // F10 stays native; eye processors never see it
     bvr::overlay::set_pad_drive(true);              // ray as cursor, RT as click
