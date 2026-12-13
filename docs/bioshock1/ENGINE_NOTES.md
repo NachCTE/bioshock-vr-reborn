@@ -8726,6 +8726,14 @@ Unverified in the headset.
 - **A captured room** ("Capture this room now") is saved per level as `%LOCALAPPDATA%\BioshockVR\rooms\<map>.cube`
   and reloads for that level every time. Delete the file to get rid of it.
 
+## 2026-12-13 - The start-up windows in the headset
+
+- **The splash** is dialog 119 in the exe's resources, sized to its bitmap (343x82). SteamVR's theater screen stretches
+  it into a banner, so `startup_windows.cpp` keeps it hidden.
+- **The viewport window** opens about 9 s later and is white until its first frame, so it is painted black once. It
+  has to be visible before the session starts: that is when Steam closes its menu in the headset. With no visible
+  window the menu stays open, and the session does not get the focus until the player closes it.
+
 ## 2026-12-12 - Enemy health arc mask, and the death sequence in the headset
 
 - **gameswf masks were leaking into the HUD capture.** `hud_capture.cpp` `fix_blend_alpha` forced the alpha write

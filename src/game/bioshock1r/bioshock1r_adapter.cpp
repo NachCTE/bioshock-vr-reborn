@@ -38,6 +38,7 @@
 #include "game/bioshock1r/game_ini.h"
 #include "game/bioshock1r/probe_bob.h"
 #include "game/bioshock1r/screens.h"
+#include "game/bioshock1r/startup_windows.h"
 #include "game/bioshock1r/button_icons.h"
 #include "core/gfx/cube_snapshot.h"
 
@@ -54,6 +55,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     patterns::Symbols symbols{};
     if (!patterns::resolve(image, symbols)) return false; // resolve() logged why
     if (!camera::install(symbols.eventPlayerCalcView)) return false;
+    startup_windows::install();
     scenedraw::init(image); // stashes the image only - hooks are command-gated
     aim::init(image, symbols); // same: M6 seam hooks are command-gated
     hands::init(image);        // M7 viewmodel; the actor is located lazily
