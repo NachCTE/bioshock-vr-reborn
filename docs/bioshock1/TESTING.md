@@ -409,6 +409,62 @@ evidence, and both need a headset.
    showed no drop. Before blaming the mod for a headset-only drop that the simulator cannot reproduce, try another
    codec.
 
+## Steam Frame setup and test loop
+
+The game and the mod run on the PC; the headset only shows the SteamVR stream. Nothing of the mod goes on the
+headset. Check a change in the simulator with the Frame's controllers first
+(`.\tools\xrsim-launch.ps1 -Game bs1 -Release -Controllers frame`, `docs/VERIFICATION.md`).
+
+**Once per PC**
+
+1. SteamVR -> Settings -> OpenXR -> "Set SteamVR as OpenXR runtime". This game is 32-bit, so the key that counts is
+   the 32-bit one:
+
+   ```powershell
+   (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Khronos\OpenXR\1').ActiveRuntime
+   ```
+
+   It must end in `SteamVR\steamxr_win32.json`. SteamVR 2.19.7 runs this game through that runtime directly; the
+   `bvr_steamvr32.dll` shim is only the fallback.
+2. Optional, for the headset's own logs: on the Frame, turn on Steam Settings -> System -> Enable Developer Mode, then
+   Developer -> Set User Password. `ssh steamos@frame` then works (`frame` is the default hostname;
+   [Valve's setup page](https://partner.steamgames.com/doc/steamhardware/steamframe/setup)).
+
+**Each test**
+
+1. `.\tools\install.ps1 -Release` with the game closed. No simulator run may be open.
+2. Connect the Frame and wait until SteamVR shows the headset as ready. Without a headset the game runs flat.
+3. Start the game through Steam, not with `xrsim-launch.ps1`: that script selects the simulator for its run.
+4. Copy `%LOCALAPPDATA%\BioshockVR\bioshockvr.log` right after the run. The mod keeps one older log
+   (`bioshockvr.prev.log`), so the second launch after the test, simulator included, deletes it.
+
+**What the mod's log must say**
+
+| Line | Meaning |
+|---|---|
+| `xr: instance created on runtime '...'` | the runtime in use. `bvr-xrsim` is the simulator, not the headset |
+| `xr-input: Steam Frame bindings suggested (0)` | the Frame's own bindings are on. `not supported by this runtime` means SteamVR emulates Touch and puts buttons in the wrong places |
+| `xr-input: controllers LIVE` | the first button or stick arrived |
+
+`xr: 32-bit ActiveRuntime points at SteamVR ... which has no 32-bit support - expecting the shim` is out of date and
+harmless: read the `instance created` line instead.
+
+**Other logs**
+
+| File | Use it for |
+|---|---|
+| `<Steam>\logs\xrclient_BioshockHD.txt` (PC) | the game's side of SteamVR's OpenXR: version, enabled extensions, swapchain sizes |
+| `<Steam>\logs\vrserver.txt` (PC) | `SetXrInputConfig` names the binding file for `frame_controller`; `[ProblemAttribution]` says why frames were late (`AppSlow`, `NetworkSlow`, `DecodeSlow`) |
+| `<Steam>\logs\driver_vrlink.txt` (PC) | the link: bitrate changes and `Bad link event` |
+| `~/.local/share/Steam/logs/vrlink.txt` (Frame) | the decoder and the audio on the headset |
+
+**Differences from a Quest 3 over VDXR**
+
+- All four face buttons and Menu are on the right controller; the left one has a d-pad.
+- The bumpers are separate buttons. They open the wheels, and the grips only hold, hand over and reload.
+- There is no thumbrest, so a setting that uses one as a modifier does nothing. The real d-pad replaces it.
+- Refresh rate and render scale come from SteamVR's settings, not from Virtual Desktop.
+
 ## RenderDoc workflow (FALLBACK only - DR-3 was done with the in-tree frame inspector)
 
 - Only reach for RenderDoc if a question exceeds the in-tree `dumpframe` data (e.g. full
