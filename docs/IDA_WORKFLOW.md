@@ -15,7 +15,8 @@ a preferred base of `0x10900000`) and every `patterns.h` here stores RVAs.
 **IDA is paid software.** Nothing of it is in the repo. Its location, and the workspace
 that holds the staged binaries and their databases, come from the local tool file
 (`tools\tool-paths.ps1`, see `docs/TOOLS.md`). A machine without IDA can still use the
-free toolkit; Ghidra (free) is the fallback if a decompiler is needed.
+free toolkit; Ghidra (free, `tools\ghidra-run.ps1`, see `docs/TOOLS.md`) is the fallback if
+a decompiler is needed.
 
 ## 1. Setup (once per machine, once per game update)
 

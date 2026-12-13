@@ -45,6 +45,7 @@ this repo's own toolkit (`disasm-rva.py`, `pe-xref.ps1` and `read-dump.py` start
 | Bytes, disassembly, a float constant, who reads an address, who calls an RVA, every user of a struct displacement | `py tools\disasm-rva.py <exe> dis\|bytes\|float\|search\|xref\|calls\|disp` | capstone; RVAs in and out |
 | Is this function called at all? (zero callers on something the engine must call every frame = a dead hook target) | `.\tools\pe-xref.ps1 -Exe <exe> -TargetRva <rva>` | caller census over the whole image |
 | A decompile, whole-image xrefs, which class owns a virtual, who writes a field | `.\tools\ida-run.ps1 -Game <g> tools\ida\<series><n>_<what>.py` | headless IDA, one question per script; `docs/IDA_WORKFLOW.md` |
+| The same without IDA: decompile functions by RVA, with their callers and hook bytes | `.\tools\ghidra-run.ps1 -Game <g> tools\ghidra\Decompile.java 0x380350 [0x...]` | headless Ghidra (free); see "Ghidra" below |
 | **Infinite:** a native function NAME to its exec thunk; a vtable's slots | `py tools\ue3-natives.py <BioShockInfinite.exe> natives --grep <name>` / `vtable <rva>` | verifies a published pair first and refuses otherwise. Not yet run against Infinite (written on a machine without it) |
 | A crash dump: faulting module, offset, a stack | `py tools\read-dump.py <dmp>` | then hand the RVA to IDA |
 | How does the engine resize its viewport, who calls it, does a window resize reach it? (BS1) | `tools\ida\vp1_viewport_resize.py`, `vp2_viewport_resize_path.py`, `vp3_setres_device.py` | answered 2026-10-11: the window procedure's WM_SIZE calls the device's SetRes - ENGINE_NOTES |
@@ -142,6 +143,20 @@ while a BioShock is running (the GPU is shared).
 | Is a periodic hitch on a streamed headset the Wi-Fi or the PC? | `.\tools\net-ping-watch.ps1 -FromStreamer -Minutes 5`, lined up against the log's `[HH:MM:SS.mmm]` |
 | A 32-bit OpenXR client (armcap, xr_hello32) fails at instance creation | `tools\lib\xr-layers.ps1` - the same unloadable-layer opt-out the mod does for itself |
 
+### Ghidra
+
+The free decompiler, for a machine without IDA.
+It answers the same questions as IDA and sits at the same place in the order of work (`docs/IDA_WORKFLOW.md`, section 5).
+
+- Setup: record the install with `.\tools\tool-paths.ps1 -Set ghidra=<folder>`.
+  Ghidra 12.2 needs a 64-bit JDK 25 or newer; if it is not the default Java, name it in `<ghidra>\support\launch.properties` (`JAVA_HOME_OVERRIDE=<jdk folder>`).
+- `.\tools\ghidra-run.ps1 -Game bs1 -Stage` imports and analyses the exe once (about 10 minutes for BS1) into `<ghidra_workspace>\BS1.gpr`, the project the GUI opens too.
+  After a game update, add `-Force`: it replaces the old program, with any names given in the GUI.
+- Scripts are Java, live in `tools\ghidra\`, and take RVAs.
+  Output: `<ghidra_workspace>\out\<game>\<script>_out.txt`, game-derived, never committed.
+  A script refuses a database whose md5 is not the deployed exe's.
+- Ghidra locks a project to one process: `LockException` in the log means the GUI or another run has it open.
+
 ### Debug programs (tool file names)
 
 | Tool | Use it for |
@@ -149,7 +164,7 @@ while a BioShock is running (the GPU is shared).
 | `renderdoc` | **All three games are D3D11**, so RenderDoc captures the GAME's frame as well as the mod's - every draw, state and shader. Captures are game-derived (`*.rdc` is gitignored) |
 | `cheatengine` | Live memory scan and structure dissection when a value has no name yet. A Cheat Engine address is a lead, not a finding: derive it properly before it enters `patterns.h` |
 | `hxd` | Byte-level look at a binary, an ini's line endings, a dump |
-| `x32dbg`, `ghidra` | Optional: a 32-bit debugger; a free decompiler where IDA is not installed |
+| `x32dbg` | Optional: a 32-bit debugger |
 
 ## Static checks
 
