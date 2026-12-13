@@ -3174,7 +3174,11 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
     xrEnumerateInstanceExtensionProperties(nullptr, extCount, &extCount, exts.data());
     bool hasD3D11 = false;
     bool hasCube = false;
+    // Steam Frame controllers: without this extension SteamVR emulates Touch.
+    const char* kFrameExt = "XR_VALVE_frame_controller_interaction";
+    bool hasFrame = false;
     for (const auto& e : exts) {
+        if (strcmp(e.extensionName, kFrameExt) == 0) hasFrame = true;
         if (strcmp(e.extensionName, XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0) hasD3D11 = true;
         if (strcmp(e.extensionName, XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME) == 0) hasCube = true;
     }
@@ -3185,14 +3189,16 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
 
     // The cube layer (the room snapshot) is optional: enabled when offered, and
     // the feature simply stays off on a runtime without it.
-    const char* enabled[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME,
-                             XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME};
+    const char* enabled[3] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    uint32_t enabledCount = 1;
+    if (hasCube) enabled[enabledCount++] = XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME;
+    if (hasFrame) enabled[enabledCount++] = kFrameExt;
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO};
     strcpy_s(ici.applicationInfo.applicationName, "bioshock-vr");
     ici.applicationInfo.applicationVersion = 1;
     strcpy_s(ici.applicationInfo.engineName, "bioshock-vr");
     ici.applicationInfo.apiVersion = XR_API_VERSION_1_0;
-    ici.enabledExtensionCount = hasCube ? 2 : 1;
+    ici.enabledExtensionCount = enabledCount;
     ici.enabledExtensionNames = enabled;
     r = xrCreateInstance(&ici, &g_instance);
     g_cubeExtEnabled = XR_SUCCEEDED(r) && hasCube;
