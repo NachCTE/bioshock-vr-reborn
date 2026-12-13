@@ -98,6 +98,9 @@ struct Globals {
     uint32_t instanceGen = 0;
     bool d3d11Enabled = false;
     bool cubeEnabled = false; // XR_KHR_composition_layer_cube was enabled on the instance
+    // The app enabled kFrameExtension, so the rig's controllers are Steam Frame ones.
+    // Without it they stay Touch, which is what SteamVR emulates for such an app.
+    bool frameControllers = false;
 
     // Quest 3 native per-eye panel. Cosmetic for the mod, which sizes its
     // swapchains from the game backbuffer and never enumerates these.

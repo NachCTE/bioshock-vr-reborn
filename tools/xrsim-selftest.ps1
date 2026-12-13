@@ -39,8 +39,7 @@ Write-Host "testing $($install.Dll)"
 
 $saved  = $env:XR_RUNTIME_JSON
 $savedD = $env:BVR_XRSIM_DIR
-$out = $null
-$code = 1
+$savedC = $env:BVR_XRSIM_CONTROLLERS
 # An implicit x64 layer (OBS's mirror, VD's compatibility layer) fails the loader for any
 # 32-bit client before the sim is even reached; xr_hello32 has no guard of its own.
 . (Join-Path $PSScriptRoot "lib\xr-layers.ps1")
@@ -50,12 +49,17 @@ try {
     $env:BVR_XRSIM_DIR   = $Dir
     # 2>&1 under 'Stop' turns the loader's stderr into a terminating error.
     $ErrorActionPreference = 'Continue'
+    $env:BVR_XRSIM_CONTROLLERS = $null
     $out = & $hello 2>&1 | Out-String
     $code = $LASTEXITCODE
+    $env:BVR_XRSIM_CONTROLLERS = 'frame'
+    $outF = & $hello --frame 2>&1 | Out-String
+    $codeF = $LASTEXITCODE
 } finally {
     $ErrorActionPreference = 'Stop'
     $env:XR_RUNTIME_JSON = $saved
     $env:BVR_XRSIM_DIR   = $savedD
+    $env:BVR_XRSIM_CONTROLLERS = $savedC
     Restore-BvrXrLayerEnv $layerEnv
 }
 
@@ -74,6 +78,14 @@ if ($code -ne 0) { Fail "xr_hello32 exited $code." }
 if ($out -notmatch "FULL PASS") { Fail "xr_hello32 did not report FULL PASS." }
 if ($out -notmatch "Meta Quest 3") { Fail "the sim did not report a Meta Quest 3 system." }
 
+# Steam Frame controllers: a button only they have reaches the app, and an action bound
+# only on Touch stays inactive, as on the device.
+if ($codeF -ne 0 -or
+    $outF -notmatch "frame: bumper pressed at frame \d+ on /interaction_profiles/valve/frame_controller_valve, Touch-only action inactive") {
+    Write-Host $outF
+    Fail "Steam Frame controllers: xr_hello32 --frame exited $codeF."
+}
+
 $statePath = Join-Path $Dir "state.json"
 if (-not (Test-Path $statePath)) { Fail "no state.json was written to $Dir." }
 try { $s = Get-Content $statePath -Raw | ConvertFrom-Json }
@@ -88,5 +100,5 @@ if ([int]$s.errors -ne 0) { Fail "the sim recorded $($s.errors) error(s): $($s.l
 if (-not $KeepFiles) { Remove-Item (Join-Path $Dir "command.txt") -ErrorAction SilentlyContinue }
 
 Write-Host ""
-Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors." -ForegroundColor Green
+Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors, Touch and Steam Frame controllers." -ForegroundColor Green
 exit 0

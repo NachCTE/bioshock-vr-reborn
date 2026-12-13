@@ -60,7 +60,8 @@ settles a tier-3 question is worse.
 ### 2.1 What it is, and what it is not
 
 `bvr_xrsim32.dll` is a purpose-built 32-bit OpenXR runtime that presents as a
-Quest 3. It reports the same system name, layer limit, swapchain limit and
+Quest 3 with Touch controllers, or with Steam Frame controllers when launched with
+`xrsim-launch.ps1 -Controllers frame` (section 2.4). It reports the same system name, layer limit, swapchain limit and
 feature level the real device reported on this machine (recorded in
 `docs/bioshock1/ENGINE_NOTES.md`), accepts the same session/swapchain/layer
 calls VDXR does, and composites the submitted layers into per-eye PNGs the way a
@@ -180,6 +181,20 @@ Every command applies at a frame boundary, and a whole batch applies atomically 
 | `grip <h> <0..1>` / `grip <h> squeeze [ms]` | analog squeeze (drives the mod's 0.70/0.55 hysteresis) |
 | `stick <h> <x> <y>` / `stick <h> center` | thumbstick, raw pre-deadzone |
 | `input clear` | everything released |
+
+**Steam Frame controllers** (`xrsim-launch.ps1 -Controllers frame`)
+
+Only the controllers change; the headset is still the Quest 3. The simulator then offers
+`XR_VALVE_frame_controller_interaction`, and a Touch-only binding reads inactive, as on the
+device. `x` and `y` are on the right controller, `menu` too, and there is no thumbrest.
+
+| Command | Effect |
+|---|---|
+| `btn bumper_l\|bumper_r down\|up\|press [ms\|Nf]` | the bumpers, separate from `grip` |
+| `btn dpad_up\|dpad_down\|dpad_left\|dpad_right ...` | the left controller's d-pad |
+| `btn view ...` | the left controller's view button |
+
+With Touch controllers these are refused with an error in the acknowledgement.
 
 **Pacing**
 

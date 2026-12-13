@@ -16,10 +16,12 @@
 # Usage:
 #   $g = .\tools\xrsim-launch.ps1 -Game bs1
 #   .\tools\xrsim-launch.ps1 -Game bs1 -AllowStale -WaitSeconds 120
+#   .\tools\xrsim-launch.ps1 -Game bs1 -Controllers frame   # Steam Frame controllers
 [CmdletBinding()]
 param(
     [ValidateSet("bs1", "bs2", "bsi")][string]$Game = "bs1",
     [string]$GamePath = "",
+    [ValidateSet("touch", "frame")][string]$Controllers = "touch",
     [switch]$Release,
     [switch]$Force,
     [switch]$AllowStale,
@@ -84,9 +86,11 @@ $logBefore = if (Test-Path $modLog) { (Get-Item $modLog).LastWriteTimeUtc } else
 
 $savedRuntime = $env:XR_RUNTIME_JSON
 $savedDir     = $env:BVR_XRSIM_DIR
+$savedControllers = $env:BVR_XRSIM_CONTROLLERS
 try {
     $env:XR_RUNTIME_JSON = $manifest
     $env:BVR_XRSIM_DIR   = $Dir
+    $env:BVR_XRSIM_CONTROLLERS = $Controllers
     Write-Host "launching $exeName directly with XR_RUNTIME_JSON -> the simulator"
     # -ArgumentList rejects an empty collection, so only pass it when there is
     # something to pass.
@@ -99,6 +103,7 @@ try {
     # Restore immediately, so nothing else this shell runs inherits the sim.
     $env:XR_RUNTIME_JSON = $savedRuntime
     $env:BVR_XRSIM_DIR   = $savedDir
+    $env:BVR_XRSIM_CONTROLLERS = $savedControllers
 }
 
 Start-Sleep -Seconds 5

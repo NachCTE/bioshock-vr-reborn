@@ -34,6 +34,14 @@ XrEventDataBuffer g_events[kMaxEvents];
 uint32_t g_evHead = 0, g_evTail = 0;
 uint32_t g_evDropped = 0;
 
+// BVR_XRSIM_CONTROLLERS=frame. An env var and not a command, because the app lists the
+// extensions before the control channel exists.
+bool frame_offered() {
+    char v[16] = "";
+    GetEnvironmentVariableA("BVR_XRSIM_CONTROLLERS", v, sizeof(v));
+    return _stricmp(v, "frame") == 0;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -114,8 +122,10 @@ static XrResult impl_EnumerateInstanceExtensionProperties(const char* layerName,
     // layer (the room snapshot, 2026-10-22). Advertising more than we implement
     // would be a lie a test tool has no business telling.
     static const char* kExts[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME,
-                                  XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME};
-    const uint32_t total = static_cast<uint32_t>(sizeof(kExts) / sizeof(kExts[0]));
+                                  XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME,
+                                  kFrameExtension}; // LAST: dropped unless offered
+    const uint32_t total =
+        static_cast<uint32_t>(sizeof(kExts) / sizeof(kExts[0])) - (frame_offered() ? 0u : 1u);
 
     *countOutput = total;
     if (capacity == 0) return XR_SUCCESS;
@@ -146,11 +156,14 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
 
     bool d3d11 = false;
     bool cube = false;
+    bool frame = false;
     for (uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
         if (strcmp(info->enabledExtensionNames[i], XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0)
             d3d11 = true;
         else if (strcmp(info->enabledExtensionNames[i], XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME) == 0)
             cube = true;
+        else if (frame_offered() && strcmp(info->enabledExtensionNames[i], kFrameExtension) == 0)
+            frame = true;
         else {
             XRSIM_LOG("xrsim: app asked for unsupported extension '%s'",
                       info->enabledExtensionNames[i]);
@@ -162,13 +175,14 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
     g.instanceAlive = true;
     g.d3d11Enabled = d3d11;
     g.cubeEnabled = cube;
+    g.frameControllers = frame;
     *out = static_cast<XrInstance>(make_handle(HT_INSTANCE, 0, g.instanceGen));
 
-    XRSIM_LOG("xrsim: instance created for app '%s' (engine '%s', api %u.%u) - D3D11 %s",
+    XRSIM_LOG("xrsim: instance created for app '%s' (engine '%s', api %u.%u) - D3D11 %s, %s controllers",
               info->applicationInfo.applicationName, info->applicationInfo.engineName,
               XR_VERSION_MAJOR(info->applicationInfo.apiVersion),
               XR_VERSION_MINOR(info->applicationInfo.apiVersion),
-              d3d11 ? "enabled" : "OFF");
+              d3d11 ? "enabled" : "OFF", frame ? "Steam Frame" : "Touch");
     control_start();
     return XR_SUCCESS;
 }

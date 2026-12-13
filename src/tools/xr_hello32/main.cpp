@@ -3,6 +3,9 @@
 //
 // Exit codes: 0 = full pass (session ran), 1 = loader/runtime failure,
 // 2 = partial pass (runtime OK but no headset connected).
+//
+// --frame: also bind the Steam Frame controllers and read one button through them. Only
+// against the simulator (xrsim-selftest.ps1), whose command file it presses the button with.
 
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_D3D11
@@ -27,7 +30,82 @@ static const char* Res(XrResult r) {
     return buf;
 }
 
-int main() {
+// One boolean action on the Frame's left bumper, plus one bound only on Touch.
+struct FrameProbe {
+    XrActionSet set = XR_NULL_HANDLE;
+    XrAction bumper = XR_NULL_HANDLE;
+    XrAction touchOnly = XR_NULL_HANDLE;
+
+    static XrPath path(const char* s) {
+        XrPath p = XR_NULL_PATH;
+        xrStringToPath(g_instance, s, &p);
+        return p;
+    }
+    XrAction make(const char* name) {
+        XrActionCreateInfo ci{XR_TYPE_ACTION_CREATE_INFO};
+        ci.actionType = XR_ACTION_TYPE_BOOLEAN_INPUT;
+        strcpy_s(ci.actionName, name);
+        strcpy_s(ci.localizedActionName, name);
+        XrAction a = XR_NULL_HANDLE;
+        xrCreateAction(set, &ci, &a);
+        return a;
+    }
+    static XrResult suggest(const char* profile, XrAction action, const char* binding) {
+        XrActionSuggestedBinding b{action, path(binding)};
+        XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+        sb.interactionProfile = path(profile);
+        sb.suggestedBindings = &b;
+        sb.countSuggestedBindings = 1;
+        return xrSuggestInteractionProfileBindings(g_instance, &sb);
+    }
+    bool bind(XrSession session) {
+        XrActionSetCreateInfo si{XR_TYPE_ACTION_SET_CREATE_INFO};
+        strcpy_s(si.actionSetName, "probe");
+        strcpy_s(si.localizedActionSetName, "probe");
+        xrCreateActionSet(g_instance, &si, &set);
+        bumper = make("bumper");
+        touchOnly = make("touch_only");
+        const XrResult touch = suggest("/interaction_profiles/oculus/touch_controller", touchOnly,
+                                       "/user/hand/left/input/x/click");
+        const XrResult frame = suggest("/interaction_profiles/valve/frame_controller_valve", bumper,
+                                       "/user/hand/left/input/bumper/click");
+        XrSessionActionSetsAttachInfo ai{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+        ai.countActionSets = 1;
+        ai.actionSets = &set;
+        const XrResult attach = xrAttachSessionActionSets(session, &ai);
+        if (XR_SUCCEEDED(touch) && XR_SUCCEEDED(frame) && XR_SUCCEEDED(attach)) return true;
+        printf("FAIL: Frame bindings: touch %d, frame %d, attach %d\n", (int)touch, (int)frame,
+               (int)attach);
+        return false;
+    }
+    static XrActionStateBoolean read(XrSession session, XrAction a) {
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+        gi.action = a;
+        XrActionStateBoolean st{XR_TYPE_ACTION_STATE_BOOLEAN};
+        xrGetActionStateBoolean(session, &gi, &st);
+        return st;
+    }
+    bool pressed(XrSession session) {
+        XrActiveActionSet active{set, XR_NULL_PATH};
+        XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO};
+        si.countActiveActionSets = 1;
+        si.activeActionSets = &active;
+        return xrSyncActions(session, &si) == XR_SUCCESS && read(session, bumper).currentState;
+    }
+    static bool press() {
+        char file[MAX_PATH];
+        if (!GetEnvironmentVariableA("BVR_XRSIM_DIR", file, MAX_PATH)) return false;
+        strcat_s(file, "\\command.txt");
+        FILE* f = nullptr;
+        if (fopen_s(&f, file, "w") || !f) return false;
+        fputs("btn bumper_l down\n", f);
+        fclose(f);
+        return true;
+    }
+};
+
+int main(int argc, char** argv) {
+    const bool frameTest = argc > 1 && strcmp(argv[1], "--frame") == 0;
     printf("xr-hello32: 32-bit OpenXR probe (pointer size: %zu bytes)\n\n", sizeof(void*));
 
     // 1. Extensions
@@ -50,13 +128,14 @@ int main() {
     }
 
     // 2. Instance
-    const char* enabled[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    const char* enabled[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME,
+                             "XR_VALVE_frame_controller_interaction"};
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO};
     strcpy_s(ici.applicationInfo.applicationName, "xr-hello32");
     ici.applicationInfo.applicationVersion = 1;
     strcpy_s(ici.applicationInfo.engineName, "bioshock-vr");
     ici.applicationInfo.apiVersion = XR_API_VERSION_1_0;
-    ici.enabledExtensionCount = 1;
+    ici.enabledExtensionCount = frameTest ? 2 : 1;
     ici.enabledExtensionNames = enabled;
     r = xrCreateInstance(&ici, &g_instance);
     if (XR_FAILED(r)) {
@@ -149,19 +228,27 @@ int main() {
         return 1;
     }
     printf("session created\n");
+    FrameProbe probe;
+    bool frameOk = !frameTest;
+    if (frameTest && !probe.bind(session)) {
+        xrDestroyInstance(g_instance);
+        return 1;
+    }
 
     // 6. Wait for READY, run a short empty frame loop, shut down
     bool ready = false;
     bool running = false;
+    bool stopping = false;
     int frames = 0;
     DWORD start = GetTickCount();
-    while (GetTickCount() - start < 15000 && frames < 60) {
+    while (GetTickCount() - start < 15000 && !stopping &&
+           (frames < 60 || !frameOk)) {
         XrEventDataBuffer ev{XR_TYPE_EVENT_DATA_BUFFER};
         while (xrPollEvent(g_instance, &ev) == XR_SUCCESS) {
             if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
                 auto* sc = reinterpret_cast<XrEventDataSessionStateChanged*>(&ev);
                 if (sc->state == XR_SESSION_STATE_READY) ready = true;
-                if (sc->state == XR_SESSION_STATE_STOPPING) frames = 60;
+                if (sc->state == XR_SESSION_STATE_STOPPING) stopping = true;
             }
             ev = {XR_TYPE_EVENT_DATA_BUFFER};
         }
@@ -185,12 +272,24 @@ int main() {
             fei.layerCount = 0; // headset shows black; loop mechanics are what we test
             xrEndFrame(session, &fei);
             ++frames;
+            if (frameTest && frames == 30 && !FrameProbe::press()) break;
+            if (!frameOk && probe.pressed(session)) {
+                frameOk = true;
+                XrInteractionProfileState ps{XR_TYPE_INTERACTION_PROFILE_STATE};
+                xrGetCurrentInteractionProfile(session, FrameProbe::path("/user/hand/left"), &ps);
+                char profile[XR_MAX_PATH_LENGTH] = "";
+                uint32_t len = 0;
+                xrPathToString(g_instance, ps.interactionProfile, sizeof(profile), &len, profile);
+                printf("frame: bumper pressed at frame %d on %s, Touch-only action %s\n", frames,
+                       profile, FrameProbe::read(session, probe.touchOnly).isActive ? "ACTIVE" : "inactive");
+            }
         } else {
             Sleep(50);
         }
     }
 
-    if (running && frames >= 60) {
+    const bool pass = running && frames >= 60 && frameOk;
+    if (pass) {
         printf("\nFULL PASS: 32-bit OpenXR session ran %d frames on '%s'.\n", frames, ip.runtimeName);
     } else if (!ready) {
         printf("\nPARTIAL: session created but never reached READY in 15 s\n");
@@ -203,5 +302,5 @@ int main() {
     if (found) found->Release();
     factory->Release();
     xrDestroyInstance(g_instance);
-    return (running && frames >= 60) ? 0 : 2;
+    return pass ? 0 : 2;
 }
