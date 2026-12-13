@@ -29,6 +29,8 @@ this rather than patching the engine.
 2. **Trigger routing.** `hand_loadout.h` `resolve(..., gunPlasmid)` gives hand 0 a plasmid with `ownHands`. The
    router sends LT only to the second hands (`own[0]` -> `second_hands::set_trigger`) and RT to the game's weapon
    trigger. Host tests are in `tools/tests/hand-loadout-tests.cpp`.
+   While the hand without the gun works it (held two-handed, or a manual reload) that hand's trigger does nothing until
+   it is let go and pulled again, with the gun in either hand (`dual_cast_pad_impl`).
 3. **Aim.** A cast from the second hands takes the hand they serve (`aim.cpp` AbilityFireDetour and
    AbilityInitDetour; Telekinesis `TkRayDetour`). With a gun out, the left ray leaves the palm: the grip pose's +X
    points out of the left palm (`hand_grip.h`), 4 cm out, turned by the F10 "Palm aim tilt" calibration knob.
