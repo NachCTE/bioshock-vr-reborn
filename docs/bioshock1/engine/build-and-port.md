@@ -512,6 +512,9 @@ across all 888 slices the camera heartbeat held 1600-2100 calls/s with no dip.
 
 ### `SETRES` through the viewport Exec seam FAULTS - do not ship a live resolution change on it
 
+> **RESOLVED 2026-12-13**: the seam passed the viewport where `UWindowsViewport::Exec` takes its FExec subobject at viewport+0x44.
+> See "2026-12-13 - the viewport Exec takes the FExec subobject" at the end of this file.
+
 Measured directly, in gameplay, with the seam that already handles `set ...` successfully:
 
 ```
@@ -687,8 +690,8 @@ resize CONFIRMED.
   With the new offsets the simulator logged `[resize] engine SetRes ... SetRes returned 1` and then
   `CONFIRMED: the backbuffer is 1376x1472`. The fields below +0xA4 that the mod reads are unaffected:
   PlayerController at +0x48, the FExec subobject at +0x44, and the client viewport array.
-- **The mod's `exec` seam fault** (`viewport exec FAULTED`, exe+0x4F1BF4) may be the same shift, inside an engine
-  structure the Exec path reads. It is not investigated yet.
+- **The mod's `exec` seam fault** (`viewport exec FAULTED`, exe+0x4F1BF4) is not this shift: see "2026-12-13 - the viewport
+  Exec takes the FExec subobject" below.
 - **The EVE hypo chain** (script corpus, 2026-12-11): `ShockPlayerController.InjectBioAmmo` ->
   `ShockPlayer.UseHypoByClassName('BioAmmoHypo')` -> `InventoryManager.UseItem` -> the hypo's use ->
   `ShockPlayer.BeginInjectingEveHypo(hypo)` (`CurrentHypo = hypo`; `GetHands().UseBioAmmoHypo()`, which is
@@ -698,3 +701,15 @@ resize CONFIRMED.
   the second hands, after `UseHypoByClassName` has set `CurrentHypo`, completes the chain: EVE went 0 -> 35 in the
   simulator.
 
+## 2026-12-13 - the viewport Exec takes the FExec subobject (viewport+0x44)
+
+`exec <command>` faulted at exe+0x4F1BF4, and `setres` on the 2022 build at exe+0x4C2353.
+Both are inside the base Exec that the viewport Exec calls first (+0x4F1BC0, then +0x4C2340), so the Legacy relink did not cause it.
+
+- Derivation (Ghidra headless decompile of +0x4F1BF4 and +0x843AB0): `UWindowsViewport::Exec` (+0x843AB0) is only referenced from the vtable slot at +0x11C2324 and reads the viewport at `this-0x44`.
+  The base it calls first (+0x4F1BC0) reads `this+4` as the PlayerController (viewport+0x48) and `this+0x60` as the `UInput` (viewport+0xA4).
+  So `this` is the FExec subobject at viewport+0x44, as `UGameEngine::Exec` takes the one at engine+0x40.
+  The seam passed the viewport itself.
+- `UWindowsClient::Exec` (+0x842320) compares `*this` with `UWindowsClient::vftable`: it takes the plain client.
+- Simulator, with `kViewportExecThisOffset`: `getcurrentres`, `set ...` and `stat fps` are handled, an unknown command comes back unhandled, and `setres 1400x1400w` resized the backbuffer with no fault.
+- `setres` also writes the new size to the game's `Bioshock.ini` (`WindowedViewportX/Y`), so it outlives the session.

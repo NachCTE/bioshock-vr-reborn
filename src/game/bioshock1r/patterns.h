@@ -383,6 +383,7 @@ inline constexpr uint8_t kRenderDeviceSetResPrologue[] = {0x55, 0x8B, 0xEC, 0x6A
 // forwards to its base chain (call 0x4E2790 at its tail). Exec is vtable
 // slot 65 (+0x104) on UWindowsClient; the seam calls the entries directly.
 inline constexpr uint32_t kViewportExecRva = 0x843AB0;
+inline constexpr uint32_t kViewportExecThisOffset = 0x44; // FExec subobject: the body reads the viewport at this-0x44
 inline constexpr uint32_t kClientExecRva = 0x842320;
 // UGameEngine::Exec (start via SEH-prologue walk from the SERVERTRAVEL /
 // SAVEGAME / GETMAXTICKRATE ParseCommand cluster 0x4C5D75..0x4C6324; common
