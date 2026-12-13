@@ -25,6 +25,7 @@ settles a tier-3 question is worse.
 |---|---|---|---|
 | The simulator itself works | `xrsim-selftest.ps1` | `.\tools\xrsim-selftest.ps1` | exit 0 = healthy. **Exit 1 = the SIM is broken; do not go looking in the mod** |
 | The mod opens an XR session at all | `xrsim-launch.ps1` | `.\tools\xrsim-launch.ps1 -Game bs1` | Returns `Runtime = bvr-xrsim`, `SessionState`, `Frame`. Any other runtime name throws |
+| **BS1 starts in a save or a level, no logos or menu** | `xrsim-launch.ps1` | `.\tools\xrsim-launch.ps1 -Game bs1 -Release -ExtraArgs '-nointro','-loadsave'` (also `-loadsave=<name>`, `-loadmap=<map>`; `docs/bioshock1/TESTING.md`) | Log: `[quickboot] <map> is up after <n> ms` |
 | The game reaches gameplay unattended | `boot.ps1` | `powershell -ExecutionPolicy Bypass -File .\tools\boot.ps1 -Attach` | exit 0 + `GAMEPLAY REACHED`; detector is `view state: GAMEPLAY` in the mod log |
 | Frames are actually being submitted | `xrsim-state.ps1` | `.\tools\xrsim-state.ps1 -For "frame+60"` | Completes inside ~1 s at 90 Hz. `layersLastFrame >= 1` |
 | Stereo produces two different eyes | `xrsim-shot` + `img-diff` | `$s = .\tools\xrsim-shot.ps1 -Out a`<br>`.\tools\img-diff.ps1 -A $s.Left -B $s.Right` | `$s.ProjViews -eq 2`; mean-abs-diff well above the ~0.4 noise floor. Near 0 = both eyes are the same image |
