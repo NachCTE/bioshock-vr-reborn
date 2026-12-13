@@ -156,6 +156,7 @@ struct Backend {
     virtual void hand_step(int, bool, int, float) {}
     virtual ResolutionState resolution() const { return {}; }
     virtual void temporal_status() {}
+    virtual void page_shown(Tab) {} // every frame, the page being drawn
 };
 const Spec* specs(std::size_t& count);
 const Spec& spec(Setting id);

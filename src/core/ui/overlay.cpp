@@ -74,6 +74,7 @@ ImGuiID g_tweakId = 0;         // the item we activated, 0 = none held
 constexpr float kTweakMinPerSec = 2.0f;
 constexpr float kTweakMaxPerSec = 30.0f;
 bool g_visible = false;
+bool g_keepHud = false; // present thread only, as g_visible
 // Cross-thread mirror of g_visible (which is present-thread-only). Written
 // wherever g_visible is, read by visible() from the XR and game threads.
 std::atomic<bool> g_visibleApplied{false};
@@ -595,6 +596,7 @@ void on_present(IDXGISwapChain* swapchain) {
     // cursor survives.
     InjectControllerPointer();
     ImGui::NewFrame();
+    g_keepHud=false;
     DrawUi();
     ImGui::Render();
     g_drawReady=true;
@@ -614,6 +616,8 @@ void set_separate_layer(bool on) {g_separateLayer.store(on,std::memory_order_rel
 ID3D11Texture2D* layer_texture() {
     return g_separateLayer.load(std::memory_order_relaxed) && g_visible && g_layerReady ? g_canvas.texture() : nullptr;
 }
+bool hides_hud() { return layer_texture() && !g_keepHud; }
+void keep_hud() { g_keepHud=true; }
 void draw_mirror() {
     if(!g_separateLayer.load(std::memory_order_relaxed) || !g_drawReady || !g_visible || !g_rtv) return;
     auto* data=ImGui::GetDrawData();

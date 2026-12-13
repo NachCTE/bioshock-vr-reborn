@@ -15,6 +15,10 @@ void on_resize(); // drop backbuffer references before ResizeBuffers
 // pass after eye capture. Returned texture is borrowed on the present thread.
 void set_separate_layer(bool on);
 ID3D11Texture2D* layer_texture();
+// The HUD stays out of the headset while the separate-layer panel is up. keep_hud(), called while
+// drawing the panel, shows it for that frame: a page that places the HUD needs it in view.
+bool hides_hud();
+void keep_hud();
 void draw_mirror();
 
 // Session 22: programmatic visibility (any thread; applied on the next

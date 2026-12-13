@@ -5143,7 +5143,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
     // capture - or, s52, from a game-registered provider (Infinite's GFx
     // lane). Submitted only in projection mode with fresh HUD content and
     // a live view space.
-    if (layerCount && projectionMode && g_viewSpace != XR_NULL_HANDLE) {
+    if (layerCount && projectionMode && g_viewSpace != XR_NULL_HANDLE && !bvr::overlay::hides_hud()) {
         HudTextureProviderFn prov = g_hudTexProvider.load(std::memory_order_relaxed);
         ID3D11Texture2D* hudTex =
             prov ? prov(g_context) : bvr::hud::texture(g_context); // alpha-repaired

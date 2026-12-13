@@ -167,6 +167,7 @@ void resolution_controls(Backend& backend,ViewState& state) {
     theme::note(r.status.c_str());
 }
 void draw_page(Backend& backend,ViewState& state,Level level,const Context& context) {
+    backend.page_shown(state.tab);
     if(state.tab==Tab::Hands || (state.tab==Tab::IK && context.handMode<4) || state.tab==Tab::Aim) hand_selector(state,context);
     std::size_t count=0;const Spec* all=specs(count);
     std::vector<std::string> sections;

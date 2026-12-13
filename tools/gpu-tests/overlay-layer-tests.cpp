@@ -42,7 +42,7 @@ int main() {
     check(ImGui::GetDrawData()->FramebufferScale.x==1 && ImGui::GetDrawData()->FramebufferScale.y==1,
           "mirror pass restores ImGui framebuffer scale","%.1f/%.1f",
           ImGui::GetDrawData()->FramebufferScale.x,ImGui::GetDrawData()->FramebufferScale.y);
-    const auto q=ov::quad_geometry(1.3f,1.f,1.1f);
+    const auto q=ov::quad_geometry(1.3f/.98f,1.f,1.1f); // the panel itself at 1.3 m
     const float origin[3]={.25f,-.15f,-.3f},aim[3]={-.25f,.15f,-1.f};
     float x=0,y=0;
     bool hit=ov::quad_pixel(origin,aim,q,960,1000,&x,&y);
