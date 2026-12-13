@@ -8955,3 +8955,28 @@ the sides went through. Now the gun's box is traced as well (F10 Hands > "Whole 
 - **Not covered:** the wrench (a static mesh, still a line), the Tommy Gun's drum (a separate model on a socket), the
   upgrades, and the reflection of a gun drawn in the left hand (the box is read off the engine's bones, which are not
   reflected; the boxes are nearly symmetric across the barrel except the chemical thrower's tank).
+
+## 2026-12-15 - The research camera in the headset: its blur and its lens
+
+With the research camera in hand, two things draw over the scene, both on the HUD target after the tonemap:
+
+- **The depth-of-field blur** is one full-screen draw. Beside the scene it samples a plain copy of the depth buffer in
+  format `R24G8_TYPELESS`, which is not a render target, so the post-FX rule (the source was rendered to) rejects it and
+  it landed on the HUD panel. That format tells it apart. `bvr::hud::set_depth_of_field(View)` draws it in the eye
+  images; F10 Comfort > Camera motion > Depth-of-field blur, off, drops it (`Skip`). The same pass blurs the view for a
+  moment as a wheel closes.
+- **The lens** is the HUD movie's `CameraOverlay` clip, ordinary gameswf draws. `ResearchCamera` calls
+  `ShowCameraOverlay` from `OnEquippingFinished` and `PostLoadGame` (and again when a photo is put away), and
+  `HideCameraOverlay` from `OnUnEquippingStarted`. It is a ring in the middle of the screen, and the scene inside it
+  shows sharp through the blur. On the HUD panel the ring came out small and dark, without the sharp inside, over a
+  blurred view: in the headset, a box in the middle of the view (review, 2026-12-14).
+
+The lens draws are gameswf draws like the rest of the HUD, with nothing found in one to tell them apart, so the test is
+the camera in hand: the equipped holdable's class (`Hands.CurrentHoldable`, the aim profile key) is `ResearchCamera`.
+That matches the script's show and hide to the switch. While it holds, `bvr::hud::set_all_in_frame(true)` keeps every
+HUD draw in the eye images (`screens.cpp`, with the death sequence's use of it), and the lens covers the view as on a
+monitor. The bars and the film count go to the corners of the flat layout meanwhile. With the blur off the ring still
+draws and the view stays sharp: a `Skip` pass stays dropped under `set_all_in_frame`.
+
+Checked in the simulator, from a saved game in `1-Welcome`: the camera picked on the weapon wheel, the lens and the
+blur over the whole view, the blur off, and the HUD back on its panel with the wrench.

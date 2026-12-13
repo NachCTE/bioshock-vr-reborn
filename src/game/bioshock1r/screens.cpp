@@ -8,6 +8,7 @@
 
 #include "core/util/log.h"
 #include "game/bioshock1r/patterns.h"
+#include "game/bioshock1r/aim.h"
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/script_call.h"
@@ -464,11 +465,20 @@ bool g_stereoWas = false;
 // kept this long after.
 constexpr uint64_t kFadeGraceMs = 4000; // ponytail: a measured guess; lengthen if the square still shows at the end
 uint64_t g_inFrameUntil = 0;
+// The research camera in hand (headset 2026-12-14: its lens effect showed in a box in the middle of the view). The HUD
+// movie's CameraOverlay is a ring whose inside shows the scene sharp through the depth-of-field blur. On the HUD panel
+// it came out small and dark, without the sharp inside, so while the camera is held the HUD stays in the eye images and
+// the lens covers the view the way the flat game draws it.
+bool g_cameraUp = false;
 void death_watch(void* pc) {
-    if (!g_dying && g_inFrameUntil && GetTickCount64() >= g_inFrameUntil) {
-        g_inFrameUntil = 0;
-        bvr::hud::set_all_in_frame(false);
+    if (!g_dying && g_inFrameUntil && GetTickCount64() >= g_inFrameUntil) g_inFrameUntil = 0;
+    const bool camera = aim::weapon_key_is("ResearchCamera");
+    if (camera != g_cameraUp) {
+        g_cameraUp = camera;
+        BVR_LOG("[b1r] screens: the research camera %s", camera ? "is in hand - the HUD and its lens stay in the eye images"
+                                                                  : "is put away");
     }
+    bvr::hud::set_all_in_frame(g_dying || g_inFrameUntil || g_cameraUp);
     void* pawn = nullptr;
     const int32_t off = pc ? script::property_offset(pc, L"Pawn") : -1;
     if (off >= 0) read_ptr_at(pc, static_cast<size_t>(off), &pawn);

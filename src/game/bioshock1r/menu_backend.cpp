@@ -163,6 +163,7 @@ float raw_read(Setting id,int hand) {
         case S::WholeGun: return hand_contact::whole_gun() ? 1.0f : 0.0f;
         case S::WeaponReach: return hand_contact::tip_trim();
         case S::HeadInWalls: return static_cast<float>(hand_contact::head_mode());
+        case S::DepthOfFieldBlur: return bvr::hud::depth_of_field()==bvr::hud::DepthOfField::View ? 1.0f : 0.0f;
         case S::AnimShots: return bvr::anim_shots::enabled();
         case S::CutsceneDisplay: return vr::cinematic_stereo();
         case S::InputEnabled: return input::enabled();
@@ -288,6 +289,7 @@ bool raw_write(Setting id,int hand,float value) {
         case S::WholeGun: hand_contact::set_whole_gun(value!=0);break;
         case S::WeaponReach: hand_contact::set_tip_trim(value);break;
         case S::HeadInWalls: hand_contact::set_head_mode(static_cast<int>(value + 0.5f));break;
+        case S::DepthOfFieldBlur: bvr::hud::set_depth_of_field(value!=0 ? bvr::hud::DepthOfField::View : bvr::hud::DepthOfField::Skip);break;
         case S::AnimShots: bvr::anim_shots::set_enabled(value!=0);break;
         case S::CutsceneDisplay: vr::set_cinematic_stereo(value!=0);break;
         case S::InputEnabled: input::set_enabled(value!=0);break;

@@ -160,6 +160,9 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     // Infinite keep the count-only rule until somebody puts a headset on for
     // them, and then they opt in on this same line.
     bvr::hud::set_scene_leader_latch(true);
+    // The depth-of-field blur (the research camera, a wheel closing) over the whole view instead of a flat square on
+    // the HUD panel. F10 Comfort > Camera motion turns it off: the pass is then skipped and the view stays sharp.
+    bvr::hud::set_depth_of_field(bvr::hud::DepthOfField::View);
 
     // ---- BioshockVR.ini [VR] keys this adapter owns -------------------------
     // PRECEDENCE, and it is not the obvious one: init() runs BEFORE

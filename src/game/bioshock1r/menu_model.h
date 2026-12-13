@@ -115,6 +115,7 @@ enum class Setting {
     WholeGun, // 2026-12-15: the gun's whole box against walls (hand_contact.h)
     ItemResize, ItemSize, // pickups in the world (item_scale.cpp)
     AimStyle, AimStyleR, // 2026-12-15/16: each hand's aid - reticle, laser beam (+ reticle), laser dots or none
+    DepthOfFieldBlur, // the game's depth-of-field pass, over the whole view or skipped (hud_capture.h)
     Count
 };
 struct Spec {

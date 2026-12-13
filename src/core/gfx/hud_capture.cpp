@@ -245,6 +245,7 @@ std::atomic<unsigned> g_cPostFx{0};
 // the leak. Reported by `vrhud status`.
 std::atomic<unsigned> g_cPostFxRejected{0};
 std::atomic<bool> g_postFxRtOnly{true};
+std::atomic<int> g_depthOfField{static_cast<int>(DepthOfField::Panel)}; // set_depth_of_field
 // SESSION 30: fall back to the size-only rule WHILE A CINEMATIC HOLDS.
 //
 // The bind-flag rule exists to keep gameswf HUD art out of the eye image, and
@@ -302,6 +303,8 @@ bool srv0_size(ID3D11DeviceContext* ctx, UINT* w, UINT* h, UINT* bind = nullptr)
         tw = d.Width;
         th = d.Height;
         tb = d.BindFlags;
+        // The engine samples a plain copy of its depth buffer, which no bind flag gives away, only the format.
+        if (d.Format == DXGI_FORMAT_R24G8_TYPELESS) tb |= D3D11_BIND_DEPTH_STENCIL;
         tex->Release();
     }
     if (g_srvCacheCount < static_cast<int>(_countof(g_srvCache))) {
@@ -1286,6 +1289,15 @@ DrawDecision on_draw(ID3D11DeviceContext* ctx, UINT vertexCount) {
 
     if (g_curRt != g_hudTarget) return pass_verdict(ctx, kRouteNotHud);
     if (g_allInFrame.load(std::memory_order_relaxed)) {
+        // A depth-of-field pass the adapter drops stays dropped (BS1: the research camera keeps the HUD in the frame).
+        UINT sw = 0, sh = 0, sbind = 0;
+        if (static_cast<DepthOfField>(g_depthOfField.load(std::memory_order_relaxed)) == DepthOfField::Skip &&
+            armed() && srv0_size(ctx, &sw, &sh, &sbind) && sw == g_curW && sh == g_curH &&
+            (sbind & D3D11_BIND_DEPTH_STENCIL) && !(sbind & D3D11_BIND_RENDER_TARGET)) {
+            DrawDecision d;
+            d.verdict = DrawVerdict::Skip;
+            return d;
+        }
         g_cPostFx.fetch_add(1, std::memory_order_relaxed);
         return pass_verdict(ctx, kRoutePostFx);
     }
@@ -1415,6 +1427,20 @@ DrawDecision on_draw(ID3D11DeviceContext* ctx, UINT vertexCount) {
             if (rendered || cineSize || !g_postFxRtOnly.load(std::memory_order_relaxed)) {
                 g_cPostFx.fetch_add(1, std::memory_order_relaxed);
                 return pass_verdict(ctx, kRoutePostFx);
+            }
+            // The depth-of-field pass (see set_depth_of_field): a full-screen copy of the scene, on the HUD panel a
+            // flat square. The adapter says whether it covers the view or is dropped; by default it stays as it was.
+            if (sbind & D3D11_BIND_DEPTH_STENCIL) {
+                const auto dof = static_cast<DepthOfField>(g_depthOfField.load(std::memory_order_relaxed));
+                if (dof == DepthOfField::View) {
+                    g_cPostFx.fetch_add(1, std::memory_order_relaxed);
+                    return pass_verdict(ctx, kRoutePostFx);
+                }
+                if (dof == DepthOfField::Skip && armed()) {
+                    DrawDecision d;
+                    d.verdict = DrawVerdict::Skip;
+                    return d;
+                }
             }
             // Would have passed under the size-only rule. On a 16:9 render this
             // stays 0; at 2048x2048 it is the size of the leak.
@@ -1620,6 +1646,14 @@ void set_postfx_rt_only(bool on) {
 }
 
 bool postfx_rt_only() { return g_postFxRtOnly.load(std::memory_order_relaxed); }
+
+void set_depth_of_field(DepthOfField route) {
+    static const char* const kName[] = {"on the HUD panel", "over the whole view", "skipped"};
+    if (g_depthOfField.exchange(static_cast<int>(route), std::memory_order_relaxed) != static_cast<int>(route))
+        BVR_LOG("[hud] depth-of-field pass: %s", kName[static_cast<int>(route)]);
+}
+
+DepthOfField depth_of_field() { return static_cast<DepthOfField>(g_depthOfField.load(std::memory_order_relaxed)); }
 
 void set_all_in_frame(bool on) {
     if (g_allInFrame.exchange(on, std::memory_order_relaxed) != on)
