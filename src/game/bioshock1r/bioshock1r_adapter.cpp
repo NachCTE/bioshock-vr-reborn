@@ -54,8 +54,8 @@ uint32_t Bioshock1RAdapter::capabilities() const {
 bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     patterns::Symbols symbols{};
     if (!patterns::resolve(image, symbols)) return false; // resolve() logged why
+    startup_windows::install(image); // first: the game creates its splash while we are still hooking
     if (!camera::install(symbols.eventPlayerCalcView)) return false;
-    startup_windows::install();
     scenedraw::init(image); // stashes the image only - hooks are command-gated
     aim::init(image, symbols); // same: M6 seam hooks are command-gated
     hands::init(image);        // M7 viewmodel; the actor is located lazily
