@@ -37,6 +37,7 @@ std::atomic<float> g_deadzone{0.10f};
 std::mutex g_mutex;
 Gamepad g_xrPad{};
 std::atomic<bool> g_xrPadLeftHanded{false}; // the mapping g_xrPad was composed with
+std::atomic<int> g_xrGrips{-1};             // the grips apart from the bumpers (publish_xr_state)
 bool g_xrActive = false;
 uint64_t g_xrLastMs = 0;          // publish staleness guard (session teardown
                                   // stops publishing entirely - expire the slot)
@@ -453,6 +454,9 @@ void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
         real.buttons = 0;
     }
     Gamepad out = merge(real, compose_synthetic(now));
+    const int grips = g_xrActive && now - g_xrLastMs <= kXrStaleMs ? g_xrGrips.load(std::memory_order_relaxed) : -1;
+    // A game without a pad override does nothing of its own with a grip: there it stays a second bumper.
+    if (grips > 0 && !g_stickOverride.load(std::memory_order_relaxed)) out.buttons |= static_cast<uint16_t>(grips);
     // Stick-pitch kill: yaw (rx) deliberately stays - stick turn composes
     // with the M7.5 body transfer; only pitch belongs to the HMD. The kill
     // LIFTS while a grip/bumper is held: the radial wheels read stick Y for
@@ -592,7 +596,7 @@ void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
     }
     if (StickOverrideFn ov = g_stickOverride.load(std::memory_order_relaxed)) {
         PadOverride p{out.buttons, out.lt, out.rt, out.lx, out.ly, out.rx, out.ry,
-                      g_xrPadLeftHanded.load(std::memory_order_relaxed)};
+                      g_xrPadLeftHanded.load(std::memory_order_relaxed), grips};
         if (ov(&p)) {
             out.buttons = p.buttons; out.lt = p.lt; out.rt = p.rt;
             out.lx = p.lx; out.ly = p.ly; out.rx = p.rx; out.ry = p.ry;
@@ -899,10 +903,11 @@ void set_enabled(bool on) {
 
 bool enabled() { return g_enabled.load(std::memory_order_relaxed); }
 
-void publish_xr_state(const Gamepad& pad, bool active, bool leftHanded) {
+void publish_xr_state(const Gamepad& pad, bool active, bool leftHanded, int grips) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_xrPad = pad;
     g_xrPadLeftHanded = leftHanded;
+    g_xrGrips = grips;
     g_xrActive = active;
     g_xrLastMs = GetTickCount64();
 }

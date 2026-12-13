@@ -252,6 +252,12 @@ bool grab(bvr::input::PadOverride* pad) {
 }
 
 bool override_sticks(bvr::input::PadOverride* pad) {
+    // A controller with bumpers of its own: everything the hands do with the gun reads the grips,
+    // everything after that (the wheels) the bumpers.
+    constexpr uint16_t kBoth = kLB | kRB;
+    const bool apart = pad->grips >= 0;
+    const uint16_t bumpers = pad->buttons & kBoth;
+    if (apart) pad->buttons = static_cast<uint16_t>((pad->buttons & ~kBoth) | pad->grips);
     // 2026-10-20: each grip's press and release AS IT ARRIVES (before anything here withholds it) -
     // "the right grip does nothing" with no trace of it anywhere: this says whether it reaches the mod.
     {
@@ -271,6 +277,10 @@ bool override_sticks(bvr::input::PadOverride* pad) {
         }
     }
     bool changed = grab(pad);
+    if (apart) {
+        pad->buttons = static_cast<uint16_t>((pad->buttons & ~kBoth) | bumpers);
+        changed = true;
+    }
     // 2026-12-11, gun + plasmid: the left bumper is never a TAP while a gun is out. The game answers a bumper tap
     // natively by switching to the plasmids (the headset run of 12:32 lost the gun to 125-156 ms grip squeezes; no
     // fscommand to hold). A shorter press is held to the game for kMinLbHoldMs: it opens the plasmid wheel and closes

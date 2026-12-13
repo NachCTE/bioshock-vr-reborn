@@ -1314,8 +1314,15 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
     // can never build a half-switched pad.
     const PadMap& map = active_pad_map();
 
-    if (g_gripLatchedL) pad.buttons |= map.gripL;
-    if (g_gripLatchedR) pad.buttons |= map.gripR;
+    // With real bumpers on the controller (Steam Frame) the grips travel apart from them: the grip
+    // works the gun, the bumper opens the wheel.
+    int grips = -1;
+    if (action_is_active(session, g_bumperL->act, 0) || action_is_active(session, g_bumperR->act, 0)) {
+        grips = (g_gripLatchedL ? XINPUT_GAMEPAD_LEFT_SHOULDER : 0) | (g_gripLatchedR ? XINPUT_GAMEPAD_RIGHT_SHOULDER : 0);
+    } else {
+        if (g_gripLatchedL) pad.buttons |= map.gripL;
+        if (g_gripLatchedR) pad.buttons |= map.gripR;
+    }
 
     // The face buttons, from the table. What each bit MEANS in the game is in
     // the table's own comment; the composer only lands the bit.
@@ -1659,7 +1666,7 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
 
     // The mapping this pad was composed with travels with it, so a reader of the pad
     // (BS1's grab) never pairs these bits with a switch made after this sync.
-    bvr::input::publish_xr_state(pad, true, lh);
+    bvr::input::publish_xr_state(pad, true, lh, grips);
 }
 
 void pulse_hand(int physicalHand, float amplitude, int durationMs) {

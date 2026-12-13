@@ -32,7 +32,9 @@ bool enabled();
 // focused); the slot also self-expires if publishing stops entirely.
 // `leftHanded`: the role mapping the XR composer built this pad with (set_left_handed as
 // it read it); it reaches the pad override with the pad (PadOverride::leftHanded).
-void publish_xr_state(const Gamepad& pad, bool active, bool leftHanded = false);
+// `grips`: on a controller with real bumpers, the held grips as LB / RB bits; the pad's own
+// bumper bits are then the bumpers alone. -1 = no bumpers, the grips are the pad's bumper bits.
+void publish_xr_state(const Gamepad& pad, bool active, bool leftHanded = false, int grips = -1);
 
 // The last pad published above + its active flag - what the composer will
 // merge this frame. The session-20 recorder taps it per CalcView so a replay
@@ -142,6 +144,7 @@ struct PadOverride {
     uint8_t lt, rt;
     int16_t lx, ly, rx, ry;
     bool leftHanded; // read only: the role mapping the bumper/trigger bits were composed with
+    int grips;       // read only: publish_xr_state's `grips`
 };
 using StickOverrideFn = bool (*)(PadOverride* pad);
 void set_stick_override(StickOverrideFn fn);
