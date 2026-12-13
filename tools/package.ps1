@@ -19,6 +19,11 @@ if ($cml -notmatch 'project\(BioshockVR\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)') {
 $version = $Matches[1]
 "version: $version"
 
+# The zip takes these files from the working tree, so a local edit would ship.
+$dirty = git -C $repo status --porcelain -- README.md docs/TROUBLESHOOTING.md release
+if ($LASTEXITCODE -ne 0) { throw "git status failed" }
+if ($dirty) { throw "uncommitted changes in files the zip ships - commit or stash them first:`n$($dirty -join "`n")" }
+
 if (-not $SkipBuild) { & "$repo\tools\build.ps1" -Release }
 
 $bin = "$repo\build\src\RelWithDebInfo"
