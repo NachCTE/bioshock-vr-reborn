@@ -6489,9 +6489,14 @@ backbuffer: `[hud] capture RT created 1664x1792`). **The stage is STRETCHED onto
 the automatic dump (`dumps\hud-20261016-003628`): the red bar's frame is 65 capture px tall where
 the stage has 26 (x2.49 = 1792/720) and the gauge pair 211 for 91, while x scales by 1.3
 (1664/1280). So stage fractions are capture fractions, and the rectangles land where the art is
-(Health content 0.056..0.229 x 0.064..0.137, inside its row). The art on the panel is as tall as
-the flat game's would be on a 0.93 screen. The provider now also dumps once 600 ms into the first
-wheel opening of a session.
+(Health content 0.056..0.229 x 0.064..0.137, inside its row). The art is round on a 4:3 screen:
+on a 2750x2850 capture the weapon wheel is 1085x1510 px, 1.39 times as tall as wide, where a 4:3
+layout stretched over it gives 1.38. The panel is therefore shown 4:3 (`vr::set_hud_aspect`).
+The menus, the loading screens and the videos in Flash containers use the same canvas (1440x1080 in
+`Gui.ini`'s `Bink*Override` units), so the flat screen is 4:3 too while one is up (`vr::set_screen_aspect`).
+The main menu's backdrop movie has no override and is fitted to the width; `screens.cpp` sets 1920x1080
+at -960,-540 on the GUI controller to fill the height.
+The provider now also dumps once 600 ms into the first wheel opening of a session.
 
 The boxes were too big: the bar clips reach stage x 413 at most (`healthBar` 55..413,
 `bioAmmoBar` 111..400 across all frames, `tools`-side bounds walk of the merged movie), so the

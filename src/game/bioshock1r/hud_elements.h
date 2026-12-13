@@ -15,6 +15,9 @@
 
 namespace bvr::b1r::hud_elements {
 
+// The HUD and the menus are drawn for a 4:3 screen and stretched over a frame narrower than that.
+inline constexpr float kUiAspect = 4.0f / 3.0f;
+
 void init();                   // registers the provider, reads hud-elements.ini
 float menu_read(menu::Setting id);   // NaN = not this module's setting
 bool menu_write(menu::Setting id, float value);

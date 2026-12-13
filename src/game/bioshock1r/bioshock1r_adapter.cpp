@@ -212,6 +212,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
                 "%.1f UU (a saved vrpreset.ini loads LATER and overrides all three)",
                 bones::scale(1), bones::weapon_scale(), camera::head_up_uu());
     }
+    bvr::vr::set_hud_aspect(hud_elements::kUiAspect);
     hud_elements::init();     // the HUD's pieces on their own anchors; all on the panel until moved
     wheel_state::install(image); // the HUD movie's own calls: which wheel is up, how many slots
     menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)

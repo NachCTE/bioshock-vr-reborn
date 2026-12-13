@@ -196,7 +196,7 @@ inline bool build_screen_plan(WorldPark* park, const vr::HudElementFrame& f, vr:
     for (int k = 0; k < 3; ++k) q.pos[k] = park->pos[k];
     for (int k = 0; k < 4; ++k) q.quat[k] = park->quat[k];
     q.widthM = f.winWidth;
-    q.heightM = f.winWidth * static_cast<float>(f.texH) / static_cast<float>(f.texW);
+    q.heightM = f.winHeight;
     return true;
 }
 
@@ -365,14 +365,14 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
     }
 
     // The window: the capture minus what moved or hid, exactly where it was.
-    const float winH = f.winWidth * static_cast<float>(H) / static_cast<float>(W);
+    const float winH = f.winHeight;
     vr::HudElementQuad& win = out->quad[out->quads++];
     win.rect[0] = 0; win.rect[1] = 0; win.rect[2] = W; win.rect[3] = H;
     win.local = false;
     win.pos[0] = 0.0f; win.pos[1] = f.winUp; win.pos[2] = -f.winDist;
     win.widthM = f.winWidth;
     win.heightM = winH;
-    const float mPerPx = f.winWidth / static_cast<float>(W);
+    const float mPerPx = f.winWidth / static_cast<float>(W), mPerPxY = winH / static_cast<float>(H);
 
     float stackM[2] = {0.0f, 0.0f}; // how far up each hand's stack has grown
     for (int i = 0; i < count; ++i) {
@@ -393,7 +393,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
             const float cx = (static_cast<float>(px[i][0] + px[i][2]) * 0.5f / W - 0.5f) * f.winWidth + e.offX;
             const float cy = -(static_cast<float>(px[i][1] + px[i][3]) * 0.5f / H - 0.5f) * winH + e.offY;
             q.widthM = pw * mPerPx * scale;
-            q.heightM = ph * mPerPx * scale;
+            q.heightM = ph * mPerPxY * scale;
             if (e.anchor == kWindow) {
                 q.local = false;
                 q.pos[0] = cx; q.pos[1] = f.winUp + cy; q.pos[2] = -f.winDist;
@@ -415,7 +415,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
             // On a hand a piece fills the panel's width (times its scale); pieces stack upward.
             q.local = true;
             q.widthM = hand.widthM * scale;
-            q.heightM = q.widthM * static_cast<float>(ph) / static_cast<float>(pw);
+            q.heightM = q.widthM * (ph * mPerPxY) / (pw * mPerPx);
             const float base[3] = {f.hand[h][0], f.hand[h][1] + hand.liftM, f.hand[h][2]};
             if (hand.watch) {
                 float tilt[4];

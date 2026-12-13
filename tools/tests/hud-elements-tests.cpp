@@ -187,6 +187,23 @@ int main() {
         check(std::fabs(q.pos[2] + f.winDist) < 1e-6f, "at the panel's distance", q.pos[2], -f.winDist);
         check(std::fabs(q.widthM - 80 * mPerPx * 2.0f) < 1e-4f, "scaled", q.widthM, 80 * mPerPx * 2.0f);
     }
+    {   // the HUD stretched over a taller capture: the panel and its pieces take the panel's own shape
+        table(els, 10);
+        els[6].scale = 2.0f;
+        els[7].anchor = kHandL;
+        WorldPark park;
+        auto f = frame();
+        f.winHeight = f.winWidth * 0.75f;
+        build_plan(els, 10, hand, &park, f, 8, &plan, &st);
+        check(std::fabs(plan.quad[0].heightM - f.winHeight) < 1e-6f, "the panel's height", plan.quad[0].heightM, f.winHeight);
+        const auto& onPanel = plan.quad[1];
+        const auto& onHand = plan.quad[2];
+        check(std::fabs(onPanel.heightM / onPanel.widthM - 0.5f * 0.75f) < 1e-4f, "a placed piece", onPanel.heightM / onPanel.widthM, 0.375);
+        check(std::fabs(onHand.heightM / onHand.widthM - 0.5f * 0.75f) < 1e-4f, "a piece on a hand", onHand.heightM / onHand.widthM, 0.375);
+        const float cy = -((0.30f + 0.32f) * 0.5f - 0.5f) * f.winHeight + f.winUp;
+        check(std::fabs(onPanel.pos[1] - cy) < 1e-3f, "its place on the shorter panel", onPanel.pos[1], cy);
+        check(build_screen_plan(&park, f, &plan) && std::fabs(plan.quad[0].heightM - f.winHeight) < 1e-6f, "a riding menu");
+    }
     {   // state rows: an inactive row is neither moved nor carves anything
         table(els, 10);
         els[2].anchor = kHandL;
