@@ -2188,6 +2188,16 @@ float ds_authored(void* actor, float live) {
     return live;
 }
 
+// The size the weapon's CLASS was authored at. The live value is not safe even on first sight: a
+// saved game keeps our write, and reading that back as authored shrank the weapon on every load
+// (headset log 2026-12-13: 1.000 -> 0.702, then 0.702 -> 0.493 after a quick load).
+bool ds_class_default(void* actor, float* out) {
+    void* cls = nullptr;
+    if (!read_n(static_cast<uint8_t*>(actor) + patterns::kUObjectClassOffset, &cls, sizeof cls)) return false;
+    void* defs = script::class_defaults(cls);
+    return defs && ds_read(defs, out) && *out > 0.0f;
+}
+
 // Hand the actor back. `restore` is FALSE whenever the actor may already be
 // gone: BRVR's ArmHide_Reset carries the same rule for the same reason - by the
 // time a change is noticed the old actor can be destroyed and its address
@@ -2222,7 +2232,8 @@ void ds_drive(void* hold, float ws) {
                     hold, patterns::kActorDrawScaleOffset);
             return;
         }
-        const float authored = ds_authored(hold, raw);
+        float authored = 0.0f;
+        if (!ds_class_default(hold, &authored)) authored = ds_authored(hold, raw);
         g_dsHoldable = hold;
         g_dsRaw = authored;
         g_dsWrote = 0.0f;
