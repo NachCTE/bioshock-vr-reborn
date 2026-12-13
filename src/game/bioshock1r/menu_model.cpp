@@ -15,7 +15,7 @@ constexpr int kHudPieceCount = 0 BVR_HUD_PIECES(BVR_HUD_COUNT);
 constexpr Spec kSpecs[] = {
     {S::TextSize,"TextSize",T::Display,"",L::Basic,"Text size",K::Slider,0.8f,1.5f,"%.0f%%",nullptr},
     {S::ViewLevel,"ViewLevel",T::Display,"",L::Basic,"Options",K::Choice,0,2,nullptr,"Basic\0Advanced\0Debug\0"},
-    {S::Height,"Height",T::Comfort,"",L::Basic,"Height offset",K::Slider,-150,150,"%+.0f cm",nullptr},
+    {S::Height,"Height",T::Comfort,"",L::Basic,"Height offset",K::Slider,-150,150,"%+.0f cm",nullptr,P::Global,C::Always,"At 0 your eyes are 128 cm above the floor. For your own height, sitting or standing: your height in cm minus 140, then Recenter. Crouching ignores a raise."},
     {S::HandSize,"HandSize",T::Hands,"Hand and weapon size",L::Basic,"Hand size",K::Slider,.2f,4,"%.2fx",nullptr,P::Hand,C::LegacyHands},
     {S::WeaponSize,"WeaponSize",T::Hands,"Hand and weapon size",L::Basic,"Weapon size",K::Slider,.2f,4,"%.2fx",nullptr,P::Global,C::SkeletalWeapon,"Changes skeletal weapons; the rigid wrench does not use this scale path."},
     {S::PlaceForward,"PlaceForward",T::Hands,"Hand position",L::Basic,"Forward / backward",K::Slider,-60,60,"%+.1f cm",nullptr,P::Profile,C::LegacyHands},
