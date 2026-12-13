@@ -214,6 +214,7 @@ std::atomic<bool> g_uiPaused{false};
 std::atomic<bool> g_aimSuppressed{false};
 std::atomic<int> g_screenPlaceMode{kScreenPlaceLegacy};
 std::atomic<float> g_screenHeightM{0.0f}; // vertical nudge applied to the anchor
+std::atomic<bool> g_screenMovie{false};
 
 // Anchor state. Present thread only - the quad branch below is the sole reader
 // and writer, so no synchronisation is needed or wanted here.
@@ -3083,6 +3084,8 @@ void pump_events() {
                                 static_cast<unsigned long long>(GetTickCount64() -
                                                                 g_unfocusedSinceMs),
                                 g_paceSkips.load(std::memory_order_relaxed));
+                    // The screen was placed while the headset still showed something else.
+                    if (!g_everFocused) g_screenAnchorSet = false;
                     g_everFocused = true;
                     g_unfocusedSinceMs = 0;
                     g_paceSkips.store(0, std::memory_order_relaxed);
@@ -5198,8 +5201,11 @@ void on_present_end(IDXGISwapChain* swapchain) {
                     }
                     quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
                     quad.subImage = sub;
-                    quad.size = {width, width * static_cast<float>(g_swapH) /
-                                            static_cast<float>(g_swapW)};
+                    XrExtent2Di& extent = quad.subImage.imageRect.extent;
+                    if (g_screenMovie.load(std::memory_order_relaxed))
+                        extent.height = (std::min)(extent.height, extent.width * 9 / 16);
+                    quad.size = {width, width * static_cast<float>(extent.height) /
+                                            static_cast<float>(extent.width)};
                     // The room snapshot goes UNDER the screen: the cube first, the
                     // opaque quad over it, so the room shows all around the board.
                     if (const XrCompositionLayerBaseHeader* room = room_layer(&cube, &roomProj, roomViews, false)) {
@@ -6298,6 +6304,7 @@ const char* screen_place_name(int mode) {
 }
 
 void release_screen_anchor() { g_screenAnchorSet = false; }
+void set_screen_movie(bool on) { g_screenMovie.store(on, std::memory_order_relaxed); }
 
 int screen_place_mode() { return g_screenPlaceMode.load(std::memory_order_relaxed); }
 
@@ -6849,6 +6856,7 @@ void publish_aim_suppressed(bool) {}
 void handle_cine_command(const char*) {}
 void handle_screen_command(const char*) {}
 void release_screen_anchor() {}
+void set_screen_movie(bool) {}
 int screen_place_mode() { return 0; }
 void set_screen_place_mode(int) {}
 const char* screen_place_name(int) { return "anchor"; }

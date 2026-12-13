@@ -1518,6 +1518,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     }
 
     if (!g_loggedFirstFire.exchange(true)) {
+        bvr::vr::set_screen_movie(false); // the logos are over
         BVR_LOG("[b1r] calcview first fire: pc=%p viewactor=%p loc=(%.1f %.1f %.1f) "
                 "rot=(%d %d %d) fov=%.1f",
                 self, viewActor ? *viewActor : nullptr,
