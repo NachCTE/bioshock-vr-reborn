@@ -420,6 +420,12 @@ void resolve_aim_natives(const bvr::pattern_scan::ProcessImage& image, Symbols& 
         BVR_LOG("[b1r] FindField prologue mismatch at RVA 0x%X - script properties (the cheats) unavailable",
                 kFindFieldRva);
     }
+    const uint8_t* findObject = image.base + kStaticFindObjectRva;
+    if (is_memory_valid(findObject, kStaticFindObjectHeadAt + sizeof kStaticFindObjectHead) &&
+        memcmp(findObject + kStaticFindObjectHeadAt, kStaticFindObjectHead, sizeof kStaticFindObjectHead) == 0)
+        out.findObject = const_cast<uint8_t*>(findObject);
+    else
+        BVR_LOG("[b1r] StaticFindObject does not match at RVA 0x%X - the lens water keeps its size", kStaticFindObjectRva);
 }
 
 const wchar_t* fname_text(int32_t index) {

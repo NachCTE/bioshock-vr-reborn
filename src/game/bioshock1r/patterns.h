@@ -612,6 +612,11 @@ inline constexpr uint8_t kFindFieldPrologue[6] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 
 inline constexpr uint32_t kFindFieldBodyOffset = 0x18;
 inline constexpr uint8_t kFindFieldBody[9] = {0x83, 0xEC, 0x20, 0x89, 0x4D, 0xE8, 0x53, 0x8B, 0xDA};
 inline constexpr uint32_t kPropertyOffsetOffset = 0x74; // UProperty::Offset (checked live, script_call.cpp)
+// StaticFindObject(UClass*, UObject* Outer, const TCHAR* name, BOOL exactClass), cdecl. The console's SET finds its class
+// with it: the call before "Unrecognized class %s" at RVA 0x6EA910. A null outer takes a dotted path, a null class any class.
+inline constexpr uint32_t kStaticFindObjectRva = 0x6E7520;
+inline constexpr uint8_t kStaticFindObjectHead[10] = {0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x50, 0x64, 0x89, 0x25};
+inline constexpr uint32_t kStaticFindObjectHeadAt = 0xA; // after push ebp; mov ebp,esp; push -1; push <seh>, which relocates
 // UClass::Defaults (TArray<BYTE>) data pointer: the console's GET exports a class's DEFAULT value from
 // `*(class + 0x54C)` (count at +0x550) at the property's offset (tools\ida\rf3, RVA 0x6FAC20).
 inline constexpr uint32_t kClassDefaultsOffset = 0x54C;
@@ -1007,6 +1012,7 @@ struct Symbols {
     void* findFunction = nullptr;       // UObject::FindFunction (script_call.h)
     void* processEvent = nullptr;       // UObject::ProcessEvent outer (script_call.h)
     void* findField = nullptr;          // FindField (script_call.h property_offset)
+    void* findObject = nullptr;         // StaticFindObject (script_call.h find_object)
 };
 
 // Runs all scans, logging each stage. False if anything failed to resolve.

@@ -22,7 +22,9 @@ using ProcessEventFn = void(__thiscall*)(void* obj, void* fn, void* parms, void*
 using FindFieldFn = void*(__fastcall*)(void* strct, const wchar_t* name);
 FindFunctionFn g_find = nullptr;
 ProcessEventFn g_process = nullptr;
+using FindObjectFn = void*(__cdecl*)(void* cls, void* outer, const wchar_t* name, int32_t exactClass);
 FindFieldFn g_findField = nullptr;
+FindObjectFn g_findObject = nullptr;
 std::map<std::pair<const void*, std::wstring>, int32_t> g_props; // (class, name) -> offset, -1 absent
 std::atomic<uint32_t> g_calls{0}, g_failures{0};
 
@@ -81,7 +83,8 @@ void* function_of(void* obj, const char* fname) {
 struct HandleOnly { int32_t handle; int32_t ret[4]; };
 } // namespace
 
-void init(void* findFunction, void* processEvent, void* findField) {
+void init(void* findFunction, void* processEvent, void* findField, void* findObject) {
+    g_findObject = reinterpret_cast<FindObjectFn>(findObject);
     g_find = reinterpret_cast<FindFunctionFn>(findFunction);
     g_process = reinterpret_cast<ProcessEventFn>(processEvent);
     g_findField = reinterpret_cast<FindFieldFn>(findField);
@@ -107,6 +110,15 @@ int32_t property_offset(void* obj, const wchar_t* name) {
     g_props[key] = off;
     if (off < 0) BVR_LOG("[script] property %S: not found on this object's class (%p)", name, cls);
     return off;
+}
+
+void* find_object(const wchar_t* path) {
+    if (!g_findObject) return nullptr;
+    __try {
+        return g_findObject(nullptr, nullptr, path, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
 }
 
 int32_t class_property_offset(void* cls, const wchar_t* name) {

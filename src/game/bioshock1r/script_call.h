@@ -15,7 +15,7 @@
 
 namespace bvr::b1r::script {
 
-void init(void* findFunction, void* processEvent, void* findField);
+void init(void* findFunction, void* processEvent, void* findField, void* findObject);
 bool ready();
 
 // 2026-10-20 (the cheats): a script property's byte offset in `obj`, by name (FindField, patterns.h),
@@ -33,6 +33,9 @@ void* class_defaults(void* cls);
 // when the property or its mask is not found.
 bool get_bool(void* obj, const wchar_t* name, bool* value);
 bool set_bool(void* obj, const wchar_t* name, bool value);
+
+// A loaded object by its full path ("FXClass.Int_SheetingWater.SpriteEmitter20"), null when there is none.
+void* find_object(const wchar_t* path);
 
 // GNames index of `text` (exact, case-insensitive), -1 when absent. Scans once per text.
 int32_t name_index(const char* text);
