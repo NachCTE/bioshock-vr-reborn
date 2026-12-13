@@ -8790,6 +8790,10 @@ Unverified in the headset.
 - **The mouse.** On WM_SETFOCUS the engine calls the viewport's SetMouseCapture (vtable +0x120, RVA 0x844F60), which
   hides the cursor and clips it to the client area, so the title bar was out of reach. The mod makes that function do
   nothing, so there is no mouse look either.
+- **The menu cursor.** The GUI draw (RVA 0x4473D0) puts a movie's cursor (+0xE0, flag +0xE8) on the frame while the
+  keyboard and mouse are the active device: the flag at RVA 0x1686614, which starts as 1. UpdateInput (RVA 0x845380)
+  clears it when it first finds a pad, but a key message sets RVA 0x1885D7C, and that brings it back until the pad is
+  used. The headset then showed the cursor in the menu. The mod makes the jump over it unconditional.
 - **The size.** The viewport is the eye render (2750x2850), and the engine sizes the window to match, so Windows clamps
   it to the screen. It asks in two places: CreateWindowExW, and MoveWindow at the end of every SetRes
   (RVA 0x848DE0). Both now get half the desktop's height in the same proportions. The swapchain has a size of its own

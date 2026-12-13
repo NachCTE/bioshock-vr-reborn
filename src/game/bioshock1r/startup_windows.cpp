@@ -122,6 +122,22 @@ HWND WINAPI CreateWindowDetour(DWORD ex, LPCWSTR cls, LPCWSTR title, DWORD style
     return wnd;
 }
 
+// The engine starts with the mouse as the active device, and any key press brings it back, so the menus showed their
+// cursor in the headset until the controllers were read. The jump over the cursor becomes unconditional.
+bool hide_menu_cursor(const bvr::pattern_scan::ProcessImage& image) {
+    uint8_t* test = const_cast<uint8_t*>(image.base) + patterns::kMovieCursorTestRva;
+    if (!bvr::pattern_scan::is_memory_valid(test, sizeof patterns::kMovieCursorTest) ||
+        memcmp(test, patterns::kMovieCursorTest, sizeof patterns::kMovieCursorTest) != 0)
+        return false;
+    uint8_t* jump = test + sizeof patterns::kMovieCursorTest - 1;
+    DWORD old = 0;
+    if (!VirtualProtect(jump, 1, PAGE_EXECUTE_READWRITE, &old)) return false;
+    *jump = 0xEB;
+    VirtualProtect(jump, 1, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), jump, 1);
+    return true;
+}
+
 } // namespace
 
 void install(const bvr::pattern_scan::ProcessImage& image) {
@@ -145,6 +161,7 @@ void install(const bvr::pattern_scan::ProcessImage& image) {
         MH_QueueEnableHook(window) != MH_OK || MH_QueueEnableHook(dialog) != MH_OK ||
         MH_QueueEnableHook(move) != MH_OK || MH_QueueEnableHook(client) != MH_OK || MH_ApplyQueued() != MH_OK)
         BVR_LOG("[b1r] start-up windows: hook failed, they stay as the game has them");
+    if (!hide_menu_cursor(image)) BVR_LOG("[b1r] the menu's mouse cursor is not hidden");
 }
 
 } // namespace bvr::b1r::startup_windows
