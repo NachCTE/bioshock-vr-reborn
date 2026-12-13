@@ -41,6 +41,7 @@
 #include "game/bioshock1r/probe_bob.h"
 #include "game/bioshock1r/screens.h"
 #include "game/bioshock1r/startup_windows.h"
+#include "game/bioshock1r/stream_limit.h"
 #include "game/bioshock1r/button_icons.h"
 #include "core/gfx/cube_snapshot.h"
 
@@ -60,6 +61,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     if (!patterns::resolve(image, symbols)) return false; // resolve() logged why
     startup_windows::install(image); // first: the game creates its splash while we are still hooking
     if (!camera::install(symbols.eventPlayerCalcView)) return false;
+    stream_limit::install(image);
     scenedraw::init(image); // stashes the image only - hooks are command-gated
     aim::init(image, symbols); // same: M6 seam hooks are command-gated
     hands::init(image);        // M7 viewmodel; the actor is located lazily

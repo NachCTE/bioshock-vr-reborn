@@ -1165,6 +1165,12 @@ struct ScanResult {
     bool disabled = false;  // refused before searching (unverified build)
 };
 
+// The streaming read buffer and the five places that hold its size (ENGINE_NOTES, "A streamed texture cannot exceed").
+// The operands, the two allocations first: the order matters to stream_limit.cpp.
+constexpr uint32_t kStreamBufferRva = 0x1888F0C;
+constexpr uint32_t kStreamLimitBytes = 0x59C198;
+constexpr uint32_t kStreamLimitRvas[] = {0x4E0085, 0x7132C9, 0x597503, 0x73BC84, 0x73BED4};
+
 // The start-up splash, a dialog in the exe's resources, and the window class of the game itself.
 constexpr int kSplashDialogId = 119;
 constexpr const wchar_t* kGameWindowClass = L"BioshockUnrealWWindowsViewportWindow";

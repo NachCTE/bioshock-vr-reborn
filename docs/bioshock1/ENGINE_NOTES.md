@@ -9069,3 +9069,25 @@ derived in Ghidra and checked in the running game in the simulator.
 - **The pad's movies have the mouse's buttons too** (`Maps.swf`, `hacking.swf`, `craftingStation.swf`, `PlasmiNow.swf`,
   `Bathysphere.swf`, ...): nearly the same count as in their `...PC.swf` twins.
 - A row keeps its highlight while the pointer is between rows. That is the movies' own behaviour.
+
+## 2026-12-13 - Streaming 4096 textures
+
+**Only textures embedded in the map file count** toward the 4095 MB of address space. The HD `1-Welcome` embeds 43
+textures at 4096 with no mips stripped for streaming (the original: 2048, top five stripped). In a local experiment on
+a private copy of that map, with its top mip cut, the peak was about 380 MB lower. Streamed textures cost next to no address space: with the limit lowered from 1500 to 400 MB the live ones fell from 1204 to
+396 MB and the peak stayed at 3503 MB. Where those numbers live: streamed bytes at RVA `0x1867104`; the limits manager
+pointer at `0x1888EF0` (constructor `0x4B69A0`, reader `0x4B6B90`, section `DefaultLimits` of the engine's
+`ResourceLimits.ini`), total memory 3000 MB; the texture limit is read by `0x596A00`. `TextureStreamingMemoryLimit` and
+`TextureStreamingDistanceLimit`, often suggested for `Bioshock.ini`, are not names this exe contains.
+
+**A streamed texture cannot exceed 5,882,264 bytes (`0x59C198`) with its mips**: the size of the one read buffer
+(pointer at `0x1888F0C`, allocated once, when null, by the operands at `0x4E0085` or `0x7132C9`). The streaming thread
+(`0x597410`) checks it at `0x597503`, the reader at `0x73BC84`, and the merging of neighbouring reads at `0x73BED4`.
+`stream_limit.cpp` raises all five to 22 MB at start-up, before the buffer exists. It was tested on a private local
+copy of the HD `1-Welcome` whose 4096 textures were marked as streamed, made only for this measurement: the HD pack
+itself was not changed, and nothing of it is redistributed. With the raised limit that copy is sharp, streams 1488 MB
+and peaks at 3475 MB, the same after four minutes of walking.
+
+Without it, a 2048 DXT5 texture fits (5,592,405), a 4096 one does not (11.2 MB as DXT1). The same test copy then
+loads at a 3399-3411 MB peak, but streaming stops at 144 MB, against about 1200 MB, and the level stays blurry. Probably
+because a pass takes only the five most wanted textures (`0x5C7760`) and the refused ones keep those places.
