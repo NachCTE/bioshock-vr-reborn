@@ -438,6 +438,8 @@ void match_scale(void* rig, void* mainHands) {
 
 // Its hand effect is checked this long after it settles into idling with a new plasmid.
 constexpr uint64_t kEffectsSettleMs = 400;
+// A gun asked back that is still off the hands after this is asked again (quick switches cut the equip short).
+constexpr uint64_t kReequipRetryMs = 700;
 uint64_t g_effectsCheckMs = 0;
 
 bool call_name(void* obj, const char* fn, const char* nameArg) {
@@ -729,15 +731,17 @@ void tick(void* mainHands, bool wanted, int hand) {
     // it again properly - ShockPawn.Equip(gun, forceSwitch) - once per loss.
     if (hand == 0) {
         static void* s_asked = nullptr;
+        static uint64_t s_askedMs = 0;
         void* gun = nullptr;
         hands::current_holdable(&gun);
         void* const base = gun ? prop_ptr(gun, L"Base") : nullptr;
         if (gun && base == mainHands) {
             s_asked = nullptr;
-        } else if (gun && !base && gun != s_asked) {
+        } else if (gun && !base && (gun != s_asked || now > s_askedMs + kReequipRetryMs)) {
             const wchar_t* ms = hands_state::current_name(mainHands);
             if (ms && !wcsncmp(ms, L"Weapon", 6) && wcsncmp(ms, L"WeaponUnEquipping", 17)) {
                 s_asked = gun;
+                s_askedMs = now;
                 struct {
                     void* holdable;
                     uint32_t force;

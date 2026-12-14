@@ -54,6 +54,12 @@ void __cdecl hook(void* movie, const char* command, const char* args, void* user
             BVR_LOG("[swaphold] gun + plasmid: a hand swap outside an open wheel dropped - the gun stays out");
             return;
         }
+        // 2026-12-14, the quick switch: a tap's wheel closes before the movie sends its SelectPlasmid, which would
+        // put the plasmid in the gun hand. With a gun out a pick reaches the left hand only through an open wheel.
+        if (!strcmp(command, "SelectPlasmid") && wheel_state::open_kind() < 0) {
+            BVR_LOG("[swaphold] gun + plasmid: a plasmid pick outside an open wheel dropped (%s)", args ? args : "");
+            return;
+        }
     }
     if (g_enabled.load(std::memory_order_relaxed) && !g_replaying && command && wheel_state::open_kind() >= 0) {
         if (!strcmp(command, "RunConsoleCommand") && args && strstr(args, "SwitchHandModes")) {
