@@ -9,7 +9,12 @@
 //
 // Contact: each frame, the path each hand moved along is traced through the world (ULevel::SingleLineCheck, patterns.h).
 // A Havok prop on it is pushed with the hand's speed (Actor.HavokImpartImpulse) and the controller buzzes. A hand
-// that goes into a wall or the floor (the line from the head to it is blocked by world geometry) buzzes once.
+// that goes into world geometry buzzes once.
+//
+// Solid hands: the hand is a chain - head to wrist, wrist to knuckles, knuckles to the held weapon's tip - traced
+// against the world each frame. A link that meets geometry moves the whole hand back by what went in, through
+// core's hand offset (set_hand_offset), so the drawn arm, the weapon, the aim ray and the laser all stop at the
+// surface. The head likewise stops where the line from the body to it meets geometry (clamp_head).
 
 #include "frame_context.h"
 
@@ -23,18 +28,25 @@ void after_draw(ID3D11DeviceContext* ctx);
 // The squeezed range is being widened: the hands' stored depth is already true.
 bool depth_on();
 
-// Game thread, once per frame after the frame context is published.
+// Game thread, once per frame after the frame context is published, BEFORE the hands' consumers read the poses.
 void on_calcview(const FrameContext& ctx);
+// Game thread, CalcView: `head` (UU) moved back to where the line from `base` (the body's eye) to it first meets
+// world geometry. False, untouched, when clear or switched off.
+bool clamp_head(void* pawn, const float base[3], float head[3]);
 void on_world_change();
 
 // `vrcontact probe` (a trace straight ahead from the head, logged at the next frame) | `depth on|off` |
-// `push on|off`. Game thread.
+// `push|solid|head on|off`. Game thread.
 void handle_command(const char* args);
 
 // F10 settings.
 void set_depth(bool on);
 void set_push(bool on);
 bool push_on();
+void set_solid_hands(bool on);
+bool solid_hands();
+void set_solid_head(bool on);
+bool solid_head();
 void set_push_strength(float s);
 float push_strength();
 

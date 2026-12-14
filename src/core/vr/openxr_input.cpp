@@ -1677,7 +1677,7 @@ void pulse_hand(int physicalHand, float amplitude, int durationMs) {
     g_pulseSeq[physicalHand].fetch_add(1, std::memory_order_release);
 }
 
-bool input_get_hand_pose(int hand, bool aimPose, float* pos3, float* quat4) {
+bool input_get_hand_pose_raw(int hand, bool aimPose, float* pos3, float* quat4) {
     if (hand < 0 || hand > 1 || !pos3 || !quat4) return false;
     const bool sim = g_simHandsActive.load(std::memory_order_relaxed);
     const HandSlot& s = sim ? (aimPose ? g_simAims[hand] : g_simHands[hand])
@@ -1685,6 +1685,21 @@ bool input_get_hand_pose(int hand, bool aimPose, float* pos3, float* quat4) {
     if (!s.valid.load(std::memory_order_relaxed)) return false;
     pos3[0] = s.px; pos3[1] = s.py; pos3[2] = s.pz;
     quat4[0] = s.qx; quat4[1] = s.qy; quat4[2] = s.qz; quat4[3] = s.qw;
+    return true;
+}
+
+// 2026-12-14: a game's translation of a hand slot (both poses), XR meters, added for every consumer - BS1 keeps
+// the hands out of walls with it. Zero unless a game sets it.
+static std::atomic<float> g_handOff[2][3];
+
+void input_set_hand_offset(int hand, const float d3[3]) {
+    if (hand < 0 || hand > 1) return;
+    for (int i = 0; i < 3; ++i) g_handOff[hand][i].store(d3 ? d3[i] : 0.0f, std::memory_order_relaxed);
+}
+
+bool input_get_hand_pose(int hand, bool aimPose, float* pos3, float* quat4) {
+    if (!input_get_hand_pose_raw(hand, aimPose, pos3, quat4)) return false;
+    for (int i = 0; i < 3; ++i) pos3[i] += g_handOff[hand][i].load(std::memory_order_relaxed);
     return true;
 }
 

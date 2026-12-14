@@ -1852,6 +1852,18 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
             headAnchor[2] = hoUp;
         }
 
+        // 2026-12-14: the head stops at world geometry - a lean into a wall stops at its surface, measured from the
+        // body's own eye (inside its collision, so always clear) out to the head.
+        if (strictGameplay && viewActor && *viewActor) {
+            const float base[3] = {baseLoc.x, baseLoc.y, baseLoc.z};
+            float h[3] = {loc->x, loc->y, loc->z};
+            if (hand_contact::clamp_head(*viewActor, base, h)) {
+                loc->x = h[0];
+                loc->y = h[1];
+                loc->z = h[2];
+            }
+        }
+
         // AlternateEye (M4 rung 1): shift the camera half an IPD along
         // view-right; core flips the sign after each submitted frame so
         // successive game frames render alternating eyes. Suppressed under
@@ -2189,8 +2201,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // construction (the stereo second pass skips this whole body).
         recorder::on_tick(fc, hp, vrDrove, liveHead);
 
+        hand_contact::on_calcview(fc);   // 2026-12-14: hands stopped at walls (before every pose reader), props pushed
         aim::on_calcview(fc);
-        hand_contact::on_calcview(fc);   // 2026-12-14: props pushed by the hands, walls felt
         // The viewmodel write goes LAST in the frame: the engine placed the
         // hands during its own tick, so ours has to be the one that survives.
         // The bob probe brackets the drive: `pre` reads the bone array as the

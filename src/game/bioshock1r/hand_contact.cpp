@@ -1,5 +1,6 @@
 #include "hand_contact.h"
 
+#include "aim.h"
 #include "body.h"
 #include "patterns.h"
 #include "script_call.h"
@@ -29,13 +30,18 @@ uint32_t g_widened = 0;  // draws widened, for the log
 
 // ---- contact (game thread) ---------------------------------------------------------------------
 std::atomic<bool> g_push{true};
+std::atomic<bool> g_solidHands{true};   // the hands and the weapon stop at world geometry
+std::atomic<bool> g_solidHead{true};    // the head stops at it too (a lean into a wall)
 std::atomic<float> g_strength{1.0f};
 
 constexpr float kMinSpeedUuS = 80.0f;   // slower than this (0.8 m/s at the shipped scale) is a touch, not a hit
 constexpr float kMaxSpeedUuS = 1500.0f; // a faster swing is a tracking glitch or a teleport: thrown at this
 constexpr float kMaxDtS = 0.1f;         // a longer gap is a hitch or a teleport: start over
 constexpr float kKnucklesUu = 8.0f;     // the striking point: this far ahead of the grip pose
-constexpr float kHandExtentUu = 4.0f;   // the swept box's half size
+constexpr float kHandExtentUu = 4.0f;   // the swept box's half size: the fist's and the barrel's thickness
+constexpr float kHeadExtentUu = 6.0f;   // the head's: keeps the near plane off the wall
+constexpr float kGunReachUu = 30.0f;    // a gun's length past the knuckles
+constexpr float kWrenchReachUu = 40.0f; // the wrench's
 constexpr float kRepushS = 0.25f;       // the same prop is not pushed again sooner
 constexpr uint8_t kPhysHavok = 1;       // Actor.uc EPhysics PHYS_Havok
 
@@ -123,7 +129,7 @@ bool is_havok_prop(void* a) {
 
 // The prop takes the hand's speed along the swing (mass-free: Actor.HavokSetLinearVelocity), plus a little
 // spin from where it was struck (Actor.HavokImpartImpulse at the hit point does both for heavy props).
-void push(void* a, const float vel[3], const float hit[3]) {
+void push_prop(void* a, const float vel[3], const float hit[3]) {
     struct {
         uint32_t activate;
         int32_t slack[4];
@@ -183,7 +189,84 @@ bool depth_on() { return g_depth.load(std::memory_order_relaxed); }
 
 // ---- contact -------------------------------------------------------------------------------------
 void on_world_change() {
-    for (Hand& h : g_hand) h = Hand{};
+    for (int i = 0; i < 2; ++i) {
+        g_hand[i] = Hand{};
+        bvr::vr::set_hand_offset(i, nullptr);
+    }
+}
+
+namespace {
+// The weapon's reach past the knuckles, along the aim pose: the drawn gun or wrench collides along it.
+// ponytail: one length per kind, measured by eye on the drawn models; a per-gun table when one pokes through.
+float weapon_reach_uu(int slot) {
+    if (slot != 1) return 0.0f;   // the role slot holding the weapon (left-handed swaps the physical hand)
+    char key[64];
+    aim::weapon_key_name(key, sizeof key);
+    if (key[0] == '-' || !key[0]) return 0.0f;
+    return aim::weapon_key_is("Wrench") ? kWrenchReachUu : kGunReachUu;
+}
+
+void add(float* a, const float* b, float k) {
+    for (int i = 0; i < 3; ++i) a[i] += b[i] * k;
+}
+
+// The game-space correction `c` as an XR-space offset: xr_pose_to_game is a scaled rotation plus a translation, so
+// its linear part is read from three probe steps and inverted by its transpose over the scale squared.
+void game_to_xr_delta(const FrameContext& ctx, const float c[3], float out[3]) {
+    const float q[4] = {0, 0, 0, 1};
+    const float o[3] = {0, 0, 0};
+    const GamePose g0 = xr_pose_to_game(ctx, o, q);
+    float col[3][3];
+    for (int k = 0; k < 3; ++k) {
+        float e[3] = {0, 0, 0};
+        e[k] = 1.0f;
+        const GamePose gk = xr_pose_to_game(ctx, e, q);
+        col[k][0] = gk.loc.x - g0.loc.x;
+        col[k][1] = gk.loc.y - g0.loc.y;
+        col[k][2] = gk.loc.z - g0.loc.z;
+    }
+    const float s2 = col[0][0] * col[0][0] + col[0][1] * col[0][1] + col[0][2] * col[0][2];
+    for (int k = 0; k < 3; ++k) out[k] = s2 > 0 ? (col[k][0] * c[0] + col[k][1] * c[1] + col[k][2] * c[2]) / s2 : 0;
+}
+
+// The hand as a rigid chain - head to wrist, wrist to knuckles, knuckles to the weapon's tip - each link traced
+// against the world from the end the previous link left in the clear. Where a link meets geometry the whole hand
+// is moved back by what that point went in, so the fist and the weapon stop at the surface. The correction, game UU.
+bool solve_hand(void* pawn, const float head[3], const float wrist[3], const float fwd[3], const float aimFwd[3],
+                float reach, float corr[3]) {
+    float pts[3][3];
+    memcpy(pts[0], wrist, sizeof pts[0]);
+    memcpy(pts[1], wrist, sizeof pts[1]);
+    add(pts[1], fwd, kKnucklesUu);
+    memcpy(pts[2], pts[1], sizeof pts[2]);
+    add(pts[2], aimFwd, reach);
+    const int n = reach > 0 ? 3 : 2;
+    corr[0] = corr[1] = corr[2] = 0;
+    float from[3];
+    memcpy(from, head, sizeof from);
+    bool hitAny = false;
+    for (int i = 0; i < n; ++i) {
+        float p[3];
+        for (int k = 0; k < 3; ++k) p[k] = pts[i][k] + corr[k];
+        float hit[3];
+        if (trace(pawn, from, p, kHandExtentUu, patterns::kTraceWorld, hit)) {
+            for (int k = 0; k < 3; ++k) corr[k] += hit[k] - p[k];
+            memcpy(from, hit, sizeof from);
+            hitAny = true;
+        } else {
+            memcpy(from, p, sizeof from);
+        }
+    }
+    return hitAny;
+}
+} // namespace
+
+bool clamp_head(void* pawn, const float base[3], float head[3]) {
+    if (!g_solidHead.load(std::memory_order_relaxed) || !pawn) return false;
+    float hit[3];
+    if (!trace(pawn, base, head, kHeadExtentUu, patterns::kTraceWorld, hit)) return false;
+    memcpy(head, hit, sizeof hit);
+    return true;
 }
 
 void on_calcview(const FrameContext& ctx) {
@@ -192,8 +275,9 @@ void on_calcview(const FrameContext& ctx) {
     const double dt = t - g_lastS;
     g_lastS = t;
     void* pawn = ctx.viewActor;
-    if (!g_push.load(std::memory_order_relaxed) || !ctx.vrDriving || !pawn || !script::ready() ||
-        !body::is_gameplay_view(pawn) || dt <= 0.0 || dt > kMaxDtS) {
+    const bool solid = g_solidHands.load(std::memory_order_relaxed);
+    const bool push = g_push.load(std::memory_order_relaxed) && script::ready();
+    if ((!solid && !push) || !ctx.vrDriving || !pawn || !body::is_gameplay_view(pawn)) {
         on_world_change();
         return;
     }
@@ -207,49 +291,54 @@ void on_calcview(const FrameContext& ctx) {
         float hit[3] = {};
         void* a = trace(pawn, head, end, 0.0f, patterns::kTraceActors, hit);
         const wchar_t* cls = a ? patterns::object_class_name(a) : nullptr;
-        BVR_LOG("[contact] probe from %.1f %.1f %.1f: hit %S (%s) at %.1f %.1f %.1f, %.0f uu away; the line to the end %s",
+        BVR_LOG("[contact] probe from %.1f %.1f %.1f: hit %S (%s) at %.1f %.1f %.1f",
                 head[0], head[1], head[2], cls ? cls : L"nothing", a && is_havok_prop(a) ? "a Havok prop" : "not a prop",
-                hit[0], hit[1], hit[2],
-                std::sqrt((hit[0] - head[0]) * (hit[0] - head[0]) + (hit[1] - head[1]) * (hit[1] - head[1]) +
-                          (hit[2] - head[2]) * (hit[2] - head[2])),
-                clear_line(pawn, head, end) ? "clear of the world" : "BLOCKED by the world");
-        const float down[3] = {head[0], head[1], head[2] - 2000.0f};
-        a = trace(pawn, head, down, 0.0f, patterns::kTraceWorld, hit);
-        cls = a ? patterns::object_class_name(a) : nullptr;
-        BVR_LOG("[contact] probe down: hit %S, %.1f uu below", cls ? cls : L"nothing", head[2] - hit[2]);
+                hit[0], hit[1], hit[2]);
     }
+    const bool swingOk = dt > 0.0 && dt <= kMaxDtS;
     const bool lefty = bvr::input::left_handed();
     for (int i = 0; i < 2; ++i) {
         Hand& h = g_hand[i];
-        bvr::vr::HeadPose hp{};
-        if (!bvr::vr::get_hand_pose(i, false, hp)) {
+        bvr::vr::HeadPose hp{}, ap{};
+        if (!bvr::vr::get_hand_pose_raw(i, false, hp)) {
             h = Hand{};
+            bvr::vr::set_hand_offset(i, nullptr);
             continue;
         }
         const float pos[3] = {hp.px, hp.py, hp.pz};
         const float quat[4] = {hp.qx, hp.qy, hp.qz, hp.qw};
         const GamePose gp = xr_pose_to_game(ctx, pos, quat);
-        float fwd[3];
+        float fwd[3], aimFwd[3];
         ue_rot_to_dir(gp.rot, fwd);
-        const float cur[3] = {gp.loc.x + fwd[0] * kKnucklesUu, gp.loc.y + fwd[1] * kKnucklesUu,
-                              gp.loc.z + fwd[2] * kKnucklesUu};
+        memcpy(aimFwd, fwd, sizeof aimFwd);
+        if (bvr::vr::get_hand_pose_raw(i, true, ap)) {
+            const float apos[3] = {ap.px, ap.py, ap.pz};
+            const float aq[4] = {ap.qx, ap.qy, ap.qz, ap.qw};
+            ue_rot_to_dir(xr_pose_to_game(ctx, apos, aq).rot, aimFwd);
+        }
+        const float wrist[3] = {gp.loc.x, gp.loc.y, gp.loc.z};
         const int phys = lefty ? 1 - i : i;
-        if (probe)
-            BVR_LOG("[contact] probe: %s hand at %.1f %.1f %.1f (%.0f uu from the head)", i ? "right" : "left", cur[0], cur[1], cur[2],
-                    std::sqrt((cur[0] - head[0]) * (cur[0] - head[0]) + (cur[1] - head[1]) * (cur[1] - head[1]) +
-                              (cur[2] - head[2]) * (cur[2] - head[2])));
 
-        // Into a wall: one short buzz as the hand goes in.
-        const bool inWall = !clear_line(pawn, head, cur);
+        float corr[3] = {0, 0, 0};
+        const bool inWall = solid && solve_hand(pawn, head, wrist, fwd, aimFwd, weapon_reach_uu(i), corr);
+        float d[3];
+        game_to_xr_delta(ctx, corr, d);
+        bvr::vr::set_hand_offset(i, inWall ? d : nullptr);
         if (inWall && !h.inWall) {
             bvr::vr::pulse_hand(phys, 0.3f, 20);
             ++g_walls;
         }
         h.inWall = inWall;
+        if (probe)
+            BVR_LOG("[contact] probe: %s hand at %.1f %.1f %.1f, held back %.1f %.1f %.1f uu (reach %.0f)",
+                    i ? "right" : "left", wrist[0], wrist[1], wrist[2], corr[0], corr[1], corr[2], weapon_reach_uu(i));
 
-        if (h.valid && !inWall) {
-            const float d[3] = {cur[0] - h.loc[0], cur[1] - h.loc[1], cur[2] - h.loc[2]};
-            const float len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        // The striking point, where the hand is drawn: knuckles after the correction.
+        float cur[3];
+        for (int k = 0; k < 3; ++k) cur[k] = wrist[k] + fwd[k] * kKnucklesUu + corr[k];
+        if (push && swingOk && h.valid) {
+            const float dv[3] = {cur[0] - h.loc[0], cur[1] - h.loc[1], cur[2] - h.loc[2]};
+            const float len = std::sqrt(dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]);
             const float speed = len / static_cast<float>(dt);
             if (speed >= kMinSpeedUuS) {
                 float hit[3] = {};
@@ -258,8 +347,8 @@ void on_calcview(const FrameContext& ctx) {
                 if (a) g_lastStruck = a;
                 if (a && a != pawn && is_havok_prop(a) && (a != h.lastActor || t - h.lastPushS > kRepushS)) {
                     const float k = std::fmin(speed, kMaxSpeedUuS) / len;
-                    const float vel[3] = {d[0] * k, d[1] * k, d[2] * k};
-                    push(a, vel, hit);
+                    const float vel[3] = {dv[0] * k, dv[1] * k, dv[2] * k};
+                    push_prop(a, vel, hit);
                     bvr::vr::pulse_hand(phys, std::fmin(1.0f, 0.3f + speed / 600.0f), 35);
                     h.lastActor = a;
                     h.lastPushS = t;
@@ -292,7 +381,11 @@ void handle_command(const char* args) {
     else if (strncmp(args, "depth off", 9) == 0) set_depth(false);
     else if (strncmp(args, "push on", 7) == 0) set_push(true);
     else if (strncmp(args, "push off", 8) == 0) set_push(false);
-    else BVR_LOG("[contact] usage: vrcontact probe | depth on|off | push on|off");
+    else if (strncmp(args, "solid on", 8) == 0) set_solid_hands(true);
+    else if (strncmp(args, "solid off", 9) == 0) set_solid_hands(false);
+    else if (strncmp(args, "head on", 7) == 0) set_solid_head(true);
+    else if (strncmp(args, "head off", 8) == 0) set_solid_head(false);
+    else BVR_LOG("[contact] usage: vrcontact probe | depth|push|solid|head on|off");
 }
 
 void set_depth(bool on) {
@@ -302,6 +395,14 @@ void set_push(bool on) {
     if (g_push.exchange(on) != on) BVR_LOG("[contact] pushing props with the hands %s", on ? "on" : "off");
 }
 bool push_on() { return g_push.load(std::memory_order_relaxed); }
+void set_solid_hands(bool on) {
+    if (g_solidHands.exchange(on) != on) BVR_LOG("[contact] hands stop at walls %s", on ? "on" : "off");
+}
+bool solid_hands() { return g_solidHands.load(std::memory_order_relaxed); }
+void set_solid_head(bool on) {
+    if (g_solidHead.exchange(on) != on) BVR_LOG("[contact] head stops at walls %s", on ? "on" : "off");
+}
+bool solid_head() { return g_solidHead.load(std::memory_order_relaxed); }
 void set_push_strength(float s) { g_strength.store(s < 0.0f ? 0.0f : s > 4.0f ? 4.0f : s); }
 float push_strength() { return g_strength.load(std::memory_order_relaxed); }
 

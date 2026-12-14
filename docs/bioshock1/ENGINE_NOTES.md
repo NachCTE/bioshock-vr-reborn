@@ -8846,3 +8846,28 @@ Simulator, player start of the first level:
 - A hand moved past a wall counted a wall touch.
 The simulator moves the hand in a single frame, so its swing speed reads about 10,000 uu/s. The push clamps the hand
 speed it uses to 1,500 uu/s. Pushing is now on by default.
+
+**Solid hands and head (same day).** The owner asked for the hands, the weapon and the camera to stop at static
+geometry instead of passing through it.
+- **Hands.** Each hand is traced as a chain against the world flags: head to wrist, wrist to the knuckles (8 uu along
+  the grip), and the knuckles to the weapon's tip. The tip runs along the aim pose, 30 uu for a gun and 40 uu for the
+  wrench, on role slot 1 while a holdable is equipped. When a link meets geometry, the whole hand moves back by the
+  depth of that point's penetration, along the link.
+- **Hand offset.** The game-space correction becomes an XR-space offset through the linear part of
+  `xr_pose_to_game`, which is read from three probe steps. Core adds it to every consumer of the hand poses: the
+  hand slot gets a translation (`set_hand_offset`), and `get_hand_pose_raw` reads the controller without it. That
+  core change is additive and is zero unless a game sets it. As a result the drawn arm, the weapon, the aim ray and
+  the laser all stop at the surface. `hand_contact::on_calcview` now runs before `aim::on_calcview`, so every reader
+  sees the corrected hand in the same frame.
+- **Head.** CalcView traces from the body's eye (`baseLoc`, inside the pawn's own collision) to the head after the
+  HMD and anchor offsets, before the eye shift. A hit puts the head at the trace's stop point, with a 6 uu box.
+- **Props.** Props are not in the world flags, so they never block a hand; they are pushed instead.
+
+Simulator results:
+- A right hand moved 1.9 m sideways into the wall was held back 52 uu.
+- A hand put through the floor was lifted 27 uu.
+- The head moved 2.5 m toward the same wall stopped at y -7133. With `vrcontact head off` it reached -7245, inside
+  the wall.
+
+One consequence: with the gun hand held low, the barrel meets the floor first, so a flat prop lying on the floor can
+no longer be swept by that hand. The free hand reaches it, and with `solid off` the gun hand pushed it as before.

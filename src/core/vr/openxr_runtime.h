@@ -65,6 +65,10 @@ bool peek_head_pose(HeadPose& out);
 // `aimPose` true = the runtime's pointing ray (aiming), false = the grip pose
 // (hand/weapon placement).
 bool get_hand_pose(int hand, bool aimPose, HeadPose& out);
+// 2026-12-14: a game moves a hand slot (both poses) by `d3`, XR meters, for every consumer of the poses above
+// (BS1: hands stopped at walls); null clears it. get_hand_pose_raw is the controller before that move.
+void set_hand_offset(int hand, const float d3[3]);
+bool get_hand_pose_raw(int hand, bool aimPose, HeadPose& out);
 
 // 2026-10-19: one haptic pulse on a PHYSICAL controller (0 left, 1 right - not the
 // role slot get_hand_pose takes), amplitude 0..1. Any thread: queued and applied at
