@@ -657,6 +657,14 @@ struct LaserConfig {
 // builds the layers from it at submit time.
 void set_laser(const LaserConfig& cfg);
 
+// --- The menu pointer (BS1) --------------------------------------------------
+// A beam from a controller to the picture a menu is on: the flat screen, or the HUD's quad while a menu rides the HUD.
+// The adapter asks for it on every frame the menu is up (hand 0 left, 1 right); it goes 250 ms after the last call. The
+// aim laser's suppression does not apply to it. Nothing happens in a game that never calls this.
+void request_menu_pointer(int hand);
+// Where the beam met the picture at the last submitted frame: 0..1 from its top left corner. False = it missed.
+bool menu_pointer_hit(float* u, float* v);
+
 // --- Session 29: the aim dot -----------------------------------------------
 // One quad on the ray the BULLET uses, not on a reconstruction of it.
 //

@@ -676,6 +676,18 @@ inline constexpr uint8_t kPostEffectRunTail[25] = {0x64, 0xA1, 0x00, 0x00, 0x00,
                                                    0x25, 0x00, 0x00, 0x00, 0x00, 0x83, 0xEC, 0x20, 0x53,
                                                    0x8B, 0xD9, 0x56, 0x57, 0x8B, 0x7B, 0x28};
 inline constexpr uint32_t kFlashMovieFilenameOffset = 0x40;
+// The top movie's advance, void __thiscall (UFlashMovie*, float dt, BOOL mouse): with `mouse` it first hands the gameswf
+// interface (+0x114, vtable +0x50) the mouse from the fields below. Once a frame, for the top movie only.
+inline constexpr uint32_t kMovieAdvanceRva = 0x432230;
+inline constexpr uint8_t kMovieAdvanceHead[18] = {0x55, 0x8B, 0xEC, 0x81, 0xEC, 0x8C, 0x00, 0x00, 0x00,
+                                                  0x53, 0x8B, 0xD9, 0x56, 0x57, 0x83, 0x7B, 0x44, 0x00};
+inline constexpr uint32_t kMovieMouseXOffset = 0xF8;       // int, pixels of the frame
+inline constexpr uint32_t kMovieMouseYOffset = 0xFC;
+inline constexpr uint32_t kMovieMouseButtonOffset = 0x108; // bit 0: the left button is down
+// Byte: gameswf ignores the mouse while it is set. The viewport's device switch (+0x841EF0) sets it when the pad takes
+// over. Read by the `cmp byte [abs32], 0` at kMovieMouseOffReadRva, in the interface's advance.
+inline constexpr uint32_t kMovieMouseOffRva = 0x1867003;
+inline constexpr uint32_t kMovieMouseOffReadRva = 0x7D7B3C;
 inline constexpr uint32_t kSkelInstActorOffset = 0x04;   // backref to the actor
 inline constexpr uint32_t kSkelInstFreezeOffset = 0x20;  // int; SkeletonInstanceFreeze = 1
 inline constexpr uint32_t kSkelInstBonesOffset = 0x48;      // hkQsTransform* array A

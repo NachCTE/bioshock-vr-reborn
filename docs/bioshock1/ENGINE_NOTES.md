@@ -9048,3 +9048,24 @@ over the whole view. `research_camera.cpp` replaces them with the camera in the 
   the left eye's image inside the cone, cut with CopySubresourceRegion into its own swapchain; a frame with a ring and
   a cross goes over it. It is 10 cm, 1.5 cm left and 1.5 cm down of the aim pose and 7.5 cm back, on the camera's
   back. `vrcam on|off|status|probe|body|turn|screen|size|scale|fov|mesh` tunes it live.
+
+## 2026-12-14 - The menus' mouse
+
+`menu_pointer.cpp` points at the game's menus with a VR controller by feeding the game its own mouse. All of it was
+derived in Ghidra and checked in the running game in the simulator.
+
+- **The GUI controller** (the one `screens.cpp` resolves) holds the array of playing movies at `+0x158`, its count at
+  `+0x15C`. The last one is the top movie.
+- **`+0x432230`, `void __thiscall (UFlashMovie*, float dt, BOOL mouse)`** runs once a frame for the top movie. With
+  `mouse` it passes `(x * scaleX, y * scaleY, button)` to the movie library's interface (`movie+0x114`, vtable `+0x50`),
+  then advances it (vtable `+0x10`). The fields: `+0xF8` / `+0xFC` the position in frame pixels, `+0x100` / `+0x104` the
+  scale to the movie's stage, `+0x108` bit 0 the left button.
+- **Two things switch the mouse off while the pad is in use.** The engine passes `mouse` = 0 (it reads "the mouse is the
+  active device" at `0x1686614`), and the byte `0x1867003` makes the interface's advance (`+0x7D7B20`) skip the mouse.
+  The viewport's device switch (`+0x841EF0`, the state at viewport `+0xDC`) sets that byte at the first pad input, so a
+  pointer that only passes `mouse` = 1 works in the main menu and is dead in the pause menu.
+- **The device itself is left alone.** Switching it would fire the movies' `NotifyControllerChange` and turn every button
+  prompt into a keyboard key. The mod clears the byte for the one step and puts it back.
+- **The pad's movies have the mouse's buttons too** (`Maps.swf`, `hacking.swf`, `craftingStation.swf`, `PlasmiNow.swf`,
+  `Bathysphere.swf`, ...): nearly the same count as in their `...PC.swf` twins.
+- A row keeps its highlight while the pointer is between rows. That is the movies' own behaviour.
