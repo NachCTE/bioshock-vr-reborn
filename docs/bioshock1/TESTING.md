@@ -404,6 +404,10 @@ evidence, and both need a headset.
    session takes over the headset from M2 onward.
 4. Steam Link alternative: SteamVR must be the active OpenXR runtime
    (SteamVR → Settings → OpenXR → "Set SteamVR as OpenXR runtime").
+5. Codec: **AV1 at 200 Mbps**. On 2026-12-14 a frame-rate drop on leaving the head-in-wall fade, which looked
+   like the mod's fault, was VD's HEVC+ encoder: it struggles with abrupt whole-image changes. AV1 at 200 Mbps
+   showed no drop. Before blaming the mod for a headset-only drop that the simulator cannot reproduce, try another
+   codec.
 
 ## RenderDoc workflow (FALLBACK only - DR-3 was done with the in-tree frame inspector)
 
