@@ -29,6 +29,7 @@ ap.add_argument("--palm", default="Bip01_L_Hand")
 ap.add_argument("--render", default="reload-pose")
 ap.add_argument("--out", default="reload-pose.json")
 ap.add_argument("--list", action="store_true")
+ap.add_argument("--part-point", default="", help="a point in the part's own frame (Unreal axes, 'x y z'): where it is in the gun")
 ap.add_argument("--no-render", action="store_true", help="measure only (no pictures)")
 ap.add_argument("--attach", help="a static mesh (UModel .pskx) hung on a gun socket: the ammo model the gun mesh lacks")
 ap.add_argument("--attach-socket", default="SOCKET_AmmoDummySocket")
@@ -238,6 +239,13 @@ for t in [float(x) for x in re.split(r"[ ,]+", args.times.strip()) if x]:  # Pow
             pose["part_from_palm"] = (qm.to_translation() - pm.to_translation()).length
             root = game_frame(ga, GC, ga.pose.bones[0].name)
             pose["part_in_gun_ue"] = list(ue_local((root.inverted() @ qm).to_translation()))
+            # 2026-12-14: the palm in the part's own frame and in the gun root's - a hand that rides a part (the
+            # thrower's wrench) is placed on it from these.
+            pose["palm_in_part_ue"] = list(ue_local((qm.inverted() @ pm).to_translation()))
+            pose["palm_in_gun_ue"] = list(ue_local((root.inverted() @ pm).to_translation()))
+            if args.part_point:
+                pp = qm @ Matrix.Translation(ue_local(Vector([float(x) for x in args.part_point.split()])))
+                pose["part_point_in_gun_ue"] = list(ue_local((root.inverted() @ pp).to_translation()))
             # The part in the gun's MODEL space (the weapon actor's own frame, on the grip socket): how the
             # gun's own clip moves it - for a root bone, the whole gun against the hand.
             mm = ga.matrix_world.inverted() @ qm

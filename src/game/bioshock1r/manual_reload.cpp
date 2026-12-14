@@ -439,7 +439,8 @@ void apply_parts(const rr::Output& o, const Frame& f) {
     // dropping"): a part that IS the gun's own bones, with no copy to take over, falls for half a second before it
     // goes - long enough to see it drop, short of the floor it cannot lie on.
     const gun_state::Kind k = gun_state::kind_of(g_cls);
-    const float kOwnFallS = (k == gun_state::Kind::Launcher || k == gun_state::Kind::Crossbow) ? 0.5f : 0.12f;
+    const float kOwnFallS =
+        (k == gun_state::Kind::Launcher || k == gun_state::Kind::Crossbow || k == gun_state::Kind::Chem) ? 0.5f : 0.12f;
     const bool copyIsPart = g_havokCopy && !g_copyRounds;
     const bool falling = o.carry == 3 && !copyIsPart && o.fallS < kOwnFallS;
     if (o.carry == 3 && !falling) g_carryMode = 2;
@@ -1257,7 +1258,7 @@ void tick(const Frame& f) {
     // 2026-10-22 (the 10:31 run, the tester: the pistol opened by itself as it ran dry): the pistol's dry reload
     // waits for the hand to pull the cylinder too, as the Tommy's waits for the drum.
     if ((!_wcsicmp(g_cls, L"MachineGun") || !_wcsicmp(g_cls, L"Pistol") || !_wcsicmp(g_cls, L"GrenadeLauncher") ||
-         !_wcsicmp(g_cls, L"Crossbow")) &&
+         !_wcsicmp(g_cls, L"Crossbow") || !_wcsicmp(g_cls, L"ChemicalThrower")) &&
         !(g_roundsAtStart > 0) && !switching && !afterSwitch)
         in.ejectAdopted = false;
     // 2026-10-20 THE SPARE DRUM (the tester: "pre pull a mag, drop the current one, then slide in the new
@@ -1317,7 +1318,8 @@ void tick(const Frame& f) {
         // 2026-10-22 late (the tester: the launcher "just drops the ammo" - the copy was the grenade pack, the
         // gun's own box bones fell apart from it): a part of the gun's own bones with its ammo model riding a
         // socket on them falls as one and is gone - no Havok copy.
-        const bool ownBones = kind == gun_state::Kind::Launcher || kind == gun_state::Kind::Crossbow;
+        const bool ownBones =
+            kind == gun_state::Kind::Launcher || kind == gun_state::Kind::Crossbow || kind == gun_state::Kind::Chem;
         g_havokCopy = !ownBones && dropped_part::capture(f.weapon) && dropped_part::drop(f.weapon, f.hands, still);
         g_copyRounds = g_havokCopy && dropped_part::dropped_rounds_only();
         g_seatValid = false; // the latch is read below, once the clip holds the gun open

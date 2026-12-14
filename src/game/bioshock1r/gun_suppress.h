@@ -46,6 +46,8 @@ inline constexpr Record kRecords[] = {
     {gun_state::Kind::Launcher, true, true, true, true, true, false, {1.0f, 0.30f, 0.45f, true}, kNoneMuted},
     // 2026-10-22 late: the crossbow; 2026-10-23: X drops its box as the Tommy's drum. No sound of its own is cut.
     {gun_state::Kind::Crossbow, true, true, true, true, true, false, {1.0f, 0.30f, 0.45f, true}, kNoneMuted},
+    // 2026-12-14: the chemical thrower as the launcher (its tube the magazine).
+    {gun_state::Kind::Chem, true, true, true, true, true, false, {1.0f, 0.30f, 0.45f, true}, kNoneMuted},
     {gun_state::Kind::Shotgun, true, false, true, true, true, false, {0.5f, 0.30f, 0.45f, false}, kShotgunMuted},
     // Other: a gun with no program - the game keeps everything.
     {gun_state::Kind::Other,   false, false, false, false, false, true, {1.0f, 1e9f, 1e9f, false}, kNoneMuted},
@@ -54,7 +56,7 @@ inline constexpr Record kRecords[] = {
 inline const Record& record(gun_state::Kind k) {
     for (const Record& r : kRecords)
         if (r.kind == k) return r;
-    return kRecords[5];
+    return kRecords[sizeof kRecords / sizeof kRecords[0] - 1]; // Other
 }
 
 // The gun hand's clip motion to layer this frame, 0..1: a fire clip's by the record's curve (smootherstep

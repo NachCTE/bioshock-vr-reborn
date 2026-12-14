@@ -811,6 +811,7 @@ void apply_command(const char* cmd, const char* args) {
     } else if (strcmp(cmd, "vrcheat") == 0) {
         // 2026-10-25, for the harness: `vrcheat plasmids` | `vrcheat eve on|off` - F10 > Cheats.
         if (strncmp(args, "plasmids", 8) == 0) cheats::request_all_plasmids();
+        else if (strncmp(args, "weapons", 7) == 0) cheats::request_all_weapons(false);
         else if (strncmp(args, "plasmid ", 8) == 0) cheats::request_equip_plasmid(args + 8);
         else if (strncmp(args, "eve on", 6) == 0) cheats::set_infinite_eve(true);
         else if (strncmp(args, "eve off", 7) == 0) cheats::set_infinite_eve(false);

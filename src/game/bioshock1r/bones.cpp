@@ -7455,6 +7455,36 @@ const gun_geometry::Gun* gun_row(void* weapon) {
     }
     return s_row;
 }
+// 2026-12-14: the chemical thrower's support hand holds its wrench (Bone_Wrench), which the Fire and Reload clips
+// turn. tools\blender\reload_pose.py on FidgetChem / FireStartChem / FireLoopChem: the clips' left palm sits at
+// (3.5 25.9 0.0) in the wrench's own frame (Unreal axes, gun units) in every frame, and the gun's root frame is the
+// grip's. The grip point moves by what that palm point has moved since the wrench's rest (bind) pose, so the
+// measured constant stays where it is at idle. False for any other gun, or with no wrench bound.
+bool wrench_grip(void* weapon, const arm_ik::Vec& rel, arm_ik::Vec* out) {
+    static void* s_of = nullptr;
+    static bool s_is = false;
+    if (weapon != s_of) {
+        s_of = weapon;
+        const wchar_t* cls = weapon ? patterns::object_class_name(weapon) : nullptr;
+        s_is = cls && gun_geometry::same(cls, L"ChemicalThrower");
+    }
+    if (!s_is) return false;
+    const int i = bones::weapon_bone_index("Bone_Wrench");
+    float p[3], q[4], rp[3], rq[4];
+    if (i < 0 || !bones::weapon_bone_pose(i, p, q) || !bones::weapon_rest_bone_pose(i, rp, rq)) return false;
+    const arm_ik::Vec kPalm{3.5f, 25.9f, 0.0f};
+    const arm_ik::Vec now = arm_ik::vec(p) + arm_ik::rotate(arm_ik::normalized(arm_ik::quat(q)), kPalm);
+    const arm_ik::Vec rest = arm_ik::vec(rp) + arm_ik::rotate(arm_ik::normalized(arm_ik::quat(rq)), kPalm);
+    *out = rel + (now - rest);
+    static uint64_t s_logMs = 0;
+    const uint64_t t = GetTickCount64();
+    if (t - s_logMs >= 3000) {
+        s_logMs = t;
+        BVR_LOG("[twohand] thrower wrench: palm point %.1f %.1f %.1f (rest %.1f %.1f %.1f) - the grip moved %.1f",
+                now.x, now.y, now.z, rest.x, rest.y, rest.z, arm_ik::length(now - rest));
+    }
+    return true;
+}
 const gun_geometry::RestPose* gun_rest(void* weapon) {
     static void* s_of = nullptr;
     static const gun_geometry::RestPose* s_rest = nullptr;
@@ -9490,6 +9520,10 @@ void m4_compose(bool late) {
                         const ik::Vec ap = ik::vec(A[patterns::kBoneWeaponAttach].p);
                         // 2026-10-22: on the pump as it is worked (the fist's measured travel to the rear stop).
                         ik::Vec rel = gun_geometry::grip_point(*row, manual_reload::pump_back());
+                        // 2026-12-14 (headset: firing the thrower turns its wrench and the hand stayed where the
+                        // wrench was): the thrower's support hand holds the wrench, so it rides that bone.
+                        ik::Vec onWrench;
+                        if (wrench_grip(twoGun, rel, &onWrench)) rel = onWrench;
                         // (A gun both hands grip at one spot - the crossbow's stock - keeps that spot, 2026-10-22.)
                         if (g_m4.mirror && !row->gripSameSpot) rel = gun_geometry::mirror_point(rel, ik::vec(g_mirU), g_mirPlane);
                         anc = ap + ik::rotate(aq, rel);

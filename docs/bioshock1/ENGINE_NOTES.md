@@ -8745,3 +8745,18 @@ Unverified in the headset.
     HUD-target draw in the frame.
   - **The resurrection's white fade** outlasts the death states, so the in-frame routing is held 4 s longer.
     Accepted in the headset.
+
+## 2026-12-14 - The chemical thrower's support hand holds its wrench
+
+**Derivation:** `tools\blender\reload_pose.py --part Bone_Wrench` on `FidgetChem`, `FireStartChem`, `FireLoopChem` and
+`ReloadChem` (`palm_in_part_ue`, `part_point_in_gun_ue`, new outputs). In every frame the clips' left palm sits at
+(3.5 25.9 0.0) in `Bone_Wrench`'s own frame (Unreal axes, gun units). Firing turns the wrench about 43 deg (177.7 ->
+135 deg), which moves that point 24 units, from (12.5 -16.6 22.4) to (-9.9 -20.9 31.9) in the grip frame.
+
+**Runtime check:** the simulator measured the same point from the live bone (`bones::weapon_bone_pose`) as
+13.0 -16.4 21.9 at idle and -10.5 -20.7 31.7 firing. The weapon skeleton's space is therefore the grip's, and the
+mod's quaternions match the tool's.
+
+**What uses it:** `bones.cpp wrench_grip`. The two-handed grip point moves by what the palm point has moved since
+the wrench's bind pose, so the hand rides the wrench when it turns. The hand's turn does not follow the wrench yet.
+
