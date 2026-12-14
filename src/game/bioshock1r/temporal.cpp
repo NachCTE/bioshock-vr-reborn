@@ -29,6 +29,7 @@
 
 #include <atomic>
 #include <algorithm>
+#include <vector>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -523,8 +524,11 @@ void end_segment(ID3D11DeviceContext* ctx, bool bound) {
     g_seg.draws = 0;
 }
 
+void unjitter(ID3D11DeviceContext* ctx);   // below, with the jitter
+
 void tap_setrt(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv) {
     gun_flip::on_boundary(ctx);
+    unjitter(ctx);   // the next pass (the tonemap, the HUD) is not the scene
     if (!active() || !g_dev) return;
     new_interval_if_presented();
     ID3D11Texture2D* t = texture_of(dsv);
@@ -546,9 +550,137 @@ uint32_t g_rangeOther = 0;
 std::atomic<bool> g_squeezeAuto{true};
 float g_squeezeLo = 0.0f, g_squeezeHi = 0.0f;   // the squeezed range in use (render thread)
 
+// ---- sub-pixel jitter and texture LOD bias for DLSS (2026-12-14) ---------------------------
+// DLSS rebuilds detail from a camera that moves by a fraction of a pixel every frame, and it
+// samples textures as sharp as the OUTPUT would. The game does neither: with no jitter Super
+// Resolution is a plain upscale (headset: much softer than DLAA), and its textures pick the
+// render size's mips. Both are done here, in the scene's passes only, while the helper is up.
+//
+// The jitter is a viewport offset: moving the viewport's origin by (dx, dy) pixels moves the
+// rasterised image exactly as a projection jitter would, with no engine matrix to find. DLSS
+// receives the same (dx, dy) - the host test's convention (a sample offset s, DLSS given -s)
+// with s = -viewport offset. The motion vectors come from the camera, so they hold no jitter.
+std::atomic<bool> g_jitterOn{true}, g_mipBiasOn{true};
+std::atomic<int> g_noteSign{0};      // the eye of the build last noted (game thread)
+float g_outOverRender = 1.0f;        // the last DLSS image's output / render width (render thread)
+struct Jitter { uint64_t interval = 0; float dx = 0, dy = 0; bool applied = false; D3D11_VIEWPORT vp{}; };
+Jitter g_jit;
+uint32_t g_jitIdx[2] = {};
+
+float halton(uint32_t i, uint32_t b) {
+    float f = 1.0f, r = 0.0f;
+    while (i) { f /= (float)b; r += f * (float)(i % b); i /= b; }
+    return r;
+}
+
+bool dlss_running() {
+    const int m = g_mode.load(std::memory_order_relaxed);
+    return (m == kDlaa || m == kSr) && g_cstate.load(std::memory_order_relaxed) == kUp;
+}
+
+// Puts the viewport back where the game had it, if it is still the one jittered here.
+void unjitter(ID3D11DeviceContext* ctx) {
+    if (!g_jit.applied) return;
+    g_jit.applied = false;
+    D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
+    UINT n = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+    ctx->RSGetViewports(&n, vp);
+    if (!n || memcmp(&vp[0], &g_jit.vp, sizeof(D3D11_VIEWPORT)) != 0) return;
+    vp[0].TopLeftX -= g_jit.dx;
+    vp[0].TopLeftY -= g_jit.dy;
+    ctx->RSSetViewports(n, vp);
+}
+
+void jitter_draw(ID3D11DeviceContext* ctx) {
+    if (!g_jitterOn.load(std::memory_order_relaxed) || !dlss_running() || !g_expectW) return;
+    const uint64_t pc = bvr::d3d11_hook::present_count();
+    if (g_jit.interval != pc) {
+        // A new eye image: that eye's next phase. 8 per DLSS's rule of 8 x (output / render)^2.
+        const int e = g_noteSign.load(std::memory_order_relaxed) > 0 ? 1 : 0;
+        const float r = g_outOverRender > 1.0f ? g_outOverRender : 1.0f;
+        const uint32_t phases = (uint32_t)(std::min)(64.0f, std::ceil(8.0f * r * r));
+        const uint32_t i = (g_jitIdx[e]++ % phases) + 1;
+        g_jit = Jitter{pc, halton(i, 2) - 0.5f, halton(i, 3) - 0.5f, false, {}};
+    }
+    D3D11_VIEWPORT vp[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE] = {};
+    UINT n = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+    ctx->RSGetViewports(&n, vp);
+    if (!n) return;
+    if (g_jit.applied && memcmp(&vp[0], &g_jit.vp, sizeof(D3D11_VIEWPORT)) == 0) return;   // still ours
+    // Only the full eye image at the origin: a shadow map, a reflection or a downsampled pass keeps its own.
+    if (vp[0].TopLeftX != 0.0f || vp[0].TopLeftY != 0.0f || vp[0].Width != (float)g_expectW ||
+        vp[0].Height != (float)g_expectH)
+        return;
+    vp[0].TopLeftX = g_jit.dx;
+    vp[0].TopLeftY = g_jit.dy;
+    ctx->RSSetViewports(n, vp);
+    g_jit.applied = true;
+    g_jit.vp = vp[0];
+}
+
+// The textures' LOD bias: log2(render / output), on the samplers the scene's draws bind. A clone
+// per sampler, made once per bias. Samplers without mips are left alone.
+struct BiasClone { ID3D11SamplerState* src; ID3D11SamplerState* dst; };
+std::vector<BiasClone> g_biasClones;
+float g_biasOf = 0.0f;
+
+void drop_bias_clones() {
+    for (BiasClone& c : g_biasClones) { rel(c.src); rel(c.dst); }
+    g_biasClones.clear();
+}
+
+ID3D11SamplerState* biased(ID3D11Device* dev, ID3D11SamplerState* s, float bias) {
+    for (const BiasClone& c : g_biasClones) {
+        if (c.src == s) return c.dst;
+        if (c.dst == s) return s;   // already one of ours
+    }
+    D3D11_SAMPLER_DESC d = {};
+    s->GetDesc(&d);
+    ID3D11SamplerState* out = nullptr;
+    const bool mips = d.MaxLOD > 0.0f && (d.Filter == D3D11_FILTER_ANISOTROPIC || (d.Filter & 0x1) != 0 ||
+                                          d.Filter == D3D11_FILTER_COMPARISON_ANISOTROPIC);
+    if (mips) {
+        d.MipLODBias = (std::max)(-16.0f, d.MipLODBias + bias);
+        if (FAILED(dev->CreateSamplerState(&d, &out))) out = nullptr;
+    }
+    // The list holds one reference on each side; a sampler left alone is its own clone.
+    if (!out) { out = s; s->AddRef(); }
+    s->AddRef();
+    g_biasClones.push_back({s, out});
+    return out;
+}
+
+void bias_draw(ID3D11DeviceContext* ctx) {
+    const bool on = g_mipBiasOn.load(std::memory_order_relaxed) && dlss_running() && g_outOverRender > 1.01f;
+    const float bias = on ? std::log2(1.0f / g_outOverRender) : 0.0f;
+    if (bias != g_biasOf) {
+        drop_bias_clones();
+        g_biasOf = bias;
+    }
+    if (!on) return;
+    ID3D11SamplerState* s[8] = {};
+    ctx->PSGetSamplers(0, 8, s);
+    ID3D11SamplerState* to[8] = {};
+    bool change = false;
+    UINT n = 0;
+    ID3D11Device* dev = nullptr;
+    ctx->GetDevice(&dev);
+    for (UINT i = 0; i < 8; ++i) {
+        if (!s[i]) continue;
+        n = i + 1;
+        to[i] = dev ? biased(dev, s[i], bias) : s[i];
+        if (to[i] != s[i]) change = true;
+    }
+    rel(dev);
+    if (change) ctx->PSSetSamplers(0, n, to);
+    for (auto*& x : s) rel(x);
+}
+
 void tap_draw(ID3D11DeviceContext* ctx) {
     if (!g_seg.tex) return;
     ++g_seg.draws;
+    jitter_draw(ctx);
+    bias_draw(ctx);
     if ((bvr::d3d11_hook::present_count() & 7) != 0) return;
     D3D11_VIEWPORT vp = {};
     UINT n = 1;
@@ -658,13 +790,15 @@ void log_maybe(uint64_t now) {
     uint32_t fgSubs = 0, fgMisses = 0;
     static uint32_t fgSubsMark = 0, fgMissesMark = 0;
     scenedraw::fg_sync_counts(&fgSubs, &fgMisses);
-    char dl[160] = "";
+    char dl[256] = "";
     if (g_mode.load() == kDlaa || g_mode.load() == kSr) {
         const auto& st = g_client.stats;
-        _snprintf_s(dl, _TRUNCATE, " | DLSS %s: evaluate GPU %.2f/%.2f ms, round trip %.2f/%.2f ms (L/R)",
+        _snprintf_s(dl, _TRUNCATE, " | DLSS %s: evaluate GPU %.2f/%.2f ms, round trip %.2f/%.2f ms (L/R) | jittered %llu "
+                    "images, texture LOD bias %.2f",
                     why_now().c_str(),
                     st.gpuN[0] ? st.gpuMsSum[0] / st.gpuN[0] : -1.0, st.gpuN[1] ? st.gpuMsSum[1] / st.gpuN[1] : -1.0,
-                    st.frames[0] ? st.cpuMsSum[0] / st.frames[0] : -1.0, st.frames[1] ? st.cpuMsSum[1] / st.frames[1] : -1.0);
+                    st.frames[0] ? st.cpuMsSum[0] / st.frames[0] : -1.0, st.frames[1] ? st.cpuMsSum[1] / st.frames[1] : -1.0,
+                    (unsigned long long)g_life.jitteredFrames, g_biasOf);
     }
     BVR_LOG("[temporal] 5 s: eye frames %llu (L %llu R %llu): dlss %llu, taa %llu, plain %llu, no depth %llu, no camera %llu, "
             "history resets %llu, with a hands pass %llu | depth passes of the last image (draws, "
@@ -733,6 +867,11 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
     // is the one that began at the previous count; the next one begins now.
     const uint64_t pc = bvr::d3d11_hook::present_count();
     if (g_seg.tex && g_seg.draws) end_segment(ctx, true);
+    unjitter(ctx);
+    // The jitter this image was drawn with (none if no scene draw took it).
+    const bool jittered = g_jit.interval + 1 == pc && (g_jit.dx != 0.0f || g_jit.dy != 0.0f);
+    const float jx = jittered ? g_jit.dx : 0.0f, jy = jittered ? g_jit.dy : 0.0f;
+    if (jittered) g_jit.interval = 0;
     const bool depthOk = g_intervalPresent + 1 == pc && g_haveDepth && g_world.tex && g_world.w == f.srcW && g_world.h == f.srcH;
     const bool fgOk = depthOk && g_haveFg && g_fg.tex && g_fg.w == f.srcW && g_fg.h == f.srcH;
     if (depthOk) { g_life.lastWorldDraws = g_bestDraws; g_life.lastFgDraws = fgOk ? g_fgDraws : 0; }
@@ -949,6 +1088,10 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
                 // fgbias, default on there too).
                 in.bias = maskOk && g_fgBias.load() ? g_guides.hands() : nullptr;
                 in.reset = !hist;
+                in.jitterX = jx;
+                in.jitterY = jy;
+                g_outOverRender = (float)f.dstW / (float)f.srcW;
+                if (jittered) ++g_life.jitteredFrames;
                 char ewhy[256] = "";
                 const bool evaluated = g_client.evaluate(ctx, eye, in, ewhy, sizeof(ewhy));
                 bvr::frame_pacing::dlss(g_client.stats.uploadMsLast[eye], g_client.stats.replyMsLast[eye],
@@ -1369,6 +1512,7 @@ void note_camera(int eyeSign, const FVector& loc, const FRotator& rot, const Fra
     const uint64_t b = ++g_buildCounter;
     CamRec& c = g_cams[b % kCamRing];
     c.build = b; c.sign = eyeSign; c.loc = loc; c.rot = rot; c.stampMs = now;
+    g_noteSign.store(eyeSign, std::memory_order_relaxed);
     if (!aim::laser_segment(&c.laser)) c.laser = laser_draw::Segment{};
     if (tracking) {
         c.tracking = afw::tracking_frame(*tracking);
@@ -1441,6 +1585,14 @@ void handle_command(const char* verb, const char* args) {
             const float v = (float)atof(args + 9);
             if (v >= 0.02f && v <= 1.0f) g_taaWeight.store(v);
             BVR_LOG("[temporal] TAA current-image weight %.2f", g_taaWeight.load());
+        }
+        else if (word(args, "jitter")) {
+            g_jitterOn.store(strstr(args + 6, "off") == nullptr);
+            g_resetEpoch.fetch_add(1);
+            BVR_LOG("[dlss] sub-pixel jitter %s", g_jitterOn.load() ? "on" : "OFF");
+        } else if (word(args, "mipbias")) {
+            g_mipBiasOn.store(strstr(args + 7, "off") == nullptr);
+            BVR_LOG("[dlss] texture LOD bias %s", g_mipBiasOn.load() ? "on" : "OFF");
         }
         else if (word(args, "retry")) { g_retry.store(true); BVR_LOG("[dlss] retry requested"); }
         else if (word(args, "quality")) {

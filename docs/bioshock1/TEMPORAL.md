@@ -867,3 +867,37 @@ radius / weight 0 reproduce the old vectors exactly. **Not headset-tested.** Wha
 for: hold a weapon with DLSS on and sweep it side to side - the texture should stay
 sharp; toggle the F10 box to compare. Finger animation, recoil and reload motion are
 not in the controller pose and still rely on the bias mask.
+
+## 2026-12-14: sub-pixel jitter and texture LOD bias
+
+**The headset report:** DLSS Super Resolution looked much softer than DLAA, and no mode gained frame rate.
+
+**Measured run, RTX 5070 Ti, 90 Hz, output 3012x3122 per eye, Transformer K.** The cost per frame pair is the
+headset period minus the time the present waited at the frame gate.
+
+| Mode | Cost per frame pair |
+|---|---|
+| Off | ~10.0 ms |
+| Quality (2008x2080) | ~10.9 ms |
+| Ultra Quality (2316x2402) | ~12.4 ms |
+| DLAA | ~15.0 ms |
+
+DLSS evaluates in ~1.8 ms per eye, and the round trip to the helper takes ~0.3 ms. The game's frame barely scales with
+render size, so Super Resolution saves less than DLSS costs. The Fast CNN model is the lever for frame rate.
+
+**The quality cause.** The mod never jittered the camera (`EyeInputs.jitterX/Y` stayed 0), so Super Resolution had no
+sub-pixel samples to rebuild detail from, and the textures kept the render size's mips.
+
+- **Jitter** is a viewport offset, `temporal.cpp jitter_draw`. Before each scene `DrawIndexed` (the depth tap), a
+  full-size viewport at the origin is moved by a Halton(2,3) offset, and the same offset goes to DLSS. That follows
+  the host test's convention, with the sample offset equal to minus the viewport offset. Each eye keeps its own
+  sequence, with 8 x (output / render)^2 phases (at least 8, at most 64). `unjitter` puts the viewport back at the
+  next render-target change and at the eye's present, but only if the viewport is still the jittered one. Motion
+  vectors come from the camera, so they carry no jitter.
+- **LOD bias** is `log2(render / output)` (-0.58 at Quality). It goes on the scene draws' pixel-shader samplers that
+  have mips, through a clone of each sampler.
+- **Both apply only while the helper is up in DLAA or Super Resolution.** `dlss jitter on|off` and
+  `dlss mipbias on|off` switch them.
+- **Simulator check (Quality):** every DLSS image was jittered, with the LOD bias at -0.58. The eye images stayed
+  aligned and the HUD did not move. Gradient energy rose about 3% on the 1032x1104 capture, which is downsampled
+  from 3012x3122. The headset check is still to do.
