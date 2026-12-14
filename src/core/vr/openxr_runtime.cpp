@@ -179,6 +179,7 @@ std::atomic<bool> g_enabled{true};        // kill switch: tears the session down
 std::atomic<float> g_screenDistM{1.75f};  // quad distance in meters
 std::atomic<float> g_screenWidthM{2.4f};  // quad width in meters
 std::atomic<float> g_screenAspect{0.0f};  // width / height its picture is drawn for; 0 = the frame's own
+std::atomic<uint64_t> g_screenHiddenUntil{0};
 std::atomic<bool> g_cameraMode{false};    // M3: drive the game camera from the HMD
 
 // ---- SCREEN PLACEMENT (ported from the BRVR mod, docs/bioshock1/PORT-PLAN.md)
@@ -4607,6 +4608,7 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
     HudElementFrame f;
     f.texW = hd.Width;
     f.texH = hd.Height;
+    f.bgra = g_swapFormat == DXGI_FORMAT_B8G8R8A8_UNORM || g_swapFormat == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
     f.headValid = true;
     f.head[0] = (g_views[0].pose.position.x + g_views[1].pose.position.x) * 0.5f;
     f.head[1] = (g_views[0].pose.position.y + g_views[1].pose.position.y) * 0.5f;
@@ -4637,8 +4639,10 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
     // opening adds its rows), and recreating the swapchain each time stalled the frame the
     // wheel opened on. A taller image is reused; rows below the strip are never shown.
     const uint32_t needH = hd.Height + plan.stripH;
-    if (g_hudSwapchain == XR_NULL_HANDLE || g_hudSwapW != hd.Width || g_hudSwapH < needH)
+    if (g_hudSwapchain == XR_NULL_HANDLE || g_hudSwapW != hd.Width || g_hudSwapH < needH) {
         create_hud_swapchain(hd.Width, (needH + 63u) & ~63u);
+        plan.hold = false; // a new swapchain has no image yet
+    }
     const uint32_t imgH = g_hudSwapH;
     if (g_hudSwapchain == XR_NULL_HANDLE) return false;
     if ((plan.clears || plan.postClears) && g_hudImageRtvs.size() != g_hudImages.size()) {
@@ -4655,12 +4659,12 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
 
     uint32_t idx = 0;
     XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
-    if (XR_FAILED(xrAcquireSwapchainImage(g_hudSwapchain, &ai, &idx))) return false;
+    if (!plan.hold && XR_FAILED(xrAcquireSwapchainImage(g_hudSwapchain, &ai, &idx))) return false;
     XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
     wi.timeout = XR_INFINITE_DURATION;
-    const bool ready = XR_SUCCEEDED(xrWaitSwapchainImage(g_hudSwapchain, &wi)) &&
-                       idx < g_hudImages.size();
-    if (ready) {
+    const bool ready = plan.hold || (XR_SUCCEEDED(xrWaitSwapchainImage(g_hudSwapchain, &wi)) &&
+                                     idx < g_hudImages.size());
+    if (ready && !plan.hold) {
         ID3D11Texture2D* img = g_hudImages[idx].texture;
         if (imgH == hd.Height)
             g_context->CopyResource(img, hudTex);
@@ -4702,12 +4706,17 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
         }
         // AFTER the copies: carve out of a piece what another piece owns.
         clear_rects(plan.postClear, plan.postClears);
+        if (plan.picture && plan.pictureW <= hd.Width && plan.pictureY + plan.pictureH <= imgH) {
+            const D3D11_BOX box{0, plan.pictureY, 0, plan.pictureW, plan.pictureY + plan.pictureH, 1};
+            g_context->UpdateSubresource(img, 0, &box, plan.picture, plan.pictureW * 4, 0);
+        }
         if (ctx1) ctx1->Release();
     }
     XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
-    xrReleaseSwapchainImage(g_hudSwapchain, &ri);
+    if (!plan.hold) xrReleaseSwapchainImage(g_hudSwapchain, &ri);
     if (!ready) return false;
 
+    if (plan.hide) return true;
     for (int i = 0; i < plan.quads; ++i) {
         const HudElementQuad& e = plan.quad[i];
         XrCompositionLayerQuad& q = quads[i];
@@ -5542,7 +5551,9 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                             static_cast<float>(g_swapW)};
                     // The room snapshot goes UNDER the screen: the cube first, the
                     // opaque quad over it, so the room shows all around the board.
-                    if (const XrCompositionLayerBaseHeader* room = room_layer(&cube, &roomProj, roomViews, false)) {
+                    const bool hidden = GetTickCount64() < g_screenHiddenUntil.load(std::memory_order_relaxed);
+                    if (const XrCompositionLayerBaseHeader* room =
+                            hidden ? nullptr : room_layer(&cube, &roomProj, roomViews, false)) {
                         layers[layerCount++] = room;
                         // The pace feed re-submits a cube as is; a projection backdrop is
                         // drawn from this frame's eye poses and is not banked.
@@ -5553,6 +5564,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                     }
                     quad.size.height = shown_height(quad.size.width, quad.size.height,
                                                     g_screenAspect.load(std::memory_order_relaxed));
+                    if (hidden) quad.size = {0.001f, 0.001f}; // a frame with no layer at all can bring up the runtime's own scene
                     layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad);
                     g_lastLayer = 1;
                 }
@@ -5636,10 +5648,11 @@ void on_present_end(IDXGISwapChain* swapchain) {
             D3D11_TEXTURE2D_DESC hd{};
             hudTex->GetDesc(&hd);
             const int room = 16 - 1 /*the F10 overlay*/ - static_cast<int>(layerCount);
+            const uint32_t before = layerCount;
             if (submit_hud_elements(elements, hudTex, hd, room, hudElementQuads, layers,
                                     &layerCount)) {
                 hudTex = nullptr; // submitted as pieces: skip the single quad
-                menuScreen = reinterpret_cast<const XrCompositionLayerQuad*>(layers[layerCount - 1]); // a menu's is the last
+                if (layerCount > before) menuScreen = reinterpret_cast<const XrCompositionLayerQuad*>(layers[layerCount - 1]); // a menu's is the last
             }
         }
         if (hudTex) {
@@ -6685,6 +6698,7 @@ void set_screen_place_mode(int mode) {
 
 float screen_width_m() { return g_screenWidthM.load(std::memory_order_relaxed); }
 void set_screen_aspect(float aspect) { g_screenAspect.store(aspect, std::memory_order_relaxed); }
+void hide_screen(uint32_t ms) { g_screenHiddenUntil.store(GetTickCount64() + ms, std::memory_order_relaxed); }
 
 void set_screen_width_m(float m) {
     if (m < 0.3f) m = 0.3f;
@@ -7250,6 +7264,7 @@ void set_screen_distance_m(float) {}
 bool cinematic_stereo() { return false; }
 void set_cinematic_stereo(bool) {}
 void set_screen_aspect(float) {}
+void hide_screen(uint32_t) {}
 bool room_snapshot() { return false; }
 void set_room_snapshot(bool) {}
 void reset_room_snapshot() {}

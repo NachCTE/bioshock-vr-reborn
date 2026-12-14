@@ -179,6 +179,13 @@ Tuning (all in the overlay, all persisted by **"Save preset values"** / `vrprese
   not a reconstruction of it, so where the dot sits is where the shot goes. Set "aim dot
   distance" to roughly your calibration wall's distance before tuning: a dot and a bullet hole
   only line up in stereo when they are at the same depth.
+- **Live lighthouse behind the main menu** (BS1; F10 Display > Main menu, **off by default**, or `vrmenuscene
+  on|off` in the console; saved in `menu-settings.ini`). The main menu stands in the real lighthouse level, in stereo,
+  instead of over its flat movie. Turned on at the main menu, the level loads at once; turned off, the stock menu is back the next time the main menu comes up. **Memory caveat:** the level
+  stays loaded under the menu, so the first level you load from it briefly holds two maps in the 32-bit game's 4 GB of
+  address space. Without an HD texture pack that costs about 125 MB more than the stock menu, with some 685 MB to spare.
+  With an HD texture pack the maps are several times larger: loads from the menu came within 200 MB of the limit and
+  some crashed out of memory, so leave it off with an HD pack.
 - **`vrbody off`** - live A/B for the body-follows-head transfer (instant 1:1 by default)
 
 ### The bundled preset (v0.3.0+)

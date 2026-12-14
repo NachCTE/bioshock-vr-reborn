@@ -37,6 +37,7 @@
 #include "game/bioshock1r/menu_backend.h"
 #include "game/bioshock1r/palette.h"
 #include "game/bioshock1r/patterns.h"
+#include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/room_capture.h"
 #include "game/bioshock1r/scripted.h"
 #include "game/bioshock1r/script_call.h"
@@ -1581,7 +1582,7 @@ void on_calcview(const FrameContext& ctx) {
 
         bones::eval_probe_tick(rig); // s82 P1, a no-op unless `vrbones evalprobe on`
         if (rig) {
-            const bool hide = scripted::want_rig_hidden() || room_capture::hide_rig();
+            const bool hide = scripted::want_rig_hidden() || room_capture::hide_rig() || menu_scene::active();
             if (hide) {
                 bones::collapse_rig(rig);
             } else if (g_rigWasCollapsed) {

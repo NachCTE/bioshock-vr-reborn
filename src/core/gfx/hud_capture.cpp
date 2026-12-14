@@ -70,6 +70,7 @@ Vote g_votes[4] = {};
 // banner on scene_leader() - default off in core, BioShock 1 opts in.
 ID3D11Resource* g_worldRtLatched = nullptr;
 std::atomic<bool> g_sceneLeaderLatch{false};
+std::atomic<bool> g_halfSizeNotWorld{false}; // set_half_size_not_world
 std::atomic<uint32_t> g_leaderRescues{0};
 ID3D11Resource* g_hudTarget = nullptr; // set when the tonemap is identified
 bool g_hudThisInterval = false;
@@ -1153,6 +1154,9 @@ void on_draw_indexed(ID3D11DeviceContext* ctx) {
         }
     }
 
+    // A water reflection is drawn at half size, and looking down it takes more draws than the view itself: it is never the
+    // world. Only while the adapter asks (set_half_size_not_world), so every other case keeps the count-only rule.
+    if (g_halfSizeNotWorld.load(std::memory_order_relaxed) && g_lbSrcW && g_curW * 2 <= g_lbSrcW) return;
     for (Vote& v : g_votes) {
         if (v.res == g_curRt) {
             ++v.n;
@@ -1797,6 +1801,11 @@ bool backbuffer_dims(unsigned* w, unsigned* h) {
 
 bool fov_mismatch() {
     return g_fovMismatchOn.load(std::memory_order_relaxed);
+}
+
+void set_half_size_not_world(bool on) {
+    if (g_halfSizeNotWorld.exchange(on, std::memory_order_relaxed) != on)
+        BVR_LOG("[hud] a target half the frame's width or less %s", on ? "is never the world (adapter request)" : "counts again");
 }
 
 void set_scene_leader_latch(bool on) {

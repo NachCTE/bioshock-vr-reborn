@@ -87,6 +87,10 @@ add_library(bioshockvr SHARED
     game/bioshock1r/menu_view.cpp
     game/bioshock1r/menu_backend.cpp
     game/bioshock1r/screens.cpp
+    game/bioshock1r/menu_logo.cpp
+    game/bioshock1r/menu_logo.h
+    game/bioshock1r/menu_scene.cpp
+    game/bioshock1r/menu_scene.h
     game/bioshock1r/menu_pointer.cpp
     game/bioshock1r/menu_pointer.h
     game/bioshock1r/room_capture.cpp

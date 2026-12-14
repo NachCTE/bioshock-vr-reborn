@@ -600,6 +600,10 @@ inline constexpr uint8_t kFindFunctionPrologue[8] = {0x55, 0x8B, 0xEC, 0x83, 0xE
 // UObject::ProcessEvent outer (kNativeConstantAnchorRva): (UFunction*, void* parms, void* result),
 // ret 0xC. Head: push ebp; mov ebp,esp; mov eax,[ecx+0xF8].
 inline constexpr uint8_t kProcessEventPrologue[9] = {0x55, 0x8B, 0xEC, 0x8B, 0x81, 0xF8, 0x00, 0x00, 0x00};
+// That is the AActor override: it returns without calling unless the level at +0xF8 has begun play. The base body is
+// RVA 0x725EF0, and it also returns without calling when UFunction::iNative (+0xB4, word) is set: a numbered native
+// cannot be called by name, only through a script function that calls it.
+inline constexpr uint32_t kProcessEventVtableSlot = 3;
 // ---- 2026-10-20: SCRIPT PROPERTIES BY NAME (the cheats, script_call.h) ----------------------------
 // FindField(UStruct*, const TCHAR* name) -> UProperty*, __fastcall (ecx struct, edx name): the
 // console's GET/SET look a property up with it (tools\ida\rf2/rf3: "Unrecognized property %s" in
@@ -669,6 +673,12 @@ inline constexpr uint32_t kFsCallbackUserRva = 0x7F4A58; // FF 35 imm32
 inline constexpr uint32_t kFsCallbackCallRva = 0x7F4A6E; // FF 15 imm32
 inline constexpr uint32_t kFsCallbackSlotRva = 0x1891780;
 
+// ULevel::IsPaused, BOOL __thiscall (ULevel*): true while LevelInfo::Pauser is set, and also while the Flash GUI has any
+// active movie other than the HUD and the harvest one (its test is RVA 0x446620, the native IsPausedInterfaceActive).
+// Head: mov edx,ecx; mov eax,[edx+44]; mov ecx,[eax]; cmp dword ptr [ecx+668],0.
+inline constexpr uint32_t kLevelIsPausedRva = 0x54FF40;
+inline constexpr uint8_t kLevelIsPausedHead[14] = {0x8B, 0xD1, 0x8B, 0x42, 0x44, 0x8B, 0x08, 0x83, 0xB9, 0x68, 0x06,
+                                                   0x00, 0x00, 0x00};
 inline constexpr uint32_t kPostEffectRunRva = 0x7A9EC0;
 inline constexpr uint8_t kPostEffectRunHead[6] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68};
 inline constexpr uint32_t kPostEffectRunTailAt = 0x0A; // after the relocated <imm32>
@@ -681,6 +691,11 @@ inline constexpr uint32_t kFlashMovieFilenameOffset = 0x40;
 inline constexpr uint32_t kMovieAdvanceRva = 0x432230;
 inline constexpr uint8_t kMovieAdvanceHead[18] = {0x55, 0x8B, 0xEC, 0x81, 0xEC, 0x8C, 0x00, 0x00, 0x00,
                                                   0x53, 0x8B, 0xD9, 0x56, 0x57, 0x83, 0x7B, 0x44, 0x00};
+// The interface's own advance is its vtable slot 4 (the call at +0x7F of the routine above); slot 1 (RVA
+// 0x7D7A00, a jump to the same slot of the movie's root) is int __thiscall get_current_frame(), from 0: the page of a menu
+// movie. ENGINE_NOTES, "The main menu over the live lighthouse".
+inline constexpr int kMovieInterfaceFrameSlot = 1;
+inline constexpr uint8_t kMovieInterfaceFrameHead[8] = {0x8B, 0x49, 0x0C, 0x8B, 0x01, 0xFF, 0x60, 0x04};
 inline constexpr uint32_t kMovieMouseXOffset = 0xF8;       // int, pixels of the frame
 inline constexpr uint32_t kMovieMouseYOffset = 0xFC;
 inline constexpr uint32_t kMovieMouseButtonOffset = 0x108; // bit 0: the left button is down

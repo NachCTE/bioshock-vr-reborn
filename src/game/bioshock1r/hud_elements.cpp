@@ -1,5 +1,7 @@
 #include "hud_elements.h"
 #include "hud_elements_plan.h"
+#include "menu_logo.h"
+#include "menu_scene.h"
 #include "menu_theme.h"
 #include "dial_input.h"
 #include "wheel_state.h"
@@ -195,6 +197,68 @@ std::atomic<bool> g_plasmidInHand{false};
 // The Menus rows: 0 flat screen (as before), 1 the HUD panel, 2 the world;
 // indexed by screens::PanelKind (Pause 1, Map 2, Machine 3).
 std::atomic<int> g_screenAnchor[4] = {};
+constexpr float kSceneMenuScale = 1.8f, kSceneMenuLiftM = 0.2f; // menu_scene.h
+constexpr float kPlateWidthM = 1.05f, kPlateLiftM = 0.12f, kPlateBackM = 0.03f;      // under the moon, over the menu's list
+
+constexpr int kMenuBlankFrames = 3; // at the old size, and again at the new one
+constexpr ULONGLONG kMenuHoldMs = 70; // the old picture, before those: past the movie's next step (24 a second)
+
+// The BIOSHOCK plate behind the menu's own quad, as the movie had it.
+void add_plate(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out) {
+    const uint32_t* px = maxQuads > out->quads && f.texW >= menu_logo::kWidth ? menu_logo::pixels(f.bgra) : nullptr;
+    if (!px) return;
+    out->picture = px;
+    out->pictureW = menu_logo::kWidth;
+    out->pictureH = out->stripH = menu_logo::kHeight;
+    out->pictureY = f.texH;
+    out->quad[1] = out->quad[0]; // the menu, in front
+    out->quads = 2;
+    vr::HudElementQuad& q = out->quad[0];
+    const uint32_t rect[4] = {0, f.texH, menu_logo::kWidth, f.texH + menu_logo::kHeight};
+    memcpy(q.rect, rect, sizeof rect);
+    q.pos[1] += kPlateLiftM;
+    // Behind the menu's quad: at the same depth a compositor may draw either one first.
+    const float back[3] = {0.0f, 0.0f, -kPlateBackM};
+    float d[3];
+    quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], back, d);
+    for (int k = 0; k < 3; ++k) q.pos[k] += d[k];
+    q.widthM = kPlateWidthM;
+    q.heightM = kPlateWidthM * static_cast<float>(menu_logo::kHeight) / static_cast<float>(menu_logo::kWidth);
+}
+
+// Render thread. The main menu's list is enlarged and has the plate, its pages are and have not. SteamVR can show a quad's
+// new picture and its new size on different frames, so a change goes through empty pictures. They come after the new page's
+// second step, which takes 0.1 s for the saved games, or the menu would be gone for that long. The plate's quad stays,
+// empty, on the pages: the quads after it would otherwise change places on the same frame.
+void main_menu(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out) {
+    static bool s_list = true; // the size shown
+    static int s_change = 0;   // empty frames left of a change
+    static ULONGLONG s_since = 0; // the change's start
+    const bool list = menu_scene::main_list();
+    out->hide = !menu_scene::menu_complete();
+    if (out->hide) {
+        s_list = list;
+        s_change = 0;
+    } else if (!s_change && list != s_list) {
+        s_change = 2 * kMenuBlankFrames;
+        s_since = GetTickCount64();
+    }
+    out->hold = s_change && GetTickCount64() - s_since < kMenuHoldMs;
+    if (s_change == kMenuBlankFrames) s_list = list;
+    const bool blank = s_change && !out->hold;
+    if (blank) --s_change;
+
+    if (s_list) {
+        out->quad[0].widthM *= kSceneMenuScale;
+        out->quad[0].heightM *= kSceneMenuScale;
+        out->quad[0].pos[1] += kSceneMenuLiftM;
+    }
+    add_plate(f, maxQuads, out);
+    if (s_list && !blank) return;
+    out->picture = nullptr;
+    const uint32_t empty[4] = {0, blank ? 0 : f.texH, f.texW, f.texH + out->stripH};
+    if (empty[3] > empty[1]) memcpy(out->clear[out->clears++], empty, sizeof empty);
+}
 std::atomic<int> g_riding{0}; // the PanelKind riding the HUD now, 0 = none
 
 // Render thread only (the provider).
@@ -423,7 +487,7 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
     const int riding = g_riding.load(std::memory_order_relaxed);
     if (riding != g_wasRiding) {
         g_screenPark.valid = false;
-        BVR_LOG("[hudel] menu %s", riding ? (g_screenAnchor[riding].load() == 2 ? "rides the HUD, in the world"
+        BVR_LOG("[hudel] menu %s", riding ? (g_screenAnchor[riding].load() == 2 || menu_scene::active() ? "rides the HUD, in the world"
                                                                                  : "rides the HUD panel")
                                           : "closed - the pieces are back");
         g_wasRiding = riding;
@@ -431,8 +495,12 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
     bool active = false;
     hudel::PlanStats st;
     if (riding) {
-        active = g_screenAnchor[riding].load(std::memory_order_relaxed) == 2 &&
+        // The main menu over its live scene stands in it. Its list is a small part of the picture: larger, and just below
+        // the horizon. Its pages fill the picture and keep the panel's size.
+        const bool scene = menu_scene::active();
+        active = (scene || g_screenAnchor[riding].load(std::memory_order_relaxed) == 2) &&
                  hudel::build_screen_plan(&g_screenPark, f, out);
+        if (active && scene) main_menu(f, maxQuads, out);
     } else {
         // The wheel on screen. From the game's own HUD calls when they are arriving
         // (wheel_state): open from OpenWeaponMenu/OpenAbilityMenu to RBReleased/LBReleased,

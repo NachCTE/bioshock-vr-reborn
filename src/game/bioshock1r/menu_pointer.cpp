@@ -6,6 +6,7 @@
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/screens.h"
+#include "game/bioshock1r/menu_scene.h"
 
 #include <windows.h>
 #include <MinHook.h>
@@ -41,7 +42,7 @@ bool point(uint8_t* movie) {
     static float s_u = 0.0f, s_v = 0.0f;     // where the pointer stood then
     auto field = [movie](uint32_t at) -> int32_t& { return *reinterpret_cast<int32_t*>(movie + at); };
 
-    const bool menu = screens::panel_screen_up() && !bvr::overlay::visible();
+    const bool menu = (screens::panel_screen_up() || menu_scene::active()) && !bvr::overlay::visible();
     g_menu.store(menu, std::memory_order_relaxed);
     if (menu) bvr::vr::request_menu_pointer(g_hand.load(std::memory_order_relaxed));
     float u = 0.0f, v = 0.0f;
@@ -74,13 +75,17 @@ bool point(uint8_t* movie) {
 }
 
 void __fastcall advance_detour(uint8_t* movie, void*, float dt, int32_t mouse) {
-    if (!point(movie)) return g_advance(movie, dt, mouse);
-    // While the pad is in use the engine passes 0 and the movie library ignores the mouse. Both are lifted for this one
-    // step: making the mouse the active device would swap every button prompt for a keyboard key.
-    const uint8_t off = *g_mouseOff;
-    *g_mouseOff = 0;
-    g_advance(movie, dt, 1);
-    *g_mouseOff = off;
+    if (point(movie)) {
+        // While the pad is in use the engine passes 0 and the movie library ignores the mouse. Both are lifted for this one
+        // step: making the mouse the active device would swap every button prompt for a keyboard key.
+        const uint8_t off = *g_mouseOff;
+        *g_mouseOff = 0;
+        g_advance(movie, dt, 1);
+        *g_mouseOff = off;
+    } else {
+        g_advance(movie, dt, mouse);
+    }
+    menu_scene::on_movie_advanced(movie);
 }
 
 } // namespace

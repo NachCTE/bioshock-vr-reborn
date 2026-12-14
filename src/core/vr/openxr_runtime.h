@@ -450,6 +450,8 @@ void set_screen_width_m(float m);
 // Width / height of the screen the game draws its full-screen pictures for, when it stretches them over a narrower frame:
 // the flat screen is shown in that shape. 0 (the default) = the shape of the frame.
 void set_screen_aspect(float aspect);
+// No flat screen for the next `ms`: the picture on it is not to be seen. It comes back by itself.
+void hide_screen(uint32_t ms);
 
 // --- Session 29: what the VR rig does while a cinematic holds ----------------
 // `vrcine drive off|authored|authored+look` (default authored). The verb is
@@ -729,6 +731,7 @@ constexpr int kMaxHudElementOps = 256;
 constexpr int kMaxHudElementQuads = 8;
 struct HudElementFrame {          // what the provider sees, once per present
     uint32_t texW = 0, texH = 0;  // the HUD capture
+    bool bgra = false;            // the swapchain image's channel order, for `picture`
     bool headValid = false;
     float head[3] = {}, headQ[4] = {0, 0, 0, 1};       // XR LOCAL, centre eye
     bool handValid[2] = {};
@@ -757,6 +760,11 @@ struct HudElementPlan {
     int clears = 0; uint32_t clear[kMaxHudElementOps][4];
     int postClears = 0; uint32_t postClear[kMaxHudElementOps][4];
     int quads = 0; HudElementQuad quad[kMaxHudElementQuads];
+    bool hold = false;            // the quads show the image of the last present again, not this capture
+    bool hide = false;            // make the image, show none of the quads (a menu whose first frames are not complete)
+    // The provider's own picture, written into the strip last (premultiplied, 4 bytes a pixel, no gaps). Null = none.
+    const uint32_t* picture = nullptr;
+    uint32_t pictureW = 0, pictureH = 0, pictureY = 0;
 };
 // Render thread, per present. Pure arithmetic: no allocation, no lock, no
 // engine query. Return false to fall back to the single quad this present.

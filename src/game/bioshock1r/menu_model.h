@@ -115,6 +115,8 @@ enum class Setting {
     WholeGun, // 2026-12-15: the gun's whole box against walls (hand_contact.h)
     ItemResize, ItemSize, // pickups in the world (item_scale.cpp)
     AimStyle, AimStyleR, // 2026-12-15/16: each hand's aid - reticle, laser beam (+ reticle), laser dots or none
+    // 2026-12-15: the main menu over the live lighthouse level (menu_scene.h), off by default.
+    MenuScene,
     Count
 };
 struct Spec {
