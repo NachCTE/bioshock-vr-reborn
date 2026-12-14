@@ -5,6 +5,10 @@
 // docs/bioshock2/ENGINE_NOTES.md. BS2 was built 16 minutes before BS1 from the
 // same engine tree, so SHAPES transfer - but never copy a number from
 // bioshock1r/patterns.h: every RVA/offset is derived fresh against this exe.
+//
+// The RVAs target the 2026-12 "Legacy Edition" build (PE timestamp 0x6B1C6936).
+// RVAs quoted in COMMENTS are from the 2022-04-13 build they were derived on;
+// the old -> new table is in ENGINE_NOTES "Legacy Edition port".
 
 #include "core/hooks/pattern_scan.h"
 
@@ -19,8 +23,8 @@ namespace bvr::b2r::patterns {
 // imageBase + RVA. The camera module logs the observed view-actor vtable RVA
 // every time it changes, so a wrong candidate names its own correction from
 // any session log.
-constexpr uint32_t kShockPlayerVtableRva = 0x11197C0;           // AShockPlayer
-constexpr uint32_t kShockPlayerControllerVtableRva = 0x1117BF0; // AShockPlayerController
+constexpr uint32_t kShockPlayerVtableRva = 0x14D1BC0;           // AShockPlayer
+constexpr uint32_t kShockPlayerControllerVtableRva = 0x14CFFF0; // AShockPlayerController
 
 // --- the PlayerCalcView dispatch seam (session 24) --------------------------
 // BS1 hooks the compiler-generated event thunk (eventPlayerCalcView, 29 static
@@ -43,7 +47,7 @@ constexpr uint32_t kShockPlayerControllerVtableRva = 0x1117BF0; // AShockPlayerC
 // UObject::ProcessEvent outer impl: `ret 0xC` = exactly 3 stack args
 // (UFunction*, parms, result) - same shape as BS1's outer at RVA 0x375140
 // (StateFrame gate at this+0x10C, script-disable globals, tail-jmp inner).
-constexpr uint32_t kProcessEventRva = 0x37A7E0;
+constexpr uint32_t kProcessEventRva = 0x39D4D0;
 constexpr uint8_t kProcessEventPrologue[] = {0x55, 0x8B, 0xEC, 0x8B, 0x81,
                                              0x0C, 0x01, 0x00, 0x00};
 // push ebp; mov ebp,esp; mov eax,[ecx+0x10C]
@@ -51,7 +55,7 @@ constexpr uint8_t kProcessEventPrologue[] = {0x55, 0x8B, 0xEC, 0x8B, 0x81,
 // UObject::FindFunctionChecked(FName name8, UBOOL global) - callee pops 12.
 // Reached from the inlined sites via the incremental-link jmp stub at RVA
 // 0x20365; constant is the REAL body the stub jumps to.
-constexpr uint32_t kFindFuncCheckedRva = 0xB6BA30;
+constexpr uint32_t kFindFuncCheckedRva = 0xADB7C0;
 constexpr uint8_t kFindFuncCheckedPrologue[] = {0x55, 0x8B, 0xEC, 0x64, 0xA1,
                                                 0x00, 0x00, 0x00, 0x00};
 // push ebp; mov ebp,esp; mov eax,fs:[0]  (SEH frame)
@@ -105,9 +109,9 @@ constexpr uint32_t kProcessEventVtblByteOffset = 0xC;
 // (not the render queue).
 
 // UGameEngine::Draw - THE SequentialReentry seam candidate.
-constexpr uint32_t kGameEngineVtableRva = 0x10BD7DC; // RTTI walk s24, consumed s26
+constexpr uint32_t kGameEngineVtableRva = 0x149FC4C; // RTTI walk s24, consumed s26
 constexpr uint32_t kDrawVtblByteOffset = 0x118;      // slot holding stub -> Draw
-constexpr uint32_t kSceneBuildRva = 0x4EE8D0;        // UGameEngine::Draw body
+constexpr uint32_t kSceneBuildRva = 0x515390;        // UGameEngine::Draw body
 constexpr uint8_t kSceneBuildPrologue[] = {0x53, 0x8B, 0xDC, 0x83, 0xEC,
                                            0x08, 0x83, 0xE4, 0xF0};
 // push ebx; mov ebx,esp; sub esp,8; and esp,-16 (aligned-stack MSVC frame,
@@ -126,7 +130,7 @@ constexpr uint32_t kCamActorRotOffset = 0x1F8; // 3 int32 rotator units
 // iterator at 0xCD2C40. Pass 2 doubles ONLY Draws arriving from here -
 // deny-by-default: any other caller (load paths included) is skipped and
 // counted, so doubling can never run inside a loader.
-constexpr uint32_t kSceneBuildGameplayRetRva = 0xCD5D7B;
+constexpr uint32_t kSceneBuildGameplayRetRva = 0xC4161B;
 
 // Float index of the screen-ray helper inside the scene VS cb0 (session 32).
 // BS1's is 12; this is BS2's OWN, derived fresh - the never-copy rule covers cb
@@ -227,18 +231,18 @@ constexpr uint32_t kRigMeshCount = sizeof(kRigMeshIndexCounts) / sizeof(kRigMesh
 // NEVER poke kHwThreadsRva to force the inline branch: BS1's equivalent
 // poke crashed a loader thread (other quotient consumers see a lie).
 // Hooking the flush point instead is why BS1 survives load crossings.
-constexpr uint32_t kFlushCallSiteRva = 0x4EF4A1; // E8 in Draw's tail, ret 0x4EF4A6
-constexpr uint32_t kFlushThunkRva = 0x24A28;     // E9 link thunk
-constexpr uint32_t kFlushPointRva = 0x69FC30;
+constexpr uint32_t kFlushCallSiteRva = 0x515F61; // E8 in Draw's tail
+constexpr uint32_t kFlushThunkRva = 0x25545;     // E9 link thunk
+constexpr uint32_t kFlushPointRva = 0x6C7670;
 constexpr uint8_t kFlushPointPrologue[] = {0x55, 0x8B, 0xEC, 0x8B, 0x55, 0x0C,
                                            0x8B, 0x45, 0x08, 0x56, 0x8B, 0xF1};
 // push ebp; mov ebp,esp; mov edx,[ebp+0xC]; mov eax,[ebp+8]; push esi; mov esi,ecx
-constexpr uint32_t kFlushThreadedRetRva = 0x69FD33; // ret site of the gate-wait call
-constexpr uint32_t kGateWaitRva = 0xBB1950;         // latch-test-then-Wait(INFINITE)
-constexpr uint32_t kEventWaitWrapperRva = 0xB8108F; // FEventWin Wait ret (vtbl +0x14)
+constexpr uint32_t kFlushThreadedRetRva = 0x6C7773; // ret site of the gate-wait call
+constexpr uint32_t kGateWaitRva = 0xB21530;         // latch-test-then-Wait(INFINITE)
+constexpr uint32_t kEventWaitWrapperRva = 0xAF0C8F; // FEventWin Wait ret (vtbl +0x14)
 // The render manager the flush point writes (mgr is also the drain's `this`;
 // kMgrSceneSlotOffset is the slot the drain loads with no null check).
-constexpr uint32_t kRenderMgrGlobalRva = 0x17DBF4C; // read into ecx at 0x4EF493
+constexpr uint32_t kRenderMgrGlobalRva = 0x1DF9A68; // read into ecx at 0x4EF493
 constexpr uint32_t kMgrSceneSlotOffset = 0x24;      // arg1 (scene) stored here
 constexpr uint32_t kMgrViewGroupOffset = 0x28;      // arg2 copied to 0x28..0x5C
 constexpr uint32_t kMgrViewGroupDwords = 14;
@@ -249,7 +253,7 @@ constexpr uint32_t kMgrFlushSeenOffset = 0x64;      // flush-seen stamp (write 1
 // check (BS1's drain+0x33 crash shape), which is what the 1t drain guard is
 // for. The prologue constant stops before the absolute-VA scope-table push
 // (`68 <VA>`) - those bytes relocate with the image base.
-constexpr uint32_t kDrainRva = 0x69F3F0;
+constexpr uint32_t kDrainRva = 0x6C6E30;
 constexpr uint8_t kDrainPrologue[] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};
 
 // Static build-identity gate for the flush hook, in verify_draw_chain's
@@ -262,7 +266,7 @@ bool verify_flush_chain(const bvr::pattern_scan::ProcessImage& image);
 // is a DIFFERENT Draw-tail call from the flush point above - the streaming
 // hand-off returns to 0x4EF541, the flush call to 0x4EF4A6. Two tail calls,
 // two subsystems; do not conflate them (session 26 did).
-constexpr uint32_t kStreamViewRva = 0x5C7C80;
+constexpr uint32_t kStreamViewRva = 0x5EF280;
 constexpr uint8_t kStreamViewPrologue[] = {0x55, 0x8B, 0xEC, 0x64, 0xA1,
                                            0x2C, 0x00, 0x00, 0x00};
 // push ebp; mov ebp,esp; mov eax,fs:[0x2C]
@@ -270,19 +274,19 @@ constexpr uint8_t kStreamViewPrologue[] = {0x55, 0x8B, 0xEC, 0x64, 0xA1,
 // FEventWin::Trigger (vtable 0x11E4FAC slot 2): `push [ecx+4]; call
 // [IAT SetEvent]; ret` - handle at object+4. The kick2 sampler hooks it.
 // Opcode bytes only: the FF15 operand embeds the ASLR-rebased IAT VA.
-constexpr uint32_t kEventTriggerRva = 0xB81050;
+constexpr uint32_t kEventTriggerRva = 0xAF0C50;
 constexpr uint8_t kEventTriggerPrologue[] = {0xFF, 0x71, 0x04, 0xFF, 0x15};
 
 // Globals (RVAs; live-verified via hexdump against the running game):
-constexpr uint32_t kDrawCounterRva = 0x17D7D2C;     // inc at Draw head (~presents/s)
-constexpr uint32_t kStreamMgrGlobalRva = 0x17F5D54; // FContentStreamingManager*
-constexpr uint32_t kStreamCamLocRva = 0x17F5D7C;    // 3 floats, == live camera
-constexpr uint32_t kStreamFrameIdARva = 0x17F5D8C;  // high bit = done (BS1 shape)
-constexpr uint32_t kStreamCamRotRva = 0x17F5D90;    // 3 int32, == live camera
-constexpr uint32_t kStreamFrameIdBRva = 0x17F5DA0;
-constexpr uint32_t kHwThreadsRva = 0x149760C;       // quotient numerator
-constexpr uint32_t kThreadDivisorRva = 0x1497798;   // quotient divisor
-constexpr uint32_t kFlashTaskGlobalRva = 0x17F7794; // Flash lock-step task
+constexpr uint32_t kDrawCounterRva = 0x1DF5818;     // inc at Draw head (~presents/s)
+constexpr uint32_t kStreamMgrGlobalRva = 0x1E13894; // FContentStreamingManager*
+constexpr uint32_t kStreamCamLocRva = 0x1E138BC;    // 3 floats, == live camera
+constexpr uint32_t kStreamFrameIdARva = 0x1E138CC;  // high bit = done (BS1 shape)
+constexpr uint32_t kStreamCamRotRva = 0x1E138D0;    // 3 int32, == live camera
+constexpr uint32_t kStreamFrameIdBRva = 0x1E138E0;
+constexpr uint32_t kHwThreadsRva = 0x19605B4;       // quotient numerator
+constexpr uint32_t kThreadDivisorRva = 0x1960740;   // quotient divisor
+constexpr uint32_t kFlashTaskGlobalRva = 0x1E152F4; // Flash lock-step task
 
 // Static build-identity gate for the Draw hook: image[kGameEngineVtableRva +
 // kDrawVtblByteOffset] must hold imageBase + a jmp stub that lands on
@@ -303,8 +307,10 @@ bool verify_draw_chain(const bvr::pattern_scan::ProcessImage& image);
 // monotonic widening through 150 = no code clamp in the writable range).
 // int32 DEGREES, renderer-consumed per frame, no options APPLY. Full recipe
 // in docs/bioshock2/ENGINE_NOTES.md.
-constexpr uint32_t kUserSettingsVtableRva = 0x11523D8;
-constexpr uint32_t kUserSettingsHfovOffset = 0x4C;
+constexpr uint32_t kUserSettingsVtableRva = 0x150BB80;
+// 0x4C on the 2022 build: the Legacy Edition added settings fields before it.
+// Read live 2026-12-14: +0x58 = 10 (MouseIconScale), +0x5C = 100.
+constexpr uint32_t kUserSettingsHfovOffset = 0x5C;
 
 // ---- The FOREGROUND (viewmodel) lens, session 33 ---------------------------
 // A float in DEGREES on the PLAYERCONTROLLER - the `self` of the PlayerCalcView
@@ -361,7 +367,7 @@ void hfov_scan_rearm(const char* why);
 // 0x4000000 OR'd into entry+4. That is byte-for-byte BS1's session-20 SHAPE
 // (its worker 0x70D3C0, GNames 0x13904EC) with every number fresh, as the
 // hard rule demands. Full recipe: docs/bioshock2/ENGINE_NOTES.md session 39.
-constexpr uint32_t kGNamesArrayRva = 0x1A614D0; // TArray<FNameEntry*>: Data, +4 Count, +8 Max
+constexpr uint32_t kGNamesArrayRva = 0x2070CD8; // TArray<FNameEntry*>: Data, +4 Count, +8 Max
 // FNameEntry layout (the worker's own accesses; fname_text() additionally
 // runs the entry self-index check before trusting any of it):
 constexpr uint32_t kFNameEntryIndexOffset = 0x0; // entry's own index (self-check)
@@ -422,13 +428,13 @@ bool object_class_name(const void* obj, char* out, size_t outCap);
 // through vtable slot 3 - which the census recorded exactly once per fire,
 // cross-confirming. Reached via link stub 0x10280 from exactly two static
 // callers (0x81D5B4 / 0x81DA17, the ability fire path).
-constexpr uint32_t kPlayerWeaponVtableRva = 0x112CC78;  // RTTI s24, consumed s39
+constexpr uint32_t kPlayerWeaponVtableRva = 0x14E5248;  // RTTI s24, consumed s39
 constexpr uint32_t kWeaponGpfsVtblByteOffset = 0x374;   // slot 221
-constexpr uint32_t kWeaponGpfsImplRva = 0x89DCB0;
+constexpr uint32_t kWeaponGpfsImplRva = 0x811BF0;
 constexpr uint8_t kWeaponGpfsPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC,
                                            0x30, 0x53, 0x56};
 // push ebp; mov ebp,esp; sub esp,0x30; push ebx; push esi
-constexpr uint32_t kAbilityGpfsImplRva = 0x81CE80;
+constexpr uint32_t kAbilityGpfsImplRva = 0x78EE20;
 constexpr uint8_t kAbilityGpfsPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC,
                                             0x64, 0x53, 0x56, 0x57};
 // push ebp; mov ebp,esp; sub esp,0x64; push ebx; push esi; push edi
@@ -459,8 +465,8 @@ constexpr uint8_t kAbilityGpfsPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC,
 // This bank IS the rendered skeleton. Scale pokes persisted across frames
 // (animation restamps translation/rotation, not scale); production writes
 // land per-CalcView regardless.
-constexpr uint32_t kAHandsVtableRva = 0x1125478;       // RTTI s24, consumed s39
-constexpr uint32_t kSkeletonInstanceVtableRva = 0x10D0FC0;
+constexpr uint32_t kAHandsVtableRva = 0x14DDA48;       // RTTI s24, consumed s39
+constexpr uint32_t kSkeletonInstanceVtableRva = 0x14B3620;
 constexpr uint32_t kAHandsSkelInstOffset = 0x430;      // AHands -> SkeletonInstance*
 constexpr uint32_t kAHandsActorLocOffset = 0x1EC;      // 3 floats
 constexpr uint32_t kAHandsActorRotOffset = 0x1F8;      // 3 int32 rotator units
@@ -481,7 +487,7 @@ constexpr uint32_t kSkelPoseArrayOffset = 0x44;        // {data, count, max}
 // at the call site below; the slot is what the wfix hook resolves at runtime.
 constexpr uint32_t kSkelInstDirtyOffset = 0xA0;        // byte: update pending
 constexpr uint32_t kSkelInstUpdateSlot = 0xA4;         // vtable byte offset (slot 41)
-constexpr uint32_t kSkelInstUpdateCallSiteRva = 0x5FB810; // FF 90 A4 00 00 00 (6 bytes)
+constexpr uint32_t kSkelInstUpdateCallSiteRva = 0x622E90; // FF 90 A4 00 00 00 (6 bytes)
 constexpr uint32_t kSkelPoseStride = 0x30;             // hkQsTransform
 constexpr uint32_t kSkelPoseTransOffset = 0x0;         // vec4
 constexpr uint32_t kSkelPoseQuatOffset = 0x10;         // xyzw
@@ -506,7 +512,7 @@ inline constexpr int kBoneArmCount = 7;
 // vtable RVA is fresh (BS1: 0xE2F04C).
 constexpr uint32_t kUObjectNameIndexOffset = 0x28;
 constexpr uint32_t kUObjectClassOffset = 0x30;
-constexpr uint32_t kUClassVtableRva = 0x11E71F8;
+constexpr uint32_t kUClassVtableRva = 0x159E118;
 // The equipped-holdable pointer on the AHands actor. Derived twice, both
 // methods agreeing (session 41): (a) seam-anchored - the weapon object seen
 // at the GetPerfectFireStart detour occurs at EXACTLY ONE pointer slot in
@@ -608,18 +614,18 @@ void resolve_fire_names(const bvr::pattern_scan::ProcessImage& image, FireNames&
 //   LB/RB=OpenAbility/WeaponMenu radials whose input contexts are swapped
 //   ENGINE-side ([RadialActive] sections) - BS1's radial pitch guard is
 //   likely unnecessary here; verify live before porting it.
-constexpr uint32_t kGameEnginePtrRva = 0x1A638F0;
+constexpr uint32_t kGameEnginePtrRva = 0x20730F0;
 constexpr uint32_t kEngineClientOffset = 0x4C;
-constexpr uint32_t kWindowsClientVtableRva = 0x120B268;
-constexpr uint32_t kWindowsViewportVtableRva = 0x120B5FC;
+constexpr uint32_t kWindowsClientVtableRva = 0x15BD980;
+constexpr uint32_t kWindowsViewportVtableRva = 0x15BDD40;
 constexpr uint32_t kClientViewportsDataOffset = 0x44;
 constexpr uint32_t kClientViewportsCountOffset = 0x48;
 constexpr uint32_t kClientSetUseControllerVtblOffset = 0x124; // slot 73, retn 4
 constexpr uint32_t kViewportUpdateInputVtblOffset = 0x124;    // slot 73, retn 8
 constexpr uint32_t kClientUseControllerOffset = 0xDC; // BOOL (documented, unread)
-constexpr uint32_t kXInputGetStateIatRva = 0x1C0DBFC; // XINPUT1_3 ordinal 2 slot
-constexpr uint32_t kXInputSetStateIatRva = 0x1C0DBF8; // ordinal 3 - untouched
-constexpr uint32_t kPadConnectedFlagRva = 0x14977A0;  // documented, never written
+constexpr uint32_t kXInputGetStateIatRva = 0x2250DE0; // XINPUT1_3 ordinal 2 slot
+constexpr uint32_t kXInputSetStateIatRva = 0x2250DE4; // ordinal 3 - untouched
+constexpr uint32_t kPadConnectedFlagRva = 0x2075158;  // documented, never written
 
 // --- heap scan for vtable-identified objects (session 25) -------------------
 // BS2 shape of BS1's scanner (bioshock1r/patterns.cpp - duplicated per the
