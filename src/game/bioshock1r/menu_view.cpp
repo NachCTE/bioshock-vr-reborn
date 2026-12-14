@@ -128,7 +128,7 @@ void hand_selector(ViewState& state,const Context& context) {
     record("hand:Right");ImGui::SameLine();
     if(theme::button("Both",ImVec2(w,0),state.hand==-1)) state.hand=-1;
     record("hand:Both");
-    if(state.tab!=Tab::IK) {
+    if(state.tab!=Tab::IK && state.tab!=Tab::HUD) {
         const std::string profile=context.profile.empty()?"No equipped profile":
             std::string(context.profileHand==0?"Plasmid profile: ":"Weapon profile: ")+context.profile;
         theme::note(profile.c_str());
@@ -168,7 +168,7 @@ void resolution_controls(Backend& backend,ViewState& state) {
 }
 void draw_page(Backend& backend,ViewState& state,Level level,const Context& context) {
     backend.page_shown(state.tab);
-    if(state.tab==Tab::Hands || (state.tab==Tab::IK && context.handMode<4) || state.tab==Tab::Aim) hand_selector(state,context);
+    if(state.tab==Tab::Hands || (state.tab==Tab::IK && context.handMode<4) || state.tab==Tab::Aim || state.tab==Tab::HUD) hand_selector(state,context);
     std::size_t count=0;const Spec* all=specs(count);
     std::vector<std::string> sections;
     if(state.tab==Tab::Display) sections={"Rendering method: Stereo or AFW","Resolution (render size)","Upscaling and anti-aliasing (DLSS)"};

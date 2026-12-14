@@ -68,7 +68,7 @@ float raw_read(Setting id,int hand) {
     value=bones::menu_read(id,hand);if(std::isfinite(value)) return value;
     value=temporal::menu_read(id);if(std::isfinite(value)) return value;
     value=alt_eye::menu_read(id);if(std::isfinite(value)) return value;
-    value=hud_elements::menu_read(id);if(std::isfinite(value)) return value;
+    value=hud_elements::menu_read(id,hand);if(std::isfinite(value)) return value;
     value=dial_input::menu_read(id);if(std::isfinite(value)) return value;
     value=button_prompts::menu_read(id);if(std::isfinite(value)) return value;
     float a=0,b=0,c=0;
@@ -184,7 +184,7 @@ bool raw_write(Setting id,int hand,float value) {
     if(id==S::TextSize) {g_textSize.store(value,std::memory_order_relaxed);return true;}
     if(id==S::ViewLevel) {g_level.store(static_cast<int>(value),std::memory_order_relaxed);return true;}
     if(camera::menu_write(id,value)||aim::menu_write(id,value)||hands::menu_write(id,value)||bones::menu_write(id,hand,value)) return true;
-    if(temporal::menu_write(id,value)||alt_eye::menu_write(id,value)||hud_elements::menu_write(id,value)||
+    if(temporal::menu_write(id,value)||alt_eye::menu_write(id,value)||hud_elements::menu_write(id,hand,value)||
        dial_input::menu_write(id,value)||button_prompts::menu_write(id,value)) return true;
     float a=0,b=0,c=0;
     switch(id) {

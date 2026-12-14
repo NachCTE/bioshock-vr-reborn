@@ -19,8 +19,8 @@ namespace bvr::b1r::hud_elements {
 inline constexpr float kUiAspect = 4.0f / 3.0f;
 
 void init();                   // registers the provider, reads hud-elements.ini
-float menu_read(menu::Setting id);   // NaN = not this module's setting
-bool menu_write(menu::Setting id, float value);
+float menu_read(menu::Setting id, int hand = 0);   // NaN = not this module's setting
+bool menu_write(menu::Setting id, int hand, float value);
 void draw_panel();             // F10 HUD tab: rectangles, dump, park (render thread)
 
 // Game-thread state the pieces follow.

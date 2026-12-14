@@ -2,6 +2,26 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-14 (night) - BS1: HUD spread and the wrist watch
+
+### Current state
+
+Merged to `main`. The user checked all of it in the headset:
+
+- **F10 HUD > Spread to the edges / Spread up and down.** These move the edge pieces out in four corner groups,
+  each turned to the eye.
+- **The HUD on the hands is a watch.** The pieces on a hand travel whole as one panel. Panel faces is You, back of
+  the wrist, or inside of the wrist. Watch follows is the forearm (estimated) or the hand. Each hand has its own
+  move and turn sliders (the HUD tab now has the Edit hand selector).
+- Design notes: ARCHITECTURE decision log, 2026-12-14 "BS1's HUD pieces travel in groups".
+
+### Next steps
+
+1. Not yet released (v1.0.0 predates this). Cut v1.1.0 when wanted.
+2. Condense the older parts of `docs/bioshock1/ENGINE_NOTES.md`: knowledge, not a changelog.
+3. Open from before: porting BS2 and Infinite to their Legacy Edition updates, the flaky simulator menu driving,
+   and PRs 2, 4, 5, 11 and 12.
+
 ## Session 2026-12-14 (evening) - BS1: hands in the world; v1.0.0
 
 ### Current state

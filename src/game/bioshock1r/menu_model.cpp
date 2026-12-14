@@ -76,6 +76,8 @@ constexpr Spec kSpecs[] = {
     {S::HudDistance,"HudDistance",T::HUD,"HUD placement",L::Advanced,"Distance",K::Slider,.3f,5,"%.2f m",nullptr},
     {S::HudWidth,"HudWidth",T::HUD,"HUD placement",L::Advanced,"Width",K::Slider,.3f,4,"%.2f m",nullptr},
     {S::HudHeight,"HudHeight",T::HUD,"HUD placement",L::Advanced,"Height offset",K::Slider,-2,2,"%+.2f m",nullptr},
+    {S::HudSpread,"HudSpread",T::HUD,"HUD placement",L::Basic,"Spread to the edges",K::Slider,0,.8f,"%.2f m",nullptr,P::Global,C::Always,"Moves the pieces at the panel's left and right edges (health, EVE, ammo, objective, money ...) out toward the edges of your view, keeping their size, each side turned to face you. 0: where the game draws them. A piece you moved yourself keeps its own place."},
+    {S::HudSpreadY,"HudSpreadY",T::HUD,"HUD placement",L::Basic,"Spread up and down",K::Slider,0,.8f,"%.2f m",nullptr,P::Global,C::Always,"Moves the same edge pieces up (the top ones: health, EVE, objective) and down (the bottom ones: ammo, money, audio log), keeping their size, each turned to face you. 0: where the game draws them."},
     {S::CustomFov,"CustomFov",T::Display,"Field of view",L::Basic,"Custom gameplay FOV",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"Enabling custom FOV disables forced headset FOV. Changes affect gameplay, not menus."},
     {S::GameFov,"GameFov",T::Display,"Field of view",L::Basic,"Gameplay FOV",K::Slider,75,150,"%.0f deg",nullptr,P::Global,C::CustomFov},
     {S::ScreenPlacement,"ScreenPlacement",T::Display,"Flat screen for menus and loading",L::Advanced,"Screen placement",K::Choice,0,2,nullptr,"Anchor when opened\0Follow head\0Recenter origin\0"},
@@ -169,10 +171,15 @@ constexpr Spec kSpecs[] = {
     {S::HudEl##n,"HudElement." #n,T::HUD,"HUD pieces",L::Basic,label,K::Choice,0,4,nullptr,kHudAnchors,P::Global,C::Always,help},
     BVR_HUD_PIECES(BVR_HUD_SPEC_ANCHOR)
 #undef BVR_HUD_SPEC_ANCHOR
-    {S::HudHandWidth,"HudHandWidth",T::HUD,"HUD on the hands",L::Advanced,"Panel width",K::Slider,.08f,.6f,"%.2f m",nullptr,P::Global,C::Always,"Each piece on a hand fills this width; pieces on the same hand stack upward. 0.22 is the Dishonored VR mod's tune."},
-    {S::HudHandLift,"HudHandLift",T::HUD,"HUD on the hands",L::Advanced,"Height above the hand",K::Slider,-.2f,.3f,"%+.2f m",nullptr},
-    {S::HudHandFace,"HudHandFace",T::HUD,"HUD on the hands",L::Advanced,"Panel faces",K::Choice,0,1,nullptr,"You\0Like a watch face\0",P::Global,C::Always,"You: the panel always turns to your eyes and never rolls. Like a watch face: it lies on the back of the hand and turns with it."},
-    {S::HudHandTilt,"HudHandTilt",T::HUD,"HUD on the hands",L::Advanced,"Watch tilt",K::Slider,-90,90,"%+.0f deg",nullptr},
+    {S::HudHandWidth,"HudHandWidth",T::HUD,"HUD on the hands",L::Advanced,"Panel width",K::Slider,.08f,.6f,"%.2f m",nullptr,P::Global,C::Always,"The pieces on a hand travel as one panel, laid out as the game draws them, this wide. 0.22 is the Dishonored VR mod's tune."},
+    {S::HudHandFace,"HudHandFace",T::HUD,"HUD on the hands",L::Advanced,"Panel faces",K::Choice,0,2,nullptr,"You\0Watch, back of the wrist\0Watch, inside of the wrist\0",P::Global,C::Always,"You: the panel floats above the hand and always turns to your eyes. As a watch: it lies on the wrist, turns with it, and shows only when you look at that side of the wrist."},
+    {S::HudHandFollow,"HudHandFollow",T::HUD,"HUD on the hands",L::Advanced,"Watch follows",K::Choice,0,1,nullptr,"The forearm\0The hand\0",P::Global,C::Always,"The forearm: the watch stays still when you bend the wrist and turns only as the forearm turns, like a real watch. The hand: it moves with every turn of the hand."},
+    {S::HudHandX,"HudHand.X",T::HUD,"HUD on the hands",L::Advanced,"Move left / right",K::Slider,-.3f,.3f,"%+.3f m",nullptr,P::Hand,C::Always,"In the panel's own frame, as you see it. Each hand keeps its own."},
+    {S::HudHandY,"HudHand.Y",T::HUD,"HUD on the hands",L::Advanced,"Move up / down",K::Slider,-.3f,.3f,"%+.3f m",nullptr,P::Hand,C::Always,"In the panel's own frame, as you see it. Each hand keeps its own."},
+    {S::HudHandZ,"HudHand.Z",T::HUD,"HUD on the hands",L::Advanced,"Move out / in",K::Slider,-.3f,.3f,"%+.3f m",nullptr,P::Hand,C::Always,"Toward you (out of the panel) or away. Each hand keeps its own."},
+    {S::HudHandPitch,"HudHand.Pitch",T::HUD,"HUD on the hands",L::Advanced,"Tilt",K::Slider,-180,180,"%+.0f deg",nullptr,P::Hand,C::Always,"Turns the panel about its own left-right line. Each hand keeps its own."},
+    {S::HudHandYaw,"HudHand.Yaw",T::HUD,"HUD on the hands",L::Advanced,"Turn",K::Slider,-180,180,"%+.0f deg",nullptr,P::Hand,C::Always,"Turns the panel about its own up-down line. Each hand keeps its own."},
+    {S::HudHandRoll,"HudHand.Roll",T::HUD,"HUD on the hands",L::Advanced,"Roll",K::Slider,-180,180,"%+.0f deg",nullptr,P::Hand,C::Always,"Spins the panel about its own face. Each hand keeps its own."},
 #define BVR_HUD_CHOICE(n, label, help) label "\0"
     {S::HudPiece,"HudPiece",T::HUD,"Adjust a piece",L::Advanced,"Piece",K::Choice,0,kHudPieceCount-1,nullptr,BVR_HUD_PIECES(BVR_HUD_CHOICE),P::Global,C::Always,"Choose a piece, then move it and size it below. On the HUD panel or in the world it moves from where the game draws it; on a hand, across and up the hand panel."},
 #undef BVR_HUD_CHOICE
@@ -304,7 +311,7 @@ const char* disabled_reason(const Spec& s, const Backend& b, int hand) {
     if(s.id>=S::HudElHealth && s.id<=S::HudScreenMachines && !b.read(S::HudPanel,0)) return "Enable the HUD panel to place its pieces.";
     if(s.id>S::DialHoldSwap && s.id<=S::DialDistance && !b.read(S::DialEnabled,0)) return "Turn on Pick with your hand to adjust this.";
     if(s.id==S::DialTravel && b.read(S::DialDirectionOnly,0)) return "Turn off Direction only to use hand travel.";
-    if(s.id==S::HudHandTilt && b.read(S::HudHandFace,0)==0) return "Set Panel faces to Like a watch face to tilt it.";
+    if(s.id==S::HudHandFollow && b.read(S::HudHandFace,0)==0) return "Set Panel faces to a watch to place it on the wrist.";
     return nullptr;
 }
 } // namespace bvr::b1r::menu
