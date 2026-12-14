@@ -2528,6 +2528,10 @@ void on_calcview(const FrameContext& ctx) {
                     : gun_plasmid() && g_ray[0].valid && !g_ray[0].synthetic ? &g_ray[0]
                                                                                : nullptr;
     const int h2 = r2 == &g_plasmidRayR ? 1 : 0;
+    // The second ray shows one dot, at its far end: the reticle, or the laser's last dot while the reticle is off.
+    // Its nearer dots read as stray lights by the palm.
+    const bool laser2On = lc.enabled && r2 &&
+                          !(g_dot.load(std::memory_order_relaxed) && g_enabled.load(std::memory_order_relaxed));
     g_seg = laser_draw::Segment{};
     if (g_laserInImage.load(std::memory_order_relaxed) && fr.valid && !fr.synthetic && g_gameplayView) {
         const bool laserOn = lc.enabled;
@@ -2545,7 +2549,7 @@ void on_calcview(const FrameContext& ctx) {
             g_seg.reticleUu = reticleM * uuPerM;
             g_seg.dynamic = g_dotDynamic.load(std::memory_order_relaxed);
             if (r2) {
-                g_seg.laser2 = laserOn;
+                g_seg.laser2 = laser2On;
                 g_seg.reticle2 = reticleOn;
                 g_seg.origin2[0] = r2->origin.x;
                 g_seg.origin2[1] = r2->origin.y;
@@ -2570,18 +2574,17 @@ void on_calcview(const FrameContext& ctx) {
     }
     const bool inImage = g_seg.valid && temporal::laser_drawn_recently();
     // The second ray's XR laser (slot 1), for when the in-image one is not drawing: the same fixed-ray form as the
-    // first, its reach the reticle's. (The XR quads are one red texture: no per-hand colour on this path.)
+    // first, one dot at the laser's reach. (The XR quads are one red texture: no per-hand colour on this path.)
     {
         bvr::vr::LaserConfig l2 = lc;
-        l2.enabled = lc.enabled && r2 && !(inImage && g_seg.laser2);
+        l2.enabled = laser2On && !(inImage && g_seg.laser2);
         l2.hand = h2;
         l2.muzzle = false;
         memcpy(l2.rgb, laser_rgb(h2), sizeof l2.rgb);
         if (l2.enabled) {
             float dir[3];
             ue_rot_to_dir(r2->rot, dir);
-            const float reachM = g_dot.load(std::memory_order_relaxed) ? g_dotDistM.load(std::memory_order_relaxed)
-                                                                        : g_laserFarM.load(std::memory_order_relaxed);
+            const float reachM = g_laserFarM.load(std::memory_order_relaxed);
             const float reachUu = reachM * ctx.worldScale;
             const FVector a = seen_point(ctx, r2->origin);
             const FVector b{a.x + dir[0] * reachUu, a.y + dir[1] * reachUu, a.z + dir[2] * reachUu};
@@ -2593,12 +2596,14 @@ void on_calcview(const FrameContext& ctx) {
                 l2.fixedStartXr[k] = pa[k];
                 l2.fixedDirXr[k] = pb[k] - pa[k];
             }
-            l2.nearM = 0.05f;
             l2.farM = reachM > 0.1f ? reachM : 0.1f;
+            l2.dots = 1; // drawn at nearM
+            l2.nearM = l2.farM;
+            if (lc.dots > 7) lc.dots = 7; // core draws 8 dots for both rays and serves the first one first
         }
+        if (inImage && g_seg.laser) lc.enabled = false;
         bvr::vr::set_laser_slot(1, l2);
     }
-    if (inImage && g_seg.laser) lc.enabled = false;
     memcpy(lc.rgb, laser_rgb(lh), sizeof lc.rgb);
     bvr::vr::set_laser(lc);
 

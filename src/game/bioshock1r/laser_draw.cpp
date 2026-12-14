@@ -495,8 +495,8 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         return n++;
     };
     auto add = [&](float distUu, float diamDeg) { return add_at(s.origin, s.dir, distUu, diamDeg, 0); };
-    // Two lasers share the dot budget, two dots kept for the reticles.
-    const int maxDots = s.laser && s.laser2 ? (kMaxDots - 2) / 2 : kMaxDots - 1;
+    // Three dots kept: the second ray's one and the two reticles.
+    const int maxDots = kMaxDots - 3;
     const int dots = s.dots < 1 ? 1 : s.dots > maxDots ? maxDots : s.dots;
     const float nearUu = s.nearUu > 0.1f ? s.nearUu : 0.1f;
     const float farUu = s.farUu > nearUu * 1.01f ? s.farUu : nearUu * 1.01f;
@@ -505,10 +505,7 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         const float t = dots == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(dots - 1);
         add(nearUu * powf(farUu / nearUu, t), s.dotDeg);
     }
-    for (int i = 0; s.laser2 && i < dots; ++i) {
-        const float t = dots == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(dots - 1);
-        add_at(s.origin2, s.dir2, nearUu * powf(farUu / nearUu, t), s.dotDeg, 3);
-    }
+    if (s.laser2) add_at(s.origin2, s.dir2, farUu, s.dotDeg, 3); // the far end only (aim.cpp, laser2On)
     // The reticle is a dot of the slider's diameter, as the XR aim dot (build_aim_dot_layer) is.
     // 2026-10-14: it was a ring at twice that size, which read as a circle, not the dot.
     // 2026-10-25: at the measured hit (measure()) while one is recent, else the set distance.
