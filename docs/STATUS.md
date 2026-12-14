@@ -21,6 +21,15 @@ All of this is merged to `main` and accepted in the headset by the user:
   drawn wrist moves, never the aim anchor. Moving the anchor tilted the gun on every shot.
   **Trap:** in the game, all three tube bones are named `Bone_Hose`. The glTF export numbers them `Bone_Hose1-3`.
   `for_parts` now matches every bone with a part's name.
+- **PRs merged at the end of the session:**
+  - **#13** (BS1 startup windows) shows the HUD panel, the flat screen and the menu backdrop 4:3.
+    `b5924ae` adds an F10 Display toggle, "UI in its 4:3 shape" (`screens::set_ui_aspect`, on by default).
+    Off, the frame's own shape returns as before. The same commit adds rows for `set_hud_aspect` and
+    `set_screen_aspect` to `docs/PORT-CANDIDATES.md`.
+  - **#8** (`s22-vr-polish`, upstream branch, not editable by us) was merged through a local resolution
+    (`73b6693`). Its one conflict was in `dial_input.cpp`, and both sides were kept. Its bumper path only runs
+    on controllers with real bumpers (the Steam Frame). Quest Touch takes the old grip-as-bumper path, read in
+    the code but not yet re-checked in the headset.
 - **Tools on this machine:**
   - Blender 5.3.1, UModel and the PSK add-on are registered in `tools\tool-paths.ps1`.
   - capstone is installed and `hkclasses-bs1.json` is dumped, so `bs2gltf.py` works.
@@ -37,7 +46,9 @@ All of this is merged to `main` and accepted in the headset by the user:
 4. **Old captures:** delete the 2026-12-11 captures in `%LOCALAPPDATA%\BioshockVR\dumps\`.
 5. **Release tooling:** `gh` is in `C:\Program Files\GitHub CLI\`. Stash the local README change before
    `tools/package.ps1`.
-6. **Open PRs:** PRs 2, 4, 5, 11, 12 and 13 wait on contributor changes. PR 8 is a draft.
+6. **Open PRs:** PRs 2, 4, 5, 11 and 12 wait on contributor changes.
+7. **Headset check after #8 and #13:** grip two-handed hold, both wheels, the plasmid quick switch, and the
+   F10 "UI in its 4:3 shape" toggle both ways. The Steam Frame bumper path is untested here (no hardware).
 
 ## Session 2026-12-12 - BS1: v0.9.0 released; enemy bar, death and saved second hands fixed
 
