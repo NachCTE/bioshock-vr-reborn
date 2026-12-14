@@ -13,6 +13,8 @@ namespace bvr::room_codec {
 bool encode_colour(const uint8_t* rgba, uint32_t w, uint32_t h, std::vector<uint8_t>& out);
 // JPEG bytes -> w*h*4 RGBA (alpha 255). False unless the image is exactly w x h.
 bool decode_colour(const uint8_t* bytes, size_t n, uint32_t w, uint32_t h, std::vector<uint8_t>& rgba);
+// Any picture file up to 4096 x 4096 -> its size and w*h*4 RGBA.
+bool decode_picture(const uint8_t* bytes, size_t n, uint32_t* w, uint32_t* h, std::vector<uint8_t>& rgba);
 // One distance face: `metres` w*h floats -> 16-bit PNG bytes.
 bool encode_depth(const float* metres, uint32_t w, uint32_t h, std::vector<uint8_t>& out);
 // PNG bytes -> w*h floats (metres).

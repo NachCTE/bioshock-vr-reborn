@@ -118,6 +118,32 @@ bool decode_colour(const uint8_t* bytes, size_t n, uint32_t w, uint32_t h, std::
     return true;
 }
 
+bool decode_picture(const uint8_t* bytes, size_t n, uint32_t* w, uint32_t* h, std::vector<uint8_t>& rgba) {
+    UINT fw = 0, fh = 0;
+    {
+        Com com;
+        IWICImagingFactory* f = factory();
+        if (!f) return false;
+        IWICStream* s = nullptr;
+        IWICBitmapDecoder* dec = nullptr;
+        IWICBitmapFrameDecode* fr = nullptr;
+        if (SUCCEEDED(f->CreateStream(&s)) &&
+            SUCCEEDED(s->InitializeFromMemory(const_cast<BYTE*>(bytes), static_cast<DWORD>(n))) &&
+            SUCCEEDED(f->CreateDecoderFromStream(s, nullptr, WICDecodeMetadataCacheOnDemand, &dec)) &&
+            SUCCEEDED(dec->GetFrame(0, &fr)))
+            fr->GetSize(&fw, &fh);
+        rel(fr);
+        rel(dec);
+        rel(s);
+        rel(f);
+    }
+    if (!fw || !fh || fw > 4096 || fh > 4096) return false;
+    *w = fw;
+    *h = fh;
+    rgba.resize(static_cast<size_t>(fw) * fh * 4);
+    return decode(bytes, n, GUID_WICPixelFormat32bppRGBA, fw, fh, fw * 4, rgba.data());
+}
+
 bool encode_depth(const float* metres, uint32_t w, uint32_t h, std::vector<uint8_t>& out) {
     std::vector<uint16_t> mm(static_cast<size_t>(w) * h);
     for (size_t i = 0; i < mm.size(); ++i) {

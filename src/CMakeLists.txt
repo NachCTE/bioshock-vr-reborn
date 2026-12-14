@@ -24,6 +24,8 @@ add_library(bioshockvr SHARED
     core/gfx/anim_shots.cpp
     core/gfx/anim_shots.h
     core/gfx/cube_snapshot.cpp
+    core/gfx/glb.cpp
+    core/gfx/glb.h
     core/gfx/room_codec.cpp
     core/gfx/room_codec.h
     core/gfx/cube_snapshot.h
@@ -59,6 +61,8 @@ add_library(bioshockvr SHARED
     core/ui/overlay.h
     core/vr/apilayer_guard.cpp
     core/vr/apilayer_guard.h
+    core/vr/controller_models.cpp
+    core/vr/controller_models.h
     core/vr/openxr_input.cpp
     core/vr/openxr_input.h
     core/vr/openxr_runtime.cpp
@@ -353,6 +357,7 @@ if(BIOSHOCKVR_WITH_OPENXR AND BIOSHOCKVR_WITH_XRSIM)
         tools/xrsim/xrsim_math.h
         tools/xrsim/xrsim_log.cpp
         tools/xrsim/xrsim_instance.cpp
+        tools/xrsim/xrsim_models.cpp
         tools/xrsim/xrsim_session.cpp
         tools/xrsim/xrsim_frame.cpp
         tools/xrsim/xrsim_actions.cpp

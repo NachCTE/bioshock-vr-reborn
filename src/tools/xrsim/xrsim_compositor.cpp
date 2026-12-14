@@ -46,7 +46,7 @@ cbuffer Constants : register(b0) {
     float4 rectMax;     // xy = uv max
     float4 qRel;        // rotation from eye space into layer space
     float4x4 mvp;       // quad pass only
-    float4 quadParams;  // x = pass (0 projection, 1 quad), y = flipY
+    float4 quadParams;  // x = pass (0 projection, 1 quad), y = flipY, w = a blended projection
 };
 
 struct VSOut {
@@ -88,16 +88,18 @@ float4 PSProjection(VSOut i) : SV_TARGET {
     float tanY = lerp(eyeTan.z, eyeTan.w, i.uv.y);
     float3 dEye = normalize(float3(tanX, tanY, -1.0));
     float3 dLay = rotate_by(qRel, dEye);
-    if (dLay.z >= -0.0001) return float4(0, 0, 0, 1);   // behind the layer plane
+    const float solid = quadParams.w > 0 ? 0 : 1;       // a blended layer shows what is under it
+    if (dLay.z >= -0.0001) return float4(0, 0, 0, solid);   // behind the layer plane
 
     float2 t = dLay.xy / -dLay.z;
     float2 lay = float2((t.x - layTan.x) / (layTan.y - layTan.x),
                         (t.y - layTan.z) / (layTan.w - layTan.z));
     if (lay.x < 0.0 || lay.x > 1.0 || lay.y < 0.0 || lay.y > 1.0)
-        return float4(0, 0, 0, 1);                       // outside what was submitted
+        return float4(0, 0, 0, solid);                   // outside what was submitted
 
     float2 uv = lerp(rectMin.xy, rectMax.xy, lay);
-    return float4(srcTex.Sample(srcSmp, uv).rgb, 1.0);
+    const float4 c = srcTex.Sample(srcSmp, uv);
+    return float4(c.rgb, max(c.a, solid));
 }
 
 float4 PSQuad(VSOut i) : SV_TARGET {
@@ -615,10 +617,11 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
             const Pose layerPose = from_xr(v.pose);
             const Quat qRel = quat_norm(quat_mul(quat_conj(layerPose.q), eyeWorld.q));
             c.qRel[0] = qRel.x; c.qRel[1] = qRel.y; c.qRel[2] = qRel.z; c.qRel[3] = qRel.w;
-            c.quadParams[0] = 0.0f;
+            const bool blended = (L.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) != 0;
+            c.quadParams[3] = blended ? 1.0f : 0.0f;
             set_constants(c);
 
-            g_ctx->OMSetBlendState(g_blendOff, bf, 0xFFFFFFFF);
+            g_ctx->OMSetBlendState(blended ? g_blendPremul : g_blendOff, bf, 0xFFFFFFFF);
             g_ctx->PSSetShader(g_psProj, nullptr, 0);
             g_ctx->PSSetShaderResources(0, 1, &srv);
             g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -1022,7 +1025,8 @@ void compositor_note_layers(const SimSubmission& sub) {
     g_lastEndPhaseNs.store(now_xr_time() - sub.displayTime);
     for (uint32_t i = 0; i < sub.layerCount; ++i) {
         const SimLayer& L = sub.layers[i];
-        if (L.type == XR_TYPE_COMPOSITION_LAYER_PROJECTION) {
+        const bool overlay = (L.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) != 0; // not the game's eyes
+        if (L.type == XR_TYPE_COMPOSITION_LAYER_PROJECTION && !overlay) {
             projViews = L.viewCount;
             if (L.viewCount == 2) {
                 // The per-eye release age (see the globals).

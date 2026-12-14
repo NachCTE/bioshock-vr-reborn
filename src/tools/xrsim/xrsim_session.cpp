@@ -409,6 +409,17 @@ static XrResult impl_CreateActionSpace(XrSession session, const XrActionSpaceCre
     return XR_SUCCESS;
 }
 
+XrResult create_grip_space(int hand, XrSpace* out) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    SimSpace s;
+    s.isAction = true;
+    s.offset = pose_identity();
+    s.actionIndex = kMaxActions; // no action: space_pose falls back to the grip
+    s.hand = hand;
+    *out = alloc_space(s);
+    return *out == XR_NULL_HANDLE ? XR_ERROR_LIMIT_REACHED : XR_SUCCESS;
+}
+
 static XrResult impl_DestroySpace(XrSpace space) noexcept {
     std::lock_guard<std::mutex> lock(g_mutex);
     SimSpace* s = space_get(space);

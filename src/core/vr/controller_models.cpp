@@ -1,0 +1,690 @@
+#ifdef BVR_WITH_OPENXR
+
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <windows.h>
+
+#define XR_USE_GRAPHICS_API_D3D11
+#include "core/vr/controller_models.h"
+
+#include "core/gfx/glb.h"
+#include "core/gfx/room_codec.h"
+#include "core/util/log.h"
+
+#include <openxr/openxr_platform.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <memory>
+#include <new>
+#include <string>
+#include <vector>
+
+namespace bvr::vr::controller_models {
+namespace {
+
+constexpr uint32_t kMaxShown = 2;  // controllers
+constexpr uint32_t kTile = 1024;   // the side of one eye's picture of one controller: about two texels per headset pixel at arm's length
+constexpr UINT kSamples = 4;
+constexpr float kNear = 0.02f, kFar = 10.0f;
+constexpr uint64_t kRetryMs = 1000; // a controller that is asleep has no model yet
+
+const char kShader[] = R"(
+cbuffer Draw : register(b0) {
+    column_major float4x4 world;
+    column_major float4x4 viewProj;
+    float4 color;
+    float3 eye;  float textured;
+    float gamma; float3 pad;
+};
+Texture2D tex : register(t0);
+SamplerState samp : register(s0);
+struct V { float4 clip : SV_Position; float3 at : TEXCOORD0; float3 normal : TEXCOORD1; float2 uv : TEXCOORD2; };
+V vs(float3 pos : POSITION, float3 normal : NORMAL, float2 uv : TEXCOORD0) {
+    V o;
+    float4 w = mul(world, float4(pos, 1));
+    o.clip = mul(viewProj, w);
+    o.at = w.xyz;
+    o.normal = mul((float3x3)world, normal);
+    o.uv = uv;
+    return o;
+}
+// A lamp a little above the viewer's eyes: the menu's own light says nothing about the player's room.
+float4 ps(V i) : SV_Target {
+    float3 base = color.rgb * (textured > 0 ? tex.Sample(samp, i.uv).rgb : 1);
+    float3 flat_ = cross(ddx(i.at), ddy(i.at));
+    float3 n = dot(i.normal, i.normal) > 1e-8 ? i.normal : flat_;
+    n /= max(length(n), 1e-8);
+    float3 l = normalize(eye + float3(0, 0.4, 0) - i.at);
+    float3 lit = base * (0.25 + 0.75 * abs(dot(n, l)));
+    return float4(gamma > 0 ? pow(saturate(lit), 1 / 2.2) : lit, 1);
+}
+)";
+
+struct Constants {
+    float world[16], viewProj[16], color[4], eye[3], textured, gamma, pad[3];
+};
+
+template <class T> void rel(T*& p) {
+    if (p) p->Release();
+    p = nullptr;
+}
+
+struct Asset {
+    XrUuidEXT id{};
+    glb::Model model; // the vertices, indices and pictures are dropped once the GPU has them
+    ID3D11Buffer *vertices = nullptr, *indices = nullptr;
+    std::vector<ID3D11ShaderResourceView*> images;
+    std::vector<int> animated; // the runtime's node states, in order: our node, -1 = not in the file
+    float centre[3] = {}, radius = 0.0f; // a ball around it, in the model's space
+    bool ok = false;
+    ~Asset() {
+        rel(vertices);
+        rel(indices);
+        for (auto*& i : images) rel(i);
+    }
+};
+
+struct Model {
+    XrRenderModelEXT handle = XR_NULL_HANDLE;
+    XrSpace space = XR_NULL_HANDLE;
+    Asset* asset = nullptr;
+    int said = -1; // what the log last heard about it
+};
+
+#define BVR_MODEL_PROCS(X)                                                                                             \
+    X(xrEnumerateInteractionRenderModelIdsEXT)                                                                         \
+    X(xrCreateRenderModelEXT)                                                                                          \
+    X(xrDestroyRenderModelEXT)                                                                                         \
+    X(xrGetRenderModelPropertiesEXT)                                                                                   \
+    X(xrCreateRenderModelSpaceEXT)                                                                                     \
+    X(xrCreateRenderModelAssetEXT)                                                                                     \
+    X(xrDestroyRenderModelAssetEXT)                                                                                    \
+    X(xrGetRenderModelAssetDataEXT)                                                                                    \
+    X(xrGetRenderModelAssetPropertiesEXT)                                                                              \
+    X(xrGetRenderModelStateEXT)
+#define X(name) PFN_##name p_##name = nullptr;
+BVR_MODEL_PROCS(X)
+#undef X
+
+bool g_have = false;  // the runtime has the extension
+bool g_stale = true;  // the list of models must be read again
+uint64_t g_nextTryMs = 0;
+std::vector<Model> g_models;
+std::vector<std::unique_ptr<Asset>> g_assets;
+
+XrSwapchain g_swapchain = XR_NULL_HANDLE;
+std::vector<XrSwapchainImageD3D11KHR> g_images;
+ID3D11Texture2D *g_color = nullptr, *g_depthTex = nullptr;
+ID3D11RenderTargetView* g_rtv = nullptr;
+ID3D11DepthStencilView* g_dsv = nullptr;
+ID3D11VertexShader* g_vs = nullptr;
+ID3D11PixelShader* g_ps = nullptr;
+ID3D11InputLayout* g_layout = nullptr;
+ID3D11Buffer* g_constants = nullptr;
+ID3D11SamplerState* g_sampler = nullptr;
+ID3D11RasterizerState* g_raster = nullptr;
+ID3D11DepthStencilState* g_depth = nullptr;
+bool g_failed = false; // the GPU side could not be made: not tried again in this session
+
+XrCompositionLayerQuad g_layers[kMaxShown][2]; // by controller and eye
+
+bool srgb(int64_t format) { return format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; }
+
+bool make_gpu(const Frame& f) {
+    if (g_rtv) return true;
+    if (g_failed) return false;
+    g_failed = true; // until all of it is there
+    XrSwapchainCreateInfo sci{XR_TYPE_SWAPCHAIN_CREATE_INFO}; // a row per controller, a column per eye
+    sci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+    sci.format = f.format;
+    sci.sampleCount = sci.faceCount = sci.arraySize = sci.mipCount = 1;
+    sci.width = kTile * 2;
+    sci.height = kTile * kMaxShown;
+    uint32_t count = 0;
+    if (XR_FAILED(xrCreateSwapchain(f.session, &sci, &g_swapchain))) {
+        g_swapchain = XR_NULL_HANDLE;
+        BVR_LOG("xr: controller models: no swapchain (%ux%u)", sci.width, sci.height);
+        return false;
+    }
+    xrEnumerateSwapchainImages(g_swapchain, 0, &count, nullptr);
+    g_images.assign(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
+    if (XR_FAILED(xrEnumerateSwapchainImages(g_swapchain, count, &count,
+                                             reinterpret_cast<XrSwapchainImageBaseHeader*>(g_images.data()))))
+        return false;
+
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = sci.width;
+    td.Height = sci.height;
+    td.MipLevels = td.ArraySize = 1;
+    td.Format = static_cast<DXGI_FORMAT>(f.format);
+    td.SampleDesc.Count = kSamples;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET;
+    bool ok = SUCCEEDED(f.device->CreateTexture2D(&td, nullptr, &g_color)) &&
+              SUCCEEDED(f.device->CreateRenderTargetView(g_color, nullptr, &g_rtv));
+    td.Format = DXGI_FORMAT_D32_FLOAT;
+    td.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    ok = ok && SUCCEEDED(f.device->CreateTexture2D(&td, nullptr, &g_depthTex)) &&
+         SUCCEEDED(f.device->CreateDepthStencilView(g_depthTex, nullptr, &g_dsv));
+
+    ID3DBlob *vs = nullptr, *ps = nullptr, *why = nullptr;
+    ok = ok && SUCCEEDED(D3DCompile(kShader, sizeof kShader - 1, nullptr, nullptr, nullptr, "vs", "vs_4_0", 0, 0, &vs, &why)) &&
+         SUCCEEDED(D3DCompile(kShader, sizeof kShader - 1, nullptr, nullptr, nullptr, "ps", "ps_4_0", 0, 0, &ps, &why));
+    if (why) BVR_LOG("xr: controller models: shader: %s", static_cast<const char*>(why->GetBufferPointer()));
+    const D3D11_INPUT_ELEMENT_DESC layout[3] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0}};
+    D3D11_BUFFER_DESC bd{sizeof(Constants), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+    D3D11_SAMPLER_DESC sd{};
+    sd.Filter = D3D11_FILTER_ANISOTROPIC;
+    sd.MaxAnisotropy = 8;
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+    sd.MaxLOD = D3D11_FLOAT32_MAX;
+    D3D11_RASTERIZER_DESC rd{};
+    rd.FillMode = D3D11_FILL_SOLID;
+    rd.CullMode = D3D11_CULL_NONE;
+    rd.DepthClipEnable = TRUE;
+    rd.MultisampleEnable = TRUE;
+    D3D11_DEPTH_STENCIL_DESC dd{};
+    dd.DepthEnable = TRUE;
+    dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+    dd.DepthFunc = D3D11_COMPARISON_LESS;
+    ok = ok && SUCCEEDED(f.device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &g_vs)) &&
+         SUCCEEDED(f.device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &g_ps)) &&
+         SUCCEEDED(f.device->CreateInputLayout(layout, 3, vs->GetBufferPointer(), vs->GetBufferSize(), &g_layout)) &&
+         SUCCEEDED(f.device->CreateBuffer(&bd, nullptr, &g_constants)) &&
+         SUCCEEDED(f.device->CreateSamplerState(&sd, &g_sampler)) &&
+         SUCCEEDED(f.device->CreateRasterizerState(&rd, &g_raster)) &&
+         SUCCEEDED(f.device->CreateDepthStencilState(&dd, &g_depth));
+    rel(vs);
+    rel(ps);
+    rel(why);
+    if (!ok) BVR_LOG("xr: controller models: the GPU side could not be made");
+    g_failed = !ok;
+    return ok;
+}
+
+ID3D11ShaderResourceView* make_image(const Frame& f, const std::vector<uint8_t>& file) {
+    uint32_t w = 0, h = 0;
+    std::vector<uint8_t> rgba;
+    if (file.empty() || !room_codec::decode_picture(file.data(), file.size(), &w, &h, rgba)) return nullptr;
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = w;
+    td.Height = h;
+    td.ArraySize = 1;
+    td.Format = srgb(f.format) ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    ID3D11Texture2D* tex = nullptr;
+    ID3D11ShaderResourceView* srv = nullptr;
+    if (SUCCEEDED(f.device->CreateTexture2D(&td, nullptr, &tex)) && SUCCEEDED(f.device->CreateShaderResourceView(tex, nullptr, &srv))) {
+        f.context->UpdateSubresource(tex, 0, nullptr, rgba.data(), w * 4, 0);
+        f.context->GenerateMips(srv);
+    }
+    rel(tex);
+    return srv;
+}
+
+ID3D11Buffer* make_buffer(const Frame& f, UINT bind, const void* data, size_t bytes) {
+    D3D11_BUFFER_DESC bd{static_cast<UINT>(bytes), D3D11_USAGE_IMMUTABLE, bind, 0, 0, 0};
+    D3D11_SUBRESOURCE_DATA sd{data, 0, 0};
+    ID3D11Buffer* b = nullptr;
+    f.device->CreateBuffer(&bd, &sd, &b);
+    return b;
+}
+
+void apply(const float m[16], const float p[3], float out[3]) {
+    for (int r = 0; r < 3; ++r) out[r] = m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
+}
+
+// The ball around the model with its parts at rest.
+void measure(Asset& a) {
+    std::vector<float> points;
+    for (const glb::Primitive& p : a.model.primitives) {
+        float world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, next[16];
+        for (int n = p.node; n >= 0; n = a.model.nodes[n].parent) {
+            glb::multiply(a.model.nodes[n].local, world, next);
+            memcpy(world, next, sizeof world);
+        }
+        for (uint32_t i = 0; i < p.indexCount; ++i) {
+            float at[3];
+            apply(world, a.model.vertices[a.model.indices[p.firstIndex + i]].pos, at);
+            points.insert(points.end(), at, at + 3);
+        }
+    }
+    if (points.empty()) return;
+    float lo[3], hi[3];
+    memcpy(lo, points.data(), sizeof lo);
+    memcpy(hi, points.data(), sizeof hi);
+    for (size_t i = 0; i < points.size(); ++i) {
+        lo[i % 3] = (std::min)(lo[i % 3], points[i]);
+        hi[i % 3] = (std::max)(hi[i % 3], points[i]);
+    }
+    for (int i = 0; i < 3; ++i) a.centre[i] = (lo[i] + hi[i]) * 0.5f;
+    for (size_t i = 0; i < points.size(); i += 3)
+        a.radius = (std::max)(a.radius, hypotf(hypotf(points[i] - a.centre[0], points[i + 1] - a.centre[1]), points[i + 2] - a.centre[2]));
+}
+
+// The file of `model`, read once per session and kind of controller.
+Asset* load_asset(const Frame& f, XrRenderModelEXT model) {
+    const XrRenderModelPropertiesGetInfoEXT pgi{XR_TYPE_RENDER_MODEL_PROPERTIES_GET_INFO_EXT};
+    XrRenderModelPropertiesEXT props{XR_TYPE_RENDER_MODEL_PROPERTIES_EXT};
+    if (XR_FAILED(p_xrGetRenderModelPropertiesEXT(model, &pgi, &props))) return nullptr;
+    for (auto& a : g_assets)
+        if (memcmp(&a->id, &props.cacheId, sizeof a->id) == 0) return a.get();
+
+    g_assets.push_back(std::make_unique<Asset>()); // kept when it fails too: one try and one line in the log
+    Asset& a = *g_assets.back();
+    a.id = props.cacheId;
+    XrRenderModelAssetCreateInfoEXT ci{XR_TYPE_RENDER_MODEL_ASSET_CREATE_INFO_EXT};
+    ci.cacheId = props.cacheId;
+    XrRenderModelAssetEXT asset = XR_NULL_HANDLE;
+    XrResult r = p_xrCreateRenderModelAssetEXT(f.session, &ci, &asset);
+    if (XR_FAILED(r)) {
+        BVR_LOG("xr: controller models: no file for a model (%d)", static_cast<int>(r));
+        return &a;
+    }
+    const XrRenderModelAssetDataGetInfoEXT dgi{XR_TYPE_RENDER_MODEL_ASSET_DATA_GET_INFO_EXT};
+    XrRenderModelAssetDataEXT data{XR_TYPE_RENDER_MODEL_ASSET_DATA_EXT};
+    r = p_xrGetRenderModelAssetDataEXT(asset, &dgi, &data);
+    std::vector<uint8_t> file(XR_SUCCEEDED(r) ? data.bufferCountOutput : 0);
+    data.bufferCapacityInput = static_cast<uint32_t>(file.size());
+    data.buffer = file.data();
+    if (!file.empty()) r = p_xrGetRenderModelAssetDataEXT(asset, &dgi, &data);
+    const XrRenderModelAssetPropertiesGetInfoEXT ngi{XR_TYPE_RENDER_MODEL_ASSET_PROPERTIES_GET_INFO_EXT};
+    std::vector<XrRenderModelAssetNodePropertiesEXT> names(props.animatableNodeCount);
+    XrRenderModelAssetPropertiesEXT np{XR_TYPE_RENDER_MODEL_ASSET_PROPERTIES_EXT};
+    np.nodePropertyCount = props.animatableNodeCount;
+    np.nodeProperties = names.data();
+    if (names.empty() || XR_FAILED(p_xrGetRenderModelAssetPropertiesEXT(asset, &ngi, &np))) names.clear();
+    p_xrDestroyRenderModelAssetEXT(asset);
+
+    std::string error = "the runtime gave no file";
+    if (XR_FAILED(r) || file.empty() || !glb::parse(file.data(), file.size(), a.model, error)) {
+        BVR_LOG("xr: controller models: a model of %zu bytes was refused: %s (%d)", file.size(), error.c_str(), static_cast<int>(r));
+        return &a;
+    }
+    for (const auto& n : names) {
+        int at = -1;
+        for (size_t i = 0; i < a.model.nodes.size() && at < 0; ++i)
+            if (a.model.nodes[i].name == n.uniqueName) at = static_cast<int>(i);
+        a.animated.push_back(at);
+    }
+    glb::Model& m = a.model;
+    a.vertices = make_buffer(f, D3D11_BIND_VERTEX_BUFFER, m.vertices.data(), m.vertices.size() * sizeof(glb::Vertex));
+    a.indices = make_buffer(f, D3D11_BIND_INDEX_BUFFER, m.indices.data(), m.indices.size() * sizeof(uint32_t));
+    std::vector<bool> used(m.images.size(), false); // a controller brings normal and roughness maps as well
+    for (const auto& p : m.primitives)
+        if (p.image >= 0) used[p.image] = true;
+    for (size_t i = 0; i < m.images.size(); ++i) a.images.push_back(used[i] ? make_image(f, m.images[i]) : nullptr);
+    measure(a);
+    a.ok = a.vertices && a.indices && a.radius > 0.0f;
+    BVR_LOG("xr: controller model ready: %zu bytes, %zu vertices, %zu meshes, %zu moving parts", file.size(), m.vertices.size(),
+            m.primitives.size(), a.animated.size());
+    m.vertices = {};
+    m.indices = {};
+    m.images = {};
+    return &a;
+}
+
+void forget_models() {
+    for (Model& m : g_models) {
+        if (m.space != XR_NULL_HANDLE) xrDestroySpace(m.space);
+        if (m.handle != XR_NULL_HANDLE) p_xrDestroyRenderModelEXT(m.handle);
+    }
+    g_models.clear();
+}
+
+void refresh(const Frame& f) {
+    const uint64_t now = GetTickCount64();
+    if (!g_stale && (!g_models.empty() || now < g_nextTryMs)) return;
+    g_stale = false;
+    g_nextTryMs = now + kRetryMs;
+    forget_models();
+    const XrInteractionRenderModelIdsEnumerateInfoEXT ei{XR_TYPE_INTERACTION_RENDER_MODEL_IDS_ENUMERATE_INFO_EXT};
+    uint32_t n = 0;
+    if (XR_FAILED(p_xrEnumerateInteractionRenderModelIdsEXT(f.session, &ei, 0, &n, nullptr)) || !n) return;
+    std::vector<XrRenderModelIdEXT> ids(n, XR_NULL_RENDER_MODEL_ID_EXT);
+    if (XR_FAILED(p_xrEnumerateInteractionRenderModelIdsEXT(f.session, &ei, n, &n, ids.data()))) return;
+    ids.resize(n);
+    for (const XrRenderModelIdEXT id : ids) {
+        Model m;
+        XrRenderModelCreateInfoEXT ci{XR_TYPE_RENDER_MODEL_CREATE_INFO_EXT};
+        ci.renderModelId = id;
+        XrResult r = p_xrCreateRenderModelEXT(f.session, &ci, &m.handle);
+        if (XR_FAILED(r)) {
+            static XrResult s_said = XR_SUCCESS;
+            if (s_said != r) BVR_LOG("xr: controller models: the runtime refused a model (%d)", static_cast<int>(r));
+            s_said = r;
+            continue;
+        }
+        XrRenderModelSpaceCreateInfoEXT si{XR_TYPE_RENDER_MODEL_SPACE_CREATE_INFO_EXT};
+        si.renderModel = m.handle;
+        if (XR_FAILED(p_xrCreateRenderModelSpaceEXT(f.session, &si, &m.space))) m.space = XR_NULL_HANDLE;
+        try {
+            m.asset = load_asset(f, m.handle);
+        } catch (const std::bad_alloc&) { // a 32-bit process next to the game's own textures: no models, no crash
+            BVR_LOG("xr: controller models: not enough memory for a model");
+        }
+        g_models.push_back(m);
+    }
+}
+
+// What the pass touches, put back when it ends (the game's own frame goes on after it).
+struct SavedState {
+    ID3D11DeviceContext* ctx;
+    ID3D11RenderTargetView* rtv = nullptr;
+    ID3D11DepthStencilView* dsv = nullptr;
+    ID3D11BlendState* blend = nullptr;
+    FLOAT factor[4] = {};
+    UINT mask = 0, stencil = 0, views = 1, stride = 0, offset = 0, indexOffset = 0;
+    ID3D11DepthStencilState* depth = nullptr;
+    ID3D11RasterizerState* raster = nullptr;
+    D3D11_VIEWPORT view{};
+    ID3D11VertexShader* vs = nullptr;
+    ID3D11PixelShader* ps = nullptr;
+    ID3D11Buffer *vsCb = nullptr, *psCb = nullptr, *vertices = nullptr, *indices = nullptr;
+    ID3D11ShaderResourceView* srv = nullptr;
+    ID3D11SamplerState* sampler = nullptr;
+    ID3D11InputLayout* layout = nullptr;
+    DXGI_FORMAT indexFormat = DXGI_FORMAT_UNKNOWN;
+    D3D11_PRIMITIVE_TOPOLOGY topology{};
+    explicit SavedState(ID3D11DeviceContext* c) : ctx(c) {
+        ctx->OMGetRenderTargets(1, &rtv, &dsv);
+        ctx->OMGetBlendState(&blend, factor, &mask);
+        ctx->OMGetDepthStencilState(&depth, &stencil);
+        ctx->RSGetState(&raster);
+        ctx->RSGetViewports(&views, &view);
+        ctx->VSGetShader(&vs, nullptr, nullptr);
+        ctx->PSGetShader(&ps, nullptr, nullptr);
+        ctx->VSGetConstantBuffers(0, 1, &vsCb);
+        ctx->PSGetConstantBuffers(0, 1, &psCb);
+        ctx->PSGetShaderResources(0, 1, &srv);
+        ctx->PSGetSamplers(0, 1, &sampler);
+        ctx->IAGetInputLayout(&layout);
+        ctx->IAGetPrimitiveTopology(&topology);
+        ctx->IAGetVertexBuffers(0, 1, &vertices, &stride, &offset);
+        ctx->IAGetIndexBuffer(&indices, &indexFormat, &indexOffset);
+    }
+    ~SavedState() {
+        ctx->OMSetRenderTargets(1, &rtv, dsv);
+        ctx->OMSetBlendState(blend, factor, mask);
+        ctx->OMSetDepthStencilState(depth, stencil);
+        ctx->RSSetState(raster);
+        if (views) ctx->RSSetViewports(1, &view);
+        ctx->VSSetShader(vs, nullptr, 0);
+        ctx->PSSetShader(ps, nullptr, 0);
+        ctx->VSSetConstantBuffers(0, 1, &vsCb);
+        ctx->PSSetConstantBuffers(0, 1, &psCb);
+        ctx->PSSetShaderResources(0, 1, &srv);
+        ctx->PSSetSamplers(0, 1, &sampler);
+        ctx->IASetInputLayout(layout);
+        ctx->IASetPrimitiveTopology(topology);
+        ctx->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
+        ctx->IASetIndexBuffer(indices, indexFormat, indexOffset);
+        rel(rtv), rel(dsv), rel(blend), rel(depth), rel(raster), rel(vs), rel(ps), rel(vsCb), rel(psCb), rel(srv);
+        rel(sampler), rel(layout), rel(vertices), rel(indices);
+    }
+};
+
+void pose_matrix(const XrPosef& p, float out[16]) {
+    const float q[4] = {p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w};
+    const float t[3] = {p.position.x, p.position.y, p.position.z}, s[3] = {1, 1, 1};
+    glb::compose(q, t, s, out);
+}
+
+void view_projection(const XrView& v, float out[16]) {
+    float eye[16], view[16];
+    pose_matrix(v.pose, eye);
+    for (int c = 0; c < 3; ++c) // a rigid transform's inverse
+        for (int r = 0; r < 4; ++r) view[c * 4 + r] = r < 3 ? eye[r * 4 + c] : 0.0f;
+    for (int r = 0; r < 3; ++r)
+        view[12 + r] = -(eye[r * 4] * eye[12] + eye[r * 4 + 1] * eye[13] + eye[r * 4 + 2] * eye[14]);
+    view[15] = 1.0f;
+    const float l = tanf(v.fov.angleLeft), r = tanf(v.fov.angleRight), u = tanf(v.fov.angleUp), d = tanf(v.fov.angleDown);
+    const float proj[16] = {2 / (r - l), 0, 0, 0, 0, 2 / (u - d), 0, 0, (r + l) / (r - l), (u + d) / (u - d),
+                            -kFar / (kFar - kNear), -1, 0, 0, -kFar * kNear / (kFar - kNear), 0};
+    glb::multiply(proj, view, out);
+}
+
+struct Part { // one mesh to draw
+    const Asset* asset;
+    const glb::Primitive* mesh;
+    float world[16];
+};
+
+struct Ball { // where a controller is, in the layer's space
+    float at[3], radius;
+};
+
+void collect(const Frame& f, Model& m, std::vector<Part>& parts, std::vector<Ball>& balls) {
+    if (!m.asset || !m.asset->ok) return; // load_asset said why
+    XrSpaceLocation at{XR_TYPE_SPACE_LOCATION};
+    constexpr XrSpaceLocationFlags kValid = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+    const XrResult located = m.space == XR_NULL_HANDLE ? XR_ERROR_HANDLE_INVALID : xrLocateSpace(m.space, f.space, f.time, &at);
+    const bool placed = XR_SUCCEEDED(located) && (at.locationFlags & kValid) == kValid;
+    if (!placed) {
+        if (m.said != 0)
+            BVR_LOG("xr: controller model %zu not drawn: the runtime does not place it (result %d, flags 0x%x)",
+                    static_cast<size_t>(&m - g_models.data()), static_cast<int>(located), static_cast<unsigned>(at.locationFlags));
+        m.said = 0;
+        return;
+    }
+    float root[16];
+    pose_matrix(at.pose, root);
+
+    const Asset& a = *m.asset;
+    const size_t nodes = a.model.nodes.size();
+    std::vector<XrRenderModelNodeStateEXT> states(a.animated.size());
+    XrRenderModelStateGetInfoEXT gi{XR_TYPE_RENDER_MODEL_STATE_GET_INFO_EXT};
+    gi.displayTime = f.time;
+    XrRenderModelStateEXT st{XR_TYPE_RENDER_MODEL_STATE_EXT};
+    st.nodeStateCount = static_cast<uint32_t>(states.size());
+    st.nodeStates = states.data();
+    std::vector<const XrRenderModelNodeStateEXT*> state(nodes, nullptr); // a moving part's, in place of its own transform
+    const XrResult read = states.empty() ? XR_SUCCESS : p_xrGetRenderModelStateEXT(m.handle, &gi, &st);
+    // A runtime hides a whole controller by not placing it, so a placed one with every part hidden has no states to go by
+    // (SteamVR 2.19 with a Steam Frame): its parts stay where the file has them.
+    const size_t shown = static_cast<size_t>(
+        std::count_if(states.begin(), states.end(), [](const XrRenderModelNodeStateEXT& n) { return n.isVisible == XR_TRUE; }));
+    if (XR_SUCCEEDED(read) && shown)
+        for (size_t i = 0; i < states.size(); ++i)
+            if (a.animated[i] >= 0) state[a.animated[i]] = &states[i];
+    if (m.said < 1) {
+        BVR_LOG("xr: controller model %zu placed at %.2f %.2f %.2f, %zu of %zu moving parts shown (result %d)",
+                static_cast<size_t>(&m - g_models.data()), at.pose.position.x, at.pose.position.y, at.pose.position.z, shown,
+                states.size(), static_cast<int>(read));
+        m.said = 1;
+    }
+
+    const size_t before = parts.size();
+    for (const glb::Primitive& p : a.model.primitives) {
+        Part part{&a, &p, {}};
+        float world[16], local[16], next[16];
+        const float one[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        memcpy(world, one, sizeof world);
+        bool visible = true;
+        for (int n = p.node; n >= 0 && visible; n = a.model.nodes[n].parent) {
+            if (state[n]) {
+                visible = state[n]->isVisible == XR_TRUE;
+                pose_matrix(state[n]->nodePose, local);
+            } else {
+                visible = shown || a.model.nodes[n].name != "status"; // SteamVR's battery sticker, off unless asked for
+                memcpy(local, a.model.nodes[n].local, sizeof local);
+            }
+            glb::multiply(local, world, next);
+            memcpy(world, next, sizeof world);
+        }
+        if (!visible) continue;
+        glb::multiply(root, world, part.world);
+        parts.push_back(part);
+    }
+    if (parts.size() == before) return;
+    Ball ball{{}, a.radius};
+    apply(root, a.centre, ball.at);
+    balls.push_back(ball);
+}
+
+// A window through the middle of `ball`, facing the head, that shows all of it to both eyes.
+struct Window {
+    XrPosef pose;
+    float half; // metres
+    XrView views[2]; // each eye looking straight at the window's plane, with the window as its edges
+};
+
+bool make_window(const Ball& ball, const XrView eyes[2], Window& w) {
+    float z[3], away = 0.0f;
+    const XrVector3f &l = eyes[0].pose.position, &r = eyes[1].pose.position;
+    const float head[3] = {(l.x + r.x) * 0.5f, (l.y + r.y) * 0.5f, (l.z + r.z) * 0.5f};
+    for (int i = 0; i < 3; ++i) z[i] = head[i] - ball.at[i], away += z[i] * z[i];
+    away = sqrtf(away);
+    if (away < ball.radius * 0.5f) return false; // the head is inside it
+    for (float& v : z) v /= away;
+    // Turned about up, then tilted, until its own z is `z`.
+    const float yaw = atan2f(z[0], z[2]), pitch = -asinf(std::clamp(z[1], -1.0f, 1.0f));
+    const float x[3] = {cosf(yaw), 0.0f, -sinf(yaw)}, y[3] = {sinf(yaw) * sinf(pitch), cosf(pitch), cosf(yaw) * sinf(pitch)};
+    const float cy = cosf(yaw * 0.5f), sy = sinf(yaw * 0.5f), cp = cosf(pitch * 0.5f), sp = sinf(pitch * 0.5f);
+    w.pose.orientation = {cy * sp, sy * cp, -sy * sp, cy * cp};
+    w.pose.position = {ball.at[0], ball.at[1], ball.at[2]};
+    const float d = (std::max)(away, ball.radius * 1.2f);
+    w.half = 1.1f * ball.radius * d / sqrtf(d * d - ball.radius * ball.radius); // the ball's outline on the plane, and a margin
+    for (int eye = 0; eye < 2; ++eye) {
+        const XrVector3f& p = eyes[eye].pose.position;
+        const float from[3] = {p.x - ball.at[0], p.y - ball.at[1], p.z - ball.at[2]};
+        const float ex = from[0] * x[0] + from[1] * x[1] + from[2] * x[2], ey = from[0] * y[0] + from[1] * y[1] + from[2] * y[2],
+                    ez = from[0] * z[0] + from[1] * z[1] + from[2] * z[2];
+        if (ez <= kNear) return false;
+        w.views[eye] = {XR_TYPE_VIEW};
+        w.views[eye].pose = {w.pose.orientation, p};
+        w.views[eye].fov = {atanf((-w.half - ex) / ez), atanf((w.half - ex) / ez), atanf((w.half - ey) / ez), atanf((-w.half - ey) / ez)};
+    }
+    return true;
+}
+
+void render(const Frame& f, const std::vector<Part>& parts, const std::vector<Window>& windows, ID3D11Texture2D* target) {
+    ID3D11DeviceContext* c = f.context;
+    SavedState saved(c);
+    const float clear[4] = {};
+    c->OMSetRenderTargets(1, &g_rtv, g_dsv);
+    c->ClearRenderTargetView(g_rtv, clear);
+    c->ClearDepthStencilView(g_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
+    c->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    c->OMSetDepthStencilState(g_depth, 0);
+    c->RSSetState(g_raster);
+    c->VSSetShader(g_vs, nullptr, 0);
+    c->PSSetShader(g_ps, nullptr, 0);
+    c->VSSetConstantBuffers(0, 1, &g_constants);
+    c->PSSetConstantBuffers(0, 1, &g_constants);
+    c->PSSetSamplers(0, 1, &g_sampler);
+    c->IASetInputLayout(g_layout);
+    c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    for (uint32_t i = 0; i < windows.size() * 2; ++i) {
+        const XrView& view = windows[i / 2].views[i % 2];
+        const D3D11_VIEWPORT vp{static_cast<float>(i % 2 * kTile), static_cast<float>(i / 2 * kTile), static_cast<float>(kTile), static_cast<float>(kTile), 0, 1};
+        c->RSSetViewports(1, &vp);
+        Constants k{};
+        view_projection(view, k.viewProj);
+        memcpy(k.eye, &view.pose.position, sizeof k.eye);
+        k.gamma = srgb(f.format) ? 0.0f : 1.0f;
+        for (const Part& p : parts) {
+            ID3D11ShaderResourceView* image = p.mesh->image >= 0 ? p.asset->images[p.mesh->image] : nullptr;
+            memcpy(k.world, p.world, sizeof k.world);
+            memcpy(k.color, p.mesh->color, sizeof k.color);
+            k.textured = image ? 1.0f : 0.0f;
+            c->UpdateSubresource(g_constants, 0, nullptr, &k, 0, 0);
+            const UINT stride = sizeof(glb::Vertex), offset = 0;
+            c->IASetVertexBuffers(0, 1, &p.asset->vertices, &stride, &offset);
+            c->IASetIndexBuffer(p.asset->indices, DXGI_FORMAT_R32_UINT, 0);
+            c->PSSetShaderResources(0, 1, &image);
+            c->DrawIndexed(p.mesh->indexCount, p.mesh->firstIndex, 0);
+        }
+    }
+    c->ResolveSubresource(target, 0, g_color, 0, static_cast<DXGI_FORMAT>(f.format));
+}
+
+} // namespace
+
+void set_instance(XrInstance instance) {
+    g_have = true;
+#define X(name)                                                                                                        \
+    if (XR_FAILED(xrGetInstanceProcAddr(instance, #name, reinterpret_cast<PFN_xrVoidFunction*>(&p_##name)))) g_have = false;
+    BVR_MODEL_PROCS(X)
+#undef X
+    BVR_LOG("xr: controller models %s", g_have ? "come from the runtime" : "unavailable: the runtime lacks a function");
+}
+
+void on_changed() { g_stale = true; }
+
+uint32_t draw(const Frame& f, const XrCompositionLayerBaseHeader** out, uint32_t room) {
+    if (!g_have || g_failed || !f.device || !f.context || room < 2) return 0;
+    refresh(f);
+    static std::vector<Part> parts;
+    static std::vector<Ball> balls;
+    static std::vector<Window> windows;
+    parts.clear();
+    balls.clear();
+    windows.clear();
+    for (Model& m : g_models) collect(f, m, parts, balls);
+    if (balls.empty() || !make_gpu(f)) return 0;
+
+    XrViewLocateInfo li{XR_TYPE_VIEW_LOCATE_INFO};
+    li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+    li.displayTime = f.time;
+    li.space = f.space;
+    XrViewState vs{XR_TYPE_VIEW_STATE};
+    XrView views[2] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
+    uint32_t n = 0;
+    constexpr XrViewStateFlags kValid = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+    if (XR_FAILED(xrLocateViews(f.session, &li, &vs, 2, &n, views)) || n != 2 || (vs.viewStateFlags & kValid) != kValid) return 0;
+    for (const Ball& b : balls) {
+        Window w;
+        if (windows.size() < (std::min)(kMaxShown, room / 2) && make_window(b, views, w)) windows.push_back(w);
+    }
+    if (windows.empty()) return 0;
+
+    XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    uint32_t index = 0;
+    if (XR_FAILED(xrAcquireSwapchainImage(g_swapchain, &ai, &index))) return 0;
+    XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    const bool ready = XR_SUCCEEDED(xrWaitSwapchainImage(g_swapchain, &wi)) && index < g_images.size();
+    if (ready) render(f, parts, windows, g_images[index].texture);
+    XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    if (XR_FAILED(xrReleaseSwapchainImage(g_swapchain, &ri)) || !ready) return 0;
+
+    uint32_t count = 0;
+    for (size_t i = 0; i < windows.size(); ++i)
+        for (int eye = 0; eye < 2; ++eye) {
+            XrCompositionLayerQuad& q = g_layers[i][eye];
+            q = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+            q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+            q.space = f.space;
+            q.eyeVisibility = eye ? XR_EYE_VISIBILITY_RIGHT : XR_EYE_VISIBILITY_LEFT;
+            q.subImage.swapchain = g_swapchain;
+            q.subImage.imageRect = {{static_cast<int32_t>(eye * kTile), static_cast<int32_t>(i * kTile)},
+                                    {static_cast<int32_t>(kTile), static_cast<int32_t>(kTile)}};
+            q.pose = windows[i].pose;
+            q.size = {windows[i].half * 2.0f, windows[i].half * 2.0f};
+            out[count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
+        }
+    return count;
+}
+
+void release() {
+    if (g_have) forget_models();
+    g_assets.clear();
+    g_images.clear();
+    if (g_swapchain != XR_NULL_HANDLE) xrDestroySwapchain(g_swapchain);
+    g_swapchain = XR_NULL_HANDLE;
+    rel(g_rtv), rel(g_dsv), rel(g_color), rel(g_depthTex), rel(g_vs), rel(g_ps), rel(g_layout), rel(g_constants);
+    rel(g_sampler), rel(g_raster), rel(g_depth);
+    g_failed = false;
+    g_stale = true;
+}
+
+} // namespace bvr::vr::controller_models
+
+#endif // BVR_WITH_OPENXR

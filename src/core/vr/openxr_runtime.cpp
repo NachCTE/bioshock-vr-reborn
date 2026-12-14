@@ -30,6 +30,7 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 
+#include "core/vr/controller_models.h"
 #include "core/vr/openxr_input.h"
 
 #include <imgui.h>
@@ -2628,6 +2629,7 @@ void teardown_session(const char* why) {
     BVR_LOG("xr: session teardown (%s)", why);
     input_on_session_teardown(); // action spaces are session children
     destroy_swapchains();
+    controller_models::release();
     {
         std::lock_guard<std::mutex> lock(g_poseMutex);
         g_poseValid = false;
@@ -3055,6 +3057,7 @@ void try_bring_up(IDXGISwapChain* swapchain) {
 void pump_events() {
     XrEventDataBuffer ev{XR_TYPE_EVENT_DATA_BUFFER};
     while (xrPollEvent(g_instance, &ev) == XR_SUCCESS) {
+        if (ev.type == XR_TYPE_EVENT_DATA_INTERACTION_RENDER_MODELS_CHANGED_EXT) controller_models::on_changed();
         if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
             auto* sc = reinterpret_cast<XrEventDataSessionStateChanged*>(&ev);
             g_state = sc->state;
@@ -3295,7 +3298,9 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
     // Steam Frame controllers: without this extension SteamVR emulates Touch.
     const char* kFrameExt = "XR_VALVE_frame_controller_interaction";
     bool hasFrame = false;
+    size_t modelExts = 0; // the controllers' models for the menus: all three or none
     for (const auto& e : exts) {
+        for (const char* m : controller_models::kExtensions) modelExts += strcmp(e.extensionName, m) == 0;
         if (strcmp(e.extensionName, kFrameExt) == 0) hasFrame = true;
         if (strcmp(e.extensionName, XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0) hasD3D11 = true;
         if (strcmp(e.extensionName, XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME) == 0) hasCube = true;
@@ -3307,10 +3312,13 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
 
     // The cube layer (the room snapshot) is optional: enabled when offered, and
     // the feature simply stays off on a runtime without it.
-    const char* enabled[3] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    const char* enabled[3 + std::size(controller_models::kExtensions)] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
     uint32_t enabledCount = 1;
     if (hasCube) enabled[enabledCount++] = XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME;
     if (hasFrame) enabled[enabledCount++] = kFrameExt;
+    const bool hasModels = modelExts == std::size(controller_models::kExtensions);
+    if (hasModels)
+        for (const char* m : controller_models::kExtensions) enabled[enabledCount++] = m;
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO};
     strcpy_s(ici.applicationInfo.applicationName, "bioshock-vr");
     ici.applicationInfo.applicationVersion = 1;
@@ -3320,6 +3328,7 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
     ici.enabledExtensionNames = enabled;
     r = xrCreateInstance(&ici, &g_instance);
     g_cubeExtEnabled = XR_SUCCEEDED(r) && hasCube;
+    if (XR_SUCCEEDED(r) && hasModels) controller_models::set_instance(g_instance);
     if (XR_SUCCEEDED(r) && !hasCube)
         BVR_LOG("xr: [%s] runtime lacks XR_KHR_composition_layer_cube - no room snapshot "
                 "behind the flat screen", label);
@@ -5686,8 +5695,15 @@ void on_present_end(IDXGISwapChain* swapchain) {
         }
     }
 
-    // The menu pointer, over the menu. One layer stays free for F10.
+    // The menu pointer and the controllers it comes from, over the menu. One layer stays free for F10.
     {
+        const uint32_t taken = layerCount + 1 + kMaxLaserDots;
+        if (layerCount && taken < 16 &&
+            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
+            const controller_models::Frame f{g_session, g_space, g_frameState.predictedDisplayTime, g_device, g_context,
+                                             g_swapFormat};
+            layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
+        }
         XrCompositionLayerQuad* quads = laserQuads;
         const int budget = (std::min)(kMaxLaserDots, 16 - 1 - static_cast<int>(layerCount));
         if (g_laserLayersSubmitted.load(std::memory_order_relaxed)) menuScreen = nullptr; // the aim laser has the quads
