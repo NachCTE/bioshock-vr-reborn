@@ -1,5 +1,6 @@
 // See temporal.h. The design and its measurements: docs/bioshock1/TEMPORAL.md.
 #include "game/bioshock1r/temporal.h"
+#include "game/bioshock1r/hand_contact.h"
 #include "core/gfx/frame_pacing.h"
 #include "game/bioshock1r/native_repair.h"
 #include "game/bioshock1r/bones.h"
@@ -710,7 +711,8 @@ void squeeze_window() {
     if (!total) return;
     BVR_LOG("[temporal] viewport depth ranges of the scene's draws (sampled): %s%s", line,
             g_rangeOther ? " + more ranges" : "");
-    const bool use = g_squeezeAuto.load() && squeezed && full;
+    // With the hands given true depth (hand_contact.h) the squeezed range is gone from the depth buffer.
+    const bool use = g_squeezeAuto.load() && squeezed && full && !hand_contact::depth_on();
     if (use && (lo != g_squeezeLo || hi != g_squeezeHi)) {
         BVR_LOG("[temporal] draws squeezed into depth [%.3f, %.3f) next to full-range draws: that depth is re-expanded "
                 "before it is linearised (the hands' true distance for the guides and the warp)", lo, hi);
@@ -750,9 +752,10 @@ void tap_clear(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv, unsigned f
 // 2026-10-25: a reflected gun's draws cull the other face (gun_flip.cpp needs each draw's index count).
 void tap_draw_args(ID3D11DeviceContext* ctx, unsigned indexCount, unsigned /*startIndex*/, int /*baseVertex*/) {
     gun_flip::on_draw(ctx, indexCount);
+    hand_contact::before_draw(ctx);   // 2026-12-14: after gun_flip, which keys on the squeezed range
 }
 
-const bvr::frame_inspector::DrawTap kTap = {tap_setrt, tap_draw, tap_clear, tap_draw_args};
+const bvr::frame_inspector::DrawTap kTap = {tap_setrt, tap_draw, tap_clear, tap_draw_args, hand_contact::after_draw};
 
 // ---- the eye store ------------------------------------------------------------------------
 bool ensure_tex(ID3D11Texture2D** t, ID3D11ShaderResourceView** s, uint32_t w, uint32_t h, DXGI_FORMAT f) {

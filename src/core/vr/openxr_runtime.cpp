@@ -2450,6 +2450,8 @@ const XrCompositionLayerBaseHeader* room_layer(XrCompositionLayerCubeKHR* cube, 
     return nullptr;
 }
 
+void destroy_veil(); // the comfort veil, below create_swapchains
+
 void destroy_hud_swapchain() {
     if (g_hudSwapchain != XR_NULL_HANDLE) {
         xrDestroySwapchain(g_hudSwapchain);
@@ -2506,6 +2508,7 @@ void destroy_swapchains() {
         g_images[i].clear();
     }
     destroy_laser();
+    destroy_veil();
     destroy_hud_swapchain();
     destroy_overlay_swapchain();
     destroy_cube_swapchain(); // the accumulated cube itself lives on the device and survives
@@ -2730,6 +2733,114 @@ void create_laser(int64_t format) {
         return;
     }
     BVR_LOG("xr: aim laser ready (%ux%u dot, %u images)", kLaserTexSize, kLaserTexSize, count);
+}
+
+// ---- 2026-12-14: the comfort veil ----------------------------------------------------------------------------
+// A head-locked quad over the game frame that the image fades into, evenly: black at the centre of the view, dark
+// teal toward the rim. A game sets how far it has faded (set_comfort_veil, BS1: the head inside a wall); a value
+// not refreshed for 200 ms reads as clear, so a game that stops setting it never leaves the view covered.
+// 2026-12-14 (the owner: frame drops while it changed): 32 x 32 texels, the colour computed once - a change of
+// level rewrites 1024 premultiplied texels, nothing else; bilinear filtering spreads the gradient over the quad.
+constexpr uint32_t kVeilTexSize = 32;
+constexpr float kVeilDistM = 0.25f, kVeilSizeM = 1.0f;   // 63 deg each side of the view's centre
+std::atomic<float> g_veil{0.0f};
+std::atomic<uint64_t> g_veilStampMs{0};
+XrSwapchain g_veilSwapchain = XR_NULL_HANDLE;
+std::vector<XrSwapchainImageD3D11KHR> g_veilImages;
+ID3D11Texture2D* g_veilTex = nullptr;
+int g_veilBuilt = -1;   // the quantised level g_veilTex holds
+
+void destroy_veil() {
+    if (g_veilSwapchain != XR_NULL_HANDLE) xrDestroySwapchain(g_veilSwapchain);
+    g_veilSwapchain = XR_NULL_HANDLE;
+    g_veilImages.clear();
+    if (g_veilTex) g_veilTex->Release();
+    g_veilTex = nullptr;
+    g_veilBuilt = -1;
+}
+
+// The veil at `level` (0..64 = clear..opaque), every texel the same opacity. Premultiplied alpha.
+void fill_veil(int level, uint32_t* px) {
+    static float s_tint[kVeilTexSize * kVeilTexSize];   // 0 at the view's centre .. 1 at 60 deg and past
+    static bool s_tintReady = false;
+    if (!s_tintReady) {
+        for (uint32_t y = 0; y < kVeilTexSize; ++y)
+            for (uint32_t x = 0; x < kVeilTexSize; ++x) {
+                const float u = ((x + 0.5f) / kVeilTexSize - 0.5f) * kVeilSizeM;
+                const float w = ((y + 0.5f) / kVeilTexSize - 0.5f) * kVeilSizeM;
+                const float deg = std::atan(std::sqrt(u * u + w * w) / kVeilDistM) * 57.2958f;
+                s_tint[y * kVeilTexSize + x] = deg / 60.0f > 1.0f ? 1.0f : deg / 60.0f;
+            }
+        s_tintReady = true;
+    }
+    const float a = static_cast<float>(level) / 64.0f;
+    const uint32_t alpha = static_cast<uint32_t>(a * 255.0f + 0.5f) << 24;
+    for (uint32_t i = 0; i < kVeilTexSize * kVeilTexSize; ++i) {
+        const float t = s_tint[i] * a;   // dark teal toward the rim, premultiplied
+        px[i] = static_cast<uint32_t>(0.16f * t * 255.0f + 0.5f) << 8 | static_cast<uint32_t>(0.18f * t * 255.0f + 0.5f) << 16 | alpha;
+    }
+}
+
+// The veil's quad for this frame, or false when it is open (or cannot be made).
+bool build_veil(XrCompositionLayerQuad* q) {
+    const float v = GetTickCount64() - g_veilStampMs.load(std::memory_order_relaxed) > 200
+                        ? 0.0f
+                        : g_veil.load(std::memory_order_relaxed);
+    const int level = static_cast<int>(v * 64.0f + 0.5f);
+    if (level <= 0 || g_viewSpace == XR_NULL_HANDLE || !g_swapFormat || !g_device || !g_context) return false;
+    if (g_veilSwapchain == XR_NULL_HANDLE) {
+        XrSwapchainCreateInfo sci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        sci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+        sci.format = g_swapFormat;
+        sci.sampleCount = 1;
+        sci.width = sci.height = kVeilTexSize;
+        sci.faceCount = sci.arraySize = sci.mipCount = 1;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = td.Height = kVeilTexSize;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = static_cast<DXGI_FORMAT>(g_swapFormat);
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        uint32_t count = 0;
+        if (XR_FAILED(xrCreateSwapchain(g_session, &sci, &g_veilSwapchain)) ||
+            XR_FAILED(xrEnumerateSwapchainImages(g_veilSwapchain, 0, &count, nullptr)) || !count ||
+            FAILED(g_device->CreateTexture2D(&td, nullptr, &g_veilTex))) {
+            BVR_LOG("xr: comfort veil unavailable (swapchain or texture creation failed)");
+            destroy_veil();
+            g_veilStampMs.store(0, std::memory_order_relaxed);
+            return false;
+        }
+        g_veilImages.assign(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
+        xrEnumerateSwapchainImages(g_veilSwapchain, count, &count,
+                                   reinterpret_cast<XrSwapchainImageBaseHeader*>(g_veilImages.data()));
+        BVR_LOG("xr: comfort veil ready (%ux%u, %u images)", kVeilTexSize, kVeilTexSize, count);
+    }
+    if (level != g_veilBuilt) {
+        static uint32_t px[kVeilTexSize * kVeilTexSize];   // render thread only
+        fill_veil(level, px);
+        g_context->UpdateSubresource(g_veilTex, 0, nullptr, px, kVeilTexSize * 4, 0);
+        g_veilBuilt = level;
+    }
+    uint32_t idx = 0;
+    XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (XR_FAILED(xrAcquireSwapchainImage(g_veilSwapchain, &ai, &idx))) return false;
+    XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    const bool ready = XR_SUCCEEDED(xrWaitSwapchainImage(g_veilSwapchain, &wi)) && idx < g_veilImages.size();
+    if (ready) g_context->CopyResource(g_veilImages[idx].texture, g_veilTex);
+    XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    xrReleaseSwapchainImage(g_veilSwapchain, &ri);
+    if (!ready) return false;
+    *q = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+    q->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;   // premultiplied
+    q->space = g_viewSpace;
+    q->eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+    q->subImage.swapchain = g_veilSwapchain;
+    q->subImage.imageRect = {{0, 0}, {static_cast<int32_t>(kVeilTexSize), static_cast<int32_t>(kVeilTexSize)}};
+    q->pose.orientation = {0, 0, 0, 1};
+    q->pose.position = {0, 0, -kVeilDistM};
+    q->size = {kVeilSizeM, kVeilSizeM};
+    return true;
 }
 
 bool create_swapchains(IDXGISwapChain* swapchain) {
@@ -4386,13 +4497,14 @@ void on_present_end(IDXGISwapChain* swapchain) {
     XrCompositionLayerQuad handQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
     XrCompositionLayerQuad hudQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
     XrCompositionLayerQuad overlayQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
+    XrCompositionLayerQuad veilQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
     // The game frame is layer 0; the aim laser(s) add one quad per dot on top -
     // BOTH slots share the kMaxLaserDots budget - then up to two aim dots, the
     // s51 hand ref, HUD and overlay quads (worst case 14 of the 16 runtimes
     // must accept). The HUD elements (a registered provider only) are capped at
     // submission so the total never passes 16.
     XrCompositionLayerQuad hudElementQuads[kMaxHudElementQuads] = {};
-    const XrCompositionLayerBaseHeader* layers[2 + kMaxLaserDots + 4 + kMaxHudElementQuads] = {};
+    const XrCompositionLayerBaseHeader* layers[3 + kMaxLaserDots + 4 + kMaxHudElementQuads] = {};
     uint32_t layerCount = 0;
 
     // Claim the fov the game actually rendered with (adapter readback);
@@ -5119,6 +5231,10 @@ void on_present_end(IDXGISwapChain* swapchain) {
     composite_hud(swapchain);
     phase_record(kPhComposite, tComp);
 
+    // 2026-12-14: the comfort veil, straight over the game frame (the laser and the HUD stay above it).
+    if (layerCount && projectionMode && build_veil(&veilQuad))
+        layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&veilQuad);
+
     // Aim laser on top of the game frame - projection mode only, since in quad
     // ("cinema screen") mode there is no world for it to point into.
     if (layerCount && projectionMode) {
@@ -5702,6 +5818,20 @@ bool peek_head_pose(HeadPose& out) {
 bool get_hand_pose(int hand, bool aimPose, HeadPose& out) {
     float p[3], q[4];
     if (!input_get_hand_pose(hand, aimPose, p, q)) return false;
+    out = {p[0], p[1], p[2], q[0], q[1], q[2], q[3]};
+    return true;
+}
+
+void set_hand_offset(int hand, const float d3[3]) { input_set_hand_offset(hand, d3); }
+
+void set_comfort_veil(float closed) {
+    g_veil.store(closed < 0 ? 0 : closed > 1 ? 1 : closed, std::memory_order_relaxed);
+    g_veilStampMs.store(GetTickCount64(), std::memory_order_relaxed);
+}
+
+bool get_hand_pose_raw(int hand, bool aimPose, HeadPose& out) {
+    float p[3], q[4];
+    if (!input_get_hand_pose_raw(hand, aimPose, p, q)) return false;
     out = {p[0], p[1], p[2], q[0], q[1], q[2], q[3]};
     return true;
 }
@@ -6653,6 +6783,9 @@ void draw_debug_ui() {}
 bool get_head_pose(HeadPose&) { return false; }
 bool peek_head_pose(HeadPose&) { return false; }
 bool get_hand_pose(int, bool, HeadPose&) { return false; }
+void set_hand_offset(int, const float[3]) {}
+void set_comfort_veil(float) {}
+bool get_hand_pose_raw(int, bool, HeadPose&) { return false; }
 void set_sim_hand_pose(int, bool, bool, const float[3], const float[4]) {}
 void clear_sim_hand_poses() {}
 bool session_live() { return false; }

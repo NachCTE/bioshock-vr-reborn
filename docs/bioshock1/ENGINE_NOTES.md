@@ -8800,3 +8800,60 @@ mod's quaternions match the tool's.
 **What uses it:** `bones.cpp wrench_grip`. The two-handed grip point moves by what the palm point has moved since
 the wrench's bind pose, so the hand rides the wrench when it turns. The hand's turn does not follow the wrench yet.
 
+
+## 2026-12-14 - Hands in the world: true depth, line checks, Havok pushes
+
+What `hand_contact.cpp` depends on. The tuning values are in its constants.
+
+**Viewmodel depth.** The arms and weapon draw into viewport depth [0, 0.010] (measured 2026-10-10), so they cover
+everything. `before_draw` widens each such DrawIndexed to [0, 1], and `after_draw` puts the game's viewport back;
+the second callback is core `DrawTap::after_draw_indexed`, a purely additive change. Two consequences:
+- `gun_flip::is_gun_draw` keys on the squeezed range, so the widening has to run after it in `tap_draw_args`.
+- The squeezed range no longer reaches the depth buffer. `temporal.cpp` stops re-expanding it, so the DLSS/AFW
+  hands mask, which keyed on that range, is empty while the widening is on.
+
+**Script traces by name write nothing.** `Actor.Trace` and `FastTrace` called through ProcessEvent return success
+but leave the parameter block untouched, even for a ray that must hit the floor. Both are native
+(`intAActorexecTrace`/`FastTrace` exist), and `Spawn` and `SetLocation` work through the same path; the cause is
+unknown. Call the C++ instead.
+
+**ULevel::SingleLineCheck** (`patterns.h`; derived with objdump from the Legacy exe):
+- **How execTrace was found.** Its native table entry `intAActorexecTrace` holds no code pointer in the file; a
+  static initializer writes the exec thunk (+0x55A440) into it.
+- **What execTrace does.** The thunk reads its nine parameters by `Step`. Missing optionals fall back as follows:
+  TraceStart to Location, bTraceActors to a bool of the actor at +0x304. It then calls XLevel (actor +0xFC) through
+  vtable +0x168, the slot 0x34 after DestroyActor's, which holds +0x5461B0 (`ret 0x1C`).
+- **The call.** thiscall(FCheckResult&, AActor* Source, const FVector& End, const FVector& Start, DWORD flags,
+  const FVector& Extent, int 0).
+- **FCheckResult:** +0x4 Actor, +0x8 Location (the box centre where it stops), +0x14 Normal, +0x20 Primitive,
+  +0x24 Time (init 1.0), +0x28 Item (init -1), +0x2C Material.
+- **Flags execTrace uses:** 0x86 for the world, 0xBF with bTraceActors, | 0x1000 for material, | 0x80000 always.
+  Havok props (`PhysicalReactiveActor`, Physics = PHYS_Havok 1) are hit only with the actor flags. World flags pass
+  through them, so a prop never blocks a hand.
+- **Guard.** The slot must hold that RVA or nothing is called, as with `second_hands.cpp`'s DestroyActor.
+
+**Pushing props** uses Actor's Havok script API through `script::call`: `HavokActivate`, `HavokGetLinearVelocity`,
+`HavokSetLinearVelocity` and `HavokImpartImpulse` (impulse, position). In the sim, a swept hand moved a prop off the
+spot a ray had just hit.
+
+**Solid hands.** Each hand is a chain traced against the world: head to wrist, wrist to knuckles, knuckles to the
+weapon's tip. A link that hits geometry moves the whole hand back by what went in.
+- **Getting the correction to every consumer.** The correction is turned into an XR offset through the linear part
+  of `xr_pose_to_game`, read from three probe steps. Core then adds that offset to every hand-pose consumer
+  (`set_hand_offset`), so the drawn arm, the aim ray and the laser all follow; `get_hand_pose_raw` reads the
+  controller without it.
+- **Order.** `hand_contact::on_calcview` must run before `aim::on_calcview`.
+- **Tip length.** A gun's tip is its drawn muzzle, taken from `aim::barrel_offset_cm`, plus the F10 "Weapon reach".
+  The wrench has no muzzle socket, so it uses a fixed length.
+- **Latch the gun's length.** The muzzle is read off the drawn gun, which sits where the correction put it. A live
+  value therefore feeds back into the correction and the gun shakes along its barrel at a wall. The length is
+  measured only while the hand is free and held while it touches.
+
+**Head in walls.** CalcView traces from `baseLoc` (the body's eye, inside the pawn's collision) to the head, after
+the HMD and anchor offsets and before the eye shift. The result either stops the head at the trace's end, or drives
+core's comfort veil: a head-locked 32 x 32 quad whose opacity follows the depth. Testing note: a sideways lean in
+the sim barely reaches a wall, because the body follows the head and the pawn's collision stops it first. Test with
+the floor (`head pos 0 0.1 0`).
+
+**Measure frame rate on Release only.** The Debug DLL ran the sim at about 80 fps against Release's 90 cap.
+Against that cap, these features cost nothing visible. `[contact]` logs its own game-thread cost every 5 s.

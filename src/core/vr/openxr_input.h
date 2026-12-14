@@ -45,6 +45,9 @@ void input_draw_debug_ui();
 // as a quaternion - XR convention, like HeadPose; the adapter converts to
 // Unreal units.
 bool input_get_hand_pose(int hand, bool aimPose, float* pos3, float* quat4);
+// 2026-12-14: the same before a game's offset; and that offset, XR meters, for both of a slot's poses.
+bool input_get_hand_pose_raw(int hand, bool aimPose, float* pos3, float* quat4);
+void input_set_hand_offset(int hand, const float d3[3]);
 
 // Session 20 vrrec: sim overlay on the funnel above. While any slot is armed,
 // input_get_hand_pose serves the injected poses to ALL consumers (ray, model,
