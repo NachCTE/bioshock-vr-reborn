@@ -66,6 +66,11 @@ upstream/staging, upstream/main --(pull in when wanted)--> feature branch
 ```
 
 - `main` is the fork's trunk. Feature branches merge into it locally once tested; no PRs needed.
+- `main` and the `v*` release tags are protected by GitHub rulesets ("Protect main", "Protect release
+  tags", 2026-12-14). Contributors reach `main` only through a pull request with one approval, with every
+  review thread resolved, and an approval given after the last push. Nobody can force-push or delete `main`,
+  and nobody can create, move or delete a `v*` tag. Repository admins bypass both rulesets, so the owner's
+  local merge and push still works.
 - The upstream repo's PR/staging process (CONTRIBUTING.md, docs/ORG-PRACTICES.md) belongs to its
   maintainers and does not apply here. Do not open PRs against `upstream`.
 - Upstream work comes in by merging or cherry-picking `upstream/*` into a feature branch, then
