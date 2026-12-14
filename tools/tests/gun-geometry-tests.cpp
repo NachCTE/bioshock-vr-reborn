@@ -175,6 +175,23 @@ int main() {
         check(std::fabs(c[1][1] - 2 * b.hi.x) < 1e-4f && std::fabs(c[1][2] - 2 * b.lo.z) < 1e-4f, "bit 0 picks hi on X");
     }
 
+    // A handle of the gun's own: the fist closes round it at any drawn size, in either hand; other guns as before.
+    {
+        const gg::Gun* t = gg::find(L"MachineGun");
+        const gg::Gun* s = gg::find(L"Shotgun");
+        check(t && gg::has_handle(*t) && s && !gg::has_handle(*s), "only the Tommy Gun has a handle");
+        const Vec u{-0.341219f, 0.939984f, 0.0f};
+        const float plane = -4.41523f; // the gun's centre plane in a recording of 2026-12-14
+        for (float ratio : {0.7f, 0.8125f, 1.0f, 1.25f}) {
+            const Vec fist = gg::drawn_grip(*t, 0.0f, ratio, nullptr, 0.0f) - t->fistFromHandle;
+            check(dist(fist, t->handle * ratio) < 1e-4f, "the fist is round the handle at any size");
+            const Vec other = gg::drawn_grip(*t, 0.0f, ratio, &u, plane) - gg::mirror_dir(t->fistFromHandle, u);
+            check(dist(other, t->handle * ratio) < 0.6f, "the other hand's fist is round the same handle");
+            check(dist(gg::drawn_grip(*s, 0.5f, ratio, nullptr, 0.0f), gg::grip_point(*s, 0.5f) * ratio) < 1e-4f,
+                  "a gun without one: the clip's point, scaled");
+        }
+    }
+
     printf("gun-geometry: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }
