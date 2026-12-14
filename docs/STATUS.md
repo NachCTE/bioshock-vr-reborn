@@ -2,6 +2,28 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-14 (evening) - BS1: hands in the world; v1.0.0
+
+### Current state
+
+Merged to `main` and released as v1.0.0. The user checked all of it in the headset:
+
+- **Hands behind walls.** The viewmodel draws are widened from depth [0, 0.010] to [0, 1], so walls cover the hands
+  and the weapon. The DLSS/AFW hands mask is empty while this is on.
+- **Hands push Havok props** through `ULevel::SingleLineCheck` (script Trace by name writes nothing).
+- **Solid hands:** the fist and the whole weapon stop at world geometry. A gun's length comes from its measured
+  muzzle plus the F10 "Weapon reach" slider. The length is latched while the hand touches, which stops the shake.
+- **Head in walls:** a fade (default) whose opacity follows how deep the head is, or a hard stop, or off.
+- The facts are in `docs/bioshock1/ENGINE_NOTES.md`, "Hands in the world".
+- **Headset frame drops on fade exit were Virtual Desktop's HEVC+ encoder.** AV1 at 200 Mbps fixed them
+  (`docs/bioshock1/TESTING.md`). Measure frame rate on Release builds only; Debug costs about 10% in the sim.
+
+### Next steps
+
+1. Condense the older parts of `docs/bioshock1/ENGINE_NOTES.md` the same way: knowledge, not a changelog.
+2. Open from before: porting BS2 and Infinite to their Legacy Edition updates, the flaky simulator menu driving,
+   and PRs 2, 4, 5, 11 and 12.
+
 ## Session 2026-12-14 - BS1: stylized button icons, the controls screen as the Touch controllers
 
 ### Current state
