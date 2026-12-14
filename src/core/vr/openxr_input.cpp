@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 namespace bvr::vr {
 namespace {
@@ -571,6 +572,37 @@ XrAction g_btnY = XR_NULL_HANDLE;
 XrAction g_stickClickL = XR_NULL_HANDLE;
 XrAction g_stickClickR = XR_NULL_HANDLE;
 XrAction g_menu = XR_NULL_HANDLE;
+// Steam Frame only: buttons that go straight to the same button on the pad.
+// All four face buttons are on the right controller and the left one has a
+// real d-pad, so the layout is the Xbox one and the per-game PadMap (which
+// works around Touch) does not apply. Unbound, so never set, on anything else.
+struct DirectButton {
+    const char* name;
+    const char* pretty;
+    const char* path;
+    uint16_t bit;
+    XrAction act;
+};
+DirectButton g_direct[] = {
+    {"pad_a", "Pad A", "/user/hand/right/input/a/click", XINPUT_GAMEPAD_A},
+    {"pad_b", "Pad B", "/user/hand/right/input/b/click", XINPUT_GAMEPAD_B},
+    {"pad_x", "Pad X", "/user/hand/right/input/x/click", XINPUT_GAMEPAD_X},
+    {"pad_y", "Pad Y", "/user/hand/right/input/y/click", XINPUT_GAMEPAD_Y},
+    {"dpad_up", "D-pad up", "/user/hand/left/input/dpad_up/click", XINPUT_GAMEPAD_DPAD_UP},
+    {"dpad_down", "D-pad down", "/user/hand/left/input/dpad_down/click",
+     XINPUT_GAMEPAD_DPAD_DOWN},
+    {"dpad_left", "D-pad left", "/user/hand/left/input/dpad_left/click",
+     XINPUT_GAMEPAD_DPAD_LEFT},
+    {"dpad_right", "D-pad right", "/user/hand/left/input/dpad_right/click",
+     XINPUT_GAMEPAD_DPAD_RIGHT},
+    {"view", "View", "/user/hand/left/input/view/click", XINPUT_GAMEPAD_BACK},
+    {"bumper_l", "Left bumper", "/user/hand/left/input/bumper/click",
+     XINPUT_GAMEPAD_LEFT_SHOULDER},
+    {"bumper_r", "Right bumper", "/user/hand/right/input/bumper/click",
+     XINPUT_GAMEPAD_RIGHT_SHOULDER},
+};
+const DirectButton* const g_bumperL = &g_direct[_countof(g_direct) - 2];
+const DirectButton* const g_bumperR = &g_direct[_countof(g_direct) - 1];
 // Capacitive thumbrest pads (session 23). BOOLEAN touch, part of the core
 // oculus/touch_controller profile - no extension needed. read_bool() returns
 // false when a binding is inactive, so a runtime that does not expose them
@@ -879,6 +911,9 @@ void input_create(XrInstance instance) {
         make_action("haptic_r", "Right haptic", XR_ACTION_TYPE_VIBRATION_OUTPUT, &g_hapticR);
     const uint32_t noHaptics = hapticsOk ? 0u : 2u;
 
+    for (DirectButton& d : g_direct)
+        made += make_action(d.name, d.pretty, XR_ACTION_TYPE_BOOLEAN_INPUT, &d.act);
+
     // Quest 3 Touch. Never bind .../input/system/click - reserved by runtimes.
     XrActionSuggestedBinding touch[] = {
         {g_move, path(instance, "/user/hand/left/input/thumbstick")},
@@ -1036,6 +1071,34 @@ void input_create(XrInstance instance) {
         BVR_LOG("xr-input: motion_controller binding suggestion failed (%d)",
                 static_cast<int>(r));
 
+    // Steam Frame. Menu is on the right controller. The thumbrests stay unbound:
+    // they only stand in for the d-pad this controller has.
+    std::vector<XrActionSuggestedBinding> frame = {
+        {g_move, path(instance, "/user/hand/left/input/thumbstick")},
+        {g_look, path(instance, "/user/hand/right/input/thumbstick")},
+        {g_fire, path(instance, "/user/hand/right/input/trigger/value")},
+        {g_plasmid, path(instance, "/user/hand/left/input/trigger/value")},
+        {g_gripR, path(instance, "/user/hand/right/input/squeeze/value")},
+        {g_gripL, path(instance, "/user/hand/left/input/squeeze/value")},
+        {g_stickClickL, path(instance, "/user/hand/left/input/thumbstick/click")},
+        {g_stickClickR, path(instance, "/user/hand/right/input/thumbstick/click")},
+        {g_menu, path(instance, "/user/hand/right/input/menu/click")},
+        {g_poseL, path(instance, "/user/hand/left/input/grip/pose")},
+        {g_poseR, path(instance, "/user/hand/right/input/grip/pose")},
+        {g_aimL, path(instance, "/user/hand/left/input/aim/pose")},
+        {g_aimR, path(instance, "/user/hand/right/input/aim/pose")},
+        {g_hapticL, path(instance, "/user/hand/left/output/haptic")},
+        {g_hapticR, path(instance, "/user/hand/right/output/haptic")},
+    };
+    for (const DirectButton& d : g_direct) frame.push_back({d.act, path(instance, d.path)});
+    sb.interactionProfile =
+        path(instance, "/interaction_profiles/valve/frame_controller_valve");
+    sb.suggestedBindings = frame.data();
+    sb.countSuggestedBindings = static_cast<uint32_t>(frame.size());
+    r = xrSuggestInteractionProfileBindings(instance, &sb);
+    BVR_LOG("xr-input: Steam Frame bindings %s (%d)",
+            XR_FAILED(r) ? "not supported by this runtime" : "suggested", static_cast<int>(r));
+
     g_created = true;
     // s63: apply BioshockVR.ini on top of the compiled default for THIS game.
     // After the profile is known, so the override lands on the right base.
@@ -1158,8 +1221,9 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
             // g_btnA is the exact action one report named, so probe it rather
             // than a proxy.
             gi.action = g_btnA;
-            if (gi.action && XR_SUCCEEDED(xrGetActionStateBoolean(session, &gi, &probe)) &&
-                probe.isActive) {
+            if ((gi.action && XR_SUCCEEDED(xrGetActionStateBoolean(session, &gi, &probe)) &&
+                 probe.isActive) ||
+                action_is_active(session, g_direct[0].act, 0)) { // the Steam Frame's A
                 everActive = true;
                 BVR_LOG("xr-input: controllers LIVE - first active action %llu ms after the "
                         "first successful sync (before this, every button and stick reads "
@@ -1569,6 +1633,12 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
         g_menuDownMs = 0;
     }
     if (now < g_startPulseUntilMs) pad.buttons |= XINPUT_GAMEPAD_START;
+
+    for (const DirectButton& d : g_direct) {
+        // The bumpers follow the hands' roles as the grips and triggers do.
+        const DirectButton& src = lh && &d == g_bumperL ? *g_bumperR : lh && &d == g_bumperR ? *g_bumperL : d;
+        if (read_bool(session, src.act)) pad.buttons |= d.bit;
+    }
 
     g_lastActive.store(true, std::memory_order_relaxed);
     // Haptic pulses asked for since the last sync (pulse_hand), one per physical hand.
