@@ -47,6 +47,9 @@ void set_solid_hands(bool on);
 bool solid_hands();
 void set_head_mode(int mode);   // 0 the view fades, 1 the head stops, 2 nothing
 int head_mode();
+// How far past a gun's measured muzzle its collision reaches, UU (negative: short of it). F10 "Weapon reach".
+void set_tip_trim(float uu);
+float tip_trim();
 void set_push_strength(float s);
 float push_strength();
 

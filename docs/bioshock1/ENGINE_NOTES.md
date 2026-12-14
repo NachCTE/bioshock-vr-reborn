@@ -8917,3 +8917,10 @@ off modes remain as choices in the "Head in walls" setting.
 - **Weapon tip.** The owner saw guns stop about 10 cm short of the wall. The tip link's trace box is now 1 uu
   instead of the fist's 4 uu, and the tip sits 4 uu past the measured muzzle. Tune it live with
   `vrcontact tip <uu>`.
+
+**Fade back to depth-driven; the weapon reach slider (same day).** The frame-rate drop turned out to be the Debug
+build. In Release the simulator held its 90 fps cap with every feature on, including while the head went into and
+out of the floor. The owner then preferred the depth-driven fade, so it is restored: its opacity follows how deep
+the head is, it is smoothed in time, and the camera is not held. The linear fade with the camera held at the
+surface is gone. The gun tip's offset past the muzzle is now the F10 "Weapon reach" slider (-10 to +20 uu, default
++4) as well as `vrcontact tip`.

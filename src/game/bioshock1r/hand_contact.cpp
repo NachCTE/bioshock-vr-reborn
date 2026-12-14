@@ -35,10 +35,14 @@ std::atomic<bool> g_solidHands{true};   // the hands and the weapon stop at worl
 // The head in world geometry (a lean into a wall): 0 the view fades out (the comfort veil), 1 the head stops at the
 // surface, 2 nothing.
 std::atomic<int> g_headMode{0};
-// The fade: a fixed linear animation, run forward while the head is past the surface and back once it is out
-// (the owner's 2026-12-14 ask, after a depth-driven veil). The camera itself stays at the surface meanwhile: a
-// camera inside a wall renders the level from outside it, and the frame rate fell with every fade.
-constexpr float kFadeS = 0.15f;
+// The fade starts with the head this close to a surface (the trace's box) and is complete kFadeDepthUu later -
+// before the eye reaches the surface, so the far side of the wall is never seen. Its opacity follows the depth,
+// smoothed in time. (2026-12-14: a fixed linear animation with the camera held at the surface was tried for a
+// frame-rate drop; the drop was the Debug build, and the owner preferred this one.)
+constexpr float kFadeExtentUu = 14.0f;
+constexpr float kFadeDepthUu = 10.0f;
+constexpr float kVeilCloseRate = 25.0f; // per second toward a more closed veil: about 0.1 s
+constexpr float kVeilOpenRate = 10.0f;  // and toward a more open one
 float g_veilNow = 0.0f;                 // game thread, 0 clear .. 1 covered
 double g_veilS = 0.0;
 std::atomic<float> g_strength{1.0f};
@@ -322,16 +326,22 @@ static bool clamp_head_body(void* pawn, const float base[3], float head[3]) {
     float target = 0.0f;
     bool moved = false;
     float hit[3];
-    if (mode != 2 && pawn && trace(pawn, base, head, kHeadExtentUu, patterns::kTraceWorld, hit)) {
-        memcpy(head, hit, sizeof hit);   // both modes: the camera never enters the wall
-        moved = true;
-        target = mode == 0 ? 1.0f : 0.0f;
+    if (mode != 2 && pawn && trace(pawn, base, head, mode == 1 ? kHeadExtentUu : kFadeExtentUu, patterns::kTraceWorld, hit)) {
+        if (mode == 1) {
+            memcpy(head, hit, sizeof hit);
+            moved = true;
+        } else {
+            const float d[3] = {head[0] - hit[0], head[1] - hit[1], head[2] - hit[2]};
+            target = std::fmin(1.0f, std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / kFadeDepthUu);
+        }
     }
+    // Progressive both ways: the depth sets where the veil goes, time how fast it gets there.
     const double t = now_s();
     const float dt = static_cast<float>(std::fmin(0.1, t - g_veilS));
     g_veilS = t;
-    const float step = dt / kFadeS;
-    g_veilNow = target > g_veilNow ? std::fmin(target, g_veilNow + step) : std::fmax(target, g_veilNow - step);
+    const float rate = target > g_veilNow ? kVeilCloseRate : kVeilOpenRate;
+    g_veilNow += (target - g_veilNow) * std::fmin(1.0f, dt * rate);
+    if (g_veilNow < 0.005f && target == 0.0f) g_veilNow = 0.0f;
     bvr::vr::set_comfort_veil(g_veilNow);
     return moved;
 }
@@ -484,6 +494,8 @@ void set_head_mode(int mode) {
     if (g_headMode.exchange(mode) != mode) BVR_LOG("[contact] head in walls: %s", kName[mode]);
 }
 int head_mode() { return g_headMode.load(std::memory_order_relaxed); }
+void set_tip_trim(float uu) { g_tipTrimUu.store(uu < -20.0f ? -20.0f : uu > 40.0f ? 40.0f : uu); }
+float tip_trim() { return g_tipTrimUu.load(std::memory_order_relaxed); }
 void set_push_strength(float s) { g_strength.store(s < 0.0f ? 0.0f : s > 4.0f ? 4.0f : s); }
 float push_strength() { return g_strength.load(std::memory_order_relaxed); }
 
