@@ -8715,6 +8715,20 @@ Unverified in the headset.
   - **Limit:** the glyphs are read once, so a change of mapping shows from the next launch.
 - **A text-tag rewrite does not work here.** The first cut rewrote `<img src=Button_X>` tags. It missed everything
   that is not text, and with the art replaced it would swap twice. It was removed.
+- **The controls screen is `ControlsContainer.swf`** (2026-12-14, read with `tools\flash-decode.py` and FFDec). It has
+  2 bitmaps: id 1 is the 2048 x 2048 green leather background, and id 4 is a 1024 x 1024 DXT5 photo of an Xbox pad.
+  - **The labels are edit-text fields** with variable names (`Fire`, `SwitchTo`, `UsePlasmid`, `SwitchToPlasmid`,
+    `Player`, `Jump`, `FirstAid`, `Ammo`, `Interact`, `Reload`). The orange leader lines are vector shapes. Both sit in
+    sprite 55 (`Text`), which has one frame for 16:9 and one for 4:3. `SetRes` picks the frame from the resolution.
+  - **Where the photo lands:** shape 5 fills bitmap 4 at scale 1, centred on its origin and clipped to its 768 x 768
+    top-left. Bitmap pixel (x, y) shows at screen (x + 576, y + 156) in a 1920 x 1080 16:9 frame. This was measured
+    from the Xbox logo, which is 67 px wide in both the bitmap and the frame.
+  - **Line ends in bitmap pixels:** LT (149, 147), LB (135, 223), RT (613, 147), RB (627, 223), Back (307, 397),
+    d-pad (235, 521), Y (629, 324), B (685, 387), A (611, 462), X (543, 420).
+  - **The mod replaces bitmap 4** through the same file-read patch as the glyphs. The new picture is the owner's Quest
+    controller art (`assets/ui/icons/quest-controllers.png`, `tools\controls-art.py`), with a 56 px icon just past each
+    line end (`kControlsAnchors`). Each icon is the Touch control that sends that pad button, in the chosen icon
+    style. The picture is built at init in about 0.1 s. The text and the lines stay the game's.
 - **Hacking with a hand-reloaded gun out** (2026-12-12). X is contextual for the game
   (`Hack | Reload | InjectBioAmmo`). `ShockPlayerController.Hack` acts when the controller's `CurrentHackFocus` (an
   `ICanBeHacked`) is set. The manual reload withheld every X on a gun it reloads, so nothing could be hacked except
