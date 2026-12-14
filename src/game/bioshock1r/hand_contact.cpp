@@ -342,6 +342,20 @@ static bool clamp_head_body(void* pawn, const float base[3], float head[3]) {
     const float rate = target > g_veilNow ? kVeilCloseRate : kVeilOpenRate;
     g_veilNow += (target - g_veilNow) * std::fmin(1.0f, dt * rate);
     if (g_veilNow < 0.005f && target == 0.0f) g_veilNow = 0.0f;
+    // Each fade's start and end, to line up against pacetrace.log's frame rate (the owner's 2026-12-14 report of a
+    // frame-rate drop leaving a fade).
+    static double s_inS = -1.0;
+    static float s_peak = 0.0f;
+    if (g_veilNow > 0.0f && s_inS < 0.0) {
+        s_inS = t;
+        s_peak = 0.0f;
+        BVR_LOG("[contact] fade in");
+    }
+    if (g_veilNow > s_peak) s_peak = g_veilNow;
+    if (g_veilNow == 0.0f && s_inS >= 0.0) {
+        BVR_LOG("[contact] fade out after %.2f s (deepest %.0f%%)", t - s_inS, s_peak * 100.0f);
+        s_inS = -1.0;
+    }
     bvr::vr::set_comfort_veil(g_veilNow);
     return moved;
 }
