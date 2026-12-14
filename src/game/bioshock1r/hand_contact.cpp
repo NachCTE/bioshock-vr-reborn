@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace bvr::b1r::hand_contact {
@@ -34,13 +35,11 @@ std::atomic<bool> g_solidHands{true};   // the hands and the weapon stop at worl
 // The head in world geometry (a lean into a wall): 0 the view fades out (the comfort veil), 1 the head stops at the
 // surface, 2 nothing.
 std::atomic<int> g_headMode{0};
-// The fade starts with the head this close to a surface (the trace's box) and is complete kFadeDepthUu later -
-// before the eye reaches the surface, so the far side of the wall is never seen.
-constexpr float kFadeExtentUu = 14.0f;
-constexpr float kFadeDepthUu = 10.0f;
-constexpr float kVeilCloseRate = 25.0f; // per second toward a more closed veil: about 0.1 s
-constexpr float kVeilOpenRate = 10.0f;  // and toward a more open one
-float g_veilNow = 0.0f;                 // game thread
+// The fade: a fixed linear animation, run forward while the head is past the surface and back once it is out
+// (the owner's 2026-12-14 ask, after a depth-driven veil). The camera itself stays at the surface meanwhile: a
+// camera inside a wall renders the level from outside it, and the frame rate fell with every fade.
+constexpr float kFadeS = 0.15f;
+float g_veilNow = 0.0f;                 // game thread, 0 clear .. 1 covered
 double g_veilS = 0.0;
 std::atomic<float> g_strength{1.0f};
 
@@ -213,6 +212,10 @@ namespace {
 // The gun's measured reach is LATCHED while the hand is free and held while it is against a wall: the measure reads
 // the drawn gun, and the drawn gun is where the correction put it, so a live value fed the correction back into
 // itself and the gun shook along its barrel at the wall (the owner's 2026-12-14 run).
+// The tip stops this much past the measured muzzle (negative: short of it) - the owner saw guns stop about 10 cm
+// short of the wall with the muzzle and a 4 uu box. `vrcontact tip <uu>` tunes it live.
+std::atomic<float> g_tipTrimUu{4.0f};
+constexpr float kTipExtentUu = 1.0f;   // the tip's box: a barrel's end, not a fist
 float g_reachUu = 0.0f;
 char g_reachKey[64] = {};
 float weapon_reach_uu(const FrameContext& ctx, int slot, bool mayMeasure) {
@@ -228,7 +231,7 @@ float weapon_reach_uu(const FrameContext& ctx, int slot, bool mayMeasure) {
     float cm[3];
     if (mayMeasure && aim::barrel_offset_cm(slot, cm) && cm[0] > 0.0f)
         g_reachUu = cm[0] * (ctx.worldScale > 1.0f ? ctx.worldScale : 100.0f) / 100.0f;
-    return g_reachUu > 0.0f ? g_reachUu : kKnucklesUu + kGunReachUu;
+    return (g_reachUu > 0.0f ? g_reachUu : kKnucklesUu + kGunReachUu) + g_tipTrimUu.load(std::memory_order_relaxed);
 }
 
 void add(float* a, const float* b, float k) {
@@ -274,7 +277,7 @@ bool solve_hand(void* pawn, const float head[3], const float wrist[3], const flo
         float p[3];
         for (int k = 0; k < 3; ++k) p[k] = pts[i][k] + corr[k];
         float hit[3];
-        if (trace(pawn, from, p, kHandExtentUu, patterns::kTraceWorld, hit)) {
+        if (trace(pawn, from, p, i == 2 ? kTipExtentUu : kHandExtentUu, patterns::kTraceWorld, hit)) {
             for (int k = 0; k < 3; ++k) corr[k] += hit[k] - p[k];
             memcpy(from, hit, sizeof from);
             hitAny = true;
@@ -291,22 +294,16 @@ bool clamp_head(void* pawn, const float base[3], float head[3]) {
     float target = 0.0f;
     bool moved = false;
     float hit[3];
-    if (mode != 2 && pawn && trace(pawn, base, head, mode == 1 ? kHeadExtentUu : kFadeExtentUu, patterns::kTraceWorld, hit)) {
-        if (mode == 1) {
-            memcpy(head, hit, sizeof hit);
-            moved = true;
-        } else {
-            const float d[3] = {head[0] - hit[0], head[1] - hit[1], head[2] - hit[2]};
-            target = std::fmin(1.0f, std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / kFadeDepthUu);
-        }
+    if (mode != 2 && pawn && trace(pawn, base, head, kHeadExtentUu, patterns::kTraceWorld, hit)) {
+        memcpy(head, hit, sizeof hit);   // both modes: the camera never enters the wall
+        moved = true;
+        target = mode == 0 ? 1.0f : 0.0f;
     }
-    // Progressive both ways: the depth sets where the veil goes, time how fast it gets there.
     const double t = now_s();
     const float dt = static_cast<float>(std::fmin(0.1, t - g_veilS));
     g_veilS = t;
-    const float rate = target > g_veilNow ? kVeilCloseRate : kVeilOpenRate;
-    g_veilNow += (target - g_veilNow) * std::fmin(1.0f, dt * rate);
-    if (g_veilNow < 0.005f && target == 0.0f) g_veilNow = 0.0f;
+    const float step = dt / kFadeS;
+    g_veilNow = target > g_veilNow ? std::fmin(target, g_veilNow + step) : std::fmax(target, g_veilNow - step);
     bvr::vr::set_comfort_veil(g_veilNow);
     return moved;
 }
@@ -429,10 +426,13 @@ void handle_command(const char* args) {
     else if (strncmp(args, "push off", 8) == 0) set_push(false);
     else if (strncmp(args, "solid on", 8) == 0) set_solid_hands(true);
     else if (strncmp(args, "solid off", 9) == 0) set_solid_hands(false);
-    else if (strncmp(args, "head fade", 9) == 0) set_head_mode(0);
+    else if (strncmp(args, "tip ", 4) == 0) {
+        g_tipTrimUu.store(static_cast<float>(atof(args + 4)));
+        BVR_LOG("[contact] weapon tip %+.1f uu past the muzzle", g_tipTrimUu.load());
+    } else if (strncmp(args, "head fade", 9) == 0) set_head_mode(0);
     else if (strncmp(args, "head stop", 9) == 0) set_head_mode(1);
     else if (strncmp(args, "head off", 8) == 0) set_head_mode(2);
-    else BVR_LOG("[contact] usage: vrcontact probe | depth|push|solid on|off | head fade|stop|off");
+    else BVR_LOG("[contact] usage: vrcontact probe | depth|push|solid on|off | head fade|stop|off | tip <uu>");
 }
 
 void set_depth(bool on) {

@@ -8905,3 +8905,15 @@ off modes remain as choices in the "Head in walls" setting.
   correction put it, so the reach and the correction fed each other. The reach is now latched per weapon while the
   hand is free and held while it is against geometry. Sim: the correction read 51.8 uu at each of five probes with
   the hand held in the wall.
+
+**Fade and weapon tip, third pass (same day).**
+- **Fade.** The frame rate still fell while the veil faded in and out. With the veil's work already trivial, the
+  cost was the camera inside the wall: the engine renders the level from outside its geometry. The fade mode now
+  also stops the camera at the surface. With the camera kept out, the veil is a fixed 0.15 s linear animation, run
+  forward while the head is past the surface and back once it is out. Sim, head lowered into the floor:
+  - frame rate: 82 fps idle, 77 fps toggling in and out, 80 fps held inside;
+  - the camera stayed at z -727.6, the floor plus the 6 uu box;
+  - the view was fully covered inside and clear after leaving.
+- **Weapon tip.** The owner saw guns stop about 10 cm short of the wall. The tip link's trace box is now 1 uu
+  instead of the fist's 4 uu, and the tip sits 4 uu past the measured muzzle. Tune it live with
+  `vrcontact tip <uu>`.
