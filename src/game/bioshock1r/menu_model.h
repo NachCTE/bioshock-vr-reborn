@@ -52,7 +52,7 @@ enum class Setting {
     Swing, SwingSpeed, SwingCooldown, SwingDelay,
     BodyFollow, BodyRate, BodyDeadzone, RemoveBob, WorldScale, ViewForward,
     CineDrive, HideBars, SceneTurning, SceneTurnRate, SceneRecentre, RotationFollow,
-    HudPanel, HudDistance, HudWidth, HudHeight,
+    HudPanel, HudDistance, HudWidth, HudHeight, HudSpread,
     CustomFov, GameFov, ScreenPlacement, ScreenHeight, ScreenWidth, AutoStart,
     HandMode, HandEnabled, ArmSolver, ArmTwist, HumerusTwist, WristFollow, ElbowSmoothing,
     LatePosition, GripRoll, ModelAimPose, HideInactive, ArmAppearance, FreeArmAppearance,

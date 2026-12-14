@@ -137,6 +137,16 @@ inline bool is_moved(const ElementCfg& e) {
     return e.anchor == kWindow && (e.offX != 0.0f || e.offY != 0.0f || e.scale != 1.0f);
 }
 
+// The HUD spread: a piece left on the panel where the game draws it, near the
+// panel's left or right edge, joins that side's group. Each group is one quad,
+// laid out as on the panel, pushed out by the spread and turned to face the eye.
+// -1 left, +1 right, 0 neither. The prompt (centre 0.70) stays by the crosshair.
+inline int edge_side(const ElementCfg& e) {
+    if (e.posed || e.anchor != kWindow || is_moved(e)) return 0;
+    const float cx = (e.rect[0] + e.rect[2]) * 0.5f;
+    return cx < 0.30f ? -1 : cx > 0.75f ? 1 : 0;
+}
+
 // Park a world window where the head is looking now (yaw only).
 inline void park_world(const vr::HudElementFrame& f, WorldPark* park) {
     const float fwd0[3] = {0.0f, 0.0f, -1.0f};
@@ -201,9 +211,10 @@ inline bool build_screen_plan(WorldPark* park, const vr::HudElementFrame& f, vr:
 }
 
 // Writes the plan. False = nothing is moved or hidden: take the single quad.
+// spreadM > 0 moves the edge groups (edge_side) that far out, each turned to the eye.
 inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, WorldPark* park,
                        const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out,
-                       PlanStats* stats) {
+                       PlanStats* stats, float spreadM = 0.0f) {
     *out = vr::HudElementPlan{};
     *stats = PlanStats{};
     const uint32_t W = f.texW, H = f.texH;
@@ -236,6 +247,20 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         }
         valid[i] = nReg[i] > 0;
     }
+    // The edge groups: side[i] is 0, or 1 + the group (0 left, 1 right).
+    int side[kMaxRows];
+    uint32_t gbox[2][4] = {{W, H, 0, 0}, {W, H, 0, 0}}, gdst[2][2] = {};
+    bool gUsed[2] = {false, false};
+    for (int i = 0; i < count; ++i) {
+        const int s = spreadM > 0.0f && valid[i] ? edge_side(els[i]) : 0;
+        side[i] = s < 0 ? 1 : s > 0 ? 2 : 0;
+        if (!side[i]) continue;
+        uint32_t* b = gbox[side[i] - 1];
+        if (px[i][0] < b[0]) b[0] = px[i][0];
+        if (px[i][1] < b[1]) b[1] = px[i][1];
+        if (px[i][2] > b[2]) b[2] = px[i][2];
+        if (px[i][3] > b[3]) b[3] = px[i][3];
+    }
     auto add = [&](uint32_t (*list)[4], int* n, const uint32_t r[4]) {
         if (*n >= kOps) { ++stats->dropped; return false; }
         for (int k = 0; k < 4; ++k) list[*n][k] = r[k];
@@ -254,35 +279,48 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
     // the capture, in table order. Ops stay reserved for the strip clear.
     uint32_t shelfX = 0, shelfY = 0, shelfH = 0;
     const uint32_t kPad = 2; // keeps bilinear sampling inside each piece
-    int nMoved = 0;
+    int nQuads = 0; // moved pieces' quads plus the edge groups'
+    auto shelf = [&](uint32_t pw, uint32_t ph, uint32_t d[2]) {
+        if (shelfX + pw > W) { shelfY += shelfH + kPad; shelfX = 0; shelfH = 0; }
+        d[0] = shelfX;
+        d[1] = H + kPad + shelfY;
+        shelfX += pw + kPad;
+        if (ph > shelfH) shelfH = ph;
+    };
     for (int i = 0; i < count; ++i) {
         if (!valid[i]) continue;
         const ElementCfg& e = els[i];
         const bool hide = e.anchor == kOff && !e.posed;
-        if (!hide && !is_moved(e)) continue;
+        if (!hide && !is_moved(e) && !side[i]) continue;
+        const bool newQuad = !hide && (!side[i] || !gUsed[side[i] - 1]);
         // One quad stays for the window itself; the clears must fit whole.
-        if (out->clears + nReg[i] + 1 >= kOps || (!hide && (nMoved + 1 >= maxQuads || out->copies >= kOps))) {
+        if (out->clears + nReg[i] + 1 >= kOps || (newQuad && nQuads + 1 >= maxQuads) ||
+            (!hide && out->copies >= kOps)) {
             ++stats->dropped;
             continue;
         }
         for (int j = 0; j < nReg[i]; ++j) add(out->clear, &out->clears, reg[i][j]);
         gone[i] = true;
         if (hide) { ++stats->hidden; continue; }
-        const uint32_t pw = px[i][2] - px[i][0], ph = px[i][3] - px[i][1];
-        if (shelfX + pw > W) { shelfY += shelfH + kPad; shelfX = 0; shelfH = 0; }
-        dst[i][0] = shelfX;
-        dst[i][1] = H + kPad + shelfY;
-        shelfX += pw + kPad;
-        if (ph > shelfH) shelfH = ph;
+        if (newQuad) ++nQuads;
+        if (side[i]) {
+            // Its group's block keeps the panel's layout, so overlapping pieces copy the same pixels.
+            const int g = side[i] - 1;
+            if (!gUsed[g]) shelf(gbox[g][2] - gbox[g][0], gbox[g][3] - gbox[g][1], gdst[g]);
+            gUsed[g] = true;
+            dst[i][0] = gdst[g][0] + (px[i][0] - gbox[g][0]);
+            dst[i][1] = gdst[g][1] + (px[i][1] - gbox[g][1]);
+        } else {
+            shelf(px[i][2] - px[i][0], px[i][3] - px[i][1], dst[i]);
+        }
         vr::HudElementCopy& c = out->copy[out->copies++];
         for (int k = 0; k < 4; ++k) c.src[k] = px[i][k];
         c.dstX = dst[i][0];
         c.dstY = dst[i][1];
         moved[i] = true;
-        ++nMoved;
     }
     if (!out->clears) return false;
-    if (nMoved) {
+    if (nQuads) {
         // Rounded up so small layout edits do not recreate the swapchain.
         const uint32_t need = kPad + shelfY + shelfH + kPad;
         out->stripH = (need + 63u) & ~63u;
@@ -295,7 +333,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
     // column possibly holding several runs sorted by y: carve the gaps between
     // columns, and above, between and below the runs of each column.
     for (int p = 0; p < count; ++p) {
-        if (!moved[p] || els[p].nParts <= 0) continue;
+        if (!moved[p] || els[p].nParts <= 0 || side[p]) continue; // a group keeps the panel's pixels
         uint32_t x = px[p][0], r[4], o[4];
         auto carve = [&](uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
             if (x1 <= x0 || y1 <= y0) return;
@@ -320,7 +358,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
 
     // Trims: cut out of a moved piece's copy.
     for (int p = 0; p < count; ++p) {
-        if (!moved[p]) continue;
+        if (!moved[p] || side[p]) continue;
         for (int j = 0; j < els[p].nTrims && j < kMaxTrims; ++j) {
             ElementCfg t;
             for (int k = 0; k < 4; ++k) t.rect[k] = els[p].trims[j][k];
@@ -338,6 +376,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         if (!gone[p]) continue;
         for (int q = 0; q < count; ++q) {
             if (q == p || !valid[q] || !owns(els, q, p)) continue;
+            if (side[p] && side[q] == side[p] && gone[q]) continue; // same block, same pixels
             bool any = false;
             for (int a = 0; a < nReg[p]; ++a)
                 for (int b = 0; b < nReg[q]; ++b) {
@@ -374,9 +413,28 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
     win.heightM = winH;
     const float mPerPx = f.winWidth / static_cast<float>(W), mPerPxY = winH / static_cast<float>(H);
 
+    // The edge groups: laid out as on the panel, pushed out, turned to face the eye (yaw).
+    for (int g = 0; g < 2; ++g) {
+        if (!gUsed[g]) continue;
+        vr::HudElementQuad& q = out->quad[out->quads++];
+        const uint32_t gw = gbox[g][2] - gbox[g][0], gh = gbox[g][3] - gbox[g][1];
+        q.rect[0] = gdst[g][0]; q.rect[1] = gdst[g][1]; q.rect[2] = gdst[g][0] + gw; q.rect[3] = gdst[g][1] + gh;
+        q.local = false;
+        q.pos[0] = (static_cast<float>(gbox[g][0] + gbox[g][2]) * 0.5f / W - 0.5f) * f.winWidth +
+                   (g ? spreadM : -spreadM);
+        q.pos[1] = f.winUp - (static_cast<float>(gbox[g][1] + gbox[g][3]) * 0.5f / H - 0.5f) * winH;
+        q.pos[2] = -f.winDist;
+        q.widthM = gw * mPerPx;
+        q.heightM = gh * mPerPxY;
+        float toEye[3] = {-q.pos[0], 0.0f, f.winDist};
+        const float l = std::sqrt(toEye[0] * toEye[0] + toEye[2] * toEye[2]);
+        toEye[0] /= l; toEye[2] /= l;
+        facing_quat(toEye, q.quat);
+        ++stats->moved;
+    }
     float stackM[2] = {0.0f, 0.0f}; // how far up each hand's stack has grown
     for (int i = 0; i < count; ++i) {
-        if (!moved[i]) continue;
+        if (!moved[i] || side[i]) continue;
         const ElementCfg& e = els[i];
         const uint32_t pw = px[i][2] - px[i][0], ph = px[i][3] - px[i][1];
         vr::HudElementQuad& q = out->quad[out->quads];

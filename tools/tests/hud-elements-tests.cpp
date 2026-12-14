@@ -310,6 +310,36 @@ int main() {
               "the name keeps its size against the ring");
         check(plan.clears >= 2, "both leave the panel", plan.clears, 2);
     }
+    {   // the spread: edge pieces join one quad per side, pushed out, turned to the eye; the centre stays
+        ElementCfg e[4];
+        const float r[4][4] = {{0.05f, 0.06f, 0.32f, 0.14f}, {0.04f, 0.12f, 0.32f, 0.19f},   // left, overlapping
+                               {0.84f, 0.45f, 1.00f, 0.58f}, {0.46f, 0.46f, 0.52f, 0.56f}};  // right, centre
+        for (int i = 0; i < 4; ++i) { e[i] = ElementCfg{}; for (int k = 0; k < 4; ++k) e[i].rect[k] = r[i][k]; }
+        WorldPark park;
+        auto f = frame();
+        check(!build_plan(e, 4, hand, &park, f, 8, &plan, &st, 0.0f), "no spread, no plan");
+        check(build_plan(e, 4, hand, &park, f, 8, &plan, &st, 0.3f), "spread builds a plan");
+        check(plan.quads == 3, "window + one quad per side", plan.quads, 3);
+        const auto& L = plan.quad[1];
+        const auto& R = plan.quad[2];
+        const float lcx = ((0.04f + 0.32f) * 0.5f - 0.5f) * f.winWidth - 0.3f;
+        check(!L.local && std::fabs(L.pos[0] - lcx) < 2e-3f, "left pushed out", L.pos[0], lcx);
+        check(R.pos[0] > 0.5f * f.winWidth, "right pushed out", R.pos[0], 0.5f * f.winWidth);
+        check(L.rect[2] - L.rect[0] == 560 && L.rect[3] - L.rect[1] == 260, "left quad is the group's box",
+              L.rect[2] - L.rect[0], 560);
+        check(L.rect[1] >= f.texH && plan.stripH >= 260, "group block in the strip", L.rect[1], f.texH);
+        // Turned to the eye: the quad's +Z points from it toward the origin.
+        const float z0[3] = {0, 0, 1};
+        float zl[3], zr[3];
+        bvr::xrmath::quat_rotate(L.quat[0], L.quat[1], L.quat[2], L.quat[3], z0, zl);
+        bvr::xrmath::quat_rotate(R.quat[0], R.quat[1], R.quat[2], R.quat[3], z0, zr);
+        check(zl[0] > 0.1f && zr[0] < -0.1f && std::fabs(zl[1]) < 1e-4f, "each side faces the eye", zl[0], 0.1);
+        check(plan.postClears == 0, "group mates are not carved from each other", plan.postClears, 0);
+        // A piece the player moved keeps its own place and quad.
+        e[2].offX = 0.05f;
+        build_plan(e, 4, hand, &park, f, 8, &plan, &st, 0.3f);
+        check(plan.quads == 3, "moved piece: window + left group + its own", plan.quads, 3);
+    }
     {   // a riding menu in the world: one quad, the whole capture, parked once
         WorldPark park;
         auto f = frame();
