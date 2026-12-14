@@ -67,6 +67,7 @@ struct HandCfg {
                           // 2 watch on the inside of the wrist
     float tiltDeg = 0.0f; // watch only: rolls the face about the forearm
     float backM = 0.07f;  // watch only: from the grip toward the elbow
+    bool followHand = false; // watch only: true = the grip's own axes; false = the forearm (wrist flex ignored)
 };
 struct WorldPark {
     bool valid = false;
@@ -109,6 +110,47 @@ inline void facing_quat(const float f[3], float q[4]) {
     r[0] /= rl; r[1] /= rl; r[2] /= rl;
     const float u[3] = {f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]};
     basis_quat(r, u, f, q);
+}
+
+// The forearm's direction from the wrist toward the elbow, XR LOCAL: a two-bone arm from a
+// shoulder set off the head (bones.cpp's measured offset: 11.8 cm back, 25 cm down, 15 cm out)
+// to the grip, the elbow bent down, out and a little back (bones.cpp's pole). Not the drawn
+// arm's own solve, which lives in the game's space on the game thread; close enough that a
+// watch stops following the wrist's bend.
+inline void forearm_axis(const vr::HudElementFrame& f, int h, float a[3]) {
+    const float fwd0[3] = {0.0f, 0.0f, -1.0f};
+    float fwd[3];
+    xrmath::quat_rotate(f.headQ[0], f.headQ[1], f.headQ[2], f.headQ[3], fwd0, fwd);
+    fwd[1] = 0.0f;
+    float l = std::sqrt(fwd[0] * fwd[0] + fwd[2] * fwd[2]);
+    if (l < 1e-4f) { fwd[0] = 0.0f; fwd[2] = -1.0f; l = 1.0f; }
+    fwd[0] /= l; fwd[2] /= l;
+    const float side = h == 0 ? -1.0f : 1.0f;
+    const float right[3] = {-fwd[2], 0.0f, fwd[0]};
+    float sh[3], p[3], d[3];
+    for (int k = 0; k < 3; ++k) {
+        sh[k] = f.head[k] + right[k] * side * 0.15f - fwd[k] * 0.118f;
+        p[k] = right[k] * side * 0.5f - fwd[k] * 0.3f;
+        d[k] = f.hand[h][k] - sh[k];
+    }
+    sh[1] -= 0.25f;
+    d[1] -= -0.25f;
+    p[1] -= 1.0f;
+    constexpr float kUpper = 0.29f, kFore = 0.27f;
+    float dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (dl < 1e-3f) { for (int k = 0; k < 3; ++k) a[k] = -fwd[k]; return; }
+    for (float& v : d) v /= dl;
+    if (dl > kUpper + kFore - 1e-3f) dl = kUpper + kFore - 1e-3f;
+    const float along = (kUpper * kUpper - kFore * kFore + dl * dl) / (2.0f * dl);
+    const float out = std::sqrt(kUpper * kUpper - along * along > 0.0f ? kUpper * kUpper - along * along : 0.0f);
+    const float pd = p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
+    for (int k = 0; k < 3; ++k) p[k] -= d[k] * pd;
+    float pl = std::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+    if (pl < 1e-4f) pl = 1.0f;
+    float el[3];
+    for (int k = 0; k < 3; ++k) el[k] = sh[k] + d[k] * along + p[k] / pl * out - f.hand[h][k];
+    l = std::sqrt(el[0] * el[0] + el[1] * el[1] + el[2] * el[2]);
+    for (int k = 0; k < 3; ++k) a[k] = l > 1e-4f ? el[k] / l : -d[k];
 }
 
 // The element's pixel rectangle in the capture; false = unset or degenerate.
@@ -489,13 +531,22 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
             for (float& v : toHead) v /= l;
             facing_quat(toHead, q.quat);
         } else {
-            // Grip space: +Y the back of the hand, +Z toward the elbow. The forearm reads left to
-            // right across the view when the wrist is raised: the left wrist toward the fingers,
-            // the right one toward the elbow.
+            // Grip space (OpenXR): +X out of the left palm and into the right one, so the back
+            // of the hand is -X on the left and +X on the right; +Z toward the elbow. Following
+            // the forearm, its axis comes from forearm_axis and the back of the hand only rolls
+            // the watch around it. The forearm reads left to right across the view when the wrist
+            // is raised: the left wrist toward the fingers, the right one toward the elbow.
             float n[3], r[3], back[3], u[3];
-            axis(0.0f, hand.face == 1 ? 1.0f : -1.0f, 0.0f, n);
-            axis(0.0f, 0.0f, h == 0 ? -1.0f : 1.0f, r);
-            axis(0.0f, 0.0f, 1.0f, back);
+            const float out = (h == 0 ? -1.0f : 1.0f) * (hand.face == 1 ? 1.0f : -1.0f);
+            axis(out, 0.0f, 0.0f, n);
+            if (hand.followHand) axis(0.0f, 0.0f, 1.0f, back);
+            else forearm_axis(f, h, back);
+            const float nb = n[0] * back[0] + n[1] * back[1] + n[2] * back[2];
+            for (int k = 0; k < 3; ++k) n[k] -= back[k] * nb;
+            const float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (nl < 1e-3f) { ++stats->dropped; continue; } // the palm along the forearm: no face
+            for (float& v : n) v /= nl;
+            for (int k = 0; k < 3; ++k) r[k] = h == 0 ? -back[k] : back[k];
             for (int k = 0; k < 3; ++k) q.pos[k] = f.hand[h][k] + n[k] * hand.liftM + back[k] * hand.backM;
             u[0] = n[1] * r[2] - n[2] * r[1]; u[1] = n[2] * r[0] - n[0] * r[2]; u[2] = n[0] * r[1] - n[1] * r[0];
             const float t = hand.tiltDeg * 0.01745329f, c = std::cos(t), sn = std::sin(t);

@@ -188,6 +188,7 @@ std::atomic<float> g_handWidth{0.22f}, g_handLift{0.06f}, g_handTilt{0.0f};
 std::atomic<float> g_spread{0.0f}, g_spreadY{0.0f}; // metres, F10 HUD > Spread to the edges / up and down
 std::atomic<int> g_handFace{0};
 std::atomic<float> g_handBack{0.07f};
+std::atomic<bool> g_handFollowHand{false};
 std::atomic<bool> g_repark{false}, g_dumpRequest{false};
 std::atomic<bool> g_hideBackdrop{true}; // camera.cpp gates core's backdrop skip on it
 std::atomic<bool> g_plasmidInHand{false};
@@ -533,6 +534,7 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         hand.liftM = g_handLift.load(std::memory_order_relaxed);
         hand.face = g_handFace.load(std::memory_order_relaxed);
         hand.backM = g_handBack.load(std::memory_order_relaxed);
+        hand.followHand = g_handFollowHand.load(std::memory_order_relaxed);
         hand.tiltDeg = g_handTilt.load(std::memory_order_relaxed);
         active = hudel::build_plan(cfg, kCount, hand, &g_park, f, maxQuads, out, &st,
                                    g_spread.load(std::memory_order_relaxed), g_spreadY.load(std::memory_order_relaxed));
@@ -620,6 +622,7 @@ float menu_read(menu::Setting id) {
         case S::HudHandLift: return g_handLift.load(std::memory_order_relaxed);
         case S::HudHandFace: return static_cast<float>(g_handFace.load(std::memory_order_relaxed));
         case S::HudHandBack: return g_handBack.load(std::memory_order_relaxed);
+        case S::HudHandFollow: return g_handFollowHand.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case S::HudHandTilt: return g_handTilt.load(std::memory_order_relaxed);
         case S::HudPiece: return static_cast<float>(g_piece.load(std::memory_order_relaxed));
         case S::HudScreenPause: return static_cast<float>(g_screenAnchor[1].load(std::memory_order_relaxed));
@@ -662,6 +665,7 @@ bool menu_write(menu::Setting id, float value) {
         case S::HudHandLift: g_handLift.store(value, std::memory_order_relaxed); return true;
         case S::HudHandFace: g_handFace.store(static_cast<int>(value + 0.5f), std::memory_order_relaxed); return true;
         case S::HudHandBack: g_handBack.store(value, std::memory_order_relaxed); return true;
+        case S::HudHandFollow: g_handFollowHand.store(value != 0, std::memory_order_relaxed); return true;
         case S::HudHandTilt: g_handTilt.store(value, std::memory_order_relaxed); return true;
         case S::HudPiece: g_piece.store(static_cast<int>(value), std::memory_order_relaxed); return true;
         case S::HudScreenPause: return screen(1);

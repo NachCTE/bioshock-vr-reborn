@@ -176,6 +176,7 @@ constexpr Spec kSpecs[] = {
     {S::HudHandFace,"HudHandFace",T::HUD,"HUD on the hands",L::Advanced,"Panel faces",K::Choice,0,2,nullptr,"You\0Watch, back of the wrist\0Watch, inside of the wrist\0",P::Global,C::Always,"You: the panel floats above the hand and always turns to your eyes. As a watch: it lies on the wrist, turns with it, and shows only when you look at that side of the wrist."},
     {S::HudHandTilt,"HudHandTilt",T::HUD,"HUD on the hands",L::Advanced,"Watch tilt",K::Slider,-90,90,"%+.0f deg",nullptr,P::Global,C::Always,"Rolls the watch around the forearm."},
     {S::HudHandBack,"HudHandBack",T::HUD,"HUD on the hands",L::Advanced,"Watch toward the elbow",K::Slider,-.1f,.25f,"%+.2f m",nullptr,P::Global,C::Always,"How far up the forearm from the grip the watch sits."},
+    {S::HudHandFollow,"HudHandFollow",T::HUD,"HUD on the hands",L::Advanced,"Watch follows",K::Choice,0,1,nullptr,"The forearm\0The hand\0",P::Global,C::Always,"The forearm: the watch stays still when you bend the wrist and turns only as the forearm turns, like a real watch. The hand: it moves with every turn of the hand."},
 #define BVR_HUD_CHOICE(n, label, help) label "\0"
     {S::HudPiece,"HudPiece",T::HUD,"Adjust a piece",L::Advanced,"Piece",K::Choice,0,kHudPieceCount-1,nullptr,BVR_HUD_PIECES(BVR_HUD_CHOICE),P::Global,C::Always,"Choose a piece, then move it and size it below. On the HUD panel or in the world it moves from where the game draws it; on a hand, across and up the hand panel."},
 #undef BVR_HUD_CHOICE
@@ -307,7 +308,7 @@ const char* disabled_reason(const Spec& s, const Backend& b, int hand) {
     if(s.id>=S::HudElHealth && s.id<=S::HudScreenMachines && !b.read(S::HudPanel,0)) return "Enable the HUD panel to place its pieces.";
     if(s.id>S::DialHoldSwap && s.id<=S::DialDistance && !b.read(S::DialEnabled,0)) return "Turn on Pick with your hand to adjust this.";
     if(s.id==S::DialTravel && b.read(S::DialDirectionOnly,0)) return "Turn off Direction only to use hand travel.";
-    if((s.id==S::HudHandTilt || s.id==S::HudHandBack) && b.read(S::HudHandFace,0)==0) return "Set Panel faces to a watch to place it on the wrist.";
+    if((s.id==S::HudHandTilt || s.id==S::HudHandBack || s.id==S::HudHandFollow) && b.read(S::HudHandFace,0)==0) return "Set Panel faces to a watch to place it on the wrist.";
     return nullptr;
 }
 } // namespace bvr::b1r::menu

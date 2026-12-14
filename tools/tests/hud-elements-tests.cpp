@@ -123,26 +123,42 @@ int main() {
         els[1].anchor = kHandL;
         HandCfg w;
         w.face = 1;
+        w.followHand = true;
         auto f = frame();
-        f.hand[0][0] = 0.0f; f.hand[0][1] = 1.2f; f.hand[0][2] = -0.3f; // identity grip: +Y up, +Z back
+        f.hand[0][0] = 0.0f; f.hand[0][1] = 1.2f; f.hand[0][2] = -0.3f; // identity grip: back of the left hand -X
+        f.head[0] = -0.8f; f.head[1] = 1.2f; f.head[2] = -0.3f;
         WorldPark park;
         build_plan(els, 10, w, &park, f, 8, &plan, &st);
-        check(plan.quads == 2, "the head above the back of the wrist sees the watch", plan.quads, 2);
+        check(plan.quads == 2, "the head off the back of the wrist sees the watch", plan.quads, 2);
         const auto& q = plan.quad[1];
         const float z0[3] = {0, 0, 1}, x0[3] = {1, 0, 0};
         float n[3], rr[3];
         bvr::xrmath::quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], z0, n);
         bvr::xrmath::quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], x0, rr);
-        check(n[1] > 0.99f, "faces out of the back of the hand", n[1], 1);
+        check(n[0] < -0.99f, "faces out of the back of the left hand", n[0], -1);
         check(rr[2] < -0.99f, "the left watch reads toward the fingers", rr[2], -1);
-        check(std::fabs(q.pos[1] - (1.2f + w.liftM)) < 1e-4f && std::fabs(q.pos[2] - (-0.3f + w.backM)) < 1e-4f,
+        check(std::fabs(q.pos[0] + w.liftM) < 1e-4f && std::fabs(q.pos[2] - (-0.3f + w.backM)) < 1e-4f,
               "out by the lift, back by the forearm offset", q.pos[2], -0.3f + w.backM);
         w.face = 2;
         build_plan(els, 10, w, &park, f, 8, &plan, &st);
-        check(plan.quads == 1 && st.dropped == 1, "the inside of the wrist is hidden from above", plan.quads, 1);
-        f.head[1] = 0.2f; // below the wrist
+        check(plan.quads == 1 && st.dropped == 1, "the inside of the wrist is hidden from the back", plan.quads, 1);
+        f.head[0] = 0.8f;
         build_plan(els, 10, w, &park, f, 8, &plan, &st);
-        check(plan.quads == 2, "and shows from below", plan.quads, 2);
+        check(plan.quads == 2, "and shows from the palm's side", plan.quads, 2);
+        // Following the forearm, bending the wrist (about the grip's X) leaves the watch where it is.
+        w.face = 1;
+        w.followHand = false;
+        f = frame();
+        w.face = 2; // the inside of the left wrist faces the head in this pose
+        build_plan(els, 10, w, &park, f, 8, &plan, &st);
+        const auto a = plan.quad[1];
+        bvr::xrmath::quat_axis_angle(1, 0, 0, 0.5f, f.handQ[0]);
+        build_plan(els, 10, w, &park, f, 8, &plan, &st);
+        const auto& b = plan.quad[1];
+        float dq = 0;
+        for (int k = 0; k < 4; ++k) dq += std::fabs(a.quat[k] - b.quat[k]);
+        check(plan.quads == 2, "the forearm watch shows", plan.quads, 2);
+        check(dq < 1e-4f, "a bent wrist does not move the watch", dq, 0);
     }
     {   // world: parked in front, stays when the head turns, re-parks on request
         table(els, 10);
