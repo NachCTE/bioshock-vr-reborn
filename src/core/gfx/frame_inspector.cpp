@@ -1275,6 +1275,117 @@ void write_dump() {
             static_cast<unsigned>(g_events.size()), static_cast<unsigned>(g_resources.size()));
 }
 
+// ---- context vtable slots ---------------------------------------------------
+
+struct Slot {
+    int index;
+    void* detour;
+    void** original;
+    const char* name;
+    void* target = nullptr; // the function currently hooked for this slot
+};
+Slot g_slots[] = {
+    {12, reinterpret_cast<void*>(&DrawIndexedDetour),
+     reinterpret_cast<void**>(&g_origDrawIndexed), "DrawIndexed"},
+    {13, reinterpret_cast<void*>(&DrawDetour), reinterpret_cast<void**>(&g_origDraw), "Draw"},
+    {20, reinterpret_cast<void*>(&DrawIndexedInstancedDetour),
+     reinterpret_cast<void**>(&g_origDrawIndexedInstanced), "DrawIndexedInstanced"},
+    {21, reinterpret_cast<void*>(&DrawInstancedDetour),
+     reinterpret_cast<void**>(&g_origDrawInstanced), "DrawInstanced"},
+    {33, reinterpret_cast<void*>(&OMSetRenderTargetsDetour),
+     reinterpret_cast<void**>(&g_origOMSetRenderTargets), "OMSetRenderTargets"},
+    {50, reinterpret_cast<void*>(&ClearRtvDetour), reinterpret_cast<void**>(&g_origClearRtv),
+     "ClearRenderTargetView"},
+    {53, reinterpret_cast<void*>(&ClearDsvDetour), reinterpret_cast<void**>(&g_origClearDsv),
+     "ClearDepthStencilView"},
+    {14, reinterpret_cast<void*>(&MapDetour), reinterpret_cast<void**>(&g_origMap), "Map"},
+    {15, reinterpret_cast<void*>(&UnmapDetour), reinterpret_cast<void**>(&g_origUnmap),
+     "Unmap"},
+    // Session 19 (the HUD hunt): every other lane that can move pixels.
+    {38, reinterpret_cast<void*>(&DrawAutoDetour),
+     reinterpret_cast<void**>(&g_origDrawAuto), "DrawAuto"},
+    {41, reinterpret_cast<void*>(&DispatchDetour),
+     reinterpret_cast<void**>(&g_origDispatch), "Dispatch"},
+    {46, reinterpret_cast<void*>(&CopySubResDetour),
+     reinterpret_cast<void**>(&g_origCopySubRes), "CopySubresourceRegion"},
+    {47, reinterpret_cast<void*>(&CopyResDetour),
+     reinterpret_cast<void**>(&g_origCopyRes), "CopyResource"},
+    {48, reinterpret_cast<void*>(&UpdateSubResDetour),
+     reinterpret_cast<void**>(&g_origUpdateSubRes), "UpdateSubresource"},
+    {58, reinterpret_cast<void*>(&ExecCmdListDetour),
+     reinterpret_cast<void**>(&g_origExecCmdList), "ExecuteCommandList"},
+};
+
+std::map<void*, void*> g_trampolines; // every target ever hooked -> its trampoline
+
+// Creates the hook (or reuses an earlier one) without enabling it.
+MH_STATUS prepare_slot(Slot& s, void* target) {
+    auto known = g_trampolines.find(target);
+    if (known != g_trampolines.end()) {
+        *s.original = known->second;
+    } else {
+        MH_STATUS status = MH_CreateHook(target, s.detour, s.original);
+        if (status != MH_OK) return status;
+        g_trampolines[target] = *s.original;
+    }
+    s.target = target;
+    return MH_OK;
+}
+
+// The immediate context keeps its vtable inside the object, and its entries can
+// change after the first Present. Seen with the "BioShock Remastered Fixes"
+// dinput8.dll: it had its own draw functions in the table when we installed, the
+// table later went back to d3d11's, and our hooks sat on code nobody called
+// (no HUD capture, no cutscene detection). The table moves several times during
+// startup and every switch suspends all threads, so wait until it has settled
+// and switch all slots at once.
+void follow_vtable(IDXGISwapChain* swapchain) {
+    constexpr int kSettledPresents = 60;
+    constexpr int kMaxSwitches = 20;
+    static void* seen[_countof(g_slots)]{};
+    static int settled = 0, switches = 0;
+    if (!swapchain || switches >= kMaxSwitches) return;
+    ID3D11Device* device = nullptr;
+    if (FAILED(swapchain->GetDevice(IID_PPV_ARGS(&device))) || !device) return;
+    ID3D11DeviceContext* context = nullptr;
+    device->GetImmediateContext(&context);
+    device->Release();
+    if (!context) return;
+    void** vtable = *reinterpret_cast<void***>(context);
+    bool stale = false, changed = false;
+    for (size_t i = 0; i < _countof(g_slots); ++i) {
+        void* now = vtable[g_slots[i].index];
+        if (now != seen[i]) changed = true;
+        seen[i] = now;
+        if (g_slots[i].target && g_slots[i].target != now) stale = true;
+    }
+    context->Release();
+    settled = changed ? 0 : settled + 1;
+    if (!stale || settled < kSettledPresents) return;
+
+    ++switches;
+    int moved = 0;
+    for (size_t i = 0; i < _countof(g_slots); ++i) {
+        Slot& s = g_slots[i];
+        if (!s.target || s.target == seen[i]) continue;
+        // Disable, never remove: another thread may still be in the trampoline.
+        MH_QueueDisableHook(s.target);
+        MH_STATUS status = prepare_slot(s, seen[i]);
+        if (status == MH_OK) {
+            MH_QueueEnableHook(s.target);
+            ++moved;
+        } else {
+            s.target = nullptr; // give up on this slot
+            BVR_LOG("[gfx] context slot %s moved and could not be hooked: %s", s.name,
+                    MH_StatusToString(status));
+        }
+    }
+    MH_STATUS status = MH_ApplyQueued();
+    BVR_LOG("[gfx] context vtable changed - %d slot(s) re-hooked (%s)%s", moved,
+            MH_StatusToString(status),
+            switches == kMaxSwitches ? "; it keeps changing, no longer following it" : "");
+}
+
 } // namespace
 
 // ---- public api -----------------------------------------------------------
@@ -1305,48 +1416,10 @@ bool install(void** ctxVtable, ID3D11DeviceContext* gameContext) {
         BVR_LOG("[gfx] scratch replay query guards %s", g_queryHooks ? "ready" : "unavailable (replay refused)");
     }
 
-    struct Slot {
-        int index;
-        void* detour;
-        void** original;
-        const char* name;
-    };
-    const Slot slots[] = {
-        {12, reinterpret_cast<void*>(&DrawIndexedDetour),
-         reinterpret_cast<void**>(&g_origDrawIndexed), "DrawIndexed"},
-        {13, reinterpret_cast<void*>(&DrawDetour), reinterpret_cast<void**>(&g_origDraw), "Draw"},
-        {20, reinterpret_cast<void*>(&DrawIndexedInstancedDetour),
-         reinterpret_cast<void**>(&g_origDrawIndexedInstanced), "DrawIndexedInstanced"},
-        {21, reinterpret_cast<void*>(&DrawInstancedDetour),
-         reinterpret_cast<void**>(&g_origDrawInstanced), "DrawInstanced"},
-        {33, reinterpret_cast<void*>(&OMSetRenderTargetsDetour),
-         reinterpret_cast<void**>(&g_origOMSetRenderTargets), "OMSetRenderTargets"},
-        {50, reinterpret_cast<void*>(&ClearRtvDetour), reinterpret_cast<void**>(&g_origClearRtv),
-         "ClearRenderTargetView"},
-        {53, reinterpret_cast<void*>(&ClearDsvDetour), reinterpret_cast<void**>(&g_origClearDsv),
-         "ClearDepthStencilView"},
-        {14, reinterpret_cast<void*>(&MapDetour), reinterpret_cast<void**>(&g_origMap), "Map"},
-        {15, reinterpret_cast<void*>(&UnmapDetour), reinterpret_cast<void**>(&g_origUnmap),
-         "Unmap"},
-        // Session 19 (the HUD hunt): every other lane that can move pixels.
-        {38, reinterpret_cast<void*>(&DrawAutoDetour),
-         reinterpret_cast<void**>(&g_origDrawAuto), "DrawAuto"},
-        {41, reinterpret_cast<void*>(&DispatchDetour),
-         reinterpret_cast<void**>(&g_origDispatch), "Dispatch"},
-        {46, reinterpret_cast<void*>(&CopySubResDetour),
-         reinterpret_cast<void**>(&g_origCopySubRes), "CopySubresourceRegion"},
-        {47, reinterpret_cast<void*>(&CopyResDetour),
-         reinterpret_cast<void**>(&g_origCopyRes), "CopyResource"},
-        {48, reinterpret_cast<void*>(&UpdateSubResDetour),
-         reinterpret_cast<void**>(&g_origUpdateSubRes), "UpdateSubresource"},
-        {58, reinterpret_cast<void*>(&ExecCmdListDetour),
-         reinterpret_cast<void**>(&g_origExecCmdList), "ExecuteCommandList"},
-    };
-
     int hooked = 0;
-    for (const Slot& s : slots) {
-        MH_STATUS status = MH_CreateHook(ctxVtable[s.index], s.detour, s.original);
-        if (status == MH_OK) status = MH_EnableHook(ctxVtable[s.index]);
+    for (Slot& s : g_slots) {
+        MH_STATUS status = prepare_slot(s, ctxVtable[s.index]);
+        if (status == MH_OK) status = MH_EnableHook(s.target);
         if (status == MH_OK) {
             ++hooked;
         } else {
@@ -1518,7 +1591,8 @@ void arm(int mode, int count) {
     BVR_LOG("[gfx] frame dump armed (%s, %d window%s)", name, count, count == 1 ? "" : "s");
 }
 
-void on_present(IDXGISwapChain*) {
+void on_present(IDXGISwapChain* swapchain) {
+    follow_vtable(swapchain);
     const DrawReplayProbe* probe = g_replayProbe.load(std::memory_order_acquire);
     if (probe && probe->on_present && g_gameCtx) {
         ScopedSuppress suppress;

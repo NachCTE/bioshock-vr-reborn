@@ -447,6 +447,8 @@ inline constexpr uint32_t kAbilityInstigatorOffset = 0xF0; // UAttackAbility -> 
 //   +0x1D8 location-family FVector, +0x1E4 direction-family FVector,
 //   +0x550 eye height (GetViewPoint = location + eyeHeight on Z).
 inline constexpr uint32_t kActorLocOffset = 0x1D8;
+// APawn CollisionHeight, the body's half height: 68 standing, 40 crouched (ENGINE_NOTES, "+0x300").
+inline constexpr uint32_t kPawnHalfHeightOffset = 0x300;
 inline constexpr uint32_t kActorViewDirOffset = 0x1E4;
 // 2026-10-21 (tools\ida\se1_effect_event.py): AActor::TriggerEffectEvent is the actor vtable's +0x290 slot.
 // Actor's native table entry "intAActorexecTriggerEffectEvent" (RVA 0x11BB6AC) gets its exec thunk (RVA
@@ -1124,6 +1126,10 @@ struct ScanResult {
     const char* path = "-"; // "heap" (fast path) or "sweep" (fallback)
     bool disabled = false;  // refused before searching (unverified build)
 };
+
+// The start-up splash, a dialog in the exe's resources, and the window class of the game itself.
+constexpr int kSplashDialogId = 119;
+constexpr const wchar_t* kGameWindowClass = L"BioshockUnrealWWindowsViewportWindow";
 
 // Advance one search. Returns true when a search COMPLETED this call and `out`
 // is meaningful; false means a sliced sweep is still running, so call again

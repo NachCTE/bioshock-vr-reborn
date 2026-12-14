@@ -438,6 +438,8 @@ void match_scale(void* rig, void* mainHands) {
 
 // Its hand effect is checked this long after it settles into idling with a new plasmid.
 constexpr uint64_t kEffectsSettleMs = 400;
+// A gun asked back that is still off the hands after this is asked again (quick switches cut the equip short).
+constexpr uint64_t kReequipRetryMs = 700;
 uint64_t g_effectsCheckMs = 0;
 
 bool call_name(void* obj, const char* fn, const char* nameArg) {
@@ -474,6 +476,40 @@ bool is_right_ability(const void* ability) {
     if (!rig || !ability || !g_main) return false;
     void* rab = prop_ptr(rig, L"CurrentAbility");
     return rab == ability && rab != prop_ptr(g_main, L"CurrentAbility");
+}
+
+std::atomic<bool> g_cycleLeft{false};
+void cycle_left_plasmid() { g_cycleLeft.store(true, std::memory_order_relaxed); }
+
+// The next slotted plasmid after the left hand's (ShockPlayer.AvailableAbilities, in slot order), into LastAbility.
+void cycle_now() {
+    void* pawn = g_main ? prop_ptr(g_main, L"PawnOwner") : nullptr;
+    const int32_t off = pawn ? script::property_offset(pawn, L"AvailableAbilities") : -1;
+    struct {
+        void** data;
+        int32_t num, max;
+    } arr{};
+    if (off < 0 || !rd(static_cast<uint8_t*>(pawn) + off, &arr) || !arr.data || arr.num <= 0 || arr.num > 256) {
+        BVR_LOG("[gunplasmid] quick switch: no slotted plasmids to read");
+        return;
+    }
+    void* cur = prop_ptr(pawn, L"LastAbility");
+    int32_t at = -1;
+    for (int32_t i = 0; i < arr.num; ++i) {
+        void* c = nullptr;
+        if (rd(arr.data + i, &c) && c == cur) at = i;
+    }
+    for (int32_t k = 1; k <= arr.num; ++k) {
+        void* c = nullptr;
+        if (!rd(arr.data + (at + k + arr.num) % arr.num, &c) || !c || c == cur) continue;
+        int32_t ni = -1;
+        const wchar_t* n = rd(static_cast<uint8_t*>(c) + patterns::kUObjectNameIndexOffset, &ni) ? patterns::fname_text(ni)
+                                                                                                 : nullptr;
+        const bool ok = set_prop_ptr(pawn, L"LastAbility", c);
+        BVR_LOG("[gunplasmid] quick switch: the left hand takes %ls%s", n ? n : L"?", ok ? "" : " (NOT written)");
+        return;
+    }
+    BVR_LOG("[gunplasmid] quick switch: only one plasmid slotted, nothing to switch to");
 }
 
 bool pick_left_plasmid(const char* args) {
@@ -514,17 +550,24 @@ void tick(void* mainHands, bool wanted, int hand) {
         ~Guard() { f = false; }
     } guard(s_in);
     if (g_zombieN) retry_zombies();
+    if (g_cycleLeft.exchange(false, std::memory_order_relaxed)) cycle_now();
     // A stray from a saved game: the game's hands' class, and neither the game's hands nor ours - a second hands actor
     // that a save carried over. Destroyed as one of ours that refused to go.
     if (void* stray = g_stray.exchange(nullptr, std::memory_order_relaxed)) {
         if (mainHands && stray != mainHands && stray != g_rig.load(std::memory_order_relaxed) && !is_leftover(stray) &&
             script::ready() && class_of(stray) == class_of(mainHands)) {
-            int role = 0;
-            uint32_t flags = 0;
-            const bool gone = destroy_actor(stray, &role, &flags);
-            if (!gone && g_zombieN < kMaxZombies) g_zombie[g_zombieN++] = stray; // collapsed, tried again
-            BVR_LOG("[hands2] a stray hands actor %p (from a saved game) found: %s", stray,
-                    gone ? "destroyed" : "kept collapsed, destroyed when it lets go");
+            // Never the hands a pawn owns (ShockPawn.Hands): those are the game's, whichever one the mod took as main.
+            void* pawn = prop_ptr(stray, L"PawnOwner");
+            if (pawn && prop_ptr(pawn, L"Hands") == stray) {
+                BVR_LOG("[hands2] hands actor %p is the pawn's own: left alone", stray);
+            } else {
+                int role = 0;
+                uint32_t flags = 0;
+                const bool gone = destroy_actor(stray, &role, &flags);
+                if (!gone && g_zombieN < kMaxZombies) g_zombie[g_zombieN++] = stray; // collapsed, tried again
+                BVR_LOG("[hands2] a stray hands actor %p (from a saved game) found: %s", stray,
+                        gone ? "destroyed" : "kept collapsed, destroyed when it lets go");
+            }
         }
     }
     void* rig = g_rig.load(std::memory_order_relaxed);
@@ -688,22 +731,32 @@ void tick(void* mainHands, bool wanted, int hand) {
     // it again properly - ShockPawn.Equip(gun, forceSwitch) - once per loss.
     if (hand == 0) {
         static void* s_asked = nullptr;
+        static uint64_t s_askedMs = 0;
+        static void* s_shown = nullptr; // the gun last seen drawn on the hands (a gun never shown is never "hidden")
         void* gun = nullptr;
         hands::current_holdable(&gun);
         void* const base = gun ? prop_ptr(gun, L"Base") : nullptr;
-        if (gun && base == mainHands) {
+        // 2026-12-14 (headset, rapid quick switches): a switch landing while the gun is equipped again can leave it
+        // on the hands but hidden - lost all the same, once the hands have settled into idling.
+        bool hidden = false;
+        if (gun && base == mainHands) script::get_bool(gun, L"bHidden", &hidden);
+        const wchar_t* ms = gun ? hands_state::current_name(mainHands) : nullptr;
+        if (gun && base == mainHands && !hidden) {
             s_asked = nullptr;
-        } else if (gun && !base && gun != s_asked) {
-            const wchar_t* ms = hands_state::current_name(mainHands);
+            s_shown = gun;
+        } else if (gun && (!base || (gun == s_shown && ms && !wcscmp(ms, L"WeaponIdling"))) &&
+                   (gun != s_asked || now > s_askedMs + kReequipRetryMs)) {
             if (ms && !wcsncmp(ms, L"Weapon", 6) && wcsncmp(ms, L"WeaponUnEquipping", 17)) {
                 s_asked = gun;
+                s_askedMs = now;
                 struct {
                     void* holdable;
                     uint32_t force;
                     int32_t pad[6];
                 } p{gun, 1, {}};
                 const bool called = script::call(pawn, "Equip", &p);
-                BVR_LOG("[gunplasmid] the gun %p came off the game's hands (%S) - equipped again: %s", gun, ms,
+                BVR_LOG("[gunplasmid] the gun %p %s (%S) - equipped again: %s", gun,
+                        base ? "is hidden on the game's hands" : "came off the game's hands", ms,
                         called ? "asked" : "the call FAILED");
             }
         }

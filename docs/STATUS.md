@@ -2,6 +2,43 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-13/14 - BS1: DLSS jitter, plasmid quick switch, crouch ease, reload fixes, chem thrower reload
+
+### Current state
+
+All of this is merged to `main` and accepted in the headset by the user:
+
+- **DLSS** (f8d379f): the scene is jittered and texture LOD is biased for DLSS. DLSS gives quality, not frame
+  rate; its latency cost stays (the helper is out of process).
+- **Plasmid quick switch** (ef4fdc6, 2d2d6dd, 94a8bb1): a grip tap swaps the left hand's plasmid. The wheel opens
+  as fast as the weapon wheel, and a hidden gun is asked back after rapid switches.
+- **Crouch** (bc57c23): the camera eases into and out of a crouch instead of jumping.
+- **Manual reload** (6c9cd05, 192ba1e): the Tommy Gun's spare drum is offered only when the gun has room, and a
+  magazine is easier to grab and pull out on every gun.
+- **Chemical thrower** (c80f57b, 63afb40): manual reload like the other guns, on the game's own Reload clip. Pull
+  the tube out, take one from the pouch, push it in, and turn the wrench when it ran dry (`kChem` in
+  `reload_rig.h`). The support hand rides the wrench when a shot turns it (`bones.cpp wrench_motion`). Only the
+  drawn wrist moves, never the aim anchor. Moving the anchor tilted the gun on every shot.
+  **Trap:** in the game, all three tube bones are named `Bone_Hose`. The glTF export numbers them `Bone_Hose1-3`.
+  `for_parts` now matches every bone with a part's name.
+- **Tools on this machine:**
+  - Blender 5.3.1, UModel and the PSK add-on are registered in `tools\tool-paths.ps1`.
+  - capstone is installed and `hkclasses-bs1.json` is dumped, so `bs2gltf.py` works.
+  - `reload_pose.py` gained `palm_in_part_ue`, `palm_in_gun_ue` and `--part-point`.
+  - `vrcheat weapons` gives every weapon. Key 7 (`game-key.ps1 -Scan 8`) selects the thrower.
+
+### Next steps
+
+1. **Simulator menu driving is flaky:** `sim-load-save.ps1` lost or doubled presses and once landed on New Game,
+   once on Credits. `xrsim-launch.ps1` sometimes throws "could not read state.json" while the game is in fact up.
+   Until that is fixed, have the user load a save by hand and drive only gameplay from scripts.
+2. **Never send `game-key -Key space` from a menu:** it starts a new game.
+3. **Port BS2 and Infinite to their Legacy Edition updates.**
+4. **Old captures:** delete the 2026-12-11 captures in `%LOCALAPPDATA%\BioshockVR\dumps\`.
+5. **Release tooling:** `gh` is in `C:\Program Files\GitHub CLI\`. Stash the local README change before
+   `tools/package.ps1`.
+6. **Open PRs:** PRs 2, 4, 5, 11, 12 and 13 wait on contributor changes. PR 8 is a draft.
+
 ## Session 2026-12-12 - BS1: v0.9.0 released; enemy bar, death and saved second hands fixed
 
 ### Current state

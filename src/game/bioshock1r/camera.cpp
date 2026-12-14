@@ -25,6 +25,7 @@
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/probe_bob.h"
 #include "game/bioshock1r/screens.h"
+#include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/input_drive.h"
@@ -113,6 +114,17 @@ std::atomic<bool> g_loggedHeadBob{false};
 constexpr size_t kPawnLocationOffset = 0x1D8;
 constexpr size_t kPawnEyeHeightOffset = 0x550;
 
+bool pawn_crouched(void* pawn) {
+    if (!pawn) return false;
+    float half = 0.0f;
+    __try {
+        memcpy(&half, static_cast<const uint8_t*>(pawn) + patterns::kPawnHalfHeightOffset, sizeof(half));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return half > 1.0f && half < 54.0f;
+}
+
 // Is +0x550 the STATIC BaseEyeHeight or the ANIMATED EyeHeight? BRVR asked this
 // question in a comment and never answered it, because the code path that would
 // have logged it never ran. If it is the animated one the bob is INSIDE it and
@@ -158,6 +170,33 @@ bool pawn_eye_point(void* pawn, float out[3]) {
     out[1] = loc[1];
     out[2] = loc[2] + eye;
     return true;
+}
+
+// 2026-12-14 (headset): crouching jumped the camera. Crouched, the game moves the pawn down 28 UU and the eye
+// height from 60 to 36 in one frame, and the head raise turns off; the engine's own eased eye height is the bob
+// field the substitution above bypasses. The eye's height above the FEET (Location - collision half height +
+// eye height + the raise) is eased instead, so a stair, a lift or a jump still moves the camera at once. Returns
+// what to add to the camera's Z this frame.
+float crouch_ease(void* pawn, float headUp) {
+    constexpr float kTauS = 0.07f; // ponytail: a quick ease (~0.2 s to settle); tune if it feels slow or snappy
+    static float s_shown = 0.0f;
+    static uint64_t s_lastMs = 0;
+    float half = 0.0f, eye = 0.0f;
+    __try {
+        const uint8_t* p = static_cast<const uint8_t*>(pawn);
+        memcpy(&half, p + patterns::kPawnHalfHeightOffset, sizeof(half));
+        memcpy(&eye, p + kPawnEyeHeightOffset, sizeof(eye));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0.0f;
+    }
+    if (!(half > 1.0f && half < 200.0f)) return 0.0f;
+    const float target = half + eye + (half < 54.0f && headUp > 0.0f ? 0.0f : headUp);
+    const uint64_t now = GetTickCount64();
+    const float dt = (now - s_lastMs) * 0.001f;
+    if (!s_lastMs || dt > 1.0f) s_shown = target; // a load or a pause: no ease from a stale height
+    else if (dt > 0.0f) s_shown += (target - s_shown) * (1.0f - expf(-dt / kTauS));
+    s_lastMs = now;
+    return s_shown - target;
 }
 std::atomic<float> g_headOffFwdUu{0.0f};
 // VR preset 1 (session 16 part 3): one button/command arming the user's full
@@ -772,6 +811,7 @@ void apply_command(const char* cmd, const char* args) {
     } else if (strcmp(cmd, "vrcheat") == 0) {
         // 2026-10-25, for the harness: `vrcheat plasmids` | `vrcheat eve on|off` - F10 > Cheats.
         if (strncmp(args, "plasmids", 8) == 0) cheats::request_all_plasmids();
+        else if (strncmp(args, "weapons", 7) == 0) cheats::request_all_weapons(false);
         else if (strncmp(args, "plasmid ", 8) == 0) cheats::request_equip_plasmid(args + 8);
         else if (strncmp(args, "eve on", 6) == 0) cheats::set_infinite_eve(true);
         else if (strncmp(args, "eve off", 7) == 0) cheats::set_infinite_eve(false);
@@ -1368,6 +1408,45 @@ UeAngles hmd_angles(const bvr::vr::HeadPose& hp) {
     return ue_angles_from_xr_quat(hp.qx, hp.qy, hp.qz, hp.qw);
 }
 
+bool read_ptr(const void* base, int32_t off, void** out) {
+    __try {
+        *out = *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(base) + off);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The F10 menu pauses the game with the call the weapon wheel uses, which keeps the world and the hands drawing.
+// A pause somebody else holds (a wheel, the pause menu) stays theirs. Game thread.
+void menu_pause(void* pc, void* pawn, bool gameplay) {
+    static bool s_ours = false;
+    static uint64_t s_next = 0;
+    const bool menu = bvr::overlay::visible();
+    if ((!menu && !s_ours) || !pc || !pawn || !script::ready() || !script::properties_ready(pawn)) return;
+    const int32_t levelOff = script::property_offset(pc, L"Level");
+    void* level = nullptr;
+    void* pauser = nullptr;
+    if (levelOff < 0 || !read_ptr(pc, levelOff, &level) || !level) return;
+    const int32_t pauserOff = script::property_offset(level, L"Pauser");
+    if (pauserOff < 0 || !read_ptr(level, pauserOff, &pauser)) return;
+    if (!pauser) s_ours = false; // resumed by the game, or a new level
+    struct { int32_t pause, ret; } p{};
+    if (menu) {
+        const uint64_t now = GetTickCount64();
+        if (pauser || !gameplay || now < s_next) return;
+        s_next = now + 250; // the game refuses while the player dies or teleports
+        p.pause = 1;
+        s_ours = script::call(pc, "SetPause", &p) && p.ret;
+        if (s_ours) BVR_LOG("[menu] game paused while the menu is up");
+    } else if (s_ours) {
+        s_ours = false;
+        if (screens::panel_screen_up() || wheel_state::open_kind() >= 0) return; // theirs to end now
+        script::call(pc, "SetPause", &p);
+        BVR_LOG("[menu] menu closed, game resumed");
+    }
+}
+
 // eventPlayerCalcView is __thiscall; __fastcall with a dummy EDX slot is
 // register/stack/cleanup-identical and works as a plain free function.
 void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
@@ -1706,7 +1785,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
             if (pawn_eye_point(viewActor ? *viewActor : nullptr, eye)) {
                 loc->x = eye[0];
                 loc->y = eye[1];
-                loc->z = eye[2];
+                loc->z = eye[2] + crouch_ease(*viewActor, g_headOffUpUu.load(std::memory_order_relaxed));
                 if (!g_loggedHeadBob.exchange(true))
                     BVR_LOG("[b1r] headbob: camera base = Pawn.Location + eyeHeight "
                             "(bob, landing dip and damage shake bypassed)");
@@ -1757,6 +1836,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // User head-anchor offset (sliders; see the atomics above). Vertical
         // is world-up; forward rides the final view yaw, horizontal only.
         float hoUp = g_headOffUpUu.load(std::memory_order_relaxed);
+        // Crouched, the eye is already at the top of the body (76 of 80 UU): raised, it goes through a low ceiling.
+        if (hoUp > 0.0f && pawn_crouched(viewActor ? *viewActor : nullptr)) hoUp = 0.0f;
         float hoFwd = g_headOffFwdUu.load(std::memory_order_relaxed);
         if (hoUp != 0.0f || hoFwd != 0.0f) {
             float vyaw = static_cast<float>(rot->yaw) / kRotUnitsPerRadian;
@@ -2319,6 +2400,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // flows draw over a live world, so no render-side signal can see them; the
     // engine's own movie stack names them exactly.
     screens::on_calcview(self, viewActor ? *viewActor : nullptr);
+    menu_pause(self, viewActor ? *viewActor : nullptr, strictGameplay);
     room_capture::on_calcview(strictGameplay); // the per-level room and the capture sweep
     // 2026-10-23 the animation snapshots' label (core/gfx/anim_shots): what is playing now, empty when nothing is -
     // the hands' state when it is not an idle, a reload step, or a two-handed hold.

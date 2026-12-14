@@ -248,6 +248,32 @@ inline constexpr Phase kShotgunEnd[] = {
     {Kind::PumpHand, 0.409f, 0.676f, nullptr, 0, nullptr, "pumped"},
     {Kind::Finish, 0.90f, 0.95f, nullptr, 0, nullptr, "done"}};
 
+// Chemical thrower ('Reload', 4.50 s) - 2026-12-14, tools\blender\reload_pose.py on ReloadChem / the gun's Reload
+// (the gun's root frame is the grip's). The fuel tube out of the back of the tank (three bones all named Bone_Hose, a rigid
+// chain) is the magazine: the clip's hand turns the wrench at 0.40-0.65 s and the tube comes out of the tank, back
+// and to the right (its middle 46 units); it hangs there and goes back in at 1.10-1.50; the hand then works the wrench
+// (1.5-3.0 s, Bone_Wrench 160 -> 121 deg at 1.80-2.10). The paths are the tube's middle (between Hose1 and Hose3)
+// and the wrench handle's end, where the hand holds it in the Fire clip ((3.5 25.9 0) in the wrench's frame). The
+// clip's hand never holds the tube, so the tube is carried at the palm. The wrench is turned only when the gun ran
+// dry, as the Tommy Gun's bolt.
+inline constexpr Pt kChemTubeOut[] = {
+    {0.40f, {-36.1f, 8.6f, 3.9f}}, {0.50f, {-45.1f, 18.4f, 4.7f}}, {0.55f, {-57.1f, 31.6f, 5.7f}},
+    {0.65f, {-69.7f, 45.5f, 6.8f}}};
+inline constexpr Pt kChemTubeIn[] = {
+    {1.10f, {-65.6f, 41.0f, 6.5f}}, {1.30f, {-61.9f, 37.0f, 6.2f}}, {1.45f, {-58.6f, 33.3f, 5.9f}},
+    {1.50f, {-36.1f, 8.6f, 3.9f}}};
+inline constexpr Pt kChemWrench[] = {
+    {1.80f, {2.8f, -15.2f, 31.5f}}, {1.90f, {-1.7f, -16.2f, 32.9f}}, {2.00f, {-11.4f, -16.9f, 33.3f}},
+    {2.10f, {-18.4f, -16.6f, 31.4f}}};
+inline constexpr Phase kChem[] = {
+    {Kind::Pull, 0.40f, 0.65f, kChemTubeOut, 4, "Bone_Hose", "pull the tube out"},
+    {Kind::Carry, 0.65f, 0.65f, nullptr, 0, "Bone_Hose", "drop the spent tube", true},
+    {Kind::Fetch, 1.10f, 1.10f, nullptr, 0, "Bone_Hose", "take a tube from the pouch", true},
+    {Kind::Insert, 1.10f, 1.50f, kChemTubeIn, 4, "Bone_Hose", "push the tube in", true},
+    {Kind::Pull, 1.80f, 2.10f, kChemWrench, 4, nullptr, "turn the wrench", false, false, 1.0f, -1.0f, 0.0f, -1.0f, true},
+    {Kind::Play, 2.10f, 2.90f, nullptr, 0, nullptr, "the valve settles", false, false, 1.0f, -1.0f, 0.0f, -1.0f, true},
+    {Kind::Finish, 4.30f, 4.50f, nullptr, 0, nullptr, "done"}};
+
 inline constexpr Program kPrograms[] = {
     // Eject: the Tommy Gun's drum sits seated as the clip's hand reaches it (0.267, the pull's start);
     // the pistol is folded open with its cylinder still in at 0.466 (the cylinder's pull begins).
@@ -264,6 +290,8 @@ inline constexpr Program kPrograms[] = {
     // 2026-10-23 (the tester: X should drop the empty box "like the tommy mag"): ejects at 1.95 s, the lever up and the
     // box on in the clip - the box falls, the reload waits at the pouch.
     {L"Crossbow", L"Reload", 3.00f, kCrossbow, 7, false, 1.95f, "X_AmmoBox", false, false},
+    // 2026-12-14: the chemical thrower (its tube the magazine, the gun's own bones).
+    {L"ChemicalThrower", L"Reload", 4.50f, kChem, 7, false, 0.40f, "Bone_Hose"},
     // The crossbow's Fire clip is a program too (the lever between shots); after the Reload, which is the entry.
     {L"Crossbow", L"Fire", 2.00f, kCrossbowCock, 3, false},
 };
@@ -316,7 +344,9 @@ inline Projection project(const Pt* path, int n, Vec p) {
 
 // ---- the machine -------------------------------------------------------------------------------
 struct Config {
-    float grabCm = 12.0f;       // reach to grab a part (the grab radius the two-handed grip uses)
+    // 2026-12-14 (headset: "the magazine does not always start, and it needs the whole path"): 12 -> 18 cm.
+    float grabCm = 18.0f;       // reach to grab a part
+    float pullOutCm = 6.0f;     // a grabbed part comes out once the hand has moved this far, any direction
     float insertCm = 6.0f;      // a carried part within this of its path is guided home
     float insertLeaveCm = 10.0f;// and leaves the guide past this
     float flickDegPerSec = 320; // a flick of the gun hand
@@ -800,6 +830,7 @@ private:
                     o.t = T(p.t0);
                     if (near && in.gripRise) {
                         sub_ = Sub::Drag;
+                        grab_ = in.hand;
                         o.haptic = Haptic::Grab;
                     }
                     break;
@@ -814,7 +845,11 @@ private:
                 o.t = T(lastT_);
                 o.chase = true; // played forward: its sounds fire
                 o.handLock = p.handOnPart; // a handle: the hand drawn on it, in the clip's own grip
-                if (prog >= 0.98f || (!in.grip && prog >= c.settleProgress)) {
+                // 2026-12-14: the part is out once the hand has moved pullOutCm from where it took it, whatever
+                // the direction - the recorded path is no longer something to follow. Not a handle the hand stays
+                // on (the crossbow's lever): working it through its arc is the point.
+                const bool out = !p.handOnPart && arm_ik::length(in.hand - grab_) >= c.pullOutCm * in.unitsPerCm;
+                if (prog >= 0.98f || out || (!in.grip && prog >= c.settleProgress)) {
                     o.haptic = Haptic::Seat;
                     o.event = p.say;
                     o.t = T(p.t1);

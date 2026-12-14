@@ -70,6 +70,7 @@ const char* dump_status();
 struct Telemetry {
     uint64_t eyeFrames = 0, dlssFrames = 0, taaFrames = 0, noDepth = 0, noCamera = 0;
     uint64_t depthCopies = 0;
+    uint64_t jitteredFrames = 0;     // DLSS images drawn with a sub-pixel jitter (2026-12-14)
     uint32_t lastWorldDraws = 0;     // draws in the depth pass the last eye image used
     uint32_t lastFgDraws = 0;        // draws in the foreground (hands) pass it used, 0 = none
     uint64_t afwRebuilds = 0, afwWithHeld = 0, afwFallbacks = 0;

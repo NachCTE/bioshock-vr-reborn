@@ -38,6 +38,7 @@
 #include "game/bioshock1r/game_ini.h"
 #include "game/bioshock1r/probe_bob.h"
 #include "game/bioshock1r/screens.h"
+#include "game/bioshock1r/startup_windows.h"
 #include "game/bioshock1r/button_icons.h"
 #include "core/gfx/cube_snapshot.h"
 
@@ -54,6 +55,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     patterns::Symbols symbols{};
     if (!patterns::resolve(image, symbols)) return false; // resolve() logged why
     if (!camera::install(symbols.eventPlayerCalcView)) return false;
+    startup_windows::install();
     scenedraw::init(image); // stashes the image only - hooks are command-gated
     aim::init(image, symbols); // same: M6 seam hooks are command-gated
     hands::init(image);        // M7 viewmodel; the actor is located lazily
@@ -212,6 +214,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
                 "%.1f UU (a saved vrpreset.ini loads LATER and overrides all three)",
                 bones::scale(1), bones::weapon_scale(), camera::head_up_uu());
     }
+    screens::set_ui_aspect(screens::ui_aspect()); // the HUD panel and flat screen 4:3 (F10 Display)
     hud_elements::init();     // the HUD's pieces on their own anchors; all on the panel until moved
     wheel_state::install(image); // the HUD movie's own calls: which wheel is up, how many slots
     menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)

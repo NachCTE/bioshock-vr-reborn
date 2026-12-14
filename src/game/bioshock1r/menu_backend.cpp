@@ -18,6 +18,7 @@
 #include "dial_input.h"
 #include "button_prompts.h"
 #include "cheats.h"
+#include "screens.h"
 #include "resize.h"
 #include "scripted.h"
 #include "temporal.h"
@@ -26,6 +27,7 @@
 #include "core/hooks/d3d11_debug.h"
 #include "core/input/swing.h"
 #include "core/input/xinput_bridge.h"
+#include "core/ui/overlay.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 #include <windows.h>
@@ -149,6 +151,7 @@ float raw_read(Setting id,int hand) {
         case S::RoomCircle: return room_capture::circle();
         case S::ScreenKeyDark: return bvr::cube_snapshot::screen_key_dark() ? 1.0f : 0.0f;
         case S::ScreenCorner: return bvr::cube_snapshot::screen_corner();
+        case S::UiAspect: return screens::ui_aspect() ? 1.0f : 0.0f;
         case S::AnimShots: return bvr::anim_shots::enabled();
         case S::CutsceneDisplay: return vr::cinematic_stereo();
         case S::InputEnabled: return input::enabled();
@@ -264,6 +267,7 @@ bool raw_write(Setting id,int hand,float value) {
         case S::RoomCircle: room_capture::set_circle(value);break;
         case S::ScreenKeyDark: bvr::cube_snapshot::set_screen_key_dark(value!=0);break;
         case S::ScreenCorner: bvr::cube_snapshot::set_screen_corner(value);break;
+        case S::UiAspect: screens::set_ui_aspect(value!=0);break;
         case S::AnimShots: bvr::anim_shots::set_enabled(value!=0);break;
         case S::CutsceneDisplay: vr::set_cinematic_stereo(value!=0);break;
         case S::InputEnabled: input::set_enabled(value!=0);break;
@@ -362,6 +366,7 @@ public:
         r.busy=resize::busy();r.status=resize::status();return r;
     }
     void temporal_status() override {temporal::draw_status();}
+    void page_shown(Tab tab) override {if(tab==Tab::HUD) overlay::keep_hud();}
     void diagnostics(Tab tab) override {
         if(tab==Tab::HUD) hud_elements::draw_panel();
         if(tab==Tab::Controls) dial_input::draw_panel();

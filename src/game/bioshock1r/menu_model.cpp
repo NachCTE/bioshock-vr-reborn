@@ -15,7 +15,7 @@ constexpr int kHudPieceCount = 0 BVR_HUD_PIECES(BVR_HUD_COUNT);
 constexpr Spec kSpecs[] = {
     {S::TextSize,"TextSize",T::Display,"",L::Basic,"Text size",K::Slider,0.8f,1.5f,"%.0f%%",nullptr},
     {S::ViewLevel,"ViewLevel",T::Display,"",L::Basic,"Options",K::Choice,0,2,nullptr,"Basic\0Advanced\0Debug\0"},
-    {S::Height,"Height",T::Comfort,"",L::Basic,"Height offset",K::Slider,-150,150,"%+.0f cm",nullptr},
+    {S::Height,"Height",T::Comfort,"",L::Basic,"Height offset",K::Slider,-150,150,"%+.0f cm",nullptr,P::Global,C::Always,"At 0 your eyes are 128 cm above the floor. For your own height, sitting or standing: your height in cm minus 140, then Recenter. Crouching ignores a raise."},
     {S::HandSize,"HandSize",T::Hands,"Hand and weapon size",L::Basic,"Hand size",K::Slider,.2f,4,"%.2fx",nullptr,P::Hand,C::LegacyHands},
     {S::WeaponSize,"WeaponSize",T::Hands,"Hand and weapon size",L::Basic,"Weapon size",K::Slider,.2f,4,"%.2fx",nullptr,P::Global,C::SkeletalWeapon,"Changes skeletal weapons; the rigid wrench does not use this scale path."},
     {S::PlaceForward,"PlaceForward",T::Hands,"Hand position",L::Basic,"Forward / backward",K::Slider,-60,60,"%+.1f cm",nullptr,P::Profile,C::LegacyHands},
@@ -233,6 +233,7 @@ constexpr Spec kSpecs[] = {
     {S::ButtonPrompts,"ButtonPrompts",T::Controls,"Buttons",L::Basic,"Show your buttons",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"The game's button icons - menus, prompts, the HUD - show your controllers' buttons (as set above) instead of the Xbox controller's. A change here, or to a button above, shows from the next launch."},
     {S::ScreenKeyDark,"ScreenKeyDark",T::Display,"Flat screen for menus and loading",L::Basic,"See the room through dark parts",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"With the room behind a menu or loading screen, the screen's dark areas turn see-through. Off: the screen is solid; only the room around it shows."},
     {S::ScreenCorner,"ScreenCorner",T::Display,"Flat screen for menus and loading",L::Basic,"Screen corner rounding",K::Slider,0,0.25f,"%.2f",nullptr,P::Global,C::Always,"How round the screen's corners are when it is not cut to a circle (Loading board circle at 0). 0 keeps square corners."},
+    {S::UiAspect,"UiAspect",T::Display,"Flat screen for menus and loading",L::Basic,"UI in its 4:3 shape",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"The HUD panel, the flat screen and the menu backdrop are shown 4:3, the shape the game draws them for. Off: they take the frame's own, narrower shape, as before (HUD pieces you placed move back)."},
 };
 static_assert(std::size(kSpecs) == static_cast<std::size_t>(S::Count));
 // spec(id) indexes this table by the enum value, so a row out of the enum's order makes

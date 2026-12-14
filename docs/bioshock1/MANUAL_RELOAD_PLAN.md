@@ -129,7 +129,17 @@ Each step is one commit with its host tests, built and installed; the simulator 
    seat; the box is the carried part, drawn on the hand, never from the clip's 120-unit swing), lever DOWN
    (the second stroke; the clip plays out). `Kind::Crossbow`; the zoom clips stay the game's. Rest pose
    and fore-grip exist; the mirror is at the grip (2026-10-22).
-5. **The chem thrower's manual reload.** `Kind::Chem`. Fetch a tank (the `ChemicalThrower_*`
+5. **The chem thrower's manual reload - FIRST CUT IN (2026-12-14, `kChem`; the eject and the pouch checked in the
+   simulator, the tube's seating and the wrench not yet in a run).** The user's design: the steps of every other gun,
+   on the game's own clip. `tools\blender\reload_pose.py` on `ReloadChem` / the gun's `Reload` (exported with
+   `bs2gltf.py` from `ShockGame.U`): the clip's hand turns the wrench at 0.40-0.65 s and the fuel tube out of the
+   back of the tank (three bones the game names `Bone_Hose` alike - the glTF export numbers them `Bone_Hose1-3` - a rigid chain) comes out, back and to the right; it hangs
+   there and goes back in at 1.10-1.50 s, then the hand works the wrench (1.5-3.0 s). The program: pull the tube
+   out (its middle's path, 0.40-0.65), drop it, a new one from the pouch carried at the palm (the clip's hand
+   never holds the tube), push it in (1.10-1.50), turn the wrench by its handle (1.80-2.10, only when the gun ran
+   dry, as the Tommy Gun's bolt), then the clip ends. The gun's root frame is the grip's (`palm_in_gun` equals
+   `palm_in_grip` on every frame).
+   The original plan for this step: Fetch a tank (the `ChemicalThrower_*`
    ammunition is the tank; the ammo model socket is to be found - the class names no
    `AmmunitionModelSocket`), Insert it at the tank mount, then the wrench: a `Slide` of
    `Bone_Wrench` 80 deg (the hand on the wrench, turned through its arc; `Fire` turns it 65 deg

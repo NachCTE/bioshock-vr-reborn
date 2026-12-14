@@ -4,6 +4,7 @@
 #include "swap_hold.h"
 #include "two_hand.h"
 #include "manual_reload.h"
+#include "second_hands.h"
 #include "grip_owner.h"
 #include "bones.h"
 #include "aim.h"
@@ -281,12 +282,10 @@ bool override_sticks(bvr::input::PadOverride* pad) {
         pad->buttons = static_cast<uint16_t>((pad->buttons & ~kBoth) | bumpers);
         changed = true;
     }
-    // 2026-12-11, gun + plasmid: the left bumper is never a TAP while a gun is out. The game answers a bumper tap
-    // natively by switching to the plasmids (the headset run of 12:32 lost the gun to 125-156 ms grip squeezes; no
-    // fscommand to hold). A shorter press is held to the game for kMinLbHoldMs: it opens the plasmid wheel and closes
-    // it on no pick, whose hand swap swap_hold drops.
+    // 2026-12-11, gun + plasmid: a bumper tap with a gun out switches the game to the plasmids, which drops the gun
+    // (headset, 12:32). It used to be held to the game for 400 ms; since 2026-12-14 the dropped gun is equipped again
+    // instead (second_hands.cpp), and a tap is the quick switch below.
     {
-        constexpr uint64_t kMinLbHoldMs = 400; // ponytail: a guess at the game's tap window; tune if a tap still swaps
         static uint64_t s_downMs = 0;
         static bool s_held = false;
         const uint64_t t = GetTickCount64();
@@ -295,20 +294,28 @@ bool override_sticks(bvr::input::PadOverride* pad) {
         static bool s_blocked = false;
         const bool busy = aim::gun_plasmid() && (two_hand::held() || manual_reload::active());
         if (!(pad->buttons & kLB)) s_blocked = false;
-        else if (busy && !s_held) s_blocked = true;
+        else if (busy && !s_held && !s_blocked) {
+            s_blocked = true;
+            BVR_LOG("[gunplasmid] left grip kept from the game: the hands are on the gun (%s)",
+                    two_hand::held() ? "two-handed hold" : "manual reload");
+        }
         if (s_blocked) {
             pad->buttons = static_cast<uint16_t>(pad->buttons & ~kLB);
             changed = true;
         }
+        // 2026-12-14, the quick switch (headset: the wheel must open as soon as the weapon wheel does - at once).
+        // The bumper reaches the game at once, so the plasmid wheel opens on the press. A squeeze let go within
+        // kTapMs with a gun out also moves the left hand to the next plasmid; the wheel it opened closes on no
+        // pick and swap_hold drops its hand swap.
+        constexpr uint64_t kTapMs = 250; // ponytail: a guess at a deliberate tap; tune if holds count as taps
         if (pad->buttons & kLB) {
             if (!s_held) s_downMs = t;
             s_held = true;
         } else if (s_held) {
-            if (aim::gun_plasmid() && t - s_downMs < kMinLbHoldMs) {
-                pad->buttons = static_cast<uint16_t>(pad->buttons | kLB);
-                changed = true;
-            } else {
-                s_held = false;
+            s_held = false;
+            if (aim::gun_plasmid() && !g_gripTrigger.load(std::memory_order_relaxed) && t - s_downMs < kTapMs) {
+                BVR_LOG("[gunplasmid] left grip tap (%llu ms): quick switch", (unsigned long long)(t - s_downMs));
+                second_hands::cycle_left_plasmid();
             }
         }
     }

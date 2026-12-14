@@ -44,6 +44,9 @@ int hand();
 // LastAbility, which the left hand's second hands take - instead of the game equipping it, which puts the gun away.
 // Game thread. False when the player does not own that class.
 bool pick_left_plasmid(const char* args);
+// 2026-12-14, the quick switch: the left hand takes the next plasmid the player has slotted (any thread; done on
+// the next tick).
+void cycle_left_plasmid();
 
 // The second hands actor, or null.
 void* actor();

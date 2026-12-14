@@ -753,6 +753,9 @@ cross-checked against a live hexdump of the player pawn):**
   via the helper at **0x1BC870**; pawns keep pitch 0, so the pitched view
   rotation lives on the PlayerController, not the pawn.
 - `+0x550` float **eye height** (`GetViewPoint` = Location + eyeHeight on Z)
+- `+0x300` float **CollisionHeight**, the body's HALF height (`+0x2FC` CollisionRadius). 2026-12-13, read on the
+  live player pawn: 68 standing, 40 crouched, with eye height 60 and 36. Crouching lowered Location by 28, the
+  difference of the two, so the pawn's Location is the body's centre and the feet are CollisionHeight below it.
 
 **CLOSED (M7 session 11, 2026-07-25): the PLASMID direction is under our
 control too, through the same rotator out-param.** Session 10's "all-zero
@@ -4246,7 +4249,13 @@ same day.
   the panel out from under a screen the player is reading.
 - If the chain never resolves, placement behaves exactly as it did before.
 
-### FALSIFIED: LevelInfo::Pauser
+### LevelInfo::Pauser
+
+**On the Legacy Edition it is there, at `Level+0x668`**, found by name with `script::property_offset(level, "Pauser")`
+on the level that the PlayerController's `Level` points to. It is null in play, and set while the pause menu, the
+weapon wheel or a `SetPause` call holds the game; the level's clock stands still for as long as it is set. The F10 menu
+pauses through `PlayerController.SetPause(bool)` (`camera.cpp menu_pause`), which returns whether the game accepted it.
+Why the sweeps below missed the field is not known. They are kept for the screens code that was built without it.
 
 The first attempt used `Level+0x668`, which BRVR recorded as the pause field and
 its source called "the one reliable signal". **It read null through three real
@@ -4283,9 +4292,7 @@ Level+0x1568 changed (00000015 -> 00000016)     ArrayMax
 ```
 
 That is menu allocation churn, not a pause flag. **The pause state is not on
-LevelInfo on this build at any shape, within 8 KB.** Do not try `Pauser` again
-without first widening the sweep or pointing the hunt at a different object -
-the PlayerController is the obvious next candidate and has not been swept.
+LevelInfo on this build at any shape, within 8 KB.** (Superseded, see the top of this section.)
 
 **What is used instead: the composed pad.** The mod composes the gamepad, so it
 knows when the PLAYER pressed menu; the game's own `PausePC` during a ride or a
@@ -6489,9 +6496,14 @@ backbuffer: `[hud] capture RT created 1664x1792`). **The stage is STRETCHED onto
 the automatic dump (`dumps\hud-20261016-003628`): the red bar's frame is 65 capture px tall where
 the stage has 26 (x2.49 = 1792/720) and the gauge pair 211 for 91, while x scales by 1.3
 (1664/1280). So stage fractions are capture fractions, and the rectangles land where the art is
-(Health content 0.056..0.229 x 0.064..0.137, inside its row). The art on the panel is as tall as
-the flat game's would be on a 0.93 screen. The provider now also dumps once 600 ms into the first
-wheel opening of a session.
+(Health content 0.056..0.229 x 0.064..0.137, inside its row). The art is round on a 4:3 screen:
+on a 2750x2850 capture the weapon wheel is 1085x1510 px, 1.39 times as tall as wide, where a 4:3
+layout stretched over it gives 1.38. The panel is therefore shown 4:3 (`vr::set_hud_aspect`).
+The menus, the loading screens and the videos in Flash containers use the same canvas (1440x1080 in
+`Gui.ini`'s `Bink*Override` units), so the flat screen is 4:3 too while one is up (`vr::set_screen_aspect`).
+The main menu's backdrop movie has no override and is fitted to the width; `screens.cpp` sets 1920x1080
+at -960,-540 on the GUI controller to fill the height.
+The provider now also dumps once 600 ms into the first wheel opening of a session.
 
 The boxes were too big: the bar clips reach stage x 413 at most (`healthBar` 55..413,
 `bioAmmoBar` 111..400 across all frames, `tools`-side bounds walk of the merged movie), so the
@@ -8721,6 +8733,14 @@ Unverified in the headset.
 - **A captured room** ("Capture this room now") is saved per level as `%LOCALAPPDATA%\BioshockVR\rooms\<map>.cube`
   and reloads for that level every time. Delete the file to get rid of it.
 
+## 2026-12-13 - The start-up windows in the headset
+
+- **The splash** is dialog 119 in the exe's resources, sized to its bitmap (343x82). SteamVR's theater screen stretches
+  it into a banner, so `startup_windows.cpp` keeps it hidden.
+- **The viewport window** opens about 9 s later and is white until its first frame, so it is painted black once. It
+  has to be visible before the session starts: that is when Steam closes its menu in the headset. With no visible
+  window the menu stays open, and the session does not get the focus until the player closes it.
+
 ## 2026-12-12 - Enemy health arc mask, and the death sequence in the headset
 
 - **gameswf masks were leaking into the HUD capture.** `hud_capture.cpp` `fix_blend_alpha` forced the alpha write
@@ -8738,3 +8758,18 @@ Unverified in the headset.
     HUD-target draw in the frame.
   - **The resurrection's white fade** outlasts the death states, so the in-frame routing is held 4 s longer.
     Accepted in the headset.
+
+## 2026-12-14 - The chemical thrower's support hand holds its wrench
+
+**Derivation:** `tools\blender\reload_pose.py --part Bone_Wrench` on `FidgetChem`, `FireStartChem`, `FireLoopChem` and
+`ReloadChem` (`palm_in_part_ue`, `part_point_in_gun_ue`, new outputs). In every frame the clips' left palm sits at
+(3.5 25.9 0.0) in `Bone_Wrench`'s own frame (Unreal axes, gun units). Firing turns the wrench about 43 deg (177.7 ->
+135 deg), which moves that point 24 units, from (12.5 -16.6 22.4) to (-9.9 -20.9 31.9) in the grip frame.
+
+**Runtime check:** the simulator measured the same point from the live bone (`bones::weapon_bone_pose`) as
+13.0 -16.4 21.9 at idle and -10.5 -20.7 31.7 firing. The weapon skeleton's space is therefore the grip's, and the
+mod's quaternions match the tool's.
+
+**What uses it:** `bones.cpp wrench_grip`. The two-handed grip point moves by what the palm point has moved since
+the wrench's bind pose, so the hand rides the wrench when it turns. The hand's turn does not follow the wrench yet.
+

@@ -426,6 +426,9 @@ void set_screen_height_m(float m);
 // different size from its own adapter, the same way screen placement does.
 float screen_width_m();
 void set_screen_width_m(float m);
+// Width / height of the screen the game draws its full-screen pictures for, when it stretches them over a narrower frame:
+// the flat screen is shown in that shape. 0 (the default) = the shape of the frame.
+void set_screen_aspect(float aspect);
 
 // --- Session 29: what the VR rig does while a cinematic holds ----------------
 // `vrcine drive off|authored|authored+look` (default authored). The verb is
@@ -670,6 +673,9 @@ void set_aim_dot_slot(int slot, const AimDotConfig& cfg);
 // the VR preset; sliders in the VR overlay section.
 void set_hud_quad(float distM, float widthM, float upM);
 void get_hud_quad(float* distM, float* widthM, float* upM);
+// Width / height of the screen the game draws its HUD for, when it stretches the HUD over a narrower frame: the panel is
+// shown in that shape. 0 (the default) = the shape of the frame.
+void set_hud_aspect(float aspect);
 
 // s52 (Infinite I9): the HUD quad's texture source, as a provider seam. When
 // set, the quad consumer prefers the provider's texture; null (the default,
@@ -696,6 +702,7 @@ struct HudElementFrame {          // what the provider sees, once per present
     bool handValid[2] = {};
     float hand[2][3] = {}, handQ[2][4] = {{0, 0, 0, 1}, {0, 0, 0, 1}}; // grip, LOCAL
     float winDist = 1.3f, winWidth = 1.25f, winUp = -0.1f;              // set_hud_quad
+    float winHeight = 1.25f;                                            // from set_hud_aspect
     // Borrowed for a provider's own ONE-SHOT diagnostics (a requested dump);
     // the plan itself must never touch them.
     ID3D11DeviceContext* ctx = nullptr;
