@@ -184,10 +184,10 @@ std::atomic<int> g_anchor[kCount] = {};
 std::atomic<float> g_rect[kCount][4];
 std::atomic<float> g_offX[kCount], g_offY[kCount], g_scale[kCount];
 std::atomic<int> g_piece{0};
-std::atomic<float> g_handWidth{0.22f}, g_handLift{0.06f}, g_handTilt{0.0f};
+std::atomic<float> g_handWidth{0.22f};
+std::atomic<float> g_handPlace[2][6] = {}; // per hand: x y z metres, pitch yaw roll degrees (F10 HUD on the hands)
 std::atomic<float> g_spread{0.0f}, g_spreadY{0.0f}; // metres, F10 HUD > Spread to the edges / up and down
 std::atomic<int> g_handFace{0};
-std::atomic<float> g_handBack{0.07f};
 std::atomic<bool> g_handFollowHand{false};
 std::atomic<bool> g_repark{false}, g_dumpRequest{false};
 std::atomic<bool> g_hideBackdrop{true}; // camera.cpp gates core's backdrop skip on it
@@ -531,11 +531,13 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         if (g_repark.exchange(false, std::memory_order_relaxed)) g_park.valid = false;
         hudel::HandCfg hand;
         hand.widthM = g_handWidth.load(std::memory_order_relaxed);
-        hand.liftM = g_handLift.load(std::memory_order_relaxed);
         hand.face = g_handFace.load(std::memory_order_relaxed);
-        hand.backM = g_handBack.load(std::memory_order_relaxed);
         hand.followHand = g_handFollowHand.load(std::memory_order_relaxed);
-        hand.tiltDeg = g_handTilt.load(std::memory_order_relaxed);
+        for (int hh = 0; hh < 2; ++hh)
+            for (int k = 0; k < 3; ++k) {
+                hand.off[hh][k] = g_handPlace[hh][k].load(std::memory_order_relaxed);
+                hand.rotDeg[hh][k] = g_handPlace[hh][3 + k].load(std::memory_order_relaxed);
+            }
         active = hudel::build_plan(cfg, kCount, hand, &g_park, f, maxQuads, out, &st,
                                    g_spread.load(std::memory_order_relaxed), g_spreadY.load(std::memory_order_relaxed));
     }
@@ -605,7 +607,9 @@ void set_riding_screen(int panelKind) { g_riding.store(panelKind, std::memory_or
 
 bool hide_backdrop() { return g_hideBackdrop.load(std::memory_order_relaxed); }
 
-float menu_read(menu::Setting id) {
+float menu_read(menu::Setting id, int hand) {
+    const int place = static_cast<int>(id) - static_cast<int>(S::HudHandX);
+    if (place >= 0 && place < 6) return g_handPlace[hand ? 1 : 0][place].load(std::memory_order_relaxed);
     const int i = static_cast<int>(id) - static_cast<int>(S::HudElHealth);
     if (i >= 0 && i < kCount) return static_cast<float>(g_anchor[i].load(std::memory_order_relaxed));
     const int p = static_cast<int>(id) - static_cast<int>(S::HudXHealth);
@@ -619,11 +623,8 @@ float menu_read(menu::Setting id) {
         case S::HudHandWidth: return g_handWidth.load(std::memory_order_relaxed);
         case S::HudSpread: return g_spread.load(std::memory_order_relaxed);
         case S::HudSpreadY: return g_spreadY.load(std::memory_order_relaxed);
-        case S::HudHandLift: return g_handLift.load(std::memory_order_relaxed);
         case S::HudHandFace: return static_cast<float>(g_handFace.load(std::memory_order_relaxed));
-        case S::HudHandBack: return g_handBack.load(std::memory_order_relaxed);
         case S::HudHandFollow: return g_handFollowHand.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
-        case S::HudHandTilt: return g_handTilt.load(std::memory_order_relaxed);
         case S::HudPiece: return static_cast<float>(g_piece.load(std::memory_order_relaxed));
         case S::HudScreenPause: return static_cast<float>(g_screenAnchor[1].load(std::memory_order_relaxed));
         case S::HudScreenMap: return static_cast<float>(g_screenAnchor[2].load(std::memory_order_relaxed));
@@ -633,7 +634,12 @@ float menu_read(menu::Setting id) {
     }
 }
 
-bool menu_write(menu::Setting id, float value) {
+bool menu_write(menu::Setting id, int hand, float value) {
+    const int place = static_cast<int>(id) - static_cast<int>(S::HudHandX);
+    if (place >= 0 && place < 6) {
+        g_handPlace[hand ? 1 : 0][place].store(value, std::memory_order_relaxed);
+        return true;
+    }
     const int i = static_cast<int>(id) - static_cast<int>(S::HudElHealth);
     if (i >= 0 && i < kCount) {
         const int a = static_cast<int>(value);
@@ -662,11 +668,8 @@ bool menu_write(menu::Setting id, float value) {
         case S::HudHandWidth: g_handWidth.store(value, std::memory_order_relaxed); return true;
         case S::HudSpread: g_spread.store(value, std::memory_order_relaxed); return true;
         case S::HudSpreadY: g_spreadY.store(value, std::memory_order_relaxed); return true;
-        case S::HudHandLift: g_handLift.store(value, std::memory_order_relaxed); return true;
         case S::HudHandFace: g_handFace.store(static_cast<int>(value + 0.5f), std::memory_order_relaxed); return true;
-        case S::HudHandBack: g_handBack.store(value, std::memory_order_relaxed); return true;
         case S::HudHandFollow: g_handFollowHand.store(value != 0, std::memory_order_relaxed); return true;
-        case S::HudHandTilt: g_handTilt.store(value, std::memory_order_relaxed); return true;
         case S::HudPiece: g_piece.store(static_cast<int>(value), std::memory_order_relaxed); return true;
         case S::HudScreenPause: return screen(1);
         case S::HudScreenMap: return screen(2);

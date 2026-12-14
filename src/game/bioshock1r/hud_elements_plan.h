@@ -62,13 +62,17 @@ struct ElementCfg {
 };
 struct HandCfg {
     float widthM = 0.22f; // Dishonored's tuned wrist panel
-    float liftM = 0.06f;  // billboard: along world up, above the grip; watch: out from the grip to the skin
     int face = 0;         // 0 billboard (faces the head, never rolls), 1 watch on the back of the wrist,
                           // 2 watch on the inside of the wrist
-    float tiltDeg = 0.0f; // watch only: rolls the face about the forearm
-    float backM = 0.07f;  // watch only: from the grip toward the elbow
+    // The player's placement per hand (0 left, 1 right), in the panel's own frame: metres along
+    // its right, up and out, then degrees of pitch (about its right), yaw (up) and roll (out).
+    float off[2][3] = {};
+    float rotDeg[2][3] = {};
     bool followHand = false; // watch only: true = the grip's own axes; false = the forearm (wrist flex ignored)
 };
+constexpr float kBillboardLiftM = 0.06f; // the billboard's base: above the grip
+constexpr float kWatchOutM = 0.05f;      // the watch's base: out from the grip to the skin ...
+constexpr float kWatchBackM = 0.07f;     // ... and up the forearm
 struct WorldPark {
     bool valid = false;
     float pos[3] = {};            // the window's centre, XR LOCAL
@@ -522,20 +526,22 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
             const float v[3] = {x, y, z};
             xrmath::quat_rotate(hq[0], hq[1], hq[2], hq[3], v, o);
         };
+        float qb[4];
         if (hand.face == 0) {
             for (int k = 0; k < 3; ++k) q.pos[k] = f.hand[h][k];
-            q.pos[1] += hand.liftM;
+            q.pos[1] += kBillboardLiftM;
             float toHead[3] = {f.head[0] - q.pos[0], f.head[1] - q.pos[1], f.head[2] - q.pos[2]};
             const float l = std::sqrt(toHead[0] * toHead[0] + toHead[1] * toHead[1] + toHead[2] * toHead[2]);
             if (l < 0.02f) { ++stats->dropped; continue; } // inside the head
             for (float& v : toHead) v /= l;
-            facing_quat(toHead, q.quat);
+            facing_quat(toHead, qb);
         } else {
             // Grip space (OpenXR): +X out of the left palm and into the right one, so the back
             // of the hand is -X on the left and +X on the right; +Z toward the elbow. Following
             // the forearm, its axis comes from forearm_axis and the back of the hand only rolls
             // the watch around it. The forearm reads left to right across the view when the wrist
-            // is raised: the left wrist toward the fingers, the right one toward the elbow.
+            // is raised: the left wrist toward the fingers, the right one toward the elbow. The
+            // inside of the wrist is turned palm up to read, so it reads the other way.
             float n[3], r[3], back[3], u[3];
             const float out = (h == 0 ? -1.0f : 1.0f) * (hand.face == 1 ? 1.0f : -1.0f);
             axis(out, 0.0f, 0.0f, n);
@@ -546,19 +552,38 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
             const float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
             if (nl < 1e-3f) { ++stats->dropped; continue; } // the palm along the forearm: no face
             for (float& v : n) v /= nl;
-            for (int k = 0; k < 3; ++k) r[k] = h == 0 ? -back[k] : back[k];
-            for (int k = 0; k < 3; ++k) q.pos[k] = f.hand[h][k] + n[k] * hand.liftM + back[k] * hand.backM;
+            const float read = (h == 0 ? -1.0f : 1.0f) * (hand.face == 1 ? 1.0f : -1.0f);
+            for (int k = 0; k < 3; ++k) r[k] = back[k] * read;
+            for (int k = 0; k < 3; ++k) q.pos[k] = f.hand[h][k] + n[k] * kWatchOutM + back[k] * kWatchBackM;
             u[0] = n[1] * r[2] - n[2] * r[1]; u[1] = n[2] * r[0] - n[0] * r[2]; u[2] = n[0] * r[1] - n[1] * r[0];
-            const float t = hand.tiltDeg * 0.01745329f, c = std::cos(t), sn = std::sin(t);
-            float nt[3], ut[3];
-            for (int k = 0; k < 3; ++k) { nt[k] = n[k] * c + u[k] * sn; ut[k] = u[k] * c - n[k] * sn; }
+            basis_quat(r, u, n, qb);
+        }
+        // The player's placement, in the panel's own frame: moved, then turned.
+        const float x0[3] = {1, 0, 0}, y0[3] = {0, 1, 0}, z0[3] = {0, 0, 1};
+        float px3[3], py3[3], pz3[3];
+        xrmath::quat_rotate(qb[0], qb[1], qb[2], qb[3], x0, px3);
+        xrmath::quat_rotate(qb[0], qb[1], qb[2], qb[3], y0, py3);
+        xrmath::quat_rotate(qb[0], qb[1], qb[2], qb[3], z0, pz3);
+        const float* o = hand.off[h];
+        for (int k = 0; k < 3; ++k) q.pos[k] += px3[k] * o[0] + py3[k] * o[1] + pz3[k] * o[2];
+        const float* d = hand.rotDeg[h];
+        constexpr float kRad = 0.01745329f;
+        float qy[4], qp[4], qr[4], t[4];
+        xrmath::quat_axis_angle(0.0f, 1.0f, 0.0f, d[1] * kRad, qy);
+        xrmath::quat_axis_angle(1.0f, 0.0f, 0.0f, d[0] * kRad, qp);
+        xrmath::quat_axis_angle(0.0f, 0.0f, 1.0f, d[2] * kRad, qr);
+        xrmath::quat_mul(qb, qy, t);
+        xrmath::quat_mul(t, qp, qb);
+        xrmath::quat_mul(qb, qr, q.quat);
+        if (hand.face != 0) {
+            float nt[3];
+            xrmath::quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], z0, nt);
             float toHead[3] = {f.head[0] - q.pos[0], f.head[1] - q.pos[1], f.head[2] - q.pos[2]};
             const float l = std::sqrt(toHead[0] * toHead[0] + toHead[1] * toHead[1] + toHead[2] * toHead[2]);
             if (l < 0.02f || (toHead[0] * nt[0] + toHead[1] * nt[1] + toHead[2] * nt[2]) < 0.2f * l) {
                 ++stats->dropped; // seen edge-on or from the other side of the wrist
                 continue;
             }
-            basis_quat(r, ut, nt, q.quat);
         }
         ++out->quads;
         ++stats->moved;

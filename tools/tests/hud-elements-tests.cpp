@@ -98,8 +98,8 @@ int main() {
         const float l = std::sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
         const float dot = (z[0] * to[0] + z[1] * to[1] + z[2] * to[2]) / l;
         check(dot > 0.99f, "billboard faces the head", dot, 1);
-        check(q.pos[1] > f.hand[0][1] + hand.liftM - 0.001f, "sits above the grip by the lift", q.pos[1],
-              f.hand[0][1] + hand.liftM);
+        check(q.pos[1] > f.hand[0][1] + kBillboardLiftM - 0.001f, "sits above the grip by the lift", q.pos[1],
+              f.hand[0][1] + kBillboardLiftM);
         // Untracked: nothing shown, nothing stale.
         auto g = f;
         g.handValid[0] = false;
@@ -137,14 +137,33 @@ int main() {
         bvr::xrmath::quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], x0, rr);
         check(n[0] < -0.99f, "faces out of the back of the left hand", n[0], -1);
         check(rr[2] < -0.99f, "the left watch reads toward the fingers", rr[2], -1);
-        check(std::fabs(q.pos[0] + w.liftM) < 1e-4f && std::fabs(q.pos[2] - (-0.3f + w.backM)) < 1e-4f,
-              "out by the lift, back by the forearm offset", q.pos[2], -0.3f + w.backM);
+        check(std::fabs(q.pos[0] + kWatchOutM) < 1e-4f && std::fabs(q.pos[2] - (-0.3f + kWatchBackM)) < 1e-4f,
+              "out by the lift, back by the forearm offset", q.pos[2], -0.3f + kWatchBackM);
         w.face = 2;
         build_plan(els, 10, w, &park, f, 8, &plan, &st);
         check(plan.quads == 1 && st.dropped == 1, "the inside of the wrist is hidden from the back", plan.quads, 1);
         f.head[0] = 0.8f;
         build_plan(els, 10, w, &park, f, 8, &plan, &st);
         check(plan.quads == 2, "and shows from the palm's side", plan.quads, 2);
+        {
+            const auto& qi = plan.quad[1];
+            float ri[3];
+            bvr::xrmath::quat_rotate(qi.quat[0], qi.quat[1], qi.quat[2], qi.quat[3], x0, ri);
+            check(ri[2] > 0.99f, "the inside reads the other way (palm up)", ri[2], 1);
+            // The placement: moved along the panel's own right, then turned.
+            const float p0 = qi.pos[2];
+            w.off[0][0] = 0.05f;
+            w.rotDeg[0][1] = 45.0f;
+            build_plan(els, 10, w, &park, f, 8, &plan, &st);
+            const auto& qm = plan.quad[1];
+            check(plan.quads == 2 && std::fabs(qm.pos[2] - (p0 + 0.05f)) < 1e-4f, "moved along its right",
+                  qm.pos[2], p0 + 0.05f);
+            float nm[3];
+            bvr::xrmath::quat_rotate(qm.quat[0], qm.quat[1], qm.quat[2], qm.quat[3], z0, nm);
+            check(std::fabs(nm[0] - 0.70711f) < 1e-3f, "turned 45 degrees", nm[0], 0.70711);
+            w.off[0][0] = 0.0f;
+            w.rotDeg[0][1] = 0.0f;
+        }
         // Following the forearm, bending the wrist (about the grip's X) leaves the watch where it is.
         w.face = 1;
         w.followHand = false;

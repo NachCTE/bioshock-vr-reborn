@@ -172,11 +172,14 @@ constexpr Spec kSpecs[] = {
     BVR_HUD_PIECES(BVR_HUD_SPEC_ANCHOR)
 #undef BVR_HUD_SPEC_ANCHOR
     {S::HudHandWidth,"HudHandWidth",T::HUD,"HUD on the hands",L::Advanced,"Panel width",K::Slider,.08f,.6f,"%.2f m",nullptr,P::Global,C::Always,"The pieces on a hand travel as one panel, laid out as the game draws them, this wide. 0.22 is the Dishonored VR mod's tune."},
-    {S::HudHandLift,"HudHandLift",T::HUD,"HUD on the hands",L::Advanced,"Height above the hand",K::Slider,-.2f,.3f,"%+.2f m",nullptr,P::Global,C::Always,"Facing you: how far above the grip. As a watch: how far out from the grip, to sit on the skin."},
     {S::HudHandFace,"HudHandFace",T::HUD,"HUD on the hands",L::Advanced,"Panel faces",K::Choice,0,2,nullptr,"You\0Watch, back of the wrist\0Watch, inside of the wrist\0",P::Global,C::Always,"You: the panel floats above the hand and always turns to your eyes. As a watch: it lies on the wrist, turns with it, and shows only when you look at that side of the wrist."},
-    {S::HudHandTilt,"HudHandTilt",T::HUD,"HUD on the hands",L::Advanced,"Watch tilt",K::Slider,-90,90,"%+.0f deg",nullptr,P::Global,C::Always,"Rolls the watch around the forearm."},
-    {S::HudHandBack,"HudHandBack",T::HUD,"HUD on the hands",L::Advanced,"Watch toward the elbow",K::Slider,-.1f,.25f,"%+.2f m",nullptr,P::Global,C::Always,"How far up the forearm from the grip the watch sits."},
     {S::HudHandFollow,"HudHandFollow",T::HUD,"HUD on the hands",L::Advanced,"Watch follows",K::Choice,0,1,nullptr,"The forearm\0The hand\0",P::Global,C::Always,"The forearm: the watch stays still when you bend the wrist and turns only as the forearm turns, like a real watch. The hand: it moves with every turn of the hand."},
+    {S::HudHandX,"HudHand.X",T::HUD,"HUD on the hands",L::Advanced,"Move left / right",K::Slider,-.3f,.3f,"%+.3f m",nullptr,P::Hand,C::Always,"In the panel's own frame, as you see it. Each hand keeps its own."},
+    {S::HudHandY,"HudHand.Y",T::HUD,"HUD on the hands",L::Advanced,"Move up / down",K::Slider,-.3f,.3f,"%+.3f m",nullptr,P::Hand,C::Always,"In the panel's own frame, as you see it. Each hand keeps its own."},
+    {S::HudHandZ,"HudHand.Z",T::HUD,"HUD on the hands",L::Advanced,"Move out / in",K::Slider,-.3f,.3f,"%+.3f m",nullptr,P::Hand,C::Always,"Toward you (out of the panel) or away. Each hand keeps its own."},
+    {S::HudHandPitch,"HudHand.Pitch",T::HUD,"HUD on the hands",L::Advanced,"Tilt",K::Slider,-180,180,"%+.0f deg",nullptr,P::Hand,C::Always,"Turns the panel about its own left-right line. Each hand keeps its own."},
+    {S::HudHandYaw,"HudHand.Yaw",T::HUD,"HUD on the hands",L::Advanced,"Turn",K::Slider,-180,180,"%+.0f deg",nullptr,P::Hand,C::Always,"Turns the panel about its own up-down line. Each hand keeps its own."},
+    {S::HudHandRoll,"HudHand.Roll",T::HUD,"HUD on the hands",L::Advanced,"Roll",K::Slider,-180,180,"%+.0f deg",nullptr,P::Hand,C::Always,"Spins the panel about its own face. Each hand keeps its own."},
 #define BVR_HUD_CHOICE(n, label, help) label "\0"
     {S::HudPiece,"HudPiece",T::HUD,"Adjust a piece",L::Advanced,"Piece",K::Choice,0,kHudPieceCount-1,nullptr,BVR_HUD_PIECES(BVR_HUD_CHOICE),P::Global,C::Always,"Choose a piece, then move it and size it below. On the HUD panel or in the world it moves from where the game draws it; on a hand, across and up the hand panel."},
 #undef BVR_HUD_CHOICE
@@ -308,7 +311,7 @@ const char* disabled_reason(const Spec& s, const Backend& b, int hand) {
     if(s.id>=S::HudElHealth && s.id<=S::HudScreenMachines && !b.read(S::HudPanel,0)) return "Enable the HUD panel to place its pieces.";
     if(s.id>S::DialHoldSwap && s.id<=S::DialDistance && !b.read(S::DialEnabled,0)) return "Turn on Pick with your hand to adjust this.";
     if(s.id==S::DialTravel && b.read(S::DialDirectionOnly,0)) return "Turn off Direction only to use hand travel.";
-    if((s.id==S::HudHandTilt || s.id==S::HudHandBack || s.id==S::HudHandFollow) && b.read(S::HudHandFace,0)==0) return "Set Panel faces to a watch to place it on the wrist.";
+    if(s.id==S::HudHandFollow && b.read(S::HudHandFace,0)==0) return "Set Panel faces to a watch to place it on the wrist.";
     return nullptr;
 }
 } // namespace bvr::b1r::menu
