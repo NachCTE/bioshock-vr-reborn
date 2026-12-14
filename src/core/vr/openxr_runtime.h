@@ -69,8 +69,8 @@ bool get_hand_pose(int hand, bool aimPose, HeadPose& out);
 // (BS1: hands stopped at walls); null clears it. get_hand_pose_raw is the controller before that move.
 void set_hand_offset(int hand, const float d3[3]);
 bool get_hand_pose_raw(int hand, bool aimPose, HeadPose& out);
-// 2026-12-14: the comfort veil - a head-locked fade over the game frame, closing from the rim of the view (black at
-// the centre, dark teal at the rim). `closed` 0 open .. 1 the whole view covered. Any thread; a value not refreshed
+// 2026-12-14: the comfort veil - a head-locked layer the game frame fades into, evenly (black at the centre, dark
+// teal toward the rim). `closed` 0 clear .. 1 opaque. Any thread; a value not refreshed
 // within 200 ms reads as open. A game smooths it itself.
 void set_comfort_veil(float closed);
 

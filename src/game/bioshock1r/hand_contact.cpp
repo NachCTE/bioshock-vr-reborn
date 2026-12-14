@@ -34,9 +34,12 @@ std::atomic<bool> g_solidHands{true};   // the hands and the weapon stop at worl
 // The head in world geometry (a lean into a wall): 0 the view fades out (the comfort veil), 1 the head stops at the
 // surface, 2 nothing.
 std::atomic<int> g_headMode{0};
-constexpr float kFadeDepthUu = 25.0f;   // the veil is closed this far past the head's stop point
-constexpr float kVeilCloseRate = 8.0f;  // per second toward a more closed veil
-constexpr float kVeilOpenRate = 4.0f;   // and toward a more open one
+// The fade starts with the head this close to a surface (the trace's box) and is complete kFadeDepthUu later -
+// before the eye reaches the surface, so the far side of the wall is never seen.
+constexpr float kFadeExtentUu = 14.0f;
+constexpr float kFadeDepthUu = 10.0f;
+constexpr float kVeilCloseRate = 25.0f; // per second toward a more closed veil: about 0.1 s
+constexpr float kVeilOpenRate = 10.0f;  // and toward a more open one
 float g_veilNow = 0.0f;                 // game thread
 double g_veilS = 0.0;
 std::atomic<float> g_strength{1.0f};
@@ -207,15 +210,25 @@ namespace {
 // The weapon's tip along the aim pose, UU from the aim pose's origin (0: no weapon in this hand). A gun's is its
 // drawn muzzle as the aim measures it (aim::barrel_offset_cm, so each gun its own length - the Tommy's barrel is
 // twice the pistol's); the wrench, with no muzzle socket, a fixed length.
-float weapon_reach_uu(const FrameContext& ctx, int slot) {
+// The gun's measured reach is LATCHED while the hand is free and held while it is against a wall: the measure reads
+// the drawn gun, and the drawn gun is where the correction put it, so a live value fed the correction back into
+// itself and the gun shook along its barrel at the wall (the owner's 2026-12-14 run).
+float g_reachUu = 0.0f;
+char g_reachKey[64] = {};
+float weapon_reach_uu(const FrameContext& ctx, int slot, bool mayMeasure) {
     if (slot != 1) return 0.0f;   // the role slot holding the weapon (left-handed swaps the physical hand)
     char key[64];
     aim::weapon_key_name(key, sizeof key);
     if (key[0] == '-' || !key[0]) return 0.0f;
     if (aim::weapon_key_is("Wrench")) return kKnucklesUu + kWrenchReachUu;
+    if (strcmp(key, g_reachKey) != 0) {
+        strcpy_s(g_reachKey, key);
+        g_reachUu = 0.0f;
+    }
     float cm[3];
-    if (aim::barrel_offset_cm(slot, cm) && cm[0] > 0.0f) return cm[0] * (ctx.worldScale > 1.0f ? ctx.worldScale : 100.0f) / 100.0f;
-    return kKnucklesUu + kGunReachUu;
+    if (mayMeasure && aim::barrel_offset_cm(slot, cm) && cm[0] > 0.0f)
+        g_reachUu = cm[0] * (ctx.worldScale > 1.0f ? ctx.worldScale : 100.0f) / 100.0f;
+    return g_reachUu > 0.0f ? g_reachUu : kKnucklesUu + kGunReachUu;
 }
 
 void add(float* a, const float* b, float k) {
@@ -278,7 +291,7 @@ bool clamp_head(void* pawn, const float base[3], float head[3]) {
     float target = 0.0f;
     bool moved = false;
     float hit[3];
-    if (mode != 2 && pawn && trace(pawn, base, head, kHeadExtentUu, patterns::kTraceWorld, hit)) {
+    if (mode != 2 && pawn && trace(pawn, base, head, mode == 1 ? kHeadExtentUu : kFadeExtentUu, patterns::kTraceWorld, hit)) {
         if (mode == 1) {
             memcpy(head, hit, sizeof hit);
             moved = true;
@@ -353,7 +366,7 @@ void on_calcview(const FrameContext& ctx) {
         const int phys = lefty ? 1 - i : i;
 
         float corr[3] = {0, 0, 0};
-        const bool inWall = solid && solve_hand(pawn, head, wrist, fwd, aimOrg, aimFwd, weapon_reach_uu(ctx, i), corr);
+        const bool inWall = solid && solve_hand(pawn, head, wrist, fwd, aimOrg, aimFwd, weapon_reach_uu(ctx, i, !h.inWall), corr);
         float d[3];
         game_to_xr_delta(ctx, corr, d);
         bvr::vr::set_hand_offset(i, inWall ? d : nullptr);
@@ -364,7 +377,7 @@ void on_calcview(const FrameContext& ctx) {
         h.inWall = inWall;
         if (probe)
             BVR_LOG("[contact] probe: %s hand at %.1f %.1f %.1f, held back %.1f %.1f %.1f uu (reach %.0f)",
-                    i ? "right" : "left", wrist[0], wrist[1], wrist[2], corr[0], corr[1], corr[2], weapon_reach_uu(ctx, i));
+                    i ? "right" : "left", wrist[0], wrist[1], wrist[2], corr[0], corr[1], corr[2], weapon_reach_uu(ctx, i, false));
 
         // The striking point, where the hand is drawn: knuckles after the correction.
         float cur[3];

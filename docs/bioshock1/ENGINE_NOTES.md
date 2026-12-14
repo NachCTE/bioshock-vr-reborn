@@ -8891,3 +8891,17 @@ off modes remain as choices in the "Head in walls" setting.
   and fully closed at 0.1 m, and cleared once the head was back up. The HUD stays above the veil.
 - **Testing the walls.** In the simulator a sideways lean into a wall barely reaches it: the body follows the head
   and the pawn's own collision stops it first. Test with the floor instead.
+
+**Veil and reach, second pass (same day).** The owner's next run found three problems; each is fixed below.
+- **Frame drops while the veil changed.** Each level change rebuilt a 256 x 256 texture with an `atan` per texel on
+  the render thread, and in the Debug build that cost frames. The veil is now 32 x 32. Its colour is computed once,
+  and a level change rewrites 1024 texels; bilinear filtering spreads the gradient over the quad. Sim: about 80 fps
+  idle and about 76 fps with the head toggled in and out of the floor, within run-to-run noise.
+- **The wrong kind of fade.** The owner wanted the image to fade evenly, not to close from the rim. The veil now has
+  one opacity everywhere, still black at the centre and teal toward the rim. It is also faster: the trace box is 14
+  uu, so the fade begins that far from a surface. It is complete 10 uu later, before the eye reaches the surface. It
+  closes at 25/s and opens at 10/s.
+- **Guns shook along their barrel at a wall.** The measured muzzle reads the drawn gun, which sits where the
+  correction put it, so the reach and the correction fed each other. The reach is now latched per weapon while the
+  hand is free and held while it is against geometry. Sim: the correction read 51.8 uu at each of five probes with
+  the hand held in the wall.

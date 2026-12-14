@@ -2736,10 +2736,12 @@ void create_laser(int64_t format) {
 }
 
 // ---- 2026-12-14: the comfort veil ----------------------------------------------------------------------------
-// A head-locked quad over the game frame that closes from the edge of the view toward its centre: black at the
-// centre, dark teal at the rim. A game sets how far it is closed (set_comfort_veil, BS1: the head inside a wall);
-// a value not refreshed for 200 ms reads as open, so a game that stops setting it never leaves the view veiled.
-constexpr uint32_t kVeilTexSize = 256;
+// A head-locked quad over the game frame that the image fades into, evenly: black at the centre of the view, dark
+// teal toward the rim. A game sets how far it has faded (set_comfort_veil, BS1: the head inside a wall); a value
+// not refreshed for 200 ms reads as clear, so a game that stops setting it never leaves the view covered.
+// 2026-12-14 (the owner: frame drops while it changed): 32 x 32 texels, the colour computed once - a change of
+// level rewrites 1024 premultiplied texels, nothing else; bilinear filtering spreads the gradient over the quad.
+constexpr uint32_t kVeilTexSize = 32;
 constexpr float kVeilDistM = 0.25f, kVeilSizeM = 1.0f;   // 63 deg each side of the view's centre
 std::atomic<float> g_veil{0.0f};
 std::atomic<uint64_t> g_veilStampMs{0};
@@ -2757,24 +2759,26 @@ void destroy_veil() {
     g_veilBuilt = -1;
 }
 
-// The veil at `level` (0..64): each texel's angle from the view's centre against a hole that shrinks from 50 deg
-// (barely a rim) to past zero (all closed), over a 20 deg soft edge. Premultiplied alpha.
-void fill_veil(int level, std::vector<uint32_t>& px) {
-    const float v = static_cast<float>(level) / 64.0f;
-    const float hole = (1.0f - v) * 70.0f - 20.0f, soft = 20.0f;
-    px.resize(kVeilTexSize * kVeilTexSize);
-    for (uint32_t y = 0; y < kVeilTexSize; ++y)
-        for (uint32_t x = 0; x < kVeilTexSize; ++x) {
-            const float u = ((x + 0.5f) / kVeilTexSize - 0.5f) * kVeilSizeM;
-            const float w = ((y + 0.5f) / kVeilTexSize - 0.5f) * kVeilSizeM;
-            const float deg = std::atan(std::sqrt(u * u + w * w) / kVeilDistM) * 57.2958f;
-            float a = (deg - hole) / soft;
-            a = a < 0 ? 0 : a > 1 ? 1 : a * a * (3 - 2 * a);
-            const float t = deg / 60.0f > 1 ? 1 : deg / 60.0f;   // black at the centre, teal at the rim
-            const float r = 0.0f, g = 0.16f * t, b = 0.18f * t;
-            const auto c = [&](float f) { return static_cast<uint32_t>(f * a * 255.0f + 0.5f); };
-            px[y * kVeilTexSize + x] = c(r) | c(g) << 8 | c(b) << 16 | static_cast<uint32_t>(a * 255.0f + 0.5f) << 24;
-        }
+// The veil at `level` (0..64 = clear..opaque), every texel the same opacity. Premultiplied alpha.
+void fill_veil(int level, uint32_t* px) {
+    static float s_tint[kVeilTexSize * kVeilTexSize];   // 0 at the view's centre .. 1 at 60 deg and past
+    static bool s_tintReady = false;
+    if (!s_tintReady) {
+        for (uint32_t y = 0; y < kVeilTexSize; ++y)
+            for (uint32_t x = 0; x < kVeilTexSize; ++x) {
+                const float u = ((x + 0.5f) / kVeilTexSize - 0.5f) * kVeilSizeM;
+                const float w = ((y + 0.5f) / kVeilTexSize - 0.5f) * kVeilSizeM;
+                const float deg = std::atan(std::sqrt(u * u + w * w) / kVeilDistM) * 57.2958f;
+                s_tint[y * kVeilTexSize + x] = deg / 60.0f > 1.0f ? 1.0f : deg / 60.0f;
+            }
+        s_tintReady = true;
+    }
+    const float a = static_cast<float>(level) / 64.0f;
+    const uint32_t alpha = static_cast<uint32_t>(a * 255.0f + 0.5f) << 24;
+    for (uint32_t i = 0; i < kVeilTexSize * kVeilTexSize; ++i) {
+        const float t = s_tint[i] * a;   // dark teal toward the rim, premultiplied
+        px[i] = static_cast<uint32_t>(0.16f * t * 255.0f + 0.5f) << 8 | static_cast<uint32_t>(0.18f * t * 255.0f + 0.5f) << 16 | alpha;
+    }
 }
 
 // The veil's quad for this frame, or false when it is open (or cannot be made).
@@ -2812,9 +2816,9 @@ bool build_veil(XrCompositionLayerQuad* q) {
         BVR_LOG("xr: comfort veil ready (%ux%u, %u images)", kVeilTexSize, kVeilTexSize, count);
     }
     if (level != g_veilBuilt) {
-        static std::vector<uint32_t> px;   // render thread only
+        static uint32_t px[kVeilTexSize * kVeilTexSize];   // render thread only
         fill_veil(level, px);
-        g_context->UpdateSubresource(g_veilTex, 0, nullptr, px.data(), kVeilTexSize * 4, 0);
+        g_context->UpdateSubresource(g_veilTex, 0, nullptr, px, kVeilTexSize * 4, 0);
         g_veilBuilt = level;
     }
     uint32_t idx = 0;
