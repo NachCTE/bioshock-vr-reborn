@@ -1272,7 +1272,8 @@ void tick(const Frame& f) {
     if (spareGun && !g_machine.active() && st != hands_state::State::Reloading && f.now - g_amRelMs >= 500 &&
         f.gunDegPerSec < 20.0f && g_magOut != f.weapon)
         measure_ammo_model(f.weapon, f.now);
-    in.spareOk = spareGun && g_spareAmmo;
+    // 2026-12-14 (headset): only when the gun has room, as every other gun's pouch (canReload is true mid-reload).
+    in.spareOk = spareGun && g_spareAmmo && in.canReload;
     in.spareInHand = g_spare.actor != nullptr;
     in.caught = spareGun && catch_check(f);
     const int phaseWas = g_machine.active() ? g_machine.phase() : -1;
