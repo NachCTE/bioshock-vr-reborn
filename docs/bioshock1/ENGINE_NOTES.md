@@ -8715,20 +8715,29 @@ Unverified in the headset.
   - **Limit:** the glyphs are read once, so a change of mapping shows from the next launch.
 - **A text-tag rewrite does not work here.** The first cut rewrote `<img src=Button_X>` tags. It missed everything
   that is not text, and with the art replaced it would swap twice. It was removed.
-- **The controls screen is `ControlsContainer.swf`** (2026-12-14, read with `tools\flash-decode.py` and FFDec). It has
-  2 bitmaps: id 1 is the 2048 x 2048 green leather background, and id 4 is a 1024 x 1024 DXT5 photo of an Xbox pad.
-  - **The labels are edit-text fields** with variable names (`Fire`, `SwitchTo`, `UsePlasmid`, `SwitchToPlasmid`,
-    `Player`, `Jump`, `FirstAid`, `Ammo`, `Interact`, `Reload`). The orange leader lines are vector shapes. Both sit in
-    sprite 55 (`Text`), which has one frame for 16:9 and one for 4:3. `SetRes` picks the frame from the resolution.
-  - **Where the photo lands:** shape 5 fills bitmap 4 at scale 1, centred on its origin and clipped to its 768 x 768
-    top-left. Bitmap pixel (x, y) shows at screen (x + 576, y + 156) in a 1920 x 1080 16:9 frame. This was measured
-    from the Xbox logo, which is 67 px wide in both the bitmap and the frame.
-  - **Line ends in bitmap pixels:** LT (149, 147), LB (135, 223), RT (613, 147), RB (627, 223), Back (307, 397),
-    d-pad (235, 521), Y (629, 324), B (685, 387), A (611, 462), X (543, 420).
-  - **The mod replaces bitmap 4** through the same file-read patch as the glyphs. The new picture is the owner's Quest
-    controller art (`assets/ui/icons/quest-controllers.png`, `tools\controls-art.py`), with a 56 px icon just past each
-    line end (`kControlsAnchors`). Each icon is the Touch control that sends that pad button, in the chosen icon
-    style. The picture is built at init in about 0.1 s. The text and the lines stay the game's.
+- **The controls screen is `ControlsContainer.swf`** (2026-12-14, read with `tools\flash-decode.py` and FFDec).
+  - **Its pieces:** bitmap 1 is the background, 2048 x 2048 DXT1, drawn 1:1 with the 1920 x 1080 stage in its
+    top-left. Bitmap 4 is a 1024 x 1024 DXT5 photo of an Xbox pad. The labels are DefineEditText fields with variable
+    names (`Fire`, `SwitchTo`, `UsePlasmid`, `Jump`, ...), plain text, and each has an RGBA colour: a black copy at
+    alpha 0xCC, then the gold copy. The orange lines are two shapes, 7 and 9, in sprites 8 and 10.
+  - **Everything is in sprite 55** (`Text`), placed at the root at (960, 540). Its frame 1 is the 16:9 layout. Frame
+    2 is the 4:3 layout: it re-places the labels, and it squeezes the background (depth 1) to a 0.75 x scale.
+    `SetRes` picks the frame from the resolution (`YRes / XRes == 0.75`).
+  - **Under the mod the screen runs in frame 2.** The owner's screenshot shows the pad and the lines 1.336 times
+    wider than the background, compared with the stage. The game renders square (3024 x 3024), but its menus come
+    out 4:3. A full-screen picture in bitmap 1 is therefore shown at 3/4 of its width.
+  - **The mod draws its own screen** (`button_icons.cpp` "the controls screen"). The owner's art
+    (`assets/ui/controls/controls-screen.jpg`, RCDATA 311) is letterboxed into a 4:3 box. A line runs from each
+    Touch control out to a label that says what the control does. The labels come from the live bindings
+    (`pad_button_bit`, `dpad_modifier`, `jump_on_r3`, `left_handed`), and are written with GDI Bahnschrift at 4/3
+    width. All of it is DXT1-encoded into bitmap 1, in about 0.9 s at init (Debug build).
+  - **How the game's own layer is hidden, in place (same byte count):** the alpha byte of every DefineEditText colour
+    is set to 0, except id 32, the exit prompt. The scale of the PlaceObject2 tags of sprites 8 and 10 in sprite 55
+    is set to 0. Bitmap 4 is filled with zeros, which DXT5 reads as fully transparent.
+  - **Not possible:** moving the label sprite off stage through its translate. Sprite 55 holds the background as
+    well, and the labels' 14 to 15-bit translates reach only 400 to 800 px.
+  - **Check without the headset:** set `BVR_DUMP_CONTROLS=1` and launch. The mod writes the stage as
+    `controls-screen.bmp` to the data folder. Squeeze it to 1440 x 1080 to see what the 4:3 menu shows.
 - **Hacking with a hand-reloaded gun out** (2026-12-12). X is contextual for the game
   (`Hack | Reload | InjectBioAmmo`). `ShockPlayerController.Hack` acts when the controller's `CurrentHackFocus` (an
   `ICanBeHacked`) is set. The manual reload withheld every X on a gun it reloads, so nothing could be hacked except
