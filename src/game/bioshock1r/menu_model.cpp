@@ -77,6 +77,7 @@ constexpr Spec kSpecs[] = {
     {S::HudWidth,"HudWidth",T::HUD,"HUD placement",L::Advanced,"Width",K::Slider,.3f,4,"%.2f m",nullptr},
     {S::HudHeight,"HudHeight",T::HUD,"HUD placement",L::Advanced,"Height offset",K::Slider,-2,2,"%+.2f m",nullptr},
     {S::HudSpread,"HudSpread",T::HUD,"HUD placement",L::Basic,"Spread to the edges",K::Slider,0,.8f,"%.2f m",nullptr,P::Global,C::Always,"Moves the pieces at the panel's left and right edges (health, EVE, ammo, objective, money ...) out toward the edges of your view, keeping their size, each side turned to face you. 0: where the game draws them. A piece you moved yourself keeps its own place."},
+    {S::HudSpreadY,"HudSpreadY",T::HUD,"HUD placement",L::Basic,"Spread up and down",K::Slider,0,.8f,"%.2f m",nullptr,P::Global,C::Always,"Moves the same edge pieces up (the top ones: health, EVE, objective) and down (the bottom ones: ammo, money, audio log), keeping their size, each turned to face you. 0: where the game draws them."},
     {S::CustomFov,"CustomFov",T::Display,"Field of view",L::Basic,"Custom gameplay FOV",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"Enabling custom FOV disables forced headset FOV. Changes affect gameplay, not menus."},
     {S::GameFov,"GameFov",T::Display,"Field of view",L::Basic,"Gameplay FOV",K::Slider,75,150,"%.0f deg",nullptr,P::Global,C::CustomFov},
     {S::ScreenPlacement,"ScreenPlacement",T::Display,"Flat screen for menus and loading",L::Advanced,"Screen placement",K::Choice,0,2,nullptr,"Anchor when opened\0Follow head\0Recenter origin\0"},

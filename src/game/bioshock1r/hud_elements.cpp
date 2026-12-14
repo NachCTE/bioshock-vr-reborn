@@ -185,7 +185,7 @@ std::atomic<float> g_rect[kCount][4];
 std::atomic<float> g_offX[kCount], g_offY[kCount], g_scale[kCount];
 std::atomic<int> g_piece{0};
 std::atomic<float> g_handWidth{0.22f}, g_handLift{0.06f}, g_handTilt{0.0f};
-std::atomic<float> g_spread{0.0f}; // metres, F10 HUD > Spread to the edges
+std::atomic<float> g_spread{0.0f}, g_spreadY{0.0f}; // metres, F10 HUD > Spread to the edges / up and down
 std::atomic<bool> g_handWatch{false};
 std::atomic<bool> g_repark{false}, g_dumpRequest{false};
 std::atomic<bool> g_hideBackdrop{true}; // camera.cpp gates core's backdrop skip on it
@@ -533,7 +533,7 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         hand.watch = g_handWatch.load(std::memory_order_relaxed);
         hand.tiltDeg = g_handTilt.load(std::memory_order_relaxed);
         active = hudel::build_plan(cfg, kCount, hand, &g_park, f, maxQuads, out, &st,
-                                   g_spread.load(std::memory_order_relaxed));
+                                   g_spread.load(std::memory_order_relaxed), g_spreadY.load(std::memory_order_relaxed));
     }
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&fq);
@@ -614,6 +614,7 @@ float menu_read(menu::Setting id) {
     switch (id) {
         case S::HudHandWidth: return g_handWidth.load(std::memory_order_relaxed);
         case S::HudSpread: return g_spread.load(std::memory_order_relaxed);
+        case S::HudSpreadY: return g_spreadY.load(std::memory_order_relaxed);
         case S::HudHandLift: return g_handLift.load(std::memory_order_relaxed);
         case S::HudHandFace: return g_handWatch.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case S::HudHandTilt: return g_handTilt.load(std::memory_order_relaxed);
@@ -654,6 +655,7 @@ bool menu_write(menu::Setting id, float value) {
     switch (id) {
         case S::HudHandWidth: g_handWidth.store(value, std::memory_order_relaxed); return true;
         case S::HudSpread: g_spread.store(value, std::memory_order_relaxed); return true;
+        case S::HudSpreadY: g_spreadY.store(value, std::memory_order_relaxed); return true;
         case S::HudHandLift: g_handLift.store(value, std::memory_order_relaxed); return true;
         case S::HudHandFace: g_handWatch.store(value != 0, std::memory_order_relaxed); return true;
         case S::HudHandTilt: g_handTilt.store(value, std::memory_order_relaxed); return true;

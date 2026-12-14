@@ -211,10 +211,11 @@ inline bool build_screen_plan(WorldPark* park, const vr::HudElementFrame& f, vr:
 }
 
 // Writes the plan. False = nothing is moved or hidden: take the single quad.
-// spreadM > 0 moves the edge groups (edge_side) that far out, each turned to the eye.
+// spreadM / spreadYM > 0 move the edge groups (edge_side, split at the panel's middle row into
+// four corners) that far out across / up and down, each turned to the eye.
 inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, WorldPark* park,
                        const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out,
-                       PlanStats* stats, float spreadM = 0.0f) {
+                       PlanStats* stats, float spreadM = 0.0f, float spreadYM = 0.0f) {
     *out = vr::HudElementPlan{};
     *stats = PlanStats{};
     const uint32_t W = f.texW, H = f.texH;
@@ -247,13 +248,16 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         }
         valid[i] = nReg[i] > 0;
     }
-    // The edge groups: side[i] is 0, or 1 + the group (0 left, 1 right).
+    // The edge groups: side[i] is 0, or 1 + the group (0 top left, 1 bottom left, 2 top right,
+    // 3 bottom right).
     int side[kMaxRows];
-    uint32_t gbox[2][4] = {{W, H, 0, 0}, {W, H, 0, 0}}, gdst[2][2] = {};
-    bool gUsed[2] = {false, false};
+    uint32_t gbox[4][4] = {{W, H, 0, 0}, {W, H, 0, 0}, {W, H, 0, 0}, {W, H, 0, 0}}, gdst[4][2] = {};
+    bool gUsed[4] = {false, false, false, false};
+    const bool spread = spreadM > 0.0f || spreadYM > 0.0f;
     for (int i = 0; i < count; ++i) {
-        const int s = spreadM > 0.0f && valid[i] ? edge_side(els[i]) : 0;
-        side[i] = s < 0 ? 1 : s > 0 ? 2 : 0;
+        const int s = spread && valid[i] ? edge_side(els[i]) : 0;
+        const int low = (els[i].rect[1] + els[i].rect[3]) * 0.5f >= 0.5f ? 1 : 0;
+        side[i] = s < 0 ? 1 + low : s > 0 ? 3 + low : 0;
         if (!side[i]) continue;
         // A margin: the art runs a little past the rectangles (the health cog's teeth, the money
         // counter's left end; a 2026-12-14 headset dump), and on the panel nothing showed it.
@@ -424,22 +428,23 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
     win.heightM = winH;
     const float mPerPx = f.winWidth / static_cast<float>(W), mPerPxY = winH / static_cast<float>(H);
 
-    // The edge groups: laid out as on the panel, pushed out, turned to face the eye (yaw).
-    for (int g = 0; g < 2; ++g) {
+    // The edge groups: laid out as on the panel, pushed out, turned to face the eye.
+    for (int g = 0; g < 4; ++g) {
         if (!gUsed[g]) continue;
         vr::HudElementQuad& q = out->quad[out->quads++];
         const uint32_t gw = gbox[g][2] - gbox[g][0], gh = gbox[g][3] - gbox[g][1];
         q.rect[0] = gdst[g][0]; q.rect[1] = gdst[g][1]; q.rect[2] = gdst[g][0] + gw; q.rect[3] = gdst[g][1] + gh;
         q.local = false;
         q.pos[0] = (static_cast<float>(gbox[g][0] + gbox[g][2]) * 0.5f / W - 0.5f) * f.winWidth +
-                   (g ? spreadM : -spreadM);
-        q.pos[1] = f.winUp - (static_cast<float>(gbox[g][1] + gbox[g][3]) * 0.5f / H - 0.5f) * winH;
+                   (g >= 2 ? spreadM : -spreadM);
+        q.pos[1] = f.winUp - (static_cast<float>(gbox[g][1] + gbox[g][3]) * 0.5f / H - 0.5f) * winH +
+                   ((g & 1) ? -spreadYM : spreadYM);
         q.pos[2] = -f.winDist;
         q.widthM = gw * mPerPx;
         q.heightM = gh * mPerPxY;
-        float toEye[3] = {-q.pos[0], 0.0f, f.winDist};
-        const float l = std::sqrt(toEye[0] * toEye[0] + toEye[2] * toEye[2]);
-        toEye[0] /= l; toEye[2] /= l;
+        float toEye[3] = {-q.pos[0], -q.pos[1], f.winDist};
+        const float l = std::sqrt(toEye[0] * toEye[0] + toEye[1] * toEye[1] + toEye[2] * toEye[2]);
+        for (float& v : toEye) v /= l;
         facing_quat(toEye, q.quat);
         ++stats->moved;
     }

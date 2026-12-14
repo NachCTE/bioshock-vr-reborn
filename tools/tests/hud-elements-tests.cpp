@@ -333,8 +333,15 @@ int main() {
         float zl[3], zr[3];
         bvr::xrmath::quat_rotate(L.quat[0], L.quat[1], L.quat[2], L.quat[3], z0, zl);
         bvr::xrmath::quat_rotate(R.quat[0], R.quat[1], R.quat[2], R.quat[3], z0, zr);
-        check(zl[0] > 0.1f && zr[0] < -0.1f && std::fabs(zl[1]) < 1e-4f, "each side faces the eye", zl[0], 0.1);
+        check(zl[0] > 0.1f && zr[0] < -0.1f, "each side faces the eye", zl[0], 0.1);
         check(plan.postClears == 0, "group mates are not carved from each other", plan.postClears, 0);
+        // Up and down: the top-left group goes up, the bottom-right one down, each by the spread.
+        const float ly0 = L.pos[1], ry0 = R.pos[1];
+        build_plan(e, 4, hand, &park, f, 8, &plan, &st, 0.3f, 0.2f);
+        check(std::fabs(plan.quad[1].pos[1] - (ly0 + 0.2f)) < 1e-4f, "top group up", plan.quad[1].pos[1], ly0 + 0.2f);
+        check(std::fabs(plan.quad[2].pos[1] - (ry0 - 0.2f)) < 1e-4f, "bottom group down", plan.quad[2].pos[1], ry0 - 0.2f);
+        check(build_plan(e, 4, hand, &park, f, 8, &plan, &st, 0.0f, 0.2f) && plan.quads == 3,
+              "the vertical spread alone builds the groups", plan.quads, 3);
         // A centre piece with priority over a group piece still loses the overlap to the group:
         // nothing put back on the panel, nothing carved from the group's block.
         e[3].rect[0] = 0.30f; e[3].rect[1] = 0.10f; e[3].rect[2] = 0.60f; e[3].rect[3] = 0.30f;
