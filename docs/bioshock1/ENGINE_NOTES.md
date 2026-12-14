@@ -8801,126 +8801,59 @@ mod's quaternions match the tool's.
 the wrench's bind pose, so the hand rides the wrench when it turns. The hand's turn does not follow the wrench yet.
 
 
-## 2026-12-14 - The hands behind walls, and script traces that do not answer
+## 2026-12-14 - Hands in the world: true depth, line checks, Havok pushes
 
-**Depth.** The viewmodel's draws use viewport depth [0, 0.010] (measured 2026-10-10, above). That is why the arms
-and the weapon cover walls they are behind. `hand_contact.cpp` widens each of those draws to [0, 1] in the draw tap
-and puts the game's viewport back after the draw. To do that, core's `DrawTap` gained an `after_draw_indexed`
-callback, a purely additive change. Simulator run: about 16-19k viewmodel draws per 5 s were widened, and the hands
-in their rest pose still drew normally. Whether a hand pushed into a wall is now hidden needs the headset. The sim
-poses tried put the gun off screen in both cases. With the widening on, the squeezed range no longer exists in the
-depth buffer. So `temporal.cpp` stops re-expanding it, and the DLSS/AFW hands mask, which keyed on that range, is
-empty.
+What `hand_contact.cpp` depends on. The tuning values are in its constants.
 
-**Traces by name do not answer.** `Actor.Trace` and `Actor.FastTrace` were called through `script::call`
-(ProcessEvent) on the player pawn. Each call returned success, but the parameter block was never written: there was
-no hit location, no return value, and a preset FastTrace result stayed as it was. This held for a ray straight down
-2000 uu from the head, which must hit the floor (`vrcontact push on`, then `vrcontact probe` logs the raw block).
-`Spawn`, `SetLocation` and `SetPhysics` work through the same path, so the call path itself is not broken. Open
-leads:
-- the traces are hollow in this build: no ShockGame script calls `Trace` or `FastTrace` at all;
-- or their natives read the optional parameters some way ProcessEvent does not supply.
+**Viewmodel depth.** The arms and weapon draw into viewport depth [0, 0.010] (measured 2026-10-10), so they cover
+everything. `before_draw` widens each such DrawIndexed to [0, 1], and `after_draw` puts the game's viewport back;
+the second callback is core `DrawTap::after_draw_indexed`, a purely additive change. Two consequences:
+- `gun_flip::is_gun_draw` keys on the squeezed range, so the widening has to run after it in `tap_draw_args`.
+- The squeezed range no longer reaches the depth buffer. `temporal.cpp` stops re-expanding it, so the DLSS/AFW
+  hands mask, which keyed on that range, is empty while the widening is on.
 
-Next: decompile `AActor::execTrace` (found at runtime as `intAActorexecTrace`; IDA was not on the machine this
-session), or call the level's line check directly.
+**Script traces by name write nothing.** `Actor.Trace` and `FastTrace` called through ProcessEvent return success
+but leave the parameter block untouched, even for a ray that must hit the floor. Both are native
+(`intAActorexecTrace`/`FastTrace` exist), and `Spawn` and `SetLocation` work through the same path; the cause is
+unknown. Call the C++ instead.
 
-`HavokImpartImpulse`, `HavokSetLinearVelocity`, `HavokGetLinearVelocity` and `HavokActivate` (Engine `Actor.uc`) are
-the push API. Their parameter blocks follow `dropped_part.cpp`'s `set_vector`. They are not yet exercised, because
-nothing is hit.
+**ULevel::SingleLineCheck** (`patterns.h`; derived with objdump from the Legacy exe):
+- **How execTrace was found.** Its native table entry `intAActorexecTrace` holds no code pointer in the file; a
+  static initializer writes the exec thunk (+0x55A440) into it.
+- **What execTrace does.** The thunk reads its nine parameters by `Step`. Missing optionals fall back as follows:
+  TraceStart to Location, bTraceActors to a bool of the actor at +0x304. It then calls XLevel (actor +0xFC) through
+  vtable +0x168, the slot 0x34 after DestroyActor's, which holds +0x5461B0 (`ret 0x1C`).
+- **The call.** thiscall(FCheckResult&, AActor* Source, const FVector& End, const FVector& Start, DWORD flags,
+  const FVector& Extent, int 0).
+- **FCheckResult:** +0x4 Actor, +0x8 Location (the box centre where it stops), +0x14 Normal, +0x20 Primitive,
+  +0x24 Time (init 1.0), +0x28 Item (init -1), +0x2C Material.
+- **Flags execTrace uses:** 0x86 for the world, 0xBF with bTraceActors, | 0x1000 for material, | 0x80000 always.
+  Havok props (`PhysicalReactiveActor`, Physics = PHYS_Havok 1) are hit only with the actor flags. World flags pass
+  through them, so a prop never blocks a hand.
+- **Guard.** The slot must hold that RVA or nothing is called, as with `second_hands.cpp`'s DestroyActor.
 
-**Resolved the same day: the level's line check, called directly.** The owner confirmed in the headset that the
-hands now go behind walls. For the traces, `AActor::execTrace` was read with objdump from the Legacy exe. Its native
-table entry `intAActorexecTrace` holds no code pointer in the file; a static initializer writes the exec thunk
-(+0x55A440) into it. The thunk reads its nine parameters by `Step`. Missing optionals fall back as follows:
-TraceStart to Location, bTraceActors to a bool of the actor at +0x304. It builds an FCheckResult with Time 1.0 and
-calls XLevel (actor +0xFC) through vtable +0x168, the slot 0x34 after DestroyActor's. That function is
-ULevel::SingleLineCheck (+0x5461B0, `ret 0x1C`). Its signature, the FCheckResult layout and the trace flags execTrace
-passes are in `patterns.h`. The call is guarded like `second_hands.cpp`'s DestroyActor: the slot must hold that RVA
-or nothing is called. Why the script call by name writes nothing is still unexplained, and no longer matters.
+**Pushing props** uses Actor's Havok script API through `script::call`: `HavokActivate`, `HavokGetLinearVelocity`,
+`HavokSetLinearVelocity` and `HavokImpartImpulse` (impulse, position). In the sim, a swept hand moved a prop off the
+spot a ray had just hit.
 
-Simulator, player start of the first level:
-- `vrcontact probe` hit the floor 139 uu below the head. Looking down 60 deg it hit a `PhysicalReactiveActor`
-  (Physics = PHYS_Havok) 156 uu away. Turned 90 deg, it hit a `StaticMeshActor` wall 157 uu away.
-- A hand swept through the prop with the actor flags pushed it, and the same ray afterwards met the floor where the
-  prop had been.
-- A hand moved past a wall counted a wall touch.
-The simulator moves the hand in a single frame, so its swing speed reads about 10,000 uu/s. The push clamps the hand
-speed it uses to 1,500 uu/s. Pushing is now on by default.
+**Solid hands.** Each hand is a chain traced against the world: head to wrist, wrist to knuckles, knuckles to the
+weapon's tip. A link that hits geometry moves the whole hand back by what went in.
+- **Getting the correction to every consumer.** The correction is turned into an XR offset through the linear part
+  of `xr_pose_to_game`, read from three probe steps. Core then adds that offset to every hand-pose consumer
+  (`set_hand_offset`), so the drawn arm, the aim ray and the laser all follow; `get_hand_pose_raw` reads the
+  controller without it.
+- **Order.** `hand_contact::on_calcview` must run before `aim::on_calcview`.
+- **Tip length.** A gun's tip is its drawn muzzle, taken from `aim::barrel_offset_cm`, plus the F10 "Weapon reach".
+  The wrench has no muzzle socket, so it uses a fixed length.
+- **Latch the gun's length.** The muzzle is read off the drawn gun, which sits where the correction put it. A live
+  value therefore feeds back into the correction and the gun shakes along its barrel at a wall. The length is
+  measured only while the hand is free and held while it touches.
 
-**Solid hands and head (same day).** The owner asked for the hands, the weapon and the camera to stop at static
-geometry instead of passing through it.
-- **Hands.** Each hand is traced as a chain against the world flags: head to wrist, wrist to the knuckles (8 uu along
-  the grip), and the knuckles to the weapon's tip. The tip runs along the aim pose, 30 uu for a gun and 40 uu for the
-  wrench, on role slot 1 while a holdable is equipped. When a link meets geometry, the whole hand moves back by the
-  depth of that point's penetration, along the link.
-- **Hand offset.** The game-space correction becomes an XR-space offset through the linear part of
-  `xr_pose_to_game`, which is read from three probe steps. Core adds it to every consumer of the hand poses: the
-  hand slot gets a translation (`set_hand_offset`), and `get_hand_pose_raw` reads the controller without it. That
-  core change is additive and is zero unless a game sets it. As a result the drawn arm, the weapon, the aim ray and
-  the laser all stop at the surface. `hand_contact::on_calcview` now runs before `aim::on_calcview`, so every reader
-  sees the corrected hand in the same frame.
-- **Head.** CalcView traces from the body's eye (`baseLoc`, inside the pawn's own collision) to the head after the
-  HMD and anchor offsets, before the eye shift. A hit puts the head at the trace's stop point, with a 6 uu box.
-- **Props.** Props are not in the world flags, so they never block a hand; they are pushed instead.
+**Head in walls.** CalcView traces from `baseLoc` (the body's eye, inside the pawn's collision) to the head, after
+the HMD and anchor offsets and before the eye shift. The result either stops the head at the trace's end, or drives
+core's comfort veil: a head-locked 32 x 32 quad whose opacity follows the depth. Testing note: a sideways lean in
+the sim barely reaches a wall, because the body follows the head and the pawn's collision stops it first. Test with
+the floor (`head pos 0 0.1 0`).
 
-Simulator results:
-- A right hand moved 1.9 m sideways into the wall was held back 52 uu.
-- A hand put through the floor was lifted 27 uu.
-- The head moved 2.5 m toward the same wall stopped at y -7133. With `vrcontact head off` it reached -7245, inside
-  the wall.
-
-One consequence: with the gun hand held low, the barrel meets the floor first, so a flat prop lying on the floor can
-no longer be swept by that hand. The free hand reaches it, and with `solid off` the gun hand pushed it as before.
-
-**Per-weapon reach, and the comfort veil (same day).** The owner's headset run found two problems with the fixed
-weapon lengths: the wrench hit walls well before its drawn head did, and the Tommy gun's barrel went halfway
-through a wall. The pistol's 30 uu had been right.
-- **Guns.** A gun's tip is now its drawn muzzle. The aim already measures the muzzle socket against the aim ray
-  for the barrel origin (`g_barrel.rayCm`), and `aim::barrel_offset_cm` exposes it. The forward component becomes
-  the reach from the aim pose's origin, so every gun gets its own length.
-- **Wrench and unmeasured guns.** The wrench has no muzzle socket, so it keeps a fixed 20 uu past the knuckles
-  (down from 40). A gun not yet measured falls back to the pistol's 30.
-
-The owner preferred a fade to the stopped head, as many VR games do it. The default is now a fade; the stop and
-off modes remain as choices in the "Head in walls" setting.
-- **The veil.** Core's comfort veil is a head-locked quad of 256 x 256 texels at 0.25 m, covering 63 deg each side.
-  It is black at the centre and dark teal at the rim. A hole shrinks from the rim over a 20 deg soft edge.
-- **Its strength.** The veil closes with the head's depth past the line check's stop point: fully closed at 25 uu.
-  It is smoothed over time, closing at 8/s and opening at 4/s. A value not refreshed for 200 ms reads as open.
-- **Sim.** With the head lowered into the floor, the veil showed partly closed with the head 0.2 m above the floor
-  and fully closed at 0.1 m, and cleared once the head was back up. The HUD stays above the veil.
-- **Testing the walls.** In the simulator a sideways lean into a wall barely reaches it: the body follows the head
-  and the pawn's own collision stops it first. Test with the floor instead.
-
-**Veil and reach, second pass (same day).** The owner's next run found three problems; each is fixed below.
-- **Frame drops while the veil changed.** Each level change rebuilt a 256 x 256 texture with an `atan` per texel on
-  the render thread, and in the Debug build that cost frames. The veil is now 32 x 32. Its colour is computed once,
-  and a level change rewrites 1024 texels; bilinear filtering spreads the gradient over the quad. Sim: about 80 fps
-  idle and about 76 fps with the head toggled in and out of the floor, within run-to-run noise.
-- **The wrong kind of fade.** The owner wanted the image to fade evenly, not to close from the rim. The veil now has
-  one opacity everywhere, still black at the centre and teal toward the rim. It is also faster: the trace box is 14
-  uu, so the fade begins that far from a surface. It is complete 10 uu later, before the eye reaches the surface. It
-  closes at 25/s and opens at 10/s.
-- **Guns shook along their barrel at a wall.** The measured muzzle reads the drawn gun, which sits where the
-  correction put it, so the reach and the correction fed each other. The reach is now latched per weapon while the
-  hand is free and held while it is against geometry. Sim: the correction read 51.8 uu at each of five probes with
-  the hand held in the wall.
-
-**Fade and weapon tip, third pass (same day).**
-- **Fade.** The frame rate still fell while the veil faded in and out. With the veil's work already trivial, the
-  cost was the camera inside the wall: the engine renders the level from outside its geometry. The fade mode now
-  also stops the camera at the surface. With the camera kept out, the veil is a fixed 0.15 s linear animation, run
-  forward while the head is past the surface and back once it is out. Sim, head lowered into the floor:
-  - frame rate: 82 fps idle, 77 fps toggling in and out, 80 fps held inside;
-  - the camera stayed at z -727.6, the floor plus the 6 uu box;
-  - the view was fully covered inside and clear after leaving.
-- **Weapon tip.** The owner saw guns stop about 10 cm short of the wall. The tip link's trace box is now 1 uu
-  instead of the fist's 4 uu, and the tip sits 4 uu past the measured muzzle. Tune it live with
-  `vrcontact tip <uu>`.
-
-**Fade back to depth-driven; the weapon reach slider (same day).** The frame-rate drop turned out to be the Debug
-build. In Release the simulator held its 90 fps cap with every feature on, including while the head went into and
-out of the floor. The owner then preferred the depth-driven fade, so it is restored: its opacity follows how deep
-the head is, it is smoothed in time, and the camera is not held. The linear fade with the camera held at the
-surface is gone. The gun tip's offset past the muzzle is now the F10 "Weapon reach" slider (-10 to +20 uu, default
-+4) as well as `vrcontact tip`.
+**Measure frame rate on Release only.** The Debug DLL ran the sim at about 80 fps against Release's 90 cap.
+Against that cap, these features cost nothing visible. `[contact]` logs its own game-thread cost every 5 s.
