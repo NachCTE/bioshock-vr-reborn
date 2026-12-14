@@ -94,4 +94,20 @@ inline void encode(const uint8_t* rgba, int w, int h, uint8_t* out) {
         }
 }
 
+// The same into w*h/2 bytes of DXT1 (BC1, opaque): each DXT5 block's colour half. encode_block always writes
+// c0 > c1, the four-colour mode, so the colour half reads the same as DXT1.
+inline void encode_dxt1(const uint8_t* rgba, int w, int h, uint8_t* out) {
+    for (int by = 0; by < h / 4; ++by)
+        for (int bx = 0; bx < w / 4; ++bx) {
+            uint8_t px[16][4], block[16];
+            for (int y = 0; y < 4; ++y)
+                for (int x = 0; x < 4; ++x) {
+                    memcpy(px[y * 4 + x], rgba + ((by * 4 + y) * w + bx * 4 + x) * 4, 4);
+                    px[y * 4 + x][3] = 255;
+                }
+            encode_block(px, block);
+            memcpy(out + (by * (w / 4) + bx) * 8, block + 8, 8);
+        }
+}
+
 } // namespace bvr::b1r::dxt

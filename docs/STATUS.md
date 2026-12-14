@@ -2,6 +2,34 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-14 - BS1: stylized button icons, the controls screen as the Touch controllers
+
+### Current state
+
+All of this is merged to `main` and accepted by the user, who looked at the screens:
+
+- **Stylized button icons** (F10 Controls > Buttons > "Button icon style", default Simple). The owner's painted
+  brass-and-steel art is cut into `assets/ui/icons/buttons-stylized.png` by `tools/icon-atlas.py`, embedded as
+  RCDATA 310 and decoded with WIC. Like the simple icons, it replaces the game's glyphs.
+- **The controls screen** (`ControlsContainer.swf`) is the owner's art of the two Touch controllers
+  (`assets/ui/controls/controls-screen.jpg`, RCDATA 311). A line runs from each control out to a label that says what
+  it does, read from the live bindings: F10 buttons, grips, stick clicks, the ammo modifier (a thumbrest gets its own
+  label) and handedness. The game's labels, its lines and the Xbox pad photo are hidden by in-place byte patches.
+  The screen is drawn for the 4:3 menu frame, which squeezes the background.
+  Details are under "The controls screen" in `docs/bioshock1/ENGINE_NOTES.md`.
+- **Fix:** the controls screen takes about 1 s to draw. Drawn before the file hooks, it made the glyphs miss the
+  game's early read of `sharedlibrary.swf`, and the Xbox glyphs came back. It is now drawn on a thread after the
+  hooks are in, and its own movie read goes past the hooks.
+
+### Next steps
+
+1. **Headset check of the controls screen in 4:3:** no game labels or lines left over, the art not squeezed, and the
+   exit prompt clear of the bottom ornament. If the menu ever runs 16:9 (the movie's frame 1), the screen shows 4/3
+   too wide. Pick the layout by `SetRes` then.
+2. **The labels are English only.** The game's own localized strings are hidden.
+3. **Open since the last session:** the flaky simulator menu driving, porting BS2 and Infinite to their Legacy
+   Edition updates, the old 2026-12-11 captures, and PRs 2, 4, 5, 11 and 12.
+
 ## Session 2026-12-13/14 - BS1: DLSS jitter, plasmid quick switch, crouch ease, reload fixes, chem thrower reload
 
 ### Current state

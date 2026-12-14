@@ -7,15 +7,21 @@
 #include "core/util/log.h"
 
 #include <windows.h>
+#include <shlwapi.h>
+#include <wincodec.h>
 #include <xinput.h>
 #include <MinHook.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <cwchar>
+#include <future>
 #include <map>
 #include <mutex>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace bvr::b1r::button_icons {
@@ -24,15 +30,24 @@ namespace {
 namespace glyph = button_glyphs;
 using bvr::input::PadButton;
 
+// The movies whose bitmaps change: the button glyphs, and the controls screen's controller picture.
+enum File : int { kSharedLibrary, kControls, kFileCount };
+const wchar_t* const kFileNames[kFileCount] = {L"sharedlibrary.swf", L"ControlsContainer.swf"};
+
 struct Patch {
+    int file = kSharedLibrary;
     uint64_t offset = 0; // in the file: the DXT5 payload of the bitmap tag
     std::vector<uint8_t> data;
     std::string sprite;
 };
-std::vector<Patch> g_patches;
+std::vector<Patch> g_patches; // the glyphs: built before the hooks go in, read-only after
+// The controls screen's patches take about a second to draw, longer than the game waits before it reads
+// sharedlibrary.swf (2026-12-14: drawn before the hooks, they made the glyphs miss that read). So they are drawn on a
+// thread after the hooks are in; a read of ControlsContainer.swf waits for them.
+std::shared_future<std::vector<Patch>> g_controls;
 
 std::mutex g_mutex;
-std::set<HANDLE> g_handles; // the game's open handles to sharedlibrary.swf
+std::map<HANDLE, int> g_handles; // the game's open handles to those movies -> File
 uint32_t g_reads = 0, g_patchedRanges = 0;
 
 // ---- the SWF ------------------------------------------------------------------------------------------------------
@@ -173,27 +188,364 @@ bool icon_for(const std::string& sprite, glyph::Icon* icon) {
     return false;
 }
 
-// The icon at w x h (64, or 128 by a bilinear doubling), DXT5.
-std::vector<uint8_t> encoded_icon(glyph::Icon icon, int w, int h) {
-    std::vector<uint8_t> src(glyph::kSize * glyph::kSize * 4);
-    glyph::draw(icon, src.data());
+// ---- the stylized art ---------------------------------------------------------------------------------------------
+
+// assets/ui/icons/buttons-stylized.png (RCDATA 310, tools\icon-atlas.py): one 128 x 128 cell per Icon, in enum order.
+constexpr int kArtCell = 128;
+std::vector<uint8_t> g_art; // RGBA, straight alpha; empty = draw the simple icons
+
+// An RCDATA image (any format WIC reads) into `out` (RGBA, straight alpha) and its size.
+bool load_image(int id, std::vector<uint8_t>& out, UINT* outW, UINT* outH) {
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&load_image), &module);
+    HRSRC res = FindResourceW(module, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
+    const DWORD bytes = res ? SizeofResource(module, res) : 0;
+    const auto* data = res ? static_cast<const BYTE*>(LockResource(LoadResource(module, res))) : nullptr;
+    if (!bytes || !data) return false;
+    const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    bool ok = false;
+    {
+        IStream* stream = SHCreateMemStream(data, bytes);
+        IWICImagingFactory* f = nullptr;
+        IWICBitmapDecoder* dec = nullptr;
+        IWICBitmapFrameDecode* frame = nullptr;
+        IWICFormatConverter* conv = nullptr;
+        UINT w = 0, h = 0;
+        if (stream && SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f))) &&
+            SUCCEEDED(f->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad, &dec)) &&
+            SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(f->CreateFormatConverter(&conv)) &&
+            SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0,
+                                       WICBitmapPaletteTypeCustom)) &&
+            SUCCEEDED(conv->GetSize(&w, &h)) && w && h && w <= 4096 && h <= 4096) {
+            out.resize(static_cast<size_t>(w) * h * 4);
+            ok = SUCCEEDED(conv->CopyPixels(nullptr, w * 4, static_cast<UINT>(out.size()), out.data()));
+            if (!ok) out.clear();
+            *outW = w;
+            *outH = h;
+        }
+        for (IUnknown* u : {static_cast<IUnknown*>(conv), static_cast<IUnknown*>(frame), static_cast<IUnknown*>(dec),
+                            static_cast<IUnknown*>(f), static_cast<IUnknown*>(stream)})
+            if (u) u->Release();
+    }
+    if (SUCCEEDED(co)) CoUninitialize();
+    return ok;
+}
+
+bool load_art() {
+    UINT w = 0, h = 0;
+    if (!load_image(310, g_art, &w, &h)) return false;
+    if (w == static_cast<UINT>(kArtCell) * static_cast<int>(glyph::Icon::Count) && h == kArtCell) return true;
+    g_art.clear();
+    return false;
+}
+
+// The icon at w x h, RGBA: resampled (bilinear) from the stylized art's 128 x 128 cell when it is loaded, else from the
+// simple icon drawn at 64 x 64.
+std::vector<uint8_t> icon_rgba(glyph::Icon icon, int w, int h) {
+    int size = glyph::kSize;
+    std::vector<uint8_t> src;
+    if (!g_art.empty()) {
+        size = kArtCell;
+        src.resize(static_cast<size_t>(size) * size * 4);
+        const size_t stride = static_cast<size_t>(kArtCell) * static_cast<int>(glyph::Icon::Count) * 4;
+        for (int y = 0; y < size; ++y)
+            memcpy(&src[static_cast<size_t>(y) * size * 4], &g_art[y * stride + static_cast<size_t>(icon) * kArtCell * 4],
+                   static_cast<size_t>(size) * 4);
+    } else {
+        src.resize(static_cast<size_t>(size) * size * 4);
+        glyph::draw(icon, src.data());
+    }
     std::vector<uint8_t> img(static_cast<size_t>(w) * h * 4);
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
-            const float sx = (x + 0.5f) * glyph::kSize / w - 0.5f, sy = (y + 0.5f) * glyph::kSize / h - 0.5f;
+            const float sx = (x + 0.5f) * size / w - 0.5f, sy = (y + 0.5f) * size / h - 0.5f;
             const int x0 = std::max(0, static_cast<int>(sx)), y0 = std::max(0, static_cast<int>(sy));
-            const int x1 = std::min(glyph::kSize - 1, x0 + 1), y1 = std::min(glyph::kSize - 1, y0 + 1);
+            const int x1 = std::min(size - 1, x0 + 1), y1 = std::min(size - 1, y0 + 1);
             const float fx = std::clamp(sx - x0, 0.0f, 1.0f), fy = std::clamp(sy - y0, 0.0f, 1.0f);
             for (int c = 0; c < 4; ++c) {
-                auto at = [&](int xx, int yy) { return static_cast<float>(src[(yy * glyph::kSize + xx) * 4 + c]); };
+                auto at = [&](int xx, int yy) { return static_cast<float>(src[(yy * size + xx) * 4 + c]); };
                 const float v = (at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) + (at(x0, y1) * (1 - fx) + at(x1, y1) * fx) * fy;
                 img[(static_cast<size_t>(y) * w + x) * 4 + c] = static_cast<uint8_t>(v + 0.5f);
             }
         }
+    return img;
+}
+
+// The same, DXT5.
+std::vector<uint8_t> encoded_icon(glyph::Icon icon, int w, int h) {
+    const std::vector<uint8_t> img = icon_rgba(icon, w, h);
     std::vector<uint8_t> out(static_cast<size_t>(w) * h);
     dxt::encode(img.data(), w, h, out.data());
     return out;
 }
+
+// ---- the controls screen ------------------------------------------------------------------------------------------
+
+// 2026-12-14: the game's controls screen (ControlsContainer.swf) is a green background (bitmap 1, 2048 x 2048 DXT1,
+// its 1920 x 1080 top-left the whole screen), an Xbox pad photo (bitmap 4) and label texts and orange lines laid out
+// round the pad (sprites 55, 8, 10). ENGINE_NOTES "The controls screen". The mod draws its own screen into bitmap 1:
+// the owner's Quest controller art (RCDATA 311, assets/ui/controls/controls-screen.jpg), and from each control a line
+// out to the side with what that control does - read from the live bindings, so it follows F10 > Controls > Buttons.
+// The pad photo is made transparent, the game's lines scaled to nothing and its labels' colour made clear.
+//
+// The 4:3 layout: under the mod the game draws its menus 4:3, so the movie takes its second frame, which squeezes the
+// background to 3/4 of its width to fit (measured on the owner's screenshot, 2026-12-14). The screen is drawn for
+// that: the 16:9 art letterboxed into a 4:3 box, its text 4/3 wide, so all of it reads unsqueezed.
+// ponytail: 4:3 only; a 16:9 menu (the movie's first frame) would show it 4/3 too wide. Pick by SetRes if one shows.
+constexpr int kStageW = 1920, kStageH = 1080, kBackground = 2048, kPad = 1024;
+constexpr float kWide = 4.0f / 3.0f;        // bitmap x per displayed x
+constexpr float kArtTop = 135, kArtH = 810; // the art's rows in the bitmap: 1440 x 810 displayed, centred
+// Art positions were measured with the art at 1920 x 1080; this puts them where the art is drawn.
+constexpr float art_y(float y) { return kArtTop + y * kArtH / kStageH; }
+
+const char* action_name(uint16_t bit) {
+    switch (bit) {
+        case XINPUT_GAMEPAD_A: return "USE / INTERACT";
+        case XINPUT_GAMEPAD_B: return "FIRST AID";
+        case XINPUT_GAMEPAD_X: return "RELOAD / HACK / EVE";
+        case XINPUT_GAMEPAD_Y: return "JUMP";
+        case XINPUT_GAMEPAD_LEFT_THUMB: return "CROUCH";
+        case XINPUT_GAMEPAD_RIGHT_THUMB: return "ZOOM";
+        case XINPUT_GAMEPAD_LEFT_SHOULDER: return "SWITCH PLASMID";
+        case XINPUT_GAMEPAD_RIGHT_SHOULDER: return "SWITCH WEAPON";
+        default: return nullptr;
+    }
+}
+
+struct Callout {
+    float x, y;    // the control on the art (stage pixels)
+    float row;     // the label's line height (displayed pixels of the 1440 x 1080 screen; bitmap rows are the same)
+    bool right;    // the label column: false = left of the left controller, true = right of the right one
+    std::string main, sub;
+};
+
+// Where each control sits on the art (measured with the art at 1920 x 1080) and each label's row. The rows keep each
+// line off the other controls: the X line passes under the menu button, the A line under the Meta button.
+std::vector<Callout> callouts() {
+    using bvr::input::pad_button_bit;
+    auto does = [](PadButton b) {
+        const char* n = action_name(pad_button_bit(b));
+        return std::string(n ? n : "NOT USED");
+    };
+    const bool lh = bvr::input::left_handed();
+    // Ammo: the d-pad modifier held + the selecting stick up / down (CONTROLS.md; BRVR's numbering: 0 off, 1 right
+    // thumbrest, 2 R3, 3 left grip, 4 left thumbrest; -1 legacy = R3, or the left thumbrest by ammo_mod).
+    int mod = bvr::input::dpad_modifier();
+    if (mod == -1) mod = bvr::input::ammo_mod() == bvr::input::AmmoMod::Thumbrest ? 4 : 2;
+    const std::string ammo = std::string(bvr::input::dpad_select_left() ? "LEFT" : "RIGHT") + " STICK UP / DOWN";
+    std::string rclick = "RIGHT STICK";
+    if (mod == 2) rclick += "  -  HOLD CLICK + STICK: AMMO";
+    else if (bvr::input::jump_on_r3()) rclick += "  -  CLICK: JUMP";
+    else if (const char* n = action_name(pad_button_bit(PadButton::StickClickR))) rclick += std::string("  -  CLICK: ") + n;
+    std::vector<Callout> cs = {
+        {690, 140, 250, false, lh ? "FIRE WEAPON" : "FIRE PLASMID", "TRIGGER"},
+        {575, 255, 325, false, "MOVE", "LEFT STICK  -  CLICK: " + does(PadButton::StickClickL)},
+        {735, 270, 395, false, does(PadButton::Y), "Y BUTTON"},
+        {565, 405, 470, false, "PAUSE", "MENU BUTTON"},
+        {670, 360, 550, false, does(PadButton::X), "X BUTTON"},
+        {770, 580, 640, false, does(PadButton::GripL), "GRIP"},
+        {1230, 140, 250, true, lh ? "FIRE PLASMID" : "FIRE WEAPON", "TRIGGER"},
+        {1340, 255, 325, true, "TURN", rclick},
+        {1190, 270, 395, true, does(PadButton::B), "B BUTTON"},
+        {1245, 360, 550, true, does(PadButton::A), "A BUTTON"},
+        {1135, 580, 640, true, does(PadButton::GripR), "GRIP"},
+    };
+    // A thumbrest modifier gets its own label, under the face's lowest one and above the grip's (the grip's row moves
+    // down so the two lines do not cross). A grip modifier joins the grip's label.
+    if (mod == 1 || mod == 4) {
+        const size_t grip = mod == 4 ? 5 : 10;
+        const float row = cs[grip].row;
+        cs[grip].row = 720;
+        cs.push_back({mod == 4 ? 782.0f : 1140.0f, 380, row, mod == 1, "CHANGE AMMO", "THUMBREST + " + ammo});
+    } else if (mod == 3) {
+        cs[5].sub += "  -  HOLD + " + ammo + ": AMMO";
+    }
+    for (Callout& c : cs) c.y = art_y(c.y);
+    return cs;
+}
+constexpr float kLabelLeft = 440, kLabelRight = 1480, kElbowLeft = 462, kElbowRight = 1458;
+
+float seg_dist(float px, float py, float ax, float ay, float bx, float by) {
+    const float dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const float t = l2 > 0 ? std::clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0.0f, 1.0f) : 0.0f;
+    return std::hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+// Paints colour c (alpha a) where the distance to the segment is under w/2, anti-aliased.
+void stroke(std::vector<uint8_t>& img, int iw, float ax, float ay, float bx, float by, float w, const uint8_t c[3], float a) {
+    const int x0 = static_cast<int>(std::min(ax, bx) - w - 1), x1 = static_cast<int>(std::max(ax, bx) + w + 1);
+    const int y0 = static_cast<int>(std::min(ay, by) - w - 1), y1 = static_cast<int>(std::max(ay, by) + w + 1);
+    for (int y = std::max(0, y0); y <= std::min(kStageH - 1, y1); ++y)
+        for (int x = std::max(0, x0); x <= std::min(kStageW - 1, x1); ++x) {
+            const float cov = std::clamp(w * 0.5f + 0.5f - seg_dist(x + 0.5f, y + 0.5f, ax, ay, bx, by), 0.0f, 1.0f) * a;
+            if (cov <= 0) continue;
+            uint8_t* d = &img[(static_cast<size_t>(y) * iw + x) * 4];
+            for (int k = 0; k < 3; ++k) d[k] = static_cast<uint8_t>(c[k] * cov + d[k] * (1 - cov) + 0.5f);
+        }
+}
+
+// The labels' text, with GDI: main lines into the red channel, sub lines into the green one, as coverage masks over
+// the stage, then each painted in its colour.
+void draw_labels(std::vector<uint8_t>& img, int iw, const std::vector<Callout>& cs) {
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = kStageW;
+    bi.bmiHeader.biHeight = -kStageH;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HDC dc = CreateCompatibleDC(nullptr);
+    HBITMAP dib = dc ? CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    if (!dib || !bits) {
+        if (dc) DeleteDC(dc);
+        BVR_LOG("[icons] the controls screen's labels could not be drawn (GDI)");
+        return;
+    }
+    memset(bits, 0, static_cast<size_t>(kStageW) * kStageH * 4);
+    HGDIOBJ oldBmp = SelectObject(dc, dib);
+    auto font = [dc](int px, int weight) {
+        // As tall as asked and kWide times as wide, so the 4:3 squeeze shows it at its own shape.
+        auto make = [&](int width) {
+            return CreateFontW(-px, width, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+                               ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Bahnschrift");
+        };
+        HFONT f = make(0);
+        TEXTMETRICW tm{};
+        HGDIOBJ old = SelectObject(dc, f);
+        GetTextMetricsW(dc, &tm);
+        SelectObject(dc, old);
+        DeleteObject(f);
+        return make(static_cast<int>(tm.tmAveCharWidth * kWide + 0.5f));
+    };
+    HFONT mainFont = font(24, FW_SEMIBOLD), subFont = font(14, FW_NORMAL);
+    SetBkMode(dc, TRANSPARENT);
+    for (const Callout& c : cs) {
+        SetTextAlign(dc, (c.right ? TA_LEFT : TA_RIGHT) | TA_TOP);
+        const int x = static_cast<int>(c.right ? kLabelRight : kLabelLeft), y = static_cast<int>(c.row);
+        // A dark outline first (blue channel: the text shifted round a 3 px ring), so it reads over the art's lines.
+        SetTextColor(dc, RGB(0, 0, 255));
+        for (int k = 0; k < 8; ++k) {
+            const int dx = static_cast<int>(std::lround(3 * kWide * std::cos(k * 0.785398f)));
+            const int dy = static_cast<int>(std::lround(3 * std::sin(k * 0.785398f)));
+            SelectObject(dc, mainFont);
+            TextOutA(dc, x + dx, y - 16 + dy, c.main.c_str(), static_cast<int>(c.main.size()));
+            SelectObject(dc, subFont);
+            TextOutA(dc, x + dx, y + 11 + dy, c.sub.c_str(), static_cast<int>(c.sub.size()));
+        }
+        SelectObject(dc, mainFont);
+        SetTextColor(dc, RGB(255, 0, 0));
+        TextOutA(dc, x, y - 16, c.main.c_str(), static_cast<int>(c.main.size()));
+        SelectObject(dc, subFont);
+        SetTextColor(dc, RGB(0, 255, 0));
+        TextOutA(dc, x, y + 11, c.sub.c_str(), static_cast<int>(c.sub.size()));
+    }
+    GdiFlush();
+    static const uint8_t kMain[3] = {236, 196, 120}, kSub[3] = {186, 168, 130}, kOutline[3] = {8, 7, 6};
+    const auto* px = static_cast<const uint8_t*>(bits); // BGRA
+    for (int y = 0; y < kStageH; ++y)
+        for (int x = 0; x < kStageW; ++x) {
+            const uint8_t* s = px + (static_cast<size_t>(y) * kStageW + x) * 4;
+            uint8_t* d = &img[(static_cast<size_t>(y) * iw + x) * 4];
+            // Blue holds the outline only where no text is (the text's own colours overwrite it in the DIB).
+            for (const auto& [cov8, col, a] : {std::tuple<uint8_t, const uint8_t*, float>{s[0], kOutline, 0.8f},
+                                               {s[1], kSub, 1.0f}, {s[2], kMain, 1.0f}}) {
+                const float cov = cov8 / 255.0f * a;
+                for (int k = 0; k < 3; ++k) d[k] = static_cast<uint8_t>(col[k] * cov + d[k] * (1 - cov) + 0.5f);
+            }
+        }
+    SelectObject(dc, oldBmp);
+    DeleteObject(mainFont);
+    DeleteObject(subFont);
+    DeleteObject(dib);
+    DeleteDC(dc);
+}
+
+// The screen, RGBA 2048 x 2048 (the stage in its top-left).
+std::vector<uint8_t> controls_screen() {
+    std::vector<uint8_t> img(static_cast<size_t>(kBackground) * kBackground * 4, 0);
+    std::vector<uint8_t> art;
+    UINT aw = 0, ah = 0;
+    if (load_image(311, art, &aw, &ah)) {
+        const int top = static_cast<int>(kArtTop), rows = static_cast<int>(kArtH);
+        for (int y = top; y < top + rows; ++y)
+            for (int x = 0; x < kStageW; ++x) {
+                const float sx = (x + 0.5f) * aw / kStageW - 0.5f, sy = (y - top + 0.5f) * ah / rows - 0.5f;
+                const int x0 = std::clamp(static_cast<int>(sx), 0, static_cast<int>(aw) - 1), y0 = std::clamp(static_cast<int>(sy), 0, static_cast<int>(ah) - 1);
+                const int x1 = std::min(static_cast<int>(aw) - 1, x0 + 1), y1 = std::min(static_cast<int>(ah) - 1, y0 + 1);
+                const float fx = std::clamp(sx - x0, 0.0f, 1.0f), fy = std::clamp(sy - y0, 0.0f, 1.0f);
+                for (int c = 0; c < 4; ++c) {
+                    auto at = [&](int xx, int yy) { return static_cast<float>(art[(static_cast<size_t>(yy) * aw + xx) * 4 + c]); };
+                    const float v = (at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) + (at(x0, y1) * (1 - fx) + at(x1, y1) * fx) * fy;
+                    img[(static_cast<size_t>(y) * kBackground + x) * 4 + c] = static_cast<uint8_t>(v + 0.5f);
+                }
+            }
+    } else {
+        BVR_LOG("[icons] the controls screen's art did not load - its labels on black");
+    }
+    const std::vector<Callout> cs = callouts();
+    static const uint8_t kLine[3] = {214, 172, 96}, kDot[3] = {245, 214, 150};
+    for (const Callout& c : cs) {
+        const float ex = c.right ? kElbowRight : kElbowLeft, lx = c.right ? kLabelRight - 10 : kLabelLeft + 10;
+        stroke(img, kBackground, c.x, c.y, ex, c.row, 2.0f, kLine, 0.95f);
+        stroke(img, kBackground, ex, c.row, lx, c.row, 2.0f, kLine, 0.95f);
+        stroke(img, kBackground, c.x, c.y, c.x, c.y, 9.0f, kDot, 1.0f); // a dot on the control
+    }
+    draw_labels(img, kBackground, cs);
+    return img;
+}
+
+// Debug: BVR_DUMP_CONTROLS set -> the stage as controls-screen.bmp in the data folder.
+void dump_screen(const std::vector<uint8_t>& img) {
+    if (!GetEnvironmentVariableW(L"BVR_DUMP_CONTROLS", nullptr, 0)) return;
+    const std::wstring path = std::wstring(bvr::log::data_dir()) + L"\\controls-screen.bmp";
+    BITMAPFILEHEADER fh{};
+    BITMAPINFOHEADER ih{};
+    ih.biSize = sizeof ih;
+    ih.biWidth = kStageW;
+    ih.biHeight = -kStageH;
+    ih.biPlanes = 1;
+    ih.biBitCount = 32;
+    const DWORD bytes = kStageW * kStageH * 4;
+    fh.bfType = 0x4D42;
+    fh.bfOffBits = sizeof fh + sizeof ih;
+    fh.bfSize = fh.bfOffBits + bytes;
+    std::vector<uint8_t> bgra(bytes);
+    for (int y = 0; y < kStageH; ++y)
+        for (int x = 0; x < kStageW; ++x) {
+            const uint8_t* s = &img[(static_cast<size_t>(y) * kBackground + x) * 4];
+            uint8_t* d = &bgra[(static_cast<size_t>(y) * kStageW + x) * 4];
+            d[0] = s[2], d[1] = s[1], d[2] = s[0], d[3] = 255;
+        }
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    DWORD w = 0;
+    WriteFile(f, &fh, sizeof fh, &w, nullptr);
+    WriteFile(f, &ih, sizeof ih, &w, nullptr);
+    WriteFile(f, bgra.data(), bytes, &w, nullptr);
+    CloseHandle(f);
+    BVR_LOG("[icons] wrote %ls", path.c_str());
+}
+
+// Bits in a SWF record, MSB first (the MATRIX of a PlaceObject2).
+struct BitCursor {
+    std::vector<uint8_t>& b;
+    size_t bit;
+    uint32_t get(int n) {
+        uint32_t v = 0;
+        for (int i = 0; i < n; ++i, ++bit) v = (v << 1) | ((bit >> 3) < b.size() ? (b[bit >> 3] >> (7 - (bit & 7))) & 1 : 0);
+        return v;
+    }
+    void put(size_t at, int n, uint32_t v) {
+        for (int i = 0; i < n; ++i) {
+            const size_t k = at + i;
+            const uint8_t m = static_cast<uint8_t>(1 << (7 - (k & 7)));
+            if ((v >> (n - 1 - i)) & 1) b[k >> 3] |= m;
+            else b[k >> 3] &= static_cast<uint8_t>(~m);
+        }
+    }
+};
+
 
 // ---- the hooks ----------------------------------------------------------------------------------------------------
 
@@ -204,35 +556,40 @@ CreateFileWFn g_createFile = nullptr;
 ReadFileFn g_readFile = nullptr;
 CloseHandleFn g_closeHandle = nullptr;
 
-bool is_shared_library(LPCWSTR path) {
-    if (!path) return false;
+// Which of kFileNames the path ends in (after a \\ or /), or -1.
+int target_file(LPCWSTR path) {
+    if (!path) return -1;
     const size_t n = wcslen(path);
-    static const wchar_t kName[] = L"\\sharedlibrary.swf";
-    const size_t k = sizeof kName / sizeof kName[0] - 1;
-    if (n < k) return false;
-    const wchar_t* tail = path + n - k;
-    return _wcsicmp(tail, kName) == 0 || (_wcsicmp(tail + 1, kName + 1) == 0 && tail[0] == L'/');
+    for (int i = 0; i < kFileCount; ++i) {
+        const size_t k = wcslen(kFileNames[i]);
+        if (n <= k) continue;
+        const wchar_t* tail = path + n - k;
+        if ((tail[-1] == L'\\' || tail[-1] == L'/') && _wcsicmp(tail, kFileNames[i]) == 0) return i;
+    }
+    return -1;
 }
 
 HANDLE WINAPI create_file(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD flags,
                           HANDLE tmpl) {
     const HANDLE h = g_createFile(path, access, share, sa, disp, flags, tmpl);
-    if (h != INVALID_HANDLE_VALUE && is_shared_library(path)) {
+    const int file = h != INVALID_HANDLE_VALUE ? target_file(path) : -1;
+    if (file >= 0) {
         std::lock_guard<std::mutex> lock(g_mutex);
-        g_handles.insert(h);
-        BVR_LOG("[icons] the game opened sharedlibrary.swf (handle %p%s) - its button glyphs will be the mod's icons", h,
+        g_handles[h] = file;
+        BVR_LOG("[icons] the game opened %ls (handle %p%s) - its button art will be the mod's", kFileNames[file], h,
                 (flags & FILE_FLAG_OVERLAPPED) ? ", OVERLAPPED" : "");
     }
     return h;
 }
 
 BOOL WINAPI read_file(HANDLE h, LPVOID buf, DWORD want, LPDWORD got, LPOVERLAPPED ov) {
-    bool ours = false;
+    int file = -1;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        ours = g_handles.count(h) != 0;
+        const auto it = g_handles.find(h);
+        if (it != g_handles.end()) file = it->second;
     }
-    if (!ours) return g_readFile(h, buf, want, got, ov);
+    if (file < 0) return g_readFile(h, buf, want, got, ov);
     uint64_t pos = 0;
     if (ov) {
         pos = static_cast<uint64_t>(ov->Offset) | static_cast<uint64_t>(ov->OffsetHigh) << 32;
@@ -246,7 +603,9 @@ BOOL WINAPI read_file(HANDLE h, LPVOID buf, DWORD want, LPDWORD got, LPOVERLAPPE
     else if (ok && ov) n = want; // completed at once
     if (ok && n) {
         uint32_t hits = 0;
-        for (const Patch& p : g_patches) {
+        static const std::vector<Patch> kNone;
+        const std::vector<Patch>& list = file == kControls ? (g_controls.valid() ? g_controls.get() : kNone) : g_patches;
+        for (const Patch& p : list) {
             const uint64_t a = std::max<uint64_t>(pos, p.offset), b = std::min<uint64_t>(pos + n, p.offset + p.data.size());
             if (a >= b) continue;
             memcpy(static_cast<uint8_t*>(buf) + (a - pos), p.data.data() + (a - p.offset), static_cast<size_t>(b - a));
@@ -256,10 +615,10 @@ BOOL WINAPI read_file(HANDLE h, LPVOID buf, DWORD want, LPDWORD got, LPOVERLAPPE
         ++g_reads;
         g_patchedRanges += hits;
         if (hits)
-            BVR_LOG("[icons] a read of sharedlibrary.swf (%lu bytes at %llu): %u icon range(s) put in (%u so far)", n,
+            BVR_LOG("[icons] a read of %ls (%lu bytes at %llu): %u range(s) put in (%u so far)", kFileNames[file], n,
                     static_cast<unsigned long long>(pos), hits, g_patchedRanges);
     } else if (!ok && GetLastError() == ERROR_IO_PENDING) {
-        BVR_LOG("[icons] an ASYNC read of sharedlibrary.swf - not patched (the game keeps its glyphs for it)");
+        BVR_LOG("[icons] an ASYNC read of %ls - not patched (the game keeps its art for it)", kFileNames[file]);
     }
     return ok;
 }
@@ -270,6 +629,111 @@ BOOL WINAPI close_handle(HANDLE h) {
         g_handles.erase(h);
     }
     return g_closeHandle(h);
+}
+
+// A movie from the game's FlashMovies folder, whole; false (logged) unless it is an uncompressed SWF.
+bool read_movie(int file, std::vector<uint8_t>& b) {
+    wchar_t exe[MAX_PATH];
+    if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) return false;
+    std::wstring path(exe);
+    for (int i = 0; i < 3; ++i) path = path.substr(0, path.find_last_of(L"\\/")); // ...\Build\Final\x.exe -> game root
+    path += L"\\ContentBaked\\pc\\FlashMovies\\";
+    path += kFileNames[file];
+    // Past the hooks once they are in (the controls screen is read on its thread after): through them, this read would
+    // wait on the very patches it is building.
+    const auto createFile = g_createFile ? g_createFile : &CreateFileW;
+    const auto readFile = g_readFile ? g_readFile : &ReadFile;
+    const auto closeHandle = g_closeHandle ? g_closeHandle : &CloseHandle;
+    HANDLE f = createFile(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) {
+        BVR_LOG("[icons] %ls not found - the game keeps its art there", path.c_str());
+        return false;
+    }
+    LARGE_INTEGER size{};
+    GetFileSizeEx(f, &size);
+    b.resize(static_cast<size_t>(size.QuadPart));
+    DWORD got = 0;
+    const bool read = !b.empty() && readFile(f, b.data(), static_cast<DWORD>(b.size()), &got, nullptr) && got == b.size();
+    closeHandle(f);
+    if (!read || b.size() < 32 || memcmp(b.data(), "FWS", 3) != 0) {
+        BVR_LOG("[icons] %ls is not an uncompressed SWF this reads - the game keeps its art there", kFileNames[file]);
+        return false;
+    }
+    return true;
+}
+
+// The controls screen's patches: bitmap 1 becomes controls_screen(), the pad photo (bitmap 4) goes transparent, the
+// game's orange lines (sprites 8 and 10, placed in sprite 55 with a scale) are scaled to nothing, and its label texts
+// (every DefineEditText but the exit prompt's, id 32) get a colour alpha of 0. All in place: same bytes, same size.
+std::vector<Patch> controls_patches() {
+    std::vector<uint8_t> b;
+    if (!read_movie(kControls, b)) return {};
+    std::vector<Patch> ps;
+    bool screen = false;
+    for (const Tag& t : tags(b, header_end(b), b.size())) {
+        if (t.code == 512 && t.len >= 10) {
+            const int w = u16(b, t.body + 2), h = u16(b, t.body + 4), fmt = u16(b, t.body + 6);
+            const size_t len = t.len - 10;
+            Patch p;
+            p.file = kControls;
+            p.offset = t.body + 10;
+            if (w == kBackground && h == kBackground && fmt == 0 && len == static_cast<size_t>(w) * h / 2) {
+                const DWORD t0 = GetTickCount();
+                const std::vector<uint8_t> img = controls_screen();
+                dump_screen(img);
+                p.data.resize(len);
+                dxt::encode_dxt1(img.data(), w, h, p.data.data());
+                p.sprite = "controls screen";
+                screen = true;
+                BVR_LOG("[icons] the controls screen drawn in %lu ms", GetTickCount() - t0);
+            } else if (w == kPad && h == kPad && fmt == 4 && len == static_cast<size_t>(w) * h) {
+                p.data.assign(len, 0); // DXT5, every byte 0: alpha 0 everywhere
+                p.sprite = "controls pad photo";
+            } else {
+                continue;
+            }
+            ps.push_back(std::move(p));
+        } else if (t.code == 37 && t.len >= 8 && u16(b, t.body) != 32) { // DefineEditText, not the exit prompt
+            const size_t q = rect_end(b, t.body + 2);
+            if (q + 2 > t.body + t.len) continue;
+            const uint8_t f1 = b[q];
+            if (!(f1 & 0x04)) continue; // no text colour
+            const size_t alpha = q + 2 + ((f1 & 0x01) ? 4 : 0) + 3;
+            if (alpha >= t.body + t.len) continue;
+            Patch p;
+            p.file = kControls;
+            p.offset = alpha;
+            p.data = {0};
+            p.sprite = "controls label";
+            ps.push_back(std::move(p));
+        } else if (t.code == 39) {
+            for (const Tag& s2 : tags(b, t.body + 4, t.body + t.len)) {
+                if (s2.code != 26 || s2.len < 6 || (b[s2.body] & 6) != 6) continue; // PlaceObject2, character + matrix
+                const uint16_t ch = u16(b, s2.body + 3);
+                if (ch != 8 && ch != 10) continue;
+                std::vector<uint8_t> body(b.begin() + s2.body, b.begin() + s2.body + s2.len);
+                BitCursor c{body, 5 * 8};
+                if (!c.get(1)) continue; // no scale to zero
+                const int ns = static_cast<int>(c.get(5));
+                const size_t sx = c.bit;
+                if (sx + 2 * ns > body.size() * 8) continue;
+                c.put(sx, ns, 0);
+                c.put(sx + ns, ns, 0);
+                Patch p;
+                p.file = kControls;
+                p.offset = s2.body;
+                p.data = std::move(body);
+                p.sprite = "controls lines";
+                ps.push_back(std::move(p));
+            }
+        }
+    }
+    if (!screen) {
+        BVR_LOG("[icons] no 2048 x 2048 DXT1 background in ControlsContainer.swf - the controls screen stays the game's");
+        return {};
+    }
+    BVR_LOG("[icons] the controls screen: %zu patch(es) - the Touch controllers and your bindings", ps.size());
+    return ps;
 }
 
 bool hook(const char* name, void* detour, void** original) {
@@ -287,26 +751,8 @@ bool install() {
         BVR_LOG("[icons] off (F10 Controls > Buttons) - the game's own button glyphs");
         return false;
     }
-    wchar_t exe[MAX_PATH];
-    if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) return false;
-    std::wstring path(exe);
-    for (int i = 0; i < 3; ++i) path = path.substr(0, path.find_last_of(L"\\/")); // ...\Build\Final\x.exe -> game root
-    path += L"\\ContentBaked\\pc\\FlashMovies\\sharedlibrary.swf";
-    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE) {
-        BVR_LOG("[icons] %ls not found - the game keeps its button glyphs", path.c_str());
-        return false;
-    }
-    LARGE_INTEGER size{};
-    GetFileSizeEx(f, &size);
-    std::vector<uint8_t> b(static_cast<size_t>(size.QuadPart));
-    DWORD got = 0;
-    const bool read = !b.empty() && ReadFile(f, b.data(), static_cast<DWORD>(b.size()), &got, nullptr) && got == b.size();
-    CloseHandle(f);
-    if (!read || b.size() < 32 || memcmp(b.data(), "FWS", 3) != 0) {
-        BVR_LOG("[icons] sharedlibrary.swf is not an uncompressed SWF this reads - the game keeps its button glyphs");
-        return false;
-    }
+    std::vector<uint8_t> b;
+    if (!read_movie(kSharedLibrary, b)) return false;
     struct Bitmap {
         uint16_t w, h, fmt;
         size_t payload, len;
@@ -340,6 +786,8 @@ bool install() {
             }
         }
     }
+    if (button_prompts::stylized_icons())
+        BVR_LOG("[icons] style: %s", load_art() ? "stylized" : "stylized art failed to load - the simple icons");
     std::set<uint16_t> done;
     std::string summary;
     for (const auto& e : exports) {
@@ -373,6 +821,7 @@ bool install() {
         return false;
     }
     BVR_LOG("[icons] %zu glyph(s) ready to replace:%s", g_patches.size(), summary.c_str());
+    g_controls = std::async(std::launch::async, controls_patches).share();
     return true;
 }
 

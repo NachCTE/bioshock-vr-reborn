@@ -15,6 +15,8 @@ namespace bvr::b1r::button_prompts {
 
 // F10 "Show your buttons": the mod's controller icons replace the game's glyphs (button_icons.h).
 bool show_icons();
+// F10 "Button icon style": true = the stylized art (assets/ui/icons), false = the icons drawn in code.
+bool stylized_icons();
 
 float menu_read(menu::Setting id); // NaN = not this module's
 bool menu_write(menu::Setting id, float value);
