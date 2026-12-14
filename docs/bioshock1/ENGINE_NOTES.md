@@ -753,6 +753,9 @@ cross-checked against a live hexdump of the player pawn):**
   via the helper at **0x1BC870**; pawns keep pitch 0, so the pitched view
   rotation lives on the PlayerController, not the pawn.
 - `+0x550` float **eye height** (`GetViewPoint` = Location + eyeHeight on Z)
+- `+0x300` float **CollisionHeight**, the body's HALF height (`+0x2FC` CollisionRadius). 2026-12-13, read on the
+  live player pawn: 68 standing, 40 crouched, with eye height 60 and 36. Crouching lowered Location by 28, the
+  difference of the two, so the pawn's Location is the body's centre and the feet are CollisionHeight below it.
 
 **CLOSED (M7 session 11, 2026-07-25): the PLASMID direction is under our
 control too, through the same rotator out-param.** Session 10's "all-zero

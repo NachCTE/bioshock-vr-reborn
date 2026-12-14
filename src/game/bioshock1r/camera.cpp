@@ -113,6 +113,17 @@ std::atomic<bool> g_loggedHeadBob{false};
 constexpr size_t kPawnLocationOffset = 0x1D8;
 constexpr size_t kPawnEyeHeightOffset = 0x550;
 
+bool pawn_crouched(void* pawn) {
+    if (!pawn) return false;
+    float half = 0.0f;
+    __try {
+        memcpy(&half, static_cast<const uint8_t*>(pawn) + patterns::kPawnHalfHeightOffset, sizeof(half));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return half > 1.0f && half < 54.0f;
+}
+
 // Is +0x550 the STATIC BaseEyeHeight or the ANIMATED EyeHeight? BRVR asked this
 // question in a comment and never answered it, because the code path that would
 // have logged it never ran. If it is the animated one the bob is INSIDE it and
@@ -1757,6 +1768,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // User head-anchor offset (sliders; see the atomics above). Vertical
         // is world-up; forward rides the final view yaw, horizontal only.
         float hoUp = g_headOffUpUu.load(std::memory_order_relaxed);
+        // Crouched, the eye is already at the top of the body (76 of 80 UU): raised, it goes through a low ceiling.
+        if (hoUp > 0.0f && pawn_crouched(viewActor ? *viewActor : nullptr)) hoUp = 0.0f;
         float hoFwd = g_headOffFwdUu.load(std::memory_order_relaxed);
         if (hoUp != 0.0f || hoFwd != 0.0f) {
             float vyaw = static_cast<float>(rot->yaw) / kRotUnitsPerRadian;
