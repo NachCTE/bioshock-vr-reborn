@@ -80,7 +80,7 @@ this rather than patching the engine.
   - the per-hand colours, in both the in-image and the XR quad paths;
   - the wheel lock;
   - the arm swap at the fore-grip.
-- **The plasmid quick switch: done (2026-12-14; headset check pending).** With a gun out, a left-grip squeeze let
+- **The plasmid quick switch: done (2026-12-14; accepted by the user in the headset).** With a gun out, a left-grip squeeze let
   go within 250 ms (`dial_input.cpp`, `kTapMs`) also calls `second_hands::cycle_left_plasmid`. That moves the left
   hand to the next slotted plasmid, taken from `ShockPlayer.AvailableAbilities` in slot order and written into
   `LastAbility`.
@@ -89,7 +89,9 @@ this rather than patching the engine.
   - A tap's wheel closes before the movie sends its `SelectPlasmid`, which would put the plasmid in the gun hand. With
     a gun out, `swap_hold.cpp` drops a `SelectPlasmid` sent outside an open wheel (simulator, 2026-12-14).
   - Rapid switches cut the gun's re-equip short, and the gun stayed gone (headset). A gun still off the hands
-    `kReequipRetryMs` (700 ms) after it was asked back is asked again.
+    `kReequipRetryMs` (700 ms) after it was asked back is asked again. It is also asked back when it was seen drawn on
+    the game's hands and is now `bHidden` there while they idle. The headset run that accepted the fix logged only
+    the came-off path, so the hidden path is unproven.
   - Not done while the hands are on the gun (a two-handed hold, or a manual reload under way), or with "Open with
     grip + trigger" on.
 - **The mod's `exec` seam faults** on the Legacy build (`viewport exec FAULTED`, eip exe+0x4F1BF4). It was not

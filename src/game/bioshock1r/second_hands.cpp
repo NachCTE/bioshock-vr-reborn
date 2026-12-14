@@ -732,13 +732,20 @@ void tick(void* mainHands, bool wanted, int hand) {
     if (hand == 0) {
         static void* s_asked = nullptr;
         static uint64_t s_askedMs = 0;
+        static void* s_shown = nullptr; // the gun last seen drawn on the hands (a gun never shown is never "hidden")
         void* gun = nullptr;
         hands::current_holdable(&gun);
         void* const base = gun ? prop_ptr(gun, L"Base") : nullptr;
-        if (gun && base == mainHands) {
+        // 2026-12-14 (headset, rapid quick switches): a switch landing while the gun is equipped again can leave it
+        // on the hands but hidden - lost all the same, once the hands have settled into idling.
+        bool hidden = false;
+        if (gun && base == mainHands) script::get_bool(gun, L"bHidden", &hidden);
+        const wchar_t* ms = gun ? hands_state::current_name(mainHands) : nullptr;
+        if (gun && base == mainHands && !hidden) {
             s_asked = nullptr;
-        } else if (gun && !base && (gun != s_asked || now > s_askedMs + kReequipRetryMs)) {
-            const wchar_t* ms = hands_state::current_name(mainHands);
+            s_shown = gun;
+        } else if (gun && (!base || (gun == s_shown && ms && !wcscmp(ms, L"WeaponIdling"))) &&
+                   (gun != s_asked || now > s_askedMs + kReequipRetryMs)) {
             if (ms && !wcsncmp(ms, L"Weapon", 6) && wcsncmp(ms, L"WeaponUnEquipping", 17)) {
                 s_asked = gun;
                 s_askedMs = now;
@@ -748,7 +755,8 @@ void tick(void* mainHands, bool wanted, int hand) {
                     int32_t pad[6];
                 } p{gun, 1, {}};
                 const bool called = script::call(pawn, "Equip", &p);
-                BVR_LOG("[gunplasmid] the gun %p came off the game's hands (%S) - equipped again: %s", gun, ms,
+                BVR_LOG("[gunplasmid] the gun %p %s (%S) - equipped again: %s", gun,
+                        base ? "is hidden on the game's hands" : "came off the game's hands", ms,
                         called ? "asked" : "the call FAILED");
             }
         }
