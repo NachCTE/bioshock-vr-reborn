@@ -476,6 +476,40 @@ bool is_right_ability(const void* ability) {
     return rab == ability && rab != prop_ptr(g_main, L"CurrentAbility");
 }
 
+std::atomic<bool> g_cycleLeft{false};
+void cycle_left_plasmid() { g_cycleLeft.store(true, std::memory_order_relaxed); }
+
+// The next slotted plasmid after the left hand's (ShockPlayer.AvailableAbilities, in slot order), into LastAbility.
+void cycle_now() {
+    void* pawn = g_main ? prop_ptr(g_main, L"PawnOwner") : nullptr;
+    const int32_t off = pawn ? script::property_offset(pawn, L"AvailableAbilities") : -1;
+    struct {
+        void** data;
+        int32_t num, max;
+    } arr{};
+    if (off < 0 || !rd(static_cast<uint8_t*>(pawn) + off, &arr) || !arr.data || arr.num <= 0 || arr.num > 256) {
+        BVR_LOG("[gunplasmid] quick switch: no slotted plasmids to read");
+        return;
+    }
+    void* cur = prop_ptr(pawn, L"LastAbility");
+    int32_t at = -1;
+    for (int32_t i = 0; i < arr.num; ++i) {
+        void* c = nullptr;
+        if (rd(arr.data + i, &c) && c == cur) at = i;
+    }
+    for (int32_t k = 1; k <= arr.num; ++k) {
+        void* c = nullptr;
+        if (!rd(arr.data + (at + k + arr.num) % arr.num, &c) || !c || c == cur) continue;
+        int32_t ni = -1;
+        const wchar_t* n = rd(static_cast<uint8_t*>(c) + patterns::kUObjectNameIndexOffset, &ni) ? patterns::fname_text(ni)
+                                                                                                 : nullptr;
+        const bool ok = set_prop_ptr(pawn, L"LastAbility", c);
+        BVR_LOG("[gunplasmid] quick switch: the left hand takes %ls%s", n ? n : L"?", ok ? "" : " (NOT written)");
+        return;
+    }
+    BVR_LOG("[gunplasmid] quick switch: only one plasmid slotted, nothing to switch to");
+}
+
 bool pick_left_plasmid(const char* args) {
     void* pawn = g_main ? prop_ptr(g_main, L"PawnOwner") : nullptr;
     if (!pawn || !args) return false;
@@ -514,6 +548,7 @@ void tick(void* mainHands, bool wanted, int hand) {
         ~Guard() { f = false; }
     } guard(s_in);
     if (g_zombieN) retry_zombies();
+    if (g_cycleLeft.exchange(false, std::memory_order_relaxed)) cycle_now();
     // A stray from a saved game: the game's hands' class, and neither the game's hands nor ours - a second hands actor
     // that a save carried over. Destroyed as one of ours that refused to go.
     if (void* stray = g_stray.exchange(nullptr, std::memory_order_relaxed)) {

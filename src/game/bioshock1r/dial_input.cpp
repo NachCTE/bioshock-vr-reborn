@@ -4,6 +4,7 @@
 #include "swap_hold.h"
 #include "two_hand.h"
 #include "manual_reload.h"
+#include "second_hands.h"
 #include "grip_owner.h"
 #include "bones.h"
 #include "aim.h"
@@ -285,16 +286,40 @@ bool override_sticks(bvr::input::PadOverride* pad) {
         static bool s_blocked = false;
         const bool busy = aim::gun_plasmid() && (two_hand::held() || manual_reload::active());
         if (!(pad->buttons & kLB)) s_blocked = false;
-        else if (busy && !s_held) s_blocked = true;
+        else if (busy && !s_held && !s_blocked) {
+            s_blocked = true;
+            BVR_LOG("[gunplasmid] left grip kept from the game: the hands are on the gun (%s)",
+                    two_hand::held() ? "two-handed hold" : "manual reload");
+        }
         if (s_blocked) {
             pad->buttons = static_cast<uint16_t>(pad->buttons & ~kLB);
             changed = true;
         }
+        // 2026-12-14, the quick switch: with a gun out the bumper reaches the game only once it has been held
+        // kTapMs. A shorter squeeze never reaches it - it moves the left hand to the next plasmid instead, and
+        // the game's own tap (which puts the gun away) and its wheel stay out of it. A longer one opens the wheel
+        // as before, still held at least kMinLbHoldMs from when the game first saw it.
+        constexpr uint64_t kTapMs = 250; // ponytail: a guess at a deliberate tap; tune if the wheel opens on taps
+        static bool s_passed = false;
+        const bool gp = aim::gun_plasmid() && !g_gripTrigger.load(std::memory_order_relaxed);
         if (pad->buttons & kLB) {
-            if (!s_held) s_downMs = t;
+            if (!s_held) { s_downMs = t; s_passed = false; }
             s_held = true;
+            if (gp && !s_passed) {
+                if (t - s_downMs >= kTapMs) {
+                    s_passed = true;
+                    s_downMs = t; // the game's press starts now
+                } else {
+                    pad->buttons = static_cast<uint16_t>(pad->buttons & ~kLB);
+                    changed = true;
+                }
+            }
         } else if (s_held) {
-            if (aim::gun_plasmid() && t - s_downMs < kMinLbHoldMs) {
+            if (gp && !s_passed) {
+                s_held = false;
+                BVR_LOG("[gunplasmid] left grip tap (%llu ms): quick switch", (unsigned long long)(t - s_downMs));
+                second_hands::cycle_left_plasmid();
+            } else if (aim::gun_plasmid() && t - s_downMs < kMinLbHoldMs) {
                 pad->buttons = static_cast<uint16_t>(pad->buttons | kLB);
                 changed = true;
             } else {

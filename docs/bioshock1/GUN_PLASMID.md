@@ -80,12 +80,16 @@ this rather than patching the engine.
   - the per-hand colours, in both the in-image and the XR quad paths;
   - the wheel lock;
   - the arm swap at the fore-grip.
-- **TODO (the user, 2026-12-12): the plasmid quick switch always opens the wheel.** A short left-grip squeeze is
-  held to the game for 400 ms with a gun out (point 8), so the game never reads it as a tap and the wheel opens
-  instead. That was done so the tap could not put the gun away. Now that a dropped gun is re-equipped (point 9), the
-  hold may no longer be needed. Try letting the tap through, and check that the gun survives the tap's switch to
-  plasmids.
-- **The 400 ms bumper hold** may need tuning, both if a tap still swaps and if the wheel feels slow.
+- **The plasmid quick switch: done (2026-12-14, simulator; headset check pending).** With a gun out, the left bumper
+  reaches the game only after it has been held 250 ms (`dial_input.cpp`, `kTapMs`). A shorter squeeze never reaches
+  the game. Instead, `second_hands::cycle_left_plasmid` moves the left hand to the next slotted plasmid, taken from
+  `ShockPlayer.AvailableAbilities` in slot order and written into `LastAbility`. A longer squeeze opens the wheel as
+  before, and it is still held at least 400 ms from when the game first saw it.
+  - Not done while the hands are on the gun (a two-handed hold, or a manual reload under way), or with "Open with
+    grip + trigger" on.
+  - In the simulator, three taps went Telekinesis, Electro Bolt, Telekinesis. The gun came off on each change and
+    point 9 equipped it again.
+  - Both thresholds may need tuning in the headset: 250 ms for a tap, 400 ms for the hold.
 - **The mod's `exec` seam faults** on the Legacy build (`viewport exec FAULTED`, eip exe+0x4F1BF4). It was not
   ported or not checked by the Legacy RVA port, and it is not caused by this branch.
 - **Diagnostics left in place:** `[gunplasmid] the gun ... hung back`, and the first 40 non-stick fscommands with a
