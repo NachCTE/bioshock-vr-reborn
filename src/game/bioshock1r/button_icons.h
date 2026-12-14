@@ -11,6 +11,9 @@
 // (bvr::input::pad_button_bit). The mapping is taken when the game first reads the file, so an F10 change of a button
 // shows from the next launch. F10 Controls > Buttons > "Show your buttons in prompts" (off: the game's own glyphs,
 // also from the next launch).
+//
+// 2026-12-14: F10 "Button icon style" Stylized takes each icon from the owner's painted art instead (RCDATA 310,
+// assets/ui/icons/buttons-stylized.png, one 128 x 128 cell per button_glyphs::Icon), decoded with WIC at install.
 #include <cstdint>
 
 namespace bvr::b1r::button_icons {

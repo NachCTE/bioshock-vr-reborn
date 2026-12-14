@@ -234,6 +234,7 @@ constexpr Spec kSpecs[] = {
     {S::ScreenKeyDark,"ScreenKeyDark",T::Display,"Flat screen for menus and loading",L::Basic,"See the room through dark parts",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"With the room behind a menu or loading screen, the screen's dark areas turn see-through. Off: the screen is solid; only the room around it shows."},
     {S::ScreenCorner,"ScreenCorner",T::Display,"Flat screen for menus and loading",L::Basic,"Screen corner rounding",K::Slider,0,0.25f,"%.2f",nullptr,P::Global,C::Always,"How round the screen's corners are when it is not cut to a circle (Loading board circle at 0). 0 keeps square corners."},
     {S::UiAspect,"UiAspect",T::Display,"Flat screen for menus and loading",L::Basic,"UI in its 4:3 shape",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"The HUD panel, the flat screen and the menu backdrop are shown 4:3, the shape the game draws them for. Off: they take the frame's own, narrower shape, as before (HUD pieces you placed move back)."},
+    {S::ButtonIconStyle,"ButtonIconStyle",T::Controls,"Buttons",L::Basic,"Button icon style",K::Choice,0,1,nullptr,"Simple\0Stylized\0",P::Global,C::Always,"How your buttons look in the game's prompts: Simple flat icons, or Stylized brass and steel. Shows from the next launch."},
 };
 static_assert(std::size(kSpecs) == static_cast<std::size_t>(S::Count));
 // spec(id) indexes this table by the enum value, so a row out of the enum's order makes

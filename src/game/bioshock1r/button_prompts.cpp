@@ -18,6 +18,7 @@ namespace {
 using bvr::input::PadButton;
 
 std::atomic<bool> g_show{true};
+std::atomic<bool> g_stylized{false};
 
 // The game's pad actions a Touch button can be given (the F10 choice order).
 constexpr uint16_t kActionBits[] = {0, XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_X,
@@ -45,10 +46,12 @@ PadButton button_of(menu::Setting id) {
 } // namespace
 
 bool show_icons() { return g_show.load(std::memory_order_relaxed); }
+bool stylized_icons() { return g_stylized.load(std::memory_order_relaxed); }
 
 float menu_read(menu::Setting id) {
     using S = menu::Setting;
     if (id == S::ButtonPrompts) return g_show.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+    if (id == S::ButtonIconStyle) return g_stylized.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
     const PadButton b = button_of(id);
     if (b == PadButton::Count) return std::numeric_limits<float>::quiet_NaN();
     const int a = action_of(bvr::input::pad_button_bit(b));
@@ -59,6 +62,10 @@ bool menu_write(menu::Setting id, float value) {
     using S = menu::Setting;
     if (id == S::ButtonPrompts) {
         g_show.store(value != 0, std::memory_order_relaxed);
+        return true;
+    }
+    if (id == S::ButtonIconStyle) {
+        g_stylized.store(value != 0, std::memory_order_relaxed);
         return true;
     }
     const PadButton b = button_of(id);

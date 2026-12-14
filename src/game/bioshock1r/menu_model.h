@@ -108,6 +108,8 @@ enum class Setting {
     ScreenKeyDark, ScreenCorner,
     // 2026-12-14: the HUD panel, the flat screen and the menu backdrop in the 4:3 shape the UI is drawn for.
     UiAspect,
+    // 2026-12-14: the button icons' look, simple (drawn in code) or stylized (the owner's brass art).
+    ButtonIconStyle,
     Count
 };
 struct Spec {

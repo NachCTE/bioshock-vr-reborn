@@ -7,6 +7,8 @@
 #include "core/util/log.h"
 
 #include <windows.h>
+#include <shlwapi.h>
+#include <wincodec.h>
 #include <xinput.h>
 #include <MinHook.h>
 
@@ -173,19 +175,73 @@ bool icon_for(const std::string& sprite, glyph::Icon* icon) {
     return false;
 }
 
-// The icon at w x h (64, or 128 by a bilinear doubling), DXT5.
+// ---- the stylized art ---------------------------------------------------------------------------------------------
+
+// assets/ui/icons/buttons-stylized.png (RCDATA 310, tools\icon-atlas.py): one 128 x 128 cell per Icon, in enum order.
+constexpr int kArtCell = 128;
+std::vector<uint8_t> g_art; // RGBA, straight alpha; empty = draw the simple icons
+
+bool load_art() {
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&load_art), &module);
+    HRSRC res = FindResourceW(module, MAKEINTRESOURCEW(310), MAKEINTRESOURCEW(10));
+    const DWORD bytes = res ? SizeofResource(module, res) : 0;
+    const auto* data = res ? static_cast<const BYTE*>(LockResource(LoadResource(module, res))) : nullptr;
+    if (!bytes || !data) return false;
+    const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    bool ok = false;
+    {
+        IStream* stream = SHCreateMemStream(data, bytes);
+        IWICImagingFactory* f = nullptr;
+        IWICBitmapDecoder* dec = nullptr;
+        IWICBitmapFrameDecode* frame = nullptr;
+        IWICFormatConverter* conv = nullptr;
+        UINT w = 0, h = 0;
+        constexpr int kCount = static_cast<int>(glyph::Icon::Count);
+        if (stream && SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f))) &&
+            SUCCEEDED(f->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad, &dec)) &&
+            SUCCEEDED(dec->GetFrame(0, &frame)) && SUCCEEDED(f->CreateFormatConverter(&conv)) &&
+            SUCCEEDED(conv->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0,
+                                       WICBitmapPaletteTypeCustom)) &&
+            SUCCEEDED(conv->GetSize(&w, &h)) && w == kArtCell * kCount && h == kArtCell) {
+            g_art.resize(static_cast<size_t>(w) * h * 4);
+            ok = SUCCEEDED(conv->CopyPixels(nullptr, w * 4, static_cast<UINT>(g_art.size()), g_art.data()));
+            if (!ok) g_art.clear();
+        }
+        for (IUnknown* u : {static_cast<IUnknown*>(conv), static_cast<IUnknown*>(frame), static_cast<IUnknown*>(dec),
+                            static_cast<IUnknown*>(f), static_cast<IUnknown*>(stream)})
+            if (u) u->Release();
+    }
+    if (SUCCEEDED(co)) CoUninitialize();
+    return ok;
+}
+
+// The icon at w x h, DXT5: resampled (bilinear) from the stylized art's 128 x 128 cell when it is loaded, else from the
+// simple icon drawn at 64 x 64.
 std::vector<uint8_t> encoded_icon(glyph::Icon icon, int w, int h) {
-    std::vector<uint8_t> src(glyph::kSize * glyph::kSize * 4);
-    glyph::draw(icon, src.data());
+    int size = glyph::kSize;
+    std::vector<uint8_t> src;
+    if (!g_art.empty()) {
+        size = kArtCell;
+        src.resize(static_cast<size_t>(size) * size * 4);
+        const size_t stride = static_cast<size_t>(kArtCell) * static_cast<int>(glyph::Icon::Count) * 4;
+        for (int y = 0; y < size; ++y)
+            memcpy(&src[static_cast<size_t>(y) * size * 4], &g_art[y * stride + static_cast<size_t>(icon) * kArtCell * 4],
+                   static_cast<size_t>(size) * 4);
+    } else {
+        src.resize(static_cast<size_t>(size) * size * 4);
+        glyph::draw(icon, src.data());
+    }
     std::vector<uint8_t> img(static_cast<size_t>(w) * h * 4);
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
-            const float sx = (x + 0.5f) * glyph::kSize / w - 0.5f, sy = (y + 0.5f) * glyph::kSize / h - 0.5f;
+            const float sx = (x + 0.5f) * size / w - 0.5f, sy = (y + 0.5f) * size / h - 0.5f;
             const int x0 = std::max(0, static_cast<int>(sx)), y0 = std::max(0, static_cast<int>(sy));
-            const int x1 = std::min(glyph::kSize - 1, x0 + 1), y1 = std::min(glyph::kSize - 1, y0 + 1);
+            const int x1 = std::min(size - 1, x0 + 1), y1 = std::min(size - 1, y0 + 1);
             const float fx = std::clamp(sx - x0, 0.0f, 1.0f), fy = std::clamp(sy - y0, 0.0f, 1.0f);
             for (int c = 0; c < 4; ++c) {
-                auto at = [&](int xx, int yy) { return static_cast<float>(src[(yy * glyph::kSize + xx) * 4 + c]); };
+                auto at = [&](int xx, int yy) { return static_cast<float>(src[(yy * size + xx) * 4 + c]); };
                 const float v = (at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) + (at(x0, y1) * (1 - fx) + at(x1, y1) * fx) * fy;
                 img[(static_cast<size_t>(y) * w + x) * 4 + c] = static_cast<uint8_t>(v + 0.5f);
             }
@@ -340,6 +396,8 @@ bool install() {
             }
         }
     }
+    if (button_prompts::stylized_icons())
+        BVR_LOG("[icons] style: %s", load_art() ? "stylized" : "stylized art failed to load - the simple icons");
     std::set<uint16_t> done;
     std::string summary;
     for (const auto& e : exports) {
