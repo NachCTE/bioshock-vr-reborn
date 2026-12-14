@@ -34,7 +34,13 @@ static void check(bool ok, const char* what, double got = 0, double want = 0) {
 
 struct Sim {
     Machine m;
-    Config c;
+    Config c = path_only();
+    // The path-following checks below predate the pull-out shortcut (2026-12-14): it is off for them.
+    static Config path_only() {
+        Config k;
+        k.pullOutCm = 1e6f;
+        return k;
+    }
     Input in;
     float now = 0;
     const wchar_t* cls = L"MachineGun";
@@ -71,6 +77,22 @@ int main() {
         check(m.t > 0.369f && m.t < 0.466f && std::fabs(m.dist - 3.0f) < 0.6f, "mid segment, 3 off", m.t, 0.42);
         const Projection far = project(kTommyDrumOut, 4, Vec{200, 0, 0});
         check(far.dist > 150.0f, "far from the path (negative control)", far.dist, 150);
+    }
+    // ---- 2026-12-14: the pull-out shortcut - a grabbed drum is out after 6 cm, any direction ----
+    {
+        Sim s;
+        s.c = Config{};
+        Output o = s.step(kTommyDrumOut[0].p + Vec{14, 0, 0}, false);
+        check(o.buzz, "14 cm off the drum is within the wider grab");
+        o = s.step(kTommyDrumOut[0].p + Vec{14, 0, 0}, true);
+        check(o.act == Act::StartReload, "a grip 14 cm off the drum starts the reload");
+        s.clip(L"Reload", 3.33f);
+        o = s.step(kTommyDrumOut[0].p, false);
+        o = s.step(kTommyDrumOut[0].p, true);
+        o = s.step(kTommyDrumOut[0].p + Vec{0, 3, 0}, true);
+        check(s.m.phase() == 0, "3 cm sideways: still pulling (negative control)");
+        o = s.step(kTommyDrumOut[0].p + Vec{0, 7, 0}, true);
+        check(s.m.phase() == 1, "7 cm sideways, off the path: the drum is out", s.m.phase(), 1);
     }
     // ---- tommy, the whole reload ----
     {

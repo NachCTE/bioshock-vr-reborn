@@ -316,7 +316,9 @@ inline Projection project(const Pt* path, int n, Vec p) {
 
 // ---- the machine -------------------------------------------------------------------------------
 struct Config {
-    float grabCm = 12.0f;       // reach to grab a part (the grab radius the two-handed grip uses)
+    // 2026-12-14 (headset: "the magazine does not always start, and it needs the whole path"): 12 -> 18 cm.
+    float grabCm = 18.0f;       // reach to grab a part
+    float pullOutCm = 6.0f;     // a grabbed part comes out once the hand has moved this far, any direction
     float insertCm = 6.0f;      // a carried part within this of its path is guided home
     float insertLeaveCm = 10.0f;// and leaves the guide past this
     float flickDegPerSec = 320; // a flick of the gun hand
@@ -800,6 +802,7 @@ private:
                     o.t = T(p.t0);
                     if (near && in.gripRise) {
                         sub_ = Sub::Drag;
+                        grab_ = in.hand;
                         o.haptic = Haptic::Grab;
                     }
                     break;
@@ -814,7 +817,11 @@ private:
                 o.t = T(lastT_);
                 o.chase = true; // played forward: its sounds fire
                 o.handLock = p.handOnPart; // a handle: the hand drawn on it, in the clip's own grip
-                if (prog >= 0.98f || (!in.grip && prog >= c.settleProgress)) {
+                // 2026-12-14: the part is out once the hand has moved pullOutCm from where it took it, whatever
+                // the direction - the recorded path is no longer something to follow. Not a handle the hand stays
+                // on (the crossbow's lever): working it through its arc is the point.
+                const bool out = !p.handOnPart && arm_ik::length(in.hand - grab_) >= c.pullOutCm * in.unitsPerCm;
+                if (prog >= 0.98f || out || (!in.grip && prog >= c.settleProgress)) {
                     o.haptic = Haptic::Seat;
                     o.event = p.say;
                     o.t = T(p.t1);
