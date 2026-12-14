@@ -415,8 +415,10 @@ void for_parts(const char* part, Fn fn) {
     strncpy_s(names, part, _TRUNCATE);
     char* ctx = nullptr;
     for (char* tok = strtok_s(names, "+", &ctx); tok; tok = strtok_s(nullptr, "+", &ctx)) {
-        const int i = bones::weapon_bone_index(tok);
-        if (i >= 0) fn(i);
+        // Every bone of that name: the chemical thrower's three tube bones are all "Bone_Hose" in the game (an
+        // exporter numbers them).
+        for (int i = 0; i < bones::weapon_bone_count(); ++i)
+            if (!_stricmp(bones::weapon_bone_name(i), tok)) fn(i);
     }
 }
 
@@ -703,6 +705,29 @@ void carry(const HandPlacement& hp) {
     // qa qh qg^-1 qa^-1.
     const arm_ik::Quat moveW =
         arm_ik::normalized(arm_ik::mul(arm_ik::mul(qa, arm_ik::mul(qh, arm_ik::conj(qg))), arm_ik::conj(qa)));
+    // 2026-12-14 (headset: nothing came out of the pouch for the chemical thrower): a part of several bones carried
+    // at the palm had EVERY bone put on the palm - the thrower's three-bone tube folded into the hand. It is carried
+    // whole: the bones keep their places against each other and the part's middle is at the palm. (The thrower only:
+    // the launcher's box and pack were accepted as they are.)
+    const bool wholeAtPalm = g_carryAtPalm && g_cls && !_wcsicmp(g_cls, L"ChemicalThrower");
+    Vec palmShift{0, 0, 0};
+    if (wholeAtPalm) {
+        Vec sum{0, 0, 0};
+        int cnt = 0;
+        for_parts(g_carryPart, [&](int i) {
+            float p[3], q[4];
+            if (!bones::weapon_bone_pose(i, p, q)) return;
+            const Vec world = arm_ik::vec(o0) + arm_ik::rotate(mq, Vec{p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]}) * s;
+            const Vec drawn = arm_ik::rotate(arm_ik::conj(qa), world - aLoc) * (1.0f / hp.actorScale);
+            const float ratio = hp.gunRatio > 1e-3f ? hp.gunRatio : 1.0f;
+            const Vec sock = arm_ik::vec(hp.socket);
+            const Vec sockDrawn = gunPalmAt + arm_ik::rotate(qg, (sock - gunPalm) * hp.gunS);
+            const Vec comp = sock + arm_ik::rotate(arm_ik::conj(qg), drawn - sockDrawn) * (1.0f / (hp.gunS * ratio));
+            sum = sum + (palmAt + arm_ik::rotate(qh, (comp - palm) * hp.s));
+            ++cnt;
+        });
+        if (cnt > 0) palmShift = palmAt - sum * (1.0f / static_cast<float>(cnt));
+    }
     bool fed = false;
     for_parts(g_carryPart, [&](int i) {
         float p[3], q[4];
@@ -735,7 +760,9 @@ void carry(const HandPlacement& hp) {
         }
         // ... and on through the free hand's, which carries it. At the palm: the part's pivot in the
         // palm itself (the clip's hand is not holding it now).
-        const Vec moved = g_carryAtPalm && !gp ? palmAt : palmAt + arm_ik::rotate(qh, (comp - palm) * hp.s);
+        const Vec moved = wholeAtPalm && !gp     ? palmAt + arm_ik::rotate(qh, (comp - palm) * hp.s) + palmShift
+                          : g_carryAtPalm && !gp ? palmAt
+                                                 : palmAt + arm_ik::rotate(qh, (comp - palm) * hp.s);
         const Vec world2 = aLoc + arm_ik::rotate(qa, moved * hp.actorScale);
         if (!fed) { // the part's first bone, for a throw
             fed = true;

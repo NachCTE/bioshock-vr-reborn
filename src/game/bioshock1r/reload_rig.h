@@ -249,7 +249,7 @@ inline constexpr Phase kShotgunEnd[] = {
     {Kind::Finish, 0.90f, 0.95f, nullptr, 0, nullptr, "done"}};
 
 // Chemical thrower ('Reload', 4.50 s) - 2026-12-14, tools\blender\reload_pose.py on ReloadChem / the gun's Reload
-// (the gun's root frame is the grip's). The fuel tube out of the back of the tank (Bone_Hose1 > Hose2 > Hose3, a rigid
+// (the gun's root frame is the grip's). The fuel tube out of the back of the tank (three bones all named Bone_Hose, a rigid
 // chain) is the magazine: the clip's hand turns the wrench at 0.40-0.65 s and the tube comes out of the tank, back
 // and to the right (its middle 46 units); it hangs there and goes back in at 1.10-1.50; the hand then works the wrench
 // (1.5-3.0 s, Bone_Wrench 160 -> 121 deg at 1.80-2.10). The paths are the tube's middle (between Hose1 and Hose3)
@@ -266,10 +266,10 @@ inline constexpr Pt kChemWrench[] = {
     {1.80f, {2.8f, -15.2f, 31.5f}}, {1.90f, {-1.7f, -16.2f, 32.9f}}, {2.00f, {-11.4f, -16.9f, 33.3f}},
     {2.10f, {-18.4f, -16.6f, 31.4f}}};
 inline constexpr Phase kChem[] = {
-    {Kind::Pull, 0.40f, 0.65f, kChemTubeOut, 4, "Bone_Hose1+Bone_Hose2+Bone_Hose3", "pull the tube out"},
-    {Kind::Carry, 0.65f, 0.65f, nullptr, 0, "Bone_Hose1+Bone_Hose2+Bone_Hose3", "drop the spent tube", true},
-    {Kind::Fetch, 1.10f, 1.10f, nullptr, 0, "Bone_Hose1+Bone_Hose2+Bone_Hose3", "take a tube from the pouch", true},
-    {Kind::Insert, 1.10f, 1.50f, kChemTubeIn, 4, "Bone_Hose1+Bone_Hose2+Bone_Hose3", "push the tube in", true},
+    {Kind::Pull, 0.40f, 0.65f, kChemTubeOut, 4, "Bone_Hose", "pull the tube out"},
+    {Kind::Carry, 0.65f, 0.65f, nullptr, 0, "Bone_Hose", "drop the spent tube", true},
+    {Kind::Fetch, 1.10f, 1.10f, nullptr, 0, "Bone_Hose", "take a tube from the pouch", true},
+    {Kind::Insert, 1.10f, 1.50f, kChemTubeIn, 4, "Bone_Hose", "push the tube in", true},
     {Kind::Pull, 1.80f, 2.10f, kChemWrench, 4, nullptr, "turn the wrench", false, false, 1.0f, -1.0f, 0.0f, -1.0f, true},
     {Kind::Play, 2.10f, 2.90f, nullptr, 0, nullptr, "the valve settles", false, false, 1.0f, -1.0f, 0.0f, -1.0f, true},
     {Kind::Finish, 4.30f, 4.50f, nullptr, 0, nullptr, "done"}};
@@ -291,7 +291,7 @@ inline constexpr Program kPrograms[] = {
     // box on in the clip - the box falls, the reload waits at the pouch.
     {L"Crossbow", L"Reload", 3.00f, kCrossbow, 7, false, 1.95f, "X_AmmoBox", false, false},
     // 2026-12-14: the chemical thrower (its tube the magazine, the gun's own bones).
-    {L"ChemicalThrower", L"Reload", 4.50f, kChem, 7, false, 0.40f, "Bone_Hose1+Bone_Hose2+Bone_Hose3"},
+    {L"ChemicalThrower", L"Reload", 4.50f, kChem, 7, false, 0.40f, "Bone_Hose"},
     // The crossbow's Fire clip is a program too (the lever between shots); after the Reload, which is the entry.
     {L"Crossbow", L"Fire", 2.00f, kCrossbowCock, 3, false},
 };
