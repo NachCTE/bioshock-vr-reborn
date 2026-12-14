@@ -66,6 +66,10 @@ Hand g_hand[2];
 double g_lastS = 0.0;
 uint32_t g_pushes = 0, g_walls = 0, g_traceFails = 0, g_swings = 0;
 void* g_lastStruck = nullptr;   // the last actor a swing met, for the log
+// The game-thread cost of all of this (on_calcview and clamp_head), for the 5 s line: a frame-rate question gets a
+// number instead of a guess (the owner's 2026-12-14 frame-rate report).
+double g_costS = 0.0, g_costMaxS = 0.0;
+uint32_t g_costN = 0, g_traces = 0;
 double g_logS = 0.0;
 std::atomic<bool> g_probe{false};
 
@@ -120,6 +124,7 @@ void* trace(void* from, const float start[3], const float end[3], float extent, 
         ++g_traceFails;
         return nullptr;
     }
+    ++g_traces;
     memcpy(hit, r.loc, sizeof r.loc);
     return r.actor;
 }
@@ -289,7 +294,30 @@ bool solve_hand(void* pawn, const float head[3], const float wrist[3], const flo
 }
 } // namespace
 
+static bool clamp_head_body(void* pawn, const float base[3], float head[3]);
+static void on_calcview_body(const FrameContext& ctx);
+
+static void note_cost(double t0) {
+    const double c = now_s() - t0;
+    g_costS += c;
+    if (c > g_costMaxS) g_costMaxS = c;
+}
+
 bool clamp_head(void* pawn, const float base[3], float head[3]) {
+    const double t0 = now_s();
+    const bool r = clamp_head_body(pawn, base, head);
+    note_cost(t0);
+    return r;
+}
+
+void on_calcview(const FrameContext& ctx) {
+    const double t0 = now_s();
+    on_calcview_body(ctx);
+    note_cost(t0);
+    ++g_costN;
+}
+
+static bool clamp_head_body(void* pawn, const float base[3], float head[3]) {
     const int mode = g_headMode.load(std::memory_order_relaxed);
     float target = 0.0f;
     bool moved = false;
@@ -308,7 +336,7 @@ bool clamp_head(void* pawn, const float base[3], float head[3]) {
     return moved;
 }
 
-void on_calcview(const FrameContext& ctx) {
+static void on_calcview_body(const FrameContext& ctx) {
     if (g_depth.load(std::memory_order_relaxed)) temporal::arm_draw_tap();
     const double t = now_s();
     const double dt = t - g_lastS;
@@ -408,9 +436,13 @@ void on_calcview(const FrameContext& ctx) {
     if (t - g_logS > 5.0) {
         g_logS = t;
         const wchar_t* struck = g_lastStruck ? patterns::object_class_name(g_lastStruck) : nullptr;
-        if (g_pushes || g_walls || g_traceFails || g_widened)
-            BVR_LOG("[contact] 5 s: %u swings (last met %S), %u pushes, %u wall touches, %u failed traces, %u hands draws given true depth",
-                    g_swings, struck ? struck : L"nothing", g_pushes, g_walls, g_traceFails, g_widened);
+        if (g_pushes || g_walls || g_traceFails || g_widened || g_costN)
+            BVR_LOG("[contact] 5 s: %u swings (last met %S), %u pushes, %u wall touches, %u failed traces, %u hands draws "
+                    "given true depth; game thread %.0f us a frame (max %.0f), %.1f traces a frame",
+                    g_swings, struck ? struck : L"nothing", g_pushes, g_walls, g_traceFails, g_widened,
+                    g_costN ? g_costS * 1e6 / g_costN : 0.0, g_costMaxS * 1e6, g_costN ? double(g_traces) / g_costN : 0.0);
+        g_costS = g_costMaxS = 0.0;
+        g_costN = g_traces = 0;
         g_pushes = g_walls = g_traceFails = g_swings = 0;
         g_lastStruck = nullptr;
         g_widened = 0;
