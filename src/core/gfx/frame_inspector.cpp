@@ -735,10 +735,12 @@ void STDMETHODCALLTYPE DrawIndexedDetour(ID3D11DeviceContext* ctx, UINT indexCou
     if (foreign(ctx)) { g_origDrawIndexed(ctx, indexCount, startIndex, baseVertex); return; }
     g_callCensus[CxDrawIndexed].fetch_add(1, std::memory_order_relaxed);
     if (t_suppress == 0) bvr::hud::on_draw_indexed(ctx);
+    const DrawTap* tapAfter = nullptr;
     if (t_suppress == 0) {
         const DrawTap* tap = g_drawTap.load(std::memory_order_acquire);
         if (tap && tap->on_draw_indexed) tap->on_draw_indexed(ctx);
         if (tap && tap->on_draw_indexed_args) tap->on_draw_indexed_args(ctx, indexCount, startIndex, baseVertex);
+        if (tap && tap->after_draw_indexed) tapAfter = tap;
     }
     // Session 34: adapter mesh veto. Checked BEFORE recording on purpose - a
     // dropped draw did not happen, and a dump that lists it would be describing
@@ -747,6 +749,7 @@ void STDMETHODCALLTYPE DrawIndexedDetour(ID3D11DeviceContext* ctx, UINT indexCou
         MeshSkipFn skip = g_meshSkip.load(std::memory_order_relaxed);
         if (skip && skip(indexCount)) {
             g_meshSkips.fetch_add(1, std::memory_order_relaxed);
+            if (tapAfter) tapAfter->after_draw_indexed(ctx);
             return;
         }
     }
@@ -780,6 +783,7 @@ void STDMETHODCALLTYPE DrawIndexedDetour(ID3D11DeviceContext* ctx, UINT indexCou
     const DrawReplayProbe* probe = prepare_replay_probe(ctx, args);
     g_origDrawIndexed(ctx, indexCount, startIndex, baseVertex);
     finish_replay_probe(probe, ctx, args);
+    if (tapAfter) tapAfter->after_draw_indexed(ctx);
 }
 
 void STDMETHODCALLTYPE DrawDetour(ID3D11DeviceContext* ctx, UINT vertexCount, UINT startVertex) {

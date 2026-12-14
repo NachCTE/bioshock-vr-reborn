@@ -1,5 +1,6 @@
 ﻿#include "menu_bindings.h"
 #include "menu_backend.h"
+#include "hand_contact.h"
 // Hook behavior (call the original, then adjust the writable out-params;
 // publish state through atomics) follows
 // itsloopyo/bioshock-remastered-headtracking (MIT), src/engine_hook.rs.
@@ -818,6 +819,8 @@ void apply_command(const char* cmd, const char* args) {
         else BVR_LOG("[cheats] usage: vrcheat plasmids | vrcheat eve on|off");
     } else if (strcmp(cmd, "vraim") == 0) {
         aim::handle_command(args); // M6 decoupled aim; logs its own echoes
+    } else if (strcmp(cmd, "vrcontact") == 0) {
+        hand_contact::handle_command(args); // 2026-12-14 the hands in the world; logs its own echoes
     } else if (strcmp(cmd, "vrhands") == 0) {
         hands::handle_command(args); // M7 viewmodel; logs its own echoes
     } else if (strcmp(cmd, "vrreload") == 0) {
@@ -2187,6 +2190,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         recorder::on_tick(fc, hp, vrDrove, liveHead);
 
         aim::on_calcview(fc);
+        hand_contact::on_calcview(fc);   // 2026-12-14: props pushed by the hands, walls felt
         // The viewmodel write goes LAST in the frame: the engine placed the
         // hands during its own tick, so ours has to be the one that survives.
         // The bob probe brackets the drive: `pre` reads the bone array as the

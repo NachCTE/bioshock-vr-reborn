@@ -84,6 +84,9 @@ struct DrawTap {
     // own arguments. Null unless a game sets it.
     void (*on_draw_indexed_args)(ID3D11DeviceContext* ctx, unsigned indexCount, unsigned startIndex,
                                  int baseVertex) = nullptr;
+    // 2026-12-14 (BS1's hands behind walls): AFTER each game DrawIndexed that got on_draw_indexed (also after a
+    // vetoed one), to put back state the BEFORE callbacks changed. Null unless a game sets it.
+    void (*after_draw_indexed)(ID3D11DeviceContext* ctx) = nullptr;
 };
 void set_draw_tap(const DrawTap* tap);
 

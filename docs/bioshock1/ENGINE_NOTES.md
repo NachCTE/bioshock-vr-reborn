@@ -8800,3 +8800,30 @@ mod's quaternions match the tool's.
 **What uses it:** `bones.cpp wrench_grip`. The two-handed grip point moves by what the palm point has moved since
 the wrench's bind pose, so the hand rides the wrench when it turns. The hand's turn does not follow the wrench yet.
 
+
+## 2026-12-14 - The hands behind walls, and script traces that do not answer
+
+**Depth.** The viewmodel's draws use viewport depth [0, 0.010] (measured 2026-10-10, above). That is why the arms
+and the weapon cover walls they are behind. `hand_contact.cpp` widens each of those draws to [0, 1] in the draw tap
+and puts the game's viewport back after the draw. To do that, core's `DrawTap` gained an `after_draw_indexed`
+callback, a purely additive change. Simulator run: about 16-19k viewmodel draws per 5 s were widened, and the hands
+in their rest pose still drew normally. Whether a hand pushed into a wall is now hidden needs the headset. The sim
+poses tried put the gun off screen in both cases. With the widening on, the squeezed range no longer exists in the
+depth buffer. So `temporal.cpp` stops re-expanding it, and the DLSS/AFW hands mask, which keyed on that range, is
+empty.
+
+**Traces by name do not answer.** `Actor.Trace` and `Actor.FastTrace` were called through `script::call`
+(ProcessEvent) on the player pawn. Each call returned success, but the parameter block was never written: there was
+no hit location, no return value, and a preset FastTrace result stayed as it was. This held for a ray straight down
+2000 uu from the head, which must hit the floor (`vrcontact push on`, then `vrcontact probe` logs the raw block).
+`Spawn`, `SetLocation` and `SetPhysics` work through the same path, so the call path itself is not broken. Open
+leads:
+- the traces are hollow in this build: no ShockGame script calls `Trace` or `FastTrace` at all;
+- or their natives read the optional parameters some way ProcessEvent does not supply.
+
+Next: decompile `AActor::execTrace` (found at runtime as `intAActorexecTrace`; IDA was not on the machine this
+session), or call the level's line check directly.
+
+`HavokImpartImpulse`, `HavokSetLinearVelocity`, `HavokGetLinearVelocity` and `HavokActivate` (Engine `Actor.uc`) are
+the push API. Their parameter blocks follow `dropped_part.cpp`'s `set_vector`. They are not yet exercised, because
+nothing is hit.

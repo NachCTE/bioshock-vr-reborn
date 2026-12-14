@@ -1,4 +1,5 @@
 #include "menu_backend.h"
+#include "hand_contact.h"
 #include "menu_bindings.h"
 #include "menu_preferences.h"
 #include "display_modes.h"
@@ -152,6 +153,9 @@ float raw_read(Setting id,int hand) {
         case S::ScreenKeyDark: return bvr::cube_snapshot::screen_key_dark() ? 1.0f : 0.0f;
         case S::ScreenCorner: return bvr::cube_snapshot::screen_corner();
         case S::UiAspect: return screens::ui_aspect() ? 1.0f : 0.0f;
+        case S::HandsDepth: return hand_contact::depth_on() ? 1.0f : 0.0f;
+        case S::HandsPush: return hand_contact::push_on() ? 1.0f : 0.0f;
+        case S::HandsPushStrength: return hand_contact::push_strength();
         case S::AnimShots: return bvr::anim_shots::enabled();
         case S::CutsceneDisplay: return vr::cinematic_stereo();
         case S::InputEnabled: return input::enabled();
@@ -268,6 +272,9 @@ bool raw_write(Setting id,int hand,float value) {
         case S::ScreenKeyDark: bvr::cube_snapshot::set_screen_key_dark(value!=0);break;
         case S::ScreenCorner: bvr::cube_snapshot::set_screen_corner(value);break;
         case S::UiAspect: screens::set_ui_aspect(value!=0);break;
+        case S::HandsDepth: hand_contact::set_depth(value!=0);break;
+        case S::HandsPush: hand_contact::set_push(value!=0);break;
+        case S::HandsPushStrength: hand_contact::set_push_strength(value);break;
         case S::AnimShots: bvr::anim_shots::set_enabled(value!=0);break;
         case S::CutsceneDisplay: vr::set_cinematic_stereo(value!=0);break;
         case S::InputEnabled: input::set_enabled(value!=0);break;
