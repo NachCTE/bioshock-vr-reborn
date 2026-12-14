@@ -69,6 +69,8 @@ if ((New-Object Security.Principal.WindowsPrincipal($id)).IsInRole(
 $builtDll = Join-Path $repo "build\src\$config\bioshockvr.dll"
 $instDll  = Join-Path $GamePath "bioshockvr.dll"
 if (-not $AllowStale -and (Test-Path $builtDll) -and (Test-Path $instDll)) {
+    # A link has its own date: follow it to the DLL (tools\switch-build.ps1).
+    if ((Get-Item $instDll).LinkType -eq "SymbolicLink") { $instDll = @((Get-Item $instDll).Target)[0] }
     if ((Get-Item $instDll).LastWriteTimeUtc -lt (Get-Item $builtDll).LastWriteTimeUtc) {
         throw "the INSTALLED bioshockvr.dll is older than your build - run " +
               ".\tools\install.ps1 -Game $Game first (or pass -AllowStale)."

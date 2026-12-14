@@ -122,6 +122,7 @@ upstream/staging, upstream/main --(pull in when wanted)--> feature branch
 .\tools\build.ps1 -Release
 .\tools\build.ps1 -Install [-Game bs1|bs2|bsi]   # build + copy DLLs to that game's folder (default bs1)
 .\tools\install.ps1 [-Game bs1|bs2|bsi]          # copy already-built DLLs
+.\tools\switch-build.ps1 [<build>]              # BS1: list or switch stored builds (docs/bioshock1/TESTING.md)
 .\tools\tail-log.ps1 [-Game bs1|bs2|bsi]         # follow the game's log (see data dirs below)
 
 .\tools\xrsim-selftest.ps1                   # is the SIMULATED OpenXR runtime healthy?

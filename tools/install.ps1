@@ -3,6 +3,8 @@
 # NOTE: keep this file pure ASCII (PowerShell 5.1 misreads BOM-less UTF-8).
 # Deliberately NOT guarded against a conflicting game: copying files touches the
 # disk, never the headset, so installing works while any game is running.
+# If tools\switch-build.ps1 has put links in the BS1 folder, the build goes to out\builds\
+# instead and becomes the active one.
 # -DemoMap installs ONLY the developer test map (build\demo-map\VRTest.bsm, made by
 # tools\demo-map-build.ps1) into <game>\ContentBaked\pc\Maps and touches nothing else.
 # It is a dev tool: tools\package.ps1 never ships the map.
@@ -49,16 +51,27 @@ if ((Test-Path $existing) -and -not (Test-Path $backup)) {
     }
 }
 
-Copy-Item $proxy (Join-Path $GamePath "xinput1_3.dll") -Force
-Copy-Item $mod (Join-Path $GamePath "bioshockvr.dll") -Force
+$dest = $GamePath
+$linked = $Game -eq "bs1" -and @("xinput1_3.dll", "bioshockvr.dll", "bvr_steamvr32.dll", "openvr_api.dll" |
+    Where-Object { (Get-Item (Join-Path $GamePath $_) -ErrorAction SilentlyContinue).LinkType -eq "SymbolicLink" }).Count
+if ($linked) {
+    $commit = git -C $repo rev-parse --short HEAD
+    if ($LASTEXITCODE -ne 0) { throw "git rev-parse failed in $repo" }
+    $build = "$commit-" + (Get-FileHash $mod -Algorithm MD5).Hash.Substring(0, 6).ToLower()
+    $dest = Join-Path $repo "out\builds\$build"
+    New-Item -ItemType Directory -Force $dest | Out-Null
+}
+
+Copy-Item $proxy (Join-Path $dest "xinput1_3.dll") -Force
+Copy-Item $mod (Join-Path $dest "bioshockvr.dll") -Force
 
 # s62: the SteamVR shim runtime + Valve's OpenVR loader, when built. Optional
 # by design - without them the mod simply has no SteamVR fallback.
 $shim = Join-Path $outDir "bvr_steamvr32.dll"
 $ovr = Join-Path $repo "third_party\openvr_headers\bin\win32\openvr_api.dll"
 if (Test-Path $shim) {
-    Copy-Item $shim (Join-Path $GamePath "bvr_steamvr32.dll") -Force
-    Copy-Item $ovr (Join-Path $GamePath "openvr_api.dll") -Force
+    Copy-Item $shim (Join-Path $dest "bvr_steamvr32.dll") -Force
+    Copy-Item $ovr (Join-Path $dest "openvr_api.dll") -Force
     Write-Host "Installed SteamVR shim (bvr_steamvr32.dll + openvr_api.dll)"
 }
 # The x64 DLSS helper (tools\build-dlss-host.ps1), when built: <game>\bvr_dlss\ beside the
@@ -74,6 +87,7 @@ if (Test-Path (Join-Path $dlss "bvr_dlss_host64.exe")) {
     }
     Write-Host "Installed the DLSS helper (bvr_dlss\bvr_dlss_host64.exe + nvngx_dlss.dll)"
 }
+if ($linked) { & (Join-Path $PSScriptRoot "switch-build.ps1") $build -GamePath $GamePath }
 Write-Host "Installed $config build to $GamePath"
 switch ($Game) {
     "bs2" { Write-Host "Log will appear at $env:LOCALAPPDATA\BioshockVR\bs2\bioshockvr.log" }
