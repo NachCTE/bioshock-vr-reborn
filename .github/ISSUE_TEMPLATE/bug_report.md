@@ -1,7 +1,10 @@
 ---
 name: Bug report
 about: Something in the mod misbehaves
+title: ''
 labels: bug
+assignees: ''
+
 ---
 
 **What happened, and what you expected instead**
