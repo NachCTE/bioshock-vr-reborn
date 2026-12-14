@@ -519,12 +519,18 @@ void tick(void* mainHands, bool wanted, int hand) {
     if (void* stray = g_stray.exchange(nullptr, std::memory_order_relaxed)) {
         if (mainHands && stray != mainHands && stray != g_rig.load(std::memory_order_relaxed) && !is_leftover(stray) &&
             script::ready() && class_of(stray) == class_of(mainHands)) {
-            int role = 0;
-            uint32_t flags = 0;
-            const bool gone = destroy_actor(stray, &role, &flags);
-            if (!gone && g_zombieN < kMaxZombies) g_zombie[g_zombieN++] = stray; // collapsed, tried again
-            BVR_LOG("[hands2] a stray hands actor %p (from a saved game) found: %s", stray,
-                    gone ? "destroyed" : "kept collapsed, destroyed when it lets go");
+            // Never the hands a pawn owns (ShockPawn.Hands): those are the game's, whichever one the mod took as main.
+            void* pawn = prop_ptr(stray, L"PawnOwner");
+            if (pawn && prop_ptr(pawn, L"Hands") == stray) {
+                BVR_LOG("[hands2] hands actor %p is the pawn's own: left alone", stray);
+            } else {
+                int role = 0;
+                uint32_t flags = 0;
+                const bool gone = destroy_actor(stray, &role, &flags);
+                if (!gone && g_zombieN < kMaxZombies) g_zombie[g_zombieN++] = stray; // collapsed, tried again
+                BVR_LOG("[hands2] a stray hands actor %p (from a saved game) found: %s", stray,
+                        gone ? "destroyed" : "kept collapsed, destroyed when it lets go");
+            }
         }
     }
     void* rig = g_rig.load(std::memory_order_relaxed);

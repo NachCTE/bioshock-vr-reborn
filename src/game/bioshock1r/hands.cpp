@@ -38,6 +38,7 @@
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/room_capture.h"
 #include "game/bioshock1r/scripted.h"
+#include "game/bioshock1r/script_call.h"
 
 #include <windows.h>
 
@@ -402,8 +403,26 @@ bool weapon_valid(void* w) {
     return has_vtable(owner, patterns::kShockPlayerVtableRva);
 }
 
+// The pawn's own hands: ShockPawn.Hands, read by name. 2026-12-14 (headset): a save made with the second hands up
+// brings them back as a second PlayerHands, and the heap scan below can choose it over the real one; the mod then
+// destroyed the real hands as the stray, leaving the player with two plasmid hands and no gun. This is the authority.
+void* pawn_hands(void* pawn) {
+    if (!pawn || !script::ready() || !script::properties_ready(pawn)) return nullptr;
+    const int32_t off = script::property_offset(pawn, L"Hands");
+    void* h = nullptr;
+    if (off < 0 || !read_ptr(static_cast<const uint8_t*>(pawn) + off, &h)) return nullptr;
+    return has_vtable(h, patterns::kHandsVtableRva) ? h : nullptr;
+}
+
 void* find_hands_actor(const FrameContext& ctx, bool probeOnly) {
     if (!probeOnly) {
+        if (void* own = pawn_hands(ctx.viewActor)) {
+            if (own != g_handsActor) {
+                BVR_LOG("[hands] the pawn's own hands %p (was %p)", own, g_handsActor);
+                g_handsActor = own;
+            }
+            return own;
+        }
         if (has_vtable(g_handsActor, patterns::kHandsVtableRva)) return g_handsActor;
         g_handsActor = nullptr;
         // NO PAWN, NO RIG - so do not go looking for one. The gameplayView
