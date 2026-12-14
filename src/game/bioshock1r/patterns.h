@@ -1127,6 +1127,10 @@ struct ScanResult {
     bool disabled = false;  // refused before searching (unverified build)
 };
 
+// The start-up splash, a dialog in the exe's resources, and the window class of the game itself.
+constexpr int kSplashDialogId = 119;
+constexpr const wchar_t* kGameWindowClass = L"BioshockUnrealWWindowsViewportWindow";
+
 // Advance one search. Returns true when a search COMPLETED this call and `out`
 // is meaningful; false means a sliced sweep is still running, so call again
 // next frame. Tries the live-heap-block fast path first and only falls back to

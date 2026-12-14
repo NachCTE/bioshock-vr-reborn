@@ -176,6 +176,7 @@ EdgeViewSnapshot g_edgeSnap;
 std::atomic<bool> g_enabled{true};        // kill switch: tears the session down
 std::atomic<float> g_screenDistM{1.75f};  // quad distance in meters
 std::atomic<float> g_screenWidthM{2.4f};  // quad width in meters
+std::atomic<float> g_screenAspect{0.0f};  // width / height its picture is drawn for; 0 = the frame's own
 std::atomic<bool> g_cameraMode{false};    // M3: drive the game camera from the HMD
 
 // ---- SCREEN PLACEMENT (ported from the BRVR mod, docs/bioshock1/PORT-PLAN.md)
@@ -236,6 +237,7 @@ std::vector<XrSwapchainImageD3D11KHR> g_overlayImages;
 uint32_t g_overlayW=0,g_overlayH=0;
 int64_t g_swapFormat = 0; // the format create_swapchains picked (lazy HUD create)
 std::atomic<float> g_hudDistM{1.30f};
+std::atomic<float> g_hudAspect{0.0f}; // width / height the HUD is drawn for; 0 = the capture's own
 std::atomic<float> g_hudWidthM{1.25f};
 std::atomic<float> g_hudUpM{-0.10f};
 std::atomic<uint32_t> g_hudFramesSubmitted{0};
@@ -4136,6 +4138,15 @@ uint32_t build_hand_ref_quad(XrCompositionLayerQuad* quad) {
     return 1;
 }
 
+// The height to show a `w` by `h` picture at: one drawn for a wider shape (`aspect`, 0 = none) was stretched to the
+// frame's height, and goes back to its own.
+float shown_height(float w, float h, float aspect) { return aspect > 0.0f && w < h * aspect ? w / aspect : h; }
+float hud_height_m(const D3D11_TEXTURE2D_DESC& hd) {
+    const float w = g_hudWidthM.load(std::memory_order_relaxed);
+    return shown_height(w, w * static_cast<float>(hd.Height) / static_cast<float>(hd.Width),
+                        g_hudAspect.load(std::memory_order_relaxed));
+}
+
 // HUD elements (BS1 HUD overhaul): run a provider's plan on the HUD swapchain
 // image and append its quads. One acquire, one full copy (as the single quad
 // does), then one CopySubresourceRegion per moved piece and one ClearView for
@@ -4161,6 +4172,7 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
         f.handValid[h] = input_get_hand_pose(h, /*aimPose=*/false, f.hand[h], f.handQ[h]);
     f.winDist = g_hudDistM.load(std::memory_order_relaxed);
     f.winWidth = g_hudWidthM.load(std::memory_order_relaxed);
+    f.winHeight = hud_height_m(hd);
     f.winUp = g_hudUpM.load(std::memory_order_relaxed);
     f.ctx = g_context;
     f.tex = hudTex;
@@ -5087,6 +5099,8 @@ void on_present_end(IDXGISwapChain* swapchain) {
                         // the quad stays opaque and the keyed alpha is ignored.
                         if (screenKeyed) quad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
                     }
+                    quad.size.height = shown_height(quad.size.width, quad.size.height,
+                                                    g_screenAspect.load(std::memory_order_relaxed));
                     layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad);
                     g_lastLayer = 1;
                 }
@@ -5202,8 +5216,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                     hudQuad.pose.position = {0.0f, g_hudUpM.load(std::memory_order_relaxed),
                                              -g_hudDistM.load(std::memory_order_relaxed)};
                     float w = g_hudWidthM.load(std::memory_order_relaxed);
-                    hudQuad.size = {w, w * static_cast<float>(hd.Height) /
-                                           static_cast<float>(hd.Width)};
+                    hudQuad.size = {w, hud_height_m(hd)};
                     layers[layerCount++] =
                         reinterpret_cast<const XrCompositionLayerBaseHeader*>(&hudQuad);
                     g_hudFramesSubmitted.fetch_add(1, std::memory_order_relaxed);
@@ -6167,6 +6180,7 @@ void set_screen_place_mode(int mode) {
 }
 
 float screen_width_m() { return g_screenWidthM.load(std::memory_order_relaxed); }
+void set_screen_aspect(float aspect) { g_screenAspect.store(aspect, std::memory_order_relaxed); }
 
 void set_screen_width_m(float m) {
     if (m < 0.3f) m = 0.3f;
@@ -6548,6 +6562,8 @@ void set_hud_quad(float distM, float widthM, float upM) {
     g_hudUpM.store(upM, std::memory_order_relaxed);
 }
 
+void set_hud_aspect(float aspect) { g_hudAspect.store(aspect, std::memory_order_relaxed); }
+
 void get_hud_quad(float* distM, float* widthM, float* upM) {
     if (distM) *distM = g_hudDistM.load(std::memory_order_relaxed);
     if (widthM) *widthM = g_hudWidthM.load(std::memory_order_relaxed);
@@ -6708,6 +6724,7 @@ float screen_distance_m() { return 2.0f; }
 void set_screen_distance_m(float) {}
 bool cinematic_stereo() { return false; }
 void set_cinematic_stereo(bool) {}
+void set_screen_aspect(float) {}
 bool room_snapshot() { return false; }
 void set_room_snapshot(bool) {}
 void reset_room_snapshot() {}
@@ -6736,6 +6753,7 @@ int sr_last_pop_sign() { return 0; }
 void set_laser(const LaserConfig&) {}
 void set_aim_dot(const AimDotConfig&) {}
 void set_hud_quad(float, float, float) {}
+void set_hud_aspect(float) {}
 void get_hud_quad(float* d, float* w, float* u) {
     if (d) *d = 0;
     if (w) *w = 0;

@@ -6496,9 +6496,14 @@ backbuffer: `[hud] capture RT created 1664x1792`). **The stage is STRETCHED onto
 the automatic dump (`dumps\hud-20261016-003628`): the red bar's frame is 65 capture px tall where
 the stage has 26 (x2.49 = 1792/720) and the gauge pair 211 for 91, while x scales by 1.3
 (1664/1280). So stage fractions are capture fractions, and the rectangles land where the art is
-(Health content 0.056..0.229 x 0.064..0.137, inside its row). The art on the panel is as tall as
-the flat game's would be on a 0.93 screen. The provider now also dumps once 600 ms into the first
-wheel opening of a session.
+(Health content 0.056..0.229 x 0.064..0.137, inside its row). The art is round on a 4:3 screen:
+on a 2750x2850 capture the weapon wheel is 1085x1510 px, 1.39 times as tall as wide, where a 4:3
+layout stretched over it gives 1.38. The panel is therefore shown 4:3 (`vr::set_hud_aspect`).
+The menus, the loading screens and the videos in Flash containers use the same canvas (1440x1080 in
+`Gui.ini`'s `Bink*Override` units), so the flat screen is 4:3 too while one is up (`vr::set_screen_aspect`).
+The main menu's backdrop movie has no override and is fitted to the width; `screens.cpp` sets 1920x1080
+at -960,-540 on the GUI controller to fill the height.
+The provider now also dumps once 600 ms into the first wheel opening of a session.
 
 The boxes were too big: the bar clips reach stage x 413 at most (`healthBar` 55..413,
 `bioAmmoBar` 111..400 across all frames, `tools`-side bounds walk of the merged movie), so the
@@ -8727,6 +8732,14 @@ Unverified in the headset.
   Accepted in the headset on 2026-12-12.
 - **A captured room** ("Capture this room now") is saved per level as `%LOCALAPPDATA%\BioshockVR\rooms\<map>.cube`
   and reloads for that level every time. Delete the file to get rid of it.
+
+## 2026-12-13 - The start-up windows in the headset
+
+- **The splash** is dialog 119 in the exe's resources, sized to its bitmap (343x82). SteamVR's theater screen stretches
+  it into a banner, so `startup_windows.cpp` keeps it hidden.
+- **The viewport window** opens about 9 s later and is white until its first frame, so it is painted black once. It
+  has to be visible before the session starts: that is when Steam closes its menu in the headset. With no visible
+  window the menu stays open, and the session does not get the focus until the player closes it.
 
 ## 2026-12-12 - Enemy health arc mask, and the death sequence in the headset
 
