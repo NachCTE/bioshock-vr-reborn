@@ -8736,6 +8736,10 @@ Unverified in the headset.
     is set to 0. Bitmap 4 is filled with zeros, which DXT5 reads as fully transparent.
   - **Not possible:** moving the label sprite off stage through its translate. Sprite 55 holds the background as
     well, and the labels' 14 to 15-bit translates reach only 400 to 800 px.
+  - **Drawn on a thread after the hooks.** The screen takes about a second to draw. Drawn before the hooks went in, it
+    made the glyphs miss the game's early read of `sharedlibrary.swf`, which happens about 0.3 s after install, and
+    the game showed its Xbox glyphs. Now a read of `ControlsContainer.swf` waits for the drawing. The mod reads the
+    movie itself through the original kernel32 functions: through the hook, that read would wait on itself.
   - **Check without the headset:** set `BVR_DUMP_CONTROLS=1` and launch. The mod writes the stage as
     `controls-screen.bmp` to the data folder. Squeeze it to 1440 x 1080 to see what the 4:3 menu shows.
 - **Hacking with a hand-reloaded gun out** (2026-12-12). X is contextual for the game

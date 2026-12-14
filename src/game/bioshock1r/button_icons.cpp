@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstring>
 #include <cwchar>
+#include <future>
 #include <map>
 #include <mutex>
 #include <set>
@@ -39,7 +40,11 @@ struct Patch {
     std::vector<uint8_t> data;
     std::string sprite;
 };
-std::vector<Patch> g_patches;
+std::vector<Patch> g_patches; // the glyphs: built before the hooks go in, read-only after
+// The controls screen's patches take about a second to draw, longer than the game waits before it reads
+// sharedlibrary.swf (2026-12-14: drawn before the hooks, they made the glyphs miss that read). So they are drawn on a
+// thread after the hooks are in; a read of ControlsContainer.swf waits for them.
+std::shared_future<std::vector<Patch>> g_controls;
 
 std::mutex g_mutex;
 std::map<HANDLE, int> g_handles; // the game's open handles to those movies -> File
@@ -324,9 +329,13 @@ std::vector<Callout> callouts() {
         return std::string(n ? n : "NOT USED");
     };
     const bool lh = bvr::input::left_handed();
+    // Ammo: the d-pad modifier held + the selecting stick up / down (CONTROLS.md; BRVR's numbering: 0 off, 1 right
+    // thumbrest, 2 R3, 3 left grip, 4 left thumbrest; -1 legacy = R3, or the left thumbrest by ammo_mod).
+    int mod = bvr::input::dpad_modifier();
+    if (mod == -1) mod = bvr::input::ammo_mod() == bvr::input::AmmoMod::Thumbrest ? 4 : 2;
+    const std::string ammo = std::string(bvr::input::dpad_select_left() ? "LEFT" : "RIGHT") + " STICK UP / DOWN";
     std::string rclick = "RIGHT STICK";
-    const int mod = bvr::input::dpad_modifier();
-    if (mod == 2 || (mod == -1 && bvr::input::ammo_mod() != bvr::input::AmmoMod::Thumbrest)) rclick += "  -  HOLD CLICK + STICK: AMMO";
+    if (mod == 2) rclick += "  -  HOLD CLICK + STICK: AMMO";
     else if (bvr::input::jump_on_r3()) rclick += "  -  CLICK: JUMP";
     else if (const char* n = action_name(pad_button_bit(PadButton::StickClickR))) rclick += std::string("  -  CLICK: ") + n;
     std::vector<Callout> cs = {
@@ -342,6 +351,16 @@ std::vector<Callout> callouts() {
         {1245, 360, 550, true, does(PadButton::A), "A BUTTON"},
         {1135, 580, 640, true, does(PadButton::GripR), "GRIP"},
     };
+    // A thumbrest modifier gets its own label, under the face's lowest one and above the grip's (the grip's row moves
+    // down so the two lines do not cross). A grip modifier joins the grip's label.
+    if (mod == 1 || mod == 4) {
+        const size_t grip = mod == 4 ? 5 : 10;
+        const float row = cs[grip].row;
+        cs[grip].row = 720;
+        cs.push_back({mod == 4 ? 782.0f : 1140.0f, 380, row, mod == 1, "CHANGE AMMO", "THUMBREST + " + ammo});
+    } else if (mod == 3) {
+        cs[5].sub += "  -  HOLD + " + ammo + ": AMMO";
+    }
     for (Callout& c : cs) c.y = art_y(c.y);
     return cs;
 }
@@ -584,8 +603,9 @@ BOOL WINAPI read_file(HANDLE h, LPVOID buf, DWORD want, LPDWORD got, LPOVERLAPPE
     else if (ok && ov) n = want; // completed at once
     if (ok && n) {
         uint32_t hits = 0;
-        for (const Patch& p : g_patches) {
-            if (p.file != file) continue;
+        static const std::vector<Patch> kNone;
+        const std::vector<Patch>& list = file == kControls ? (g_controls.valid() ? g_controls.get() : kNone) : g_patches;
+        for (const Patch& p : list) {
             const uint64_t a = std::max<uint64_t>(pos, p.offset), b = std::min<uint64_t>(pos + n, p.offset + p.data.size());
             if (a >= b) continue;
             memcpy(static_cast<uint8_t*>(buf) + (a - pos), p.data.data() + (a - p.offset), static_cast<size_t>(b - a));
@@ -619,7 +639,12 @@ bool read_movie(int file, std::vector<uint8_t>& b) {
     for (int i = 0; i < 3; ++i) path = path.substr(0, path.find_last_of(L"\\/")); // ...\Build\Final\x.exe -> game root
     path += L"\\ContentBaked\\pc\\FlashMovies\\";
     path += kFileNames[file];
-    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    // Past the hooks once they are in (the controls screen is read on its thread after): through them, this read would
+    // wait on the very patches it is building.
+    const auto createFile = g_createFile ? g_createFile : &CreateFileW;
+    const auto readFile = g_readFile ? g_readFile : &ReadFile;
+    const auto closeHandle = g_closeHandle ? g_closeHandle : &CloseHandle;
+    HANDLE f = createFile(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE) {
         BVR_LOG("[icons] %ls not found - the game keeps its art there", path.c_str());
         return false;
@@ -628,8 +653,8 @@ bool read_movie(int file, std::vector<uint8_t>& b) {
     GetFileSizeEx(f, &size);
     b.resize(static_cast<size_t>(size.QuadPart));
     DWORD got = 0;
-    const bool read = !b.empty() && ReadFile(f, b.data(), static_cast<DWORD>(b.size()), &got, nullptr) && got == b.size();
-    CloseHandle(f);
+    const bool read = !b.empty() && readFile(f, b.data(), static_cast<DWORD>(b.size()), &got, nullptr) && got == b.size();
+    closeHandle(f);
     if (!read || b.size() < 32 || memcmp(b.data(), "FWS", 3) != 0) {
         BVR_LOG("[icons] %ls is not an uncompressed SWF this reads - the game keeps its art there", kFileNames[file]);
         return false;
@@ -640,9 +665,9 @@ bool read_movie(int file, std::vector<uint8_t>& b) {
 // The controls screen's patches: bitmap 1 becomes controls_screen(), the pad photo (bitmap 4) goes transparent, the
 // game's orange lines (sprites 8 and 10, placed in sprite 55 with a scale) are scaled to nothing, and its label texts
 // (every DefineEditText but the exit prompt's, id 32) get a colour alpha of 0. All in place: same bytes, same size.
-void add_controls_patch() {
+std::vector<Patch> controls_patches() {
     std::vector<uint8_t> b;
-    if (!read_movie(kControls, b)) return;
+    if (!read_movie(kControls, b)) return {};
     std::vector<Patch> ps;
     bool screen = false;
     for (const Tag& t : tags(b, header_end(b), b.size())) {
@@ -705,10 +730,10 @@ void add_controls_patch() {
     }
     if (!screen) {
         BVR_LOG("[icons] no 2048 x 2048 DXT1 background in ControlsContainer.swf - the controls screen stays the game's");
-        return;
+        return {};
     }
     BVR_LOG("[icons] the controls screen: %zu patch(es) - the Touch controllers and your bindings", ps.size());
-    for (Patch& p : ps) g_patches.push_back(std::move(p));
+    return ps;
 }
 
 bool hook(const char* name, void* detour, void** original) {
@@ -784,7 +809,6 @@ bool install() {
         g_patches.push_back(std::move(p));
         summary += " " + e.first;
     }
-    add_controls_patch();
     if (g_patches.empty()) {
         BVR_LOG("[icons] no Button_* glyph found in sharedlibrary.swf - the game keeps its button glyphs");
         return false;
@@ -796,8 +820,8 @@ bool install() {
         g_patches.clear();
         return false;
     }
-    const auto glyphs = std::count_if(g_patches.begin(), g_patches.end(), [](const Patch& p) { return p.file == kSharedLibrary; });
-    BVR_LOG("[icons] %d glyph(s) ready to replace:%s", static_cast<int>(glyphs), summary.c_str());
+    BVR_LOG("[icons] %zu glyph(s) ready to replace:%s", g_patches.size(), summary.c_str());
+    g_controls = std::async(std::launch::async, controls_patches).share();
     return true;
 }
 
