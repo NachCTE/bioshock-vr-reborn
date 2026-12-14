@@ -8827,3 +8827,22 @@ session), or call the level's line check directly.
 `HavokImpartImpulse`, `HavokSetLinearVelocity`, `HavokGetLinearVelocity` and `HavokActivate` (Engine `Actor.uc`) are
 the push API. Their parameter blocks follow `dropped_part.cpp`'s `set_vector`. They are not yet exercised, because
 nothing is hit.
+
+**Resolved the same day: the level's line check, called directly.** The owner confirmed in the headset that the
+hands now go behind walls. For the traces, `AActor::execTrace` was read with objdump from the Legacy exe. Its native
+table entry `intAActorexecTrace` holds no code pointer in the file; a static initializer writes the exec thunk
+(+0x55A440) into it. The thunk reads its nine parameters by `Step`. Missing optionals fall back as follows:
+TraceStart to Location, bTraceActors to a bool of the actor at +0x304. It builds an FCheckResult with Time 1.0 and
+calls XLevel (actor +0xFC) through vtable +0x168, the slot 0x34 after DestroyActor's. That function is
+ULevel::SingleLineCheck (+0x5461B0, `ret 0x1C`). Its signature, the FCheckResult layout and the trace flags execTrace
+passes are in `patterns.h`. The call is guarded like `second_hands.cpp`'s DestroyActor: the slot must hold that RVA
+or nothing is called. Why the script call by name writes nothing is still unexplained, and no longer matters.
+
+Simulator, player start of the first level:
+- `vrcontact probe` hit the floor 139 uu below the head. Looking down 60 deg it hit a `PhysicalReactiveActor`
+  (Physics = PHYS_Havok) 156 uu away. Turned 90 deg, it hit a `StaticMeshActor` wall 157 uu away.
+- A hand swept through the prop with the actor flags pushed it, and the same ray afterwards met the floor where the
+  prop had been.
+- A hand moved past a wall counted a wall touch.
+The simulator moves the hand in a single frame, so its swing speed reads about 10,000 uu/s. The push clamps the hand
+speed it uses to 1,500 uu/s. Pushing is now on by default.

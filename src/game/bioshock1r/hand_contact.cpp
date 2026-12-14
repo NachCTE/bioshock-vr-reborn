@@ -28,10 +28,11 @@ UINT g_savedCount = 0;   // non-zero: the game's viewports to put back after thi
 uint32_t g_widened = 0;  // draws widened, for the log
 
 // ---- contact (game thread) ---------------------------------------------------------------------
-std::atomic<bool> g_push{false};   // off until the traces answer (ENGINE_NOTES 2026-12-14)
+std::atomic<bool> g_push{true};
 std::atomic<float> g_strength{1.0f};
 
 constexpr float kMinSpeedUuS = 80.0f;   // slower than this (0.8 m/s at the shipped scale) is a touch, not a hit
+constexpr float kMaxSpeedUuS = 1500.0f; // a faster swing is a tracking glitch or a teleport: thrown at this
 constexpr float kMaxDtS = 0.1f;         // a longer gap is a hitch or a teleport: start over
 constexpr float kKnucklesUu = 8.0f;     // the striking point: this far ahead of the grip pose
 constexpr float kHandExtentUu = 4.0f;   // the swept box's half size
@@ -47,7 +48,8 @@ struct Hand {
 };
 Hand g_hand[2];
 double g_lastS = 0.0;
-uint32_t g_pushes = 0, g_walls = 0, g_traceFails = 0;
+uint32_t g_pushes = 0, g_walls = 0, g_traceFails = 0, g_swings = 0;
+void* g_lastStruck = nullptr;   // the last actor a swing met, for the log
 double g_logS = 0.0;
 std::atomic<bool> g_probe{false};
 
@@ -68,43 +70,48 @@ bool rd(const void* p, T* out) {
     }
 }
 
-// Actor.Trace(out HitLocation, out HitNormal, TraceEnd, optional TraceStart, optional bTraceActors,
-// optional Extent, optional out Material, optional bCheckSkeletalBoneModels, optional out SkeletalRegionHit)
-// -> Actor. Every optional given, so the native never falls back to its own location.
-void* trace(void* from, const float start[3], const float end[3], float extent, float hit[3]) {
+// ULevel::SingleLineCheck called as execTrace calls it (patterns.h): the script's Trace and FastTrace, called by
+// name, write nothing back (ENGINE_NOTES 2026-12-14). The actor hit, or null; `hit` its location.
+using LineCheckFn = int(__thiscall*)(void* level, void* result, void* source, const float* end, const float* start,
+                                     uint32_t flags, const float* extent, int);
+void* trace(void* from, const float start[3], const float end[3], float extent, uint32_t flags, float hit[3]) {
+    void* level = nullptr;
+    void** vt = nullptr;
+    LineCheckFn fn = nullptr;
+    const auto* image = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    if (!rd(static_cast<uint8_t*>(from) + patterns::kActorXLevelOffset, &level) || !level || !rd(level, &vt) || !vt ||
+        !rd(reinterpret_cast<uint8_t*>(vt) + patterns::kLevelSingleLineCheckVtbl, &fn) ||
+        reinterpret_cast<const uint8_t*>(fn) != image + patterns::kLevelSingleLineCheckRva) {
+        ++g_traceFails;   // not the level this build's table describes: nothing is called
+        return nullptr;
+    }
     struct {
-        float hitLoc[3], hitNorm[3], end[3], start[3];
-        uint32_t traceActors;
-        float extent[3];
+        void* next;
+        void* actor;
+        float loc[3], norm[3];
+        void* primitive;
+        float time;
+        int32_t item;
         void* material;
-        uint32_t checkBones;
-        uint8_t region, pad[3];
-        void* ret;
-        int32_t slack[8];
-    } p{};
-    memcpy(p.end, end, sizeof p.end);
-    memcpy(p.start, start, sizeof p.start);
-    p.traceActors = 1;
-    p.extent[0] = p.extent[1] = p.extent[2] = extent;
-    if (!script::call(from, "Trace", &p)) {
+        int32_t slack[16];   // licensee fields past the UE2 ones
+    } r{};
+    r.time = 1.0f;
+    r.item = -1;
+    const float ext[3] = {extent, extent, extent};
+    __try {
+        fn(level, &r, from, end, start, flags, ext, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
         ++g_traceFails;
         return nullptr;
     }
-    memcpy(hit, p.hitLoc, sizeof p.hitLoc);
-    return p.ret;
+    memcpy(hit, r.loc, sizeof r.loc);
+    return r.actor;
 }
 
-// Actor.FastTrace(TraceEnd, optional TraceStart) -> bool: true when no world geometry is in the way.
+// True when no world geometry lies between the two points.
 bool clear_line(void* from, const float start[3], const float end[3]) {
-    struct {
-        float end[3], start[3];
-        uint32_t ret;
-        int32_t slack[4];
-    } p{};
-    memcpy(p.end, end, sizeof p.end);
-    memcpy(p.start, start, sizeof p.start);
-    p.ret = 1;
-    return !script::call(from, "FastTrace", &p) || p.ret != 0;
+    float hit[3];
+    return !trace(from, start, end, 0.0f, patterns::kTraceWorld, hit);
 }
 
 bool is_havok_prop(void* a) {
@@ -191,33 +198,25 @@ void on_calcview(const FrameContext& ctx) {
         return;
     }
     const float head[3] = {ctx.camX, ctx.camY, ctx.camZ};
-    if (g_probe.exchange(false)) {
+    const bool probe = g_probe.exchange(false);
+    if (probe) {
         FRotator r{ctx.camPitch, ctx.camYaw, 0};
         float f[3];
         ue_rot_to_dir(r, f);
         const float end[3] = {head[0] + f[0] * 2000.0f, head[1] + f[1] * 2000.0f, head[2] + f[2] * 2000.0f};
         float hit[3] = {};
-        void* a = trace(pawn, head, end, 0.0f, hit);
+        void* a = trace(pawn, head, end, 0.0f, patterns::kTraceActors, hit);
         const wchar_t* cls = a ? patterns::object_class_name(a) : nullptr;
-        BVR_LOG("[contact] probe from %.1f %.1f %.1f: hit %S (%s) at %.1f %.1f %.1f, %.0f uu away; FastTrace to the end %s",
+        BVR_LOG("[contact] probe from %.1f %.1f %.1f: hit %S (%s) at %.1f %.1f %.1f, %.0f uu away; the line to the end %s",
                 head[0], head[1], head[2], cls ? cls : L"nothing", a && is_havok_prop(a) ? "a Havok prop" : "not a prop",
                 hit[0], hit[1], hit[2],
                 std::sqrt((hit[0] - head[0]) * (hit[0] - head[0]) + (hit[1] - head[1]) * (hit[1] - head[1]) +
                           (hit[2] - head[2]) * (hit[2] - head[2])),
-                clear_line(pawn, head, end) ? "clear" : "BLOCKED");
-        // The raw parameter block of a trace straight down, for the layout.
-        float blk[32] = {};
-        float* e = blk + 6;
-        float* st = blk + 9;
-        e[0] = head[0]; e[1] = head[1]; e[2] = head[2] - 2000.0f;
-        st[0] = head[0]; st[1] = head[1]; st[2] = head[2];
-        reinterpret_cast<uint32_t*>(blk)[12] = 1;
-        const bool ok = script::call(pawn, "Trace", blk);
-        char line[512];
-        int at = 0;
-        for (int i = 0; i < 24; ++i)
-            at += _snprintf_s(line + at, sizeof line - at, _TRUNCATE, " %08X", reinterpret_cast<uint32_t*>(blk)[i]);
-        BVR_LOG("[contact] probe down (call %s):%s", ok ? "ok" : "FAILED", line);
+                clear_line(pawn, head, end) ? "clear of the world" : "BLOCKED by the world");
+        const float down[3] = {head[0], head[1], head[2] - 2000.0f};
+        a = trace(pawn, head, down, 0.0f, patterns::kTraceWorld, hit);
+        cls = a ? patterns::object_class_name(a) : nullptr;
+        BVR_LOG("[contact] probe down: hit %S, %.1f uu below", cls ? cls : L"nothing", head[2] - hit[2]);
     }
     const bool lefty = bvr::input::left_handed();
     for (int i = 0; i < 2; ++i) {
@@ -235,6 +234,10 @@ void on_calcview(const FrameContext& ctx) {
         const float cur[3] = {gp.loc.x + fwd[0] * kKnucklesUu, gp.loc.y + fwd[1] * kKnucklesUu,
                               gp.loc.z + fwd[2] * kKnucklesUu};
         const int phys = lefty ? 1 - i : i;
+        if (probe)
+            BVR_LOG("[contact] probe: %s hand at %.1f %.1f %.1f (%.0f uu from the head)", i ? "right" : "left", cur[0], cur[1], cur[2],
+                    std::sqrt((cur[0] - head[0]) * (cur[0] - head[0]) + (cur[1] - head[1]) * (cur[1] - head[1]) +
+                              (cur[2] - head[2]) * (cur[2] - head[2])));
 
         // Into a wall: one short buzz as the hand goes in.
         const bool inWall = !clear_line(pawn, head, cur);
@@ -250,10 +253,12 @@ void on_calcview(const FrameContext& ctx) {
             const float speed = len / static_cast<float>(dt);
             if (speed >= kMinSpeedUuS) {
                 float hit[3] = {};
-                void* a = trace(pawn, h.loc, cur, kHandExtentUu, hit);
+                void* a = trace(pawn, h.loc, cur, kHandExtentUu, patterns::kTraceActors, hit);
+                ++g_swings;
+                if (a) g_lastStruck = a;
                 if (a && a != pawn && is_havok_prop(a) && (a != h.lastActor || t - h.lastPushS > kRepushS)) {
-                    const float vel[3] = {d[0] / static_cast<float>(dt), d[1] / static_cast<float>(dt),
-                                          d[2] / static_cast<float>(dt)};
+                    const float k = std::fmin(speed, kMaxSpeedUuS) / len;
+                    const float vel[3] = {d[0] * k, d[1] * k, d[2] * k};
                     push(a, vel, hit);
                     bvr::vr::pulse_hand(phys, std::fmin(1.0f, 0.3f + speed / 600.0f), 35);
                     h.lastActor = a;
@@ -270,10 +275,12 @@ void on_calcview(const FrameContext& ctx) {
     }
     if (t - g_logS > 5.0) {
         g_logS = t;
+        const wchar_t* struck = g_lastStruck ? patterns::object_class_name(g_lastStruck) : nullptr;
         if (g_pushes || g_walls || g_traceFails || g_widened)
-            BVR_LOG("[contact] 5 s: %u pushes, %u wall touches, %u failed traces, %u hands draws given true depth",
-                    g_pushes, g_walls, g_traceFails, g_widened);
-        g_pushes = g_walls = g_traceFails = 0;
+            BVR_LOG("[contact] 5 s: %u swings (last met %S), %u pushes, %u wall touches, %u failed traces, %u hands draws given true depth",
+                    g_swings, struck ? struck : L"nothing", g_pushes, g_walls, g_traceFails, g_widened);
+        g_pushes = g_walls = g_traceFails = g_swings = 0;
+        g_lastStruck = nullptr;
         g_widened = 0;
     }
 }

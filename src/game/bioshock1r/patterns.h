@@ -473,6 +473,16 @@ inline constexpr uint8_t kActorAttachToBonePrologue[16] = {0x55, 0x8B, 0xEC, 0x8
 inline constexpr uint32_t kActorXLevelOffset = 0xFC;
 inline constexpr uint32_t kLevelDestroyActorVtbl = 0x134;
 inline constexpr uint32_t kLevelDestroyActorRva = 0x53FBA0;
+// 2026-12-14 (Legacy exe, objdump; ENGINE_NOTES "script traces that do not answer"): ULevel::SingleLineCheck, the
+// C++ behind Actor.Trace - execTrace (+0x55A440, the native table entry "intAActorexecTrace") calls XLevel's vtable
+// +0x168, the slot after DestroyActor's table entry +0x34 on: thiscall(this = the level, FCheckResult& Hit, AActor*
+// Source, const FVector& End, const FVector& Start, DWORD TraceFlags, const FVector& Extent, int 0), ret 0x1C.
+// FCheckResult: +0x4 Actor, +0x8 Location, +0x14 Normal, +0x20 Primitive, +0x24 Time, +0x28 Item, +0x2C Material.
+// execTrace's flags: 0x86 (world) or 0xBF (bTraceActors), | 0x1000 (material) | 0x80000 always.
+inline constexpr uint32_t kLevelSingleLineCheckVtbl = 0x168;
+inline constexpr uint32_t kLevelSingleLineCheckRva = 0x5461B0;
+inline constexpr uint32_t kTraceWorld = 0x86 | 0x80000;
+inline constexpr uint32_t kTraceActors = 0xBF | 0x80000;
 inline constexpr uint32_t kActorDestroyFlagsOffset = 0xCC; // & 0xA0: never destroyed
 inline constexpr uint32_t kActorRoleOffset = 0xE9;         // ENetRole, 4 = ROLE_Authority
 // 2026-10-25 (tools\ida\at3_construct_object.py): StaticConstructObject, the constructor behind the script's `new` -

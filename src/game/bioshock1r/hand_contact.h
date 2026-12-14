@@ -7,9 +7,9 @@
 // viewmodel draw gets the full [0, 1] range while it runs, and the game's viewport is put back after it. The
 // hands then go behind walls like anything else.
 //
-// Contact: each frame, the path each hand moved along is traced through the world (Actor.Trace, script_call.h).
+// Contact: each frame, the path each hand moved along is traced through the world (ULevel::SingleLineCheck, patterns.h).
 // A Havok prop on it is pushed with the hand's speed (Actor.HavokImpartImpulse) and the controller buzzes. A hand
-// that goes into a wall or the floor (the line from the head to it is blocked: Actor.FastTrace) buzzes once.
+// that goes into a wall or the floor (the line from the head to it is blocked by world geometry) buzzes once.
 
 #include "frame_context.h"
 
