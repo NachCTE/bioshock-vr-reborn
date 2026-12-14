@@ -8751,6 +8751,113 @@ constexpr float kRig2MaxOffsetUu = 200.0f; // the most the second hands' left pa
 uint32_t g_rig2Homed = 0;
 uint64_t g_rig2HomeLogMs = 0;
 
+// 2026-12-14: A MESH MODELLED ONTO THE HAND (Winter Blast's IceShardSpawn, 14 bones, on the IceShards socket). The second
+// hands are moved onto the drawn hand and never turned, so a mesh on their hand bone kept the view's orientation and
+// stood beside the hand. Its relative place and turn carry the drawn hand's whole correction: bone x relative, as the
+// game has it, through X. The engine places it at bone x socket x relative, and the socket's record is turned against
+// the bone, so the relative is found behind both. The left hand only - the right one is drawn as a mirrored left, which no turn can match.
+struct HandMesh {
+    void* actor = nullptr;
+    float rel0[3] = {};      // the game's own relative
+    arm_ik::Quat rot0{{0.0f, 0.0f, 0.0f, 1.0f}};
+    float wrote[3] = {};
+    int32_t wroteRot[3] = {};
+    int bone = -1;
+    arm_ik::Vec sockP{0.0f, 0.0f, 0.0f}; // the socket in the bone's frame (none: the bone itself)
+    arm_ik::Quat sockQ{{0.0f, 0.0f, 0.0f, 1.0f}};
+    bool have = false;
+};
+HandMesh g_handMesh[8];
+int g_handMeshN = 0;
+uint64_t g_handMeshScanMs = 0;
+
+void hand_mesh_follow(void* rig, const palette::HandXform& Xh, const Qts* A, float k, float k2) {
+    namespace ik = arm_ik;
+    const int32_t rotAt = script::property_offset(rig, L"RelativeRotation");
+    if (rotAt < 0) return;
+    const uint64_t now = GetTickCount64();
+    void* linked[64];
+    if (now - g_handMeshScanMs >= 100) {
+        g_handMeshScanMs = now;
+        const int nl = attach_census::collect_linked(rig, linked, 64);
+        for (int m = 0; m < g_handMeshN;) {
+            bool still = false;
+            for (int j = 0; j < nl; ++j) still = still || linked[j] == g_handMesh[m].actor;
+            if (still) ++m;
+            else g_handMesh[m] = g_handMesh[--g_handMeshN];
+        }
+        for (int j = 0; j < nl && g_handMeshN < 8; ++j) {
+            bool known = false;
+            for (int m = 0; m < g_handMeshN; ++m) known = known || g_handMesh[m].actor == linked[j];
+            Skel own;
+            int32_t nm[2];
+            if (known || !resolve_skel(linked[j], own) || own.count <= 0 ||
+                !read_n(static_cast<uint8_t*>(linked[j]) + patterns::kActorAttachBoneNameOffset, nm, 8))
+                continue;
+            HandMesh f;
+            f.actor = linked[j];
+            f.bone = bone_index_for_name(rig, nm[0], nm[1]);
+            for (int s = 0; s < g_sock.count && f.bone < 0; ++s)
+                if (!memcmp(g_sock.name[s], nm, 8)) {
+                    const float* o = g_sock.orig[s]; // origin, then the X, Y and Z axes
+                    const float mat[9] = {o[3], o[6], o[9], o[4], o[7], o[10], o[5], o[8], o[11]};
+                    f.bone = g_sock.bone[s];
+                    f.sockP = ik::vec(o);
+                    f.sockQ = ik::from_matrix(mat);
+                    BVR_LOG("[hands2] hand mesh socket: at %.2f %.2f %.2f, X %.2f %.2f %.2f, Y %.2f %.2f %.2f", o[0], o[1],
+                            o[2], o[3], o[4], o[5], o[6], o[7], o[8]);
+                }
+            if (f.bone < 0 || !in_cluster(f.bone, 0)) continue;
+            g_handMesh[g_handMeshN++] = f;
+            const wchar_t* cls = patterns::object_class_name(f.actor);
+            BVR_LOG("[hands2] hand mesh follow: %ls (%d bones) on bone %d", cls ? cls : L"?", own.count, f.bone);
+        }
+    }
+    const ik::Quat cq = ik::normalized(ik::quat(Xh.q));
+    const ik::Vec palm = fx_palm_drawn(Xh, 0, A, k), palm2 = ik::vec(g_rig2Eval[patterns::kBoneLPalm].p);
+    for (int m = 0; m < g_handMeshN; ++m) {
+        HandMesh& f = g_handMesh[m];
+        uint8_t* a = static_cast<uint8_t*>(f.actor);
+        void* l1 = nullptr;
+        void* l2 = nullptr;
+        float cur[3];
+        if (!read_n(a + 0xAC, &l1, 4) || !read_n(a + 0xB0, &l2, 4) || (l1 != rig && l2 != rig) ||
+            !read_n(a + kActorAttachRelativeOffset, cur, 12))
+            continue;
+        if (!f.have || memcmp(cur, f.wrote, 12)) { // the game attached it anew
+            int32_t r[3];
+            if (!read_n(a + rotAt, r, 12)) continue;
+            float q[4];
+            ue_rot_to_quat(FRotator{r[0], r[1], r[2]}, q);
+            f.rot0 = ik::normalized(ik::quat(q));
+            memcpy(f.rel0, cur, 12);
+            memcpy(f.wroteRot, r, 12);
+            BVR_LOG("[hands2] hand mesh %p: the game's relative %.2f %.2f %.2f, rotation %d %d %d", f.actor, cur[0], cur[1],
+                    cur[2], r[0], r[1], r[2]);
+        }
+        const ik::Quat bq = ik::normalized(ik::quat(A[f.bone].q)), bq2 = ik::normalized(ik::quat(g_rig2Eval[f.bone].q));
+        const ik::Quat sq = ik::mul(bq, f.sockQ), sq2 = ik::mul(bq2, f.sockQ);
+        const ik::Vec at = ik::vec(A[f.bone].p) + ik::rotate(bq, f.sockP) + ik::rotate(sq, ik::vec(f.rel0));
+        const ik::Vec drawn = ik::vec(Xh.t) + ik::rotate(cq, (at - ik::vec(Xh.pivot)) * Xh.s);
+        // The second hands stand with their palm on the drawn palm (rig2_place): the same point in their own space.
+        const ik::Vec own = palm2 + (drawn - palm) * (k / k2);
+        const ik::Vec sock2 = ik::vec(g_rig2Eval[f.bone].p) + ik::rotate(bq2, f.sockP);
+        ik::put(ik::rotate(ik::conj(sq2), own - sock2), f.wrote);
+        f.have = write_n(a + kActorAttachRelativeOffset, f.wrote, 12);
+        const ik::Quat rq = ik::normalized(ik::mul(ik::conj(sq2), ik::mul(cq, ik::mul(sq, f.rot0))));
+        const FRotator nr = ue_quat_to_rot(rq.v);
+        auto off = [](int32_t x, int32_t y) { return std::abs(static_cast<int16_t>(static_cast<uint16_t>(x - y))); };
+        if (off(nr.pitch, f.wroteRot[0]) < 45 && off(nr.yaw, f.wroteRot[1]) < 45 && off(nr.roll, f.wroteRot[2]) < 45)
+            continue;
+        struct {
+            int32_t rot[3];
+            uint32_t ret;
+            int32_t pad[4];
+        } p{{nr.pitch, nr.yaw, nr.roll}, 0, {}};
+        if (script::call(f.actor, "SetRelativeRotation", &p)) memcpy(f.wroteRot, p.rot, 12);
+    }
+}
+
 void rig2_place(const palette::HandXform X[2], const Qts* A, float k) {
     namespace ik = arm_ik;
     void* rig = second_hands::actor();
@@ -8798,6 +8905,7 @@ void rig2_place(const palette::HandXform X[2], const Qts* A, float k) {
         }
         return; // the cast socket waits for a sound pose too
     }
+    if (h == 0) hand_mesh_follow(rig, X[0], A, k, k2);
     // Its cast socket's axes along the right hand's plasmid ray.
     void* inst = nullptr;
     struct {
