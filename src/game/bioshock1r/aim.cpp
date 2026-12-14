@@ -3070,6 +3070,12 @@ void weapon_key_name(char* out, size_t count) {
     strncpy_s(out, count, g_weaponKeyUi, _TRUNCATE);
 }
 
+bool barrel_offset_cm(int hand, float cm[3]) {
+    if (!(g_barrel.valid || g_barrel.held) || g_barrel.hand != hand) return false;
+    for (int k = 0; k < 3; ++k) cm[k] = g_barrel.rayCm[k];
+    return true;
+}
+
 bool weapon_key_is(const char* name) {
     // The profile key IS the equipped holdable's class name, maintained by
     // update_weapon_profile off Hands.CurrentHoldable. Session 31 reuses it as

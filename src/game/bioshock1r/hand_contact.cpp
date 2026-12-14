@@ -31,7 +31,14 @@ uint32_t g_widened = 0;  // draws widened, for the log
 // ---- contact (game thread) ---------------------------------------------------------------------
 std::atomic<bool> g_push{true};
 std::atomic<bool> g_solidHands{true};   // the hands and the weapon stop at world geometry
-std::atomic<bool> g_solidHead{true};    // the head stops at it too (a lean into a wall)
+// The head in world geometry (a lean into a wall): 0 the view fades out (the comfort veil), 1 the head stops at the
+// surface, 2 nothing.
+std::atomic<int> g_headMode{0};
+constexpr float kFadeDepthUu = 25.0f;   // the veil is closed this far past the head's stop point
+constexpr float kVeilCloseRate = 8.0f;  // per second toward a more closed veil
+constexpr float kVeilOpenRate = 4.0f;   // and toward a more open one
+float g_veilNow = 0.0f;                 // game thread
+double g_veilS = 0.0;
 std::atomic<float> g_strength{1.0f};
 
 constexpr float kMinSpeedUuS = 80.0f;   // slower than this (0.8 m/s at the shipped scale) is a touch, not a hit
@@ -40,8 +47,9 @@ constexpr float kMaxDtS = 0.1f;         // a longer gap is a hitch or a teleport
 constexpr float kKnucklesUu = 8.0f;     // the striking point: this far ahead of the grip pose
 constexpr float kHandExtentUu = 4.0f;   // the swept box's half size: the fist's and the barrel's thickness
 constexpr float kHeadExtentUu = 6.0f;   // the head's: keeps the near plane off the wall
-constexpr float kGunReachUu = 30.0f;    // a gun's length past the knuckles
-constexpr float kWrenchReachUu = 40.0f; // the wrench's
+constexpr float kGunReachUu = 30.0f;    // a gun's muzzle past the knuckles until the drawn one is measured (the pistol's)
+constexpr float kWrenchReachUu = 20.0f; // the wrench's head past the knuckles (no muzzle socket to measure; 40 hit
+                                        // walls well before the drawn head did, the owner's 2026-12-14 run)
 constexpr float kRepushS = 0.25f;       // the same prop is not pushed again sooner
 constexpr uint8_t kPhysHavok = 1;       // Actor.uc EPhysics PHYS_Havok
 
@@ -196,14 +204,18 @@ void on_world_change() {
 }
 
 namespace {
-// The weapon's reach past the knuckles, along the aim pose: the drawn gun or wrench collides along it.
-// ponytail: one length per kind, measured by eye on the drawn models; a per-gun table when one pokes through.
-float weapon_reach_uu(int slot) {
+// The weapon's tip along the aim pose, UU from the aim pose's origin (0: no weapon in this hand). A gun's is its
+// drawn muzzle as the aim measures it (aim::barrel_offset_cm, so each gun its own length - the Tommy's barrel is
+// twice the pistol's); the wrench, with no muzzle socket, a fixed length.
+float weapon_reach_uu(const FrameContext& ctx, int slot) {
     if (slot != 1) return 0.0f;   // the role slot holding the weapon (left-handed swaps the physical hand)
     char key[64];
     aim::weapon_key_name(key, sizeof key);
     if (key[0] == '-' || !key[0]) return 0.0f;
-    return aim::weapon_key_is("Wrench") ? kWrenchReachUu : kGunReachUu;
+    if (aim::weapon_key_is("Wrench")) return kKnucklesUu + kWrenchReachUu;
+    float cm[3];
+    if (aim::barrel_offset_cm(slot, cm) && cm[0] > 0.0f) return cm[0] * (ctx.worldScale > 1.0f ? ctx.worldScale : 100.0f) / 100.0f;
+    return kKnucklesUu + kGunReachUu;
 }
 
 void add(float* a, const float* b, float k) {
@@ -232,13 +244,13 @@ void game_to_xr_delta(const FrameContext& ctx, const float c[3], float out[3]) {
 // The hand as a rigid chain - head to wrist, wrist to knuckles, knuckles to the weapon's tip - each link traced
 // against the world from the end the previous link left in the clear. Where a link meets geometry the whole hand
 // is moved back by what that point went in, so the fist and the weapon stop at the surface. The correction, game UU.
-bool solve_hand(void* pawn, const float head[3], const float wrist[3], const float fwd[3], const float aimFwd[3],
-                float reach, float corr[3]) {
+bool solve_hand(void* pawn, const float head[3], const float wrist[3], const float fwd[3], const float aimOrg[3],
+                const float aimFwd[3], float reach, float corr[3]) {
     float pts[3][3];
     memcpy(pts[0], wrist, sizeof pts[0]);
     memcpy(pts[1], wrist, sizeof pts[1]);
     add(pts[1], fwd, kKnucklesUu);
-    memcpy(pts[2], pts[1], sizeof pts[2]);
+    memcpy(pts[2], aimOrg, sizeof pts[2]);
     add(pts[2], aimFwd, reach);
     const int n = reach > 0 ? 3 : 2;
     corr[0] = corr[1] = corr[2] = 0;
@@ -262,11 +274,28 @@ bool solve_hand(void* pawn, const float head[3], const float wrist[3], const flo
 } // namespace
 
 bool clamp_head(void* pawn, const float base[3], float head[3]) {
-    if (!g_solidHead.load(std::memory_order_relaxed) || !pawn) return false;
+    const int mode = g_headMode.load(std::memory_order_relaxed);
+    float target = 0.0f;
+    bool moved = false;
     float hit[3];
-    if (!trace(pawn, base, head, kHeadExtentUu, patterns::kTraceWorld, hit)) return false;
-    memcpy(head, hit, sizeof hit);
-    return true;
+    if (mode != 2 && pawn && trace(pawn, base, head, kHeadExtentUu, patterns::kTraceWorld, hit)) {
+        if (mode == 1) {
+            memcpy(head, hit, sizeof hit);
+            moved = true;
+        } else {
+            const float d[3] = {head[0] - hit[0], head[1] - hit[1], head[2] - hit[2]};
+            target = std::fmin(1.0f, std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / kFadeDepthUu);
+        }
+    }
+    // Progressive both ways: the depth sets where the veil goes, time how fast it gets there.
+    const double t = now_s();
+    const float dt = static_cast<float>(std::fmin(0.1, t - g_veilS));
+    g_veilS = t;
+    const float rate = target > g_veilNow ? kVeilCloseRate : kVeilOpenRate;
+    g_veilNow += (target - g_veilNow) * std::fmin(1.0f, dt * rate);
+    if (g_veilNow < 0.005f && target == 0.0f) g_veilNow = 0.0f;
+    bvr::vr::set_comfort_veil(g_veilNow);
+    return moved;
 }
 
 void on_calcview(const FrameContext& ctx) {
@@ -308,19 +337,23 @@ void on_calcview(const FrameContext& ctx) {
         const float pos[3] = {hp.px, hp.py, hp.pz};
         const float quat[4] = {hp.qx, hp.qy, hp.qz, hp.qw};
         const GamePose gp = xr_pose_to_game(ctx, pos, quat);
-        float fwd[3], aimFwd[3];
+        float fwd[3], aimFwd[3], aimOrg[3] = {gp.loc.x, gp.loc.y, gp.loc.z};
         ue_rot_to_dir(gp.rot, fwd);
         memcpy(aimFwd, fwd, sizeof aimFwd);
         if (bvr::vr::get_hand_pose_raw(i, true, ap)) {
             const float apos[3] = {ap.px, ap.py, ap.pz};
             const float aq[4] = {ap.qx, ap.qy, ap.qz, ap.qw};
-            ue_rot_to_dir(xr_pose_to_game(ctx, apos, aq).rot, aimFwd);
+            const GamePose ag = xr_pose_to_game(ctx, apos, aq);
+            ue_rot_to_dir(ag.rot, aimFwd);
+            aimOrg[0] = ag.loc.x;
+            aimOrg[1] = ag.loc.y;
+            aimOrg[2] = ag.loc.z;
         }
         const float wrist[3] = {gp.loc.x, gp.loc.y, gp.loc.z};
         const int phys = lefty ? 1 - i : i;
 
         float corr[3] = {0, 0, 0};
-        const bool inWall = solid && solve_hand(pawn, head, wrist, fwd, aimFwd, weapon_reach_uu(i), corr);
+        const bool inWall = solid && solve_hand(pawn, head, wrist, fwd, aimOrg, aimFwd, weapon_reach_uu(ctx, i), corr);
         float d[3];
         game_to_xr_delta(ctx, corr, d);
         bvr::vr::set_hand_offset(i, inWall ? d : nullptr);
@@ -331,7 +364,7 @@ void on_calcview(const FrameContext& ctx) {
         h.inWall = inWall;
         if (probe)
             BVR_LOG("[contact] probe: %s hand at %.1f %.1f %.1f, held back %.1f %.1f %.1f uu (reach %.0f)",
-                    i ? "right" : "left", wrist[0], wrist[1], wrist[2], corr[0], corr[1], corr[2], weapon_reach_uu(i));
+                    i ? "right" : "left", wrist[0], wrist[1], wrist[2], corr[0], corr[1], corr[2], weapon_reach_uu(ctx, i));
 
         // The striking point, where the hand is drawn: knuckles after the correction.
         float cur[3];
@@ -383,9 +416,10 @@ void handle_command(const char* args) {
     else if (strncmp(args, "push off", 8) == 0) set_push(false);
     else if (strncmp(args, "solid on", 8) == 0) set_solid_hands(true);
     else if (strncmp(args, "solid off", 9) == 0) set_solid_hands(false);
-    else if (strncmp(args, "head on", 7) == 0) set_solid_head(true);
-    else if (strncmp(args, "head off", 8) == 0) set_solid_head(false);
-    else BVR_LOG("[contact] usage: vrcontact probe | depth|push|solid|head on|off");
+    else if (strncmp(args, "head fade", 9) == 0) set_head_mode(0);
+    else if (strncmp(args, "head stop", 9) == 0) set_head_mode(1);
+    else if (strncmp(args, "head off", 8) == 0) set_head_mode(2);
+    else BVR_LOG("[contact] usage: vrcontact probe | depth|push|solid on|off | head fade|stop|off");
 }
 
 void set_depth(bool on) {
@@ -399,10 +433,12 @@ void set_solid_hands(bool on) {
     if (g_solidHands.exchange(on) != on) BVR_LOG("[contact] hands stop at walls %s", on ? "on" : "off");
 }
 bool solid_hands() { return g_solidHands.load(std::memory_order_relaxed); }
-void set_solid_head(bool on) {
-    if (g_solidHead.exchange(on) != on) BVR_LOG("[contact] head stops at walls %s", on ? "on" : "off");
+void set_head_mode(int mode) {
+    static const char* const kName[] = {"the view fades", "the head stops", "nothing happens"};
+    mode = mode < 0 ? 0 : mode > 2 ? 2 : mode;
+    if (g_headMode.exchange(mode) != mode) BVR_LOG("[contact] head in walls: %s", kName[mode]);
 }
-bool solid_head() { return g_solidHead.load(std::memory_order_relaxed); }
+int head_mode() { return g_headMode.load(std::memory_order_relaxed); }
 void set_push_strength(float s) { g_strength.store(s < 0.0f ? 0.0f : s > 4.0f ? 4.0f : s); }
 float push_strength() { return g_strength.load(std::memory_order_relaxed); }
 

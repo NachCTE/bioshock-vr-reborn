@@ -111,7 +111,7 @@ enum class Setting {
     // 2026-12-14: the button icons' look, simple (drawn in code) or stylized (the owner's brass art).
     ButtonIconStyle,
     // 2026-12-14: the hands behind walls, and props pushed by them (hand_contact.h).
-    HandsDepth, HandsSolid, HeadSolid, HandsPush, HandsPushStrength,
+    HandsDepth, HandsSolid, HeadInWalls, HandsPush, HandsPushStrength,
     Count
 };
 struct Spec {

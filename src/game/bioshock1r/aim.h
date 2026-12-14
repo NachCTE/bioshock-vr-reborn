@@ -131,6 +131,11 @@ void* learned_weapon_object();
 // Session 31's swing gesture gates on weapon_key_is("Wrench"). Game thread.
 bool weapon_key_is(const char* name);
 
+// 2026-12-14: the held gun's muzzle against the aim ray of `hand` (fwd, right, up, cm), as last measured from the
+// drawn weapon (the barrel origin's measurement). False when none is held for that hand: no gun, or no muzzle
+// socket (the wrench). Game thread.
+bool barrel_offset_cm(int hand, float cm[3]);
+
 // The active weapon profile's key, for logging. Writes "-" when none is
 // resolved. Safe from any thread (the name is mutex-guarded).
 void weapon_key_name(char* out, size_t count);

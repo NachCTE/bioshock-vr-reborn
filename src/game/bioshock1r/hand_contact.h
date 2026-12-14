@@ -14,7 +14,7 @@
 // Solid hands: the hand is a chain - head to wrist, wrist to knuckles, knuckles to the held weapon's tip - traced
 // against the world each frame. A link that meets geometry moves the whole hand back by what went in, through
 // core's hand offset (set_hand_offset), so the drawn arm, the weapon, the aim ray and the laser all stop at the
-// surface. The head likewise stops where the line from the body to it meets geometry (clamp_head).
+// surface. The head in geometry fades the view out (core's comfort veil), or stops at the surface (clamp_head).
 
 #include "frame_context.h"
 
@@ -30,13 +30,13 @@ bool depth_on();
 
 // Game thread, once per frame after the frame context is published, BEFORE the hands' consumers read the poses.
 void on_calcview(const FrameContext& ctx);
-// Game thread, CalcView: `head` (UU) moved back to where the line from `base` (the body's eye) to it first meets
-// world geometry. False, untouched, when clear or switched off.
+// Game thread, CalcView: where the line from `base` (the body's eye) to `head` (UU) meets world geometry, the veil
+// closes with the depth past it - or, in the stop mode, `head` is moved back there (true). Call every gameplay frame.
 bool clamp_head(void* pawn, const float base[3], float head[3]);
 void on_world_change();
 
 // `vrcontact probe` (a trace straight ahead from the head, logged at the next frame) | `depth on|off` |
-// `push|solid|head on|off`. Game thread.
+// `depth|push|solid on|off` | `head fade|stop|off`. Game thread.
 void handle_command(const char* args);
 
 // F10 settings.
@@ -45,8 +45,8 @@ void set_push(bool on);
 bool push_on();
 void set_solid_hands(bool on);
 bool solid_hands();
-void set_solid_head(bool on);
-bool solid_head();
+void set_head_mode(int mode);   // 0 the view fades, 1 the head stops, 2 nothing
+int head_mode();
 void set_push_strength(float s);
 float push_strength();
 

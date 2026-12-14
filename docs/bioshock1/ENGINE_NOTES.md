@@ -8871,3 +8871,23 @@ Simulator results:
 
 One consequence: with the gun hand held low, the barrel meets the floor first, so a flat prop lying on the floor can
 no longer be swept by that hand. The free hand reaches it, and with `solid off` the gun hand pushed it as before.
+
+**Per-weapon reach, and the comfort veil (same day).** The owner's headset run found two problems with the fixed
+weapon lengths: the wrench hit walls well before its drawn head did, and the Tommy gun's barrel went halfway
+through a wall. The pistol's 30 uu had been right.
+- **Guns.** A gun's tip is now its drawn muzzle. The aim already measures the muzzle socket against the aim ray
+  for the barrel origin (`g_barrel.rayCm`), and `aim::barrel_offset_cm` exposes it. The forward component becomes
+  the reach from the aim pose's origin, so every gun gets its own length.
+- **Wrench and unmeasured guns.** The wrench has no muzzle socket, so it keeps a fixed 20 uu past the knuckles
+  (down from 40). A gun not yet measured falls back to the pistol's 30.
+
+The owner preferred a fade to the stopped head, as many VR games do it. The default is now a fade; the stop and
+off modes remain as choices in the "Head in walls" setting.
+- **The veil.** Core's comfort veil is a head-locked quad of 256 x 256 texels at 0.25 m, covering 63 deg each side.
+  It is black at the centre and dark teal at the rim. A hole shrinks from the rim over a 20 deg soft edge.
+- **Its strength.** The veil closes with the head's depth past the line check's stop point: fully closed at 25 uu.
+  It is smoothed over time, closing at 8/s and opening at 4/s. A value not refreshed for 200 ms reads as open.
+- **Sim.** With the head lowered into the floor, the veil showed partly closed with the head 0.2 m above the floor
+  and fully closed at 0.1 m, and cleared once the head was back up. The HUD stays above the veil.
+- **Testing the walls.** In the simulator a sideways lean into a wall barely reaches it: the body follows the head
+  and the pawn's own collision stops it first. Test with the floor instead.
