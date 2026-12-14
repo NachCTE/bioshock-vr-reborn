@@ -171,6 +171,33 @@ bool pawn_eye_point(void* pawn, float out[3]) {
     out[2] = loc[2] + eye;
     return true;
 }
+
+// 2026-12-14 (headset): crouching jumped the camera. Crouched, the game moves the pawn down 28 UU and the eye
+// height from 60 to 36 in one frame, and the head raise turns off; the engine's own eased eye height is the bob
+// field the substitution above bypasses. The eye's height above the FEET (Location - collision half height +
+// eye height + the raise) is eased instead, so a stair, a lift or a jump still moves the camera at once. Returns
+// what to add to the camera's Z this frame.
+float crouch_ease(void* pawn, float headUp) {
+    constexpr float kTauS = 0.07f; // ponytail: a quick ease (~0.2 s to settle); tune if it feels slow or snappy
+    static float s_shown = 0.0f;
+    static uint64_t s_lastMs = 0;
+    float half = 0.0f, eye = 0.0f;
+    __try {
+        const uint8_t* p = static_cast<const uint8_t*>(pawn);
+        memcpy(&half, p + patterns::kPawnHalfHeightOffset, sizeof(half));
+        memcpy(&eye, p + kPawnEyeHeightOffset, sizeof(eye));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0.0f;
+    }
+    if (!(half > 1.0f && half < 200.0f)) return 0.0f;
+    const float target = half + eye + (half < 54.0f && headUp > 0.0f ? 0.0f : headUp);
+    const uint64_t now = GetTickCount64();
+    const float dt = (now - s_lastMs) * 0.001f;
+    if (!s_lastMs || dt > 1.0f) s_shown = target; // a load or a pause: no ease from a stale height
+    else if (dt > 0.0f) s_shown += (target - s_shown) * (1.0f - expf(-dt / kTauS));
+    s_lastMs = now;
+    return s_shown - target;
+}
 std::atomic<float> g_headOffFwdUu{0.0f};
 // VR preset 1 (session 16 part 3): one button/command arming the user's full
 // VR configuration - every switch they flipped by hand, in a safe order,
@@ -1757,7 +1784,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
             if (pawn_eye_point(viewActor ? *viewActor : nullptr, eye)) {
                 loc->x = eye[0];
                 loc->y = eye[1];
-                loc->z = eye[2];
+                loc->z = eye[2] + crouch_ease(*viewActor, g_headOffUpUu.load(std::memory_order_relaxed));
                 if (!g_loggedHeadBob.exchange(true))
                     BVR_LOG("[b1r] headbob: camera base = Pawn.Location + eyeHeight "
                             "(bob, landing dip and damage shake bypassed)");
