@@ -325,9 +325,9 @@ int main() {
         const float lcx = ((0.04f + 0.32f) * 0.5f - 0.5f) * f.winWidth - 0.3f;
         check(!L.local && std::fabs(L.pos[0] - lcx) < 2e-3f, "left pushed out", L.pos[0], lcx);
         check(R.pos[0] > 0.5f * f.winWidth, "right pushed out", R.pos[0], 0.5f * f.winWidth);
-        check(L.rect[2] - L.rect[0] == 560 && L.rect[3] - L.rect[1] == 260, "left quad is the group's box",
-              L.rect[2] - L.rect[0], 560);
-        check(L.rect[1] >= f.texH && plan.stripH >= 260, "group block in the strip", L.rect[1], f.texH);
+        check(L.rect[2] - L.rect[0] == 680 && L.rect[3] - L.rect[1] == 320, "left quad is the group's box plus its margin",
+              L.rect[2] - L.rect[0], 680);
+        check(L.rect[1] >= f.texH && plan.stripH >= 320, "group block in the strip", L.rect[1], f.texH);
         // Turned to the eye: the quad's +Z points from it toward the origin.
         const float z0[3] = {0, 0, 1};
         float zl[3], zr[3];
@@ -335,6 +335,13 @@ int main() {
         bvr::xrmath::quat_rotate(R.quat[0], R.quat[1], R.quat[2], R.quat[3], z0, zr);
         check(zl[0] > 0.1f && zr[0] < -0.1f && std::fabs(zl[1]) < 1e-4f, "each side faces the eye", zl[0], 0.1);
         check(plan.postClears == 0, "group mates are not carved from each other", plan.postClears, 0);
+        // A centre piece with priority over a group piece still loses the overlap to the group:
+        // nothing put back on the panel, nothing carved from the group's block.
+        e[3].rect[0] = 0.30f; e[3].rect[1] = 0.10f; e[3].rect[2] = 0.60f; e[3].rect[3] = 0.30f;
+        e[3].priority = -5;
+        build_plan(e, 4, hand, &park, f, 8, &plan, &st, 0.3f);
+        check(plan.postClears == 0 && st.restored == 0 && st.carved == 0, "the group owns its overlap",
+              plan.postClears + st.restored, 0);
         // A piece the player moved keeps its own place and quad.
         e[2].offX = 0.05f;
         build_plan(e, 4, hand, &park, f, 8, &plan, &st, 0.3f);

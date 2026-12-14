@@ -255,6 +255,14 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         const int s = spreadM > 0.0f && valid[i] ? edge_side(els[i]) : 0;
         side[i] = s < 0 ? 1 : s > 0 ? 2 : 0;
         if (!side[i]) continue;
+        // A margin: the art runs a little past the rectangles (the health cog's teeth, the money
+        // counter's left end; a 2026-12-14 headset dump), and on the panel nothing showed it.
+        const uint32_t mx = static_cast<uint32_t>(W * 0.03f), my = static_cast<uint32_t>(H * 0.015f);
+        px[i][0] = px[i][0] > mx ? px[i][0] - mx : 0;
+        px[i][1] = px[i][1] > my ? px[i][1] - my : 0;
+        px[i][2] = px[i][2] + mx < W ? px[i][2] + mx : W;
+        px[i][3] = px[i][3] + my < H ? px[i][3] + my : H;
+        if (els[i].nParts <= 0) for (int k = 0; k < 4; ++k) reg[i][0][k] = px[i][k];
         uint32_t* b = gbox[side[i] - 1];
         if (px[i][0] < b[0]) b[0] = px[i][0];
         if (px[i][1] < b[1]) b[1] = px[i][1];
@@ -377,6 +385,9 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         for (int q = 0; q < count; ++q) {
             if (q == p || !valid[q] || !owns(els, q, p)) continue;
             if (side[p] && side[q] == side[p] && gone[q]) continue; // same block, same pixels
+            // An edge group owns what it overlaps of the centre: the ammo or plasmid name runs into
+            // the subtitles' box, and a name cut in two reads worse than a rare long subtitle.
+            if (side[p] && !side[q]) continue;
             bool any = false;
             for (int a = 0; a < nReg[p]; ++a)
                 for (int b = 0; b < nReg[q]; ++b) {
