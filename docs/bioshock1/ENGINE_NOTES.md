@@ -4249,7 +4249,13 @@ same day.
   the panel out from under a screen the player is reading.
 - If the chain never resolves, placement behaves exactly as it did before.
 
-### FALSIFIED: LevelInfo::Pauser
+### LevelInfo::Pauser
+
+**On the Legacy Edition it is there, at `Level+0x668`**, found by name with `script::property_offset(level, "Pauser")`
+on the level that the PlayerController's `Level` points to. It is null in play, and set while the pause menu, the
+weapon wheel or a `SetPause` call holds the game; the level's clock stands still for as long as it is set. The F10 menu
+pauses through `PlayerController.SetPause(bool)` (`camera.cpp menu_pause`), which returns whether the game accepted it.
+Why the sweeps below missed the field is not known. They are kept for the screens code that was built without it.
 
 The first attempt used `Level+0x668`, which BRVR recorded as the pause field and
 its source called "the one reliable signal". **It read null through three real
@@ -4286,9 +4292,7 @@ Level+0x1568 changed (00000015 -> 00000016)     ArrayMax
 ```
 
 That is menu allocation churn, not a pause flag. **The pause state is not on
-LevelInfo on this build at any shape, within 8 KB.** Do not try `Pauser` again
-without first widening the sweep or pointing the hunt at a different object -
-the PlayerController is the obvious next candidate and has not been swept.
+LevelInfo on this build at any shape, within 8 KB.** (Superseded, see the top of this section.)
 
 **What is used instead: the composed pad.** The mod composes the gamepad, so it
 knows when the PLAYER pressed menu; the game's own `PausePC` during a ride or a
