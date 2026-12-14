@@ -106,6 +106,8 @@ enum class Setting {
     TouchA, TouchB, TouchX, TouchY, TouchStickClickL, ButtonPrompts,
     // 2026-12-12: the flat screen over the room - opaque with rounded corners, or keyed as before.
     ScreenKeyDark, ScreenCorner,
+    // 2026-12-14: the HUD panel, the flat screen and the menu backdrop in the 4:3 shape the UI is drawn for.
+    UiAspect,
     Count
 };
 struct Spec {

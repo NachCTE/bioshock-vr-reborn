@@ -36,6 +36,9 @@ char g_extra[8][32];
 int g_extraN = 0;
 
 char g_top[96] = "";
+std::atomic<bool> g_uiAspect{true};
+
+float ui_aspect_value() { return g_uiAspect.load(std::memory_order_relaxed) ? hud_elements::kUiAspect : 0.0f; }
 std::atomic<bool> g_panelUp{false};
 
 void* g_level = nullptr;
@@ -575,7 +578,7 @@ static void on_calcview_impl(void* pc, void* viewActor) {
     const bool panel = is_panel_movie(name);
     g_kind.store(static_cast<int>(panel ? classify_panel(name) : PanelKind::None), std::memory_order_relaxed);
     // Every movie but the gameplay HUD covers the screen: the menus, the loading screens, the videos.
-    bvr::vr::set_screen_aspect(contains_ci(name, "HUD") ? 0.0f : hud_elements::kUiAspect);
+    bvr::vr::set_screen_aspect(contains_ci(name, "HUD") ? 0.0f : ui_aspect_value());
     const bool was = g_panelUp.exchange(panel, std::memory_order_relaxed);
     // The Pauser hunt rides the panel edges - see its banner. Baseline while
     // nothing is up, diff on the way in, confirm on the way out.
@@ -621,6 +624,13 @@ void handle_command(const char* args) {
                 panel_screen_up() ? 1 : 0, g_level, g_ctrl);
         BVR_LOG("[b1r] screens: usage: vrscreens list | add <name> | clear");
     }
+}
+
+bool ui_aspect() { return g_uiAspect.load(std::memory_order_relaxed); }
+void set_ui_aspect(bool on) {
+    g_uiAspect.store(on, std::memory_order_relaxed);
+    bvr::vr::set_hud_aspect(ui_aspect_value());
+    bvr::vr::set_screen_aspect(contains_ci(g_top, "HUD") ? 0.0f : ui_aspect_value());
 }
 
 } // namespace bvr::b1r::screens

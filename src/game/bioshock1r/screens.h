@@ -60,4 +60,9 @@ void* level();
 // `vrscreens list|add <name>|clear|status`.
 void handle_command(const char* args);
 
+// 2026-12-14 (F10 Display, on by default): the HUD panel, the flat screen and the menu backdrop in the UI's 4:3
+// shape (hud_elements::kUiAspect); off, the frame's own shape as before.
+bool ui_aspect();
+void set_ui_aspect(bool on);
+
 } // namespace bvr::b1r::screens

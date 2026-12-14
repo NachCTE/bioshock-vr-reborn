@@ -233,6 +233,7 @@ constexpr Spec kSpecs[] = {
     {S::ButtonPrompts,"ButtonPrompts",T::Controls,"Buttons",L::Basic,"Show your buttons",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"The game's button icons - menus, prompts, the HUD - show your controllers' buttons (as set above) instead of the Xbox controller's. A change here, or to a button above, shows from the next launch."},
     {S::ScreenKeyDark,"ScreenKeyDark",T::Display,"Flat screen for menus and loading",L::Basic,"See the room through dark parts",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"With the room behind a menu or loading screen, the screen's dark areas turn see-through. Off: the screen is solid; only the room around it shows."},
     {S::ScreenCorner,"ScreenCorner",T::Display,"Flat screen for menus and loading",L::Basic,"Screen corner rounding",K::Slider,0,0.25f,"%.2f",nullptr,P::Global,C::Always,"How round the screen's corners are when it is not cut to a circle (Loading board circle at 0). 0 keeps square corners."},
+    {S::UiAspect,"UiAspect",T::Display,"Flat screen for menus and loading",L::Basic,"UI in its 4:3 shape",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"The HUD panel, the flat screen and the menu backdrop are shown 4:3, the shape the game draws them for. Off: they take the frame's own, narrower shape, as before (HUD pieces you placed move back)."},
 };
 static_assert(std::size(kSpecs) == static_cast<std::size_t>(S::Count));
 // spec(id) indexes this table by the enum value, so a row out of the enum's order makes
