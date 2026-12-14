@@ -26,6 +26,7 @@
 #include "core/hooks/d3d11_debug.h"
 #include "core/input/swing.h"
 #include "core/input/xinput_bridge.h"
+#include "core/ui/overlay.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 #include <windows.h>
@@ -362,6 +363,7 @@ public:
         r.busy=resize::busy();r.status=resize::status();return r;
     }
     void temporal_status() override {temporal::draw_status();}
+    void page_shown(Tab tab) override {if(tab==Tab::HUD) overlay::keep_hud();}
     void diagnostics(Tab tab) override {
         if(tab==Tab::HUD) hud_elements::draw_panel();
         if(tab==Tab::Controls) dial_input::draw_panel();

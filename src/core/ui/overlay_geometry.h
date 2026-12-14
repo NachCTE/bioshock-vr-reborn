@@ -5,7 +5,9 @@ namespace bvr::overlay {
 // Shared by composition and controller intersection. XR head coordinates:
 // +X right, +Y up, -Z forward. Dimensions are meters.
 struct QuadGeometry { float depth=0, width=0, height=0; };
-inline QuadGeometry quad_geometry(float depth,float tanH,float tanV) {
+// The panel sits just in front of the HUD: in the HUD's own plane the two can flicker.
+inline QuadGeometry quad_geometry(float hudDepth,float tanH,float tanV) {
+    const float depth=hudDepth*.98f;
     if(!std::isfinite(depth) || !std::isfinite(tanH) || !std::isfinite(tanV) ||
        depth<=0 || tanH<=0 || tanV<=0) return {};
     return {depth,2*depth*tanH,2*depth*tanV};
