@@ -43,6 +43,8 @@ bool rdv(const void* base, uint32_t off, T* out) {
 
 int32_t g_actorsOffset = -1;
 
+} // namespace
+
 bool level_actors(void* hands, void*** data, int* num) {
     void* level = nullptr;
     if (!rdv(hands, kActorXLevelOffset, &level) || !level) return false;
@@ -71,6 +73,8 @@ bool level_actors(void* hands, void*** data, int* num) {
         }
     return false;
 }
+
+namespace {
 
 void sockets(void* hands) {
     void* inst = nullptr;
