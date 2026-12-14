@@ -62,9 +62,11 @@ struct ElementCfg {
 };
 struct HandCfg {
     float widthM = 0.22f; // Dishonored's tuned wrist panel
-    float liftM = 0.06f;  // along world up, above the grip
-    bool watch = false;   // false = billboard (faces the head, never rolls)
-    float tiltDeg = 0.0f; // watch only: nod toward the eyes
+    float liftM = 0.06f;  // billboard: along world up, above the grip; watch: out from the grip to the skin
+    int face = 0;         // 0 billboard (faces the head, never rolls), 1 watch on the back of the wrist,
+                          // 2 watch on the inside of the wrist
+    float tiltDeg = 0.0f; // watch only: rolls the face about the forearm
+    float backM = 0.07f;  // watch only: from the grip toward the elbow
 };
 struct WorldPark {
     bool valid = false;
@@ -76,16 +78,8 @@ struct PlanStats {
     int carved = 0, restored = 0;
 };
 
-// +Z of the result points along f (unit), zero roll - what a quad layer needs
-// to face the eyes. Same construction as core's quat_facing.
-inline void facing_quat(const float f[3], float q[4]) {
-    float up[3] = {0.0f, 1.0f, 0.0f};
-    if (std::fabs(f[1]) > 0.999f) { up[0] = 1.0f; up[1] = 0.0f; }
-    float r[3] = {up[1] * f[2] - up[2] * f[1], up[2] * f[0] - up[0] * f[2], up[0] * f[1] - up[1] * f[0]};
-    float rl = std::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
-    if (rl < 1e-6f) rl = 1.0f;
-    r[0] /= rl; r[1] /= rl; r[2] /= rl;
-    const float u[3] = {f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]};
+// The rotation whose +X, +Y, +Z are r, u, f (orthonormal, right-handed).
+inline void basis_quat(const float r[3], const float u[3], const float f[3], float q[4]) {
     const float m00 = r[0], m01 = u[0], m02 = f[0], m10 = r[1], m11 = u[1], m12 = f[1],
                 m20 = r[2], m21 = u[2], m22 = f[2];
     const float tr = m00 + m11 + m22;
@@ -102,6 +96,19 @@ inline void facing_quat(const float f[3], float q[4]) {
         float s = std::sqrt(1.0f + m22 - m00 - m11) * 2.0f;
         q[3] = (m10 - m01) / s; q[0] = (m02 + m20) / s; q[1] = (m12 + m21) / s; q[2] = 0.25f * s;
     }
+}
+
+// +Z of the result points along f (unit), zero roll - what a quad layer needs
+// to face the eyes. Same construction as core's quat_facing.
+inline void facing_quat(const float f[3], float q[4]) {
+    float up[3] = {0.0f, 1.0f, 0.0f};
+    if (std::fabs(f[1]) > 0.999f) { up[0] = 1.0f; up[1] = 0.0f; }
+    float r[3] = {up[1] * f[2] - up[2] * f[1], up[2] * f[0] - up[0] * f[2], up[0] * f[1] - up[1] * f[0]};
+    float rl = std::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+    if (rl < 1e-6f) rl = 1.0f;
+    r[0] /= rl; r[1] /= rl; r[2] /= rl;
+    const float u[3] = {f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]};
+    basis_quat(r, u, f, q);
 }
 
 // The element's pixel rectangle in the capture; false = unset or degenerate.
@@ -248,16 +255,21 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         }
         valid[i] = nReg[i] > 0;
     }
-    // The edge groups: side[i] is 0, or 1 + the group (0 top left, 1 bottom left, 2 top right,
-    // 3 bottom right).
+    // The groups: side[i] is 0, or 1 + the group (0 top left, 1 bottom left, 2 top right,
+    // 3 bottom right - the spread; 4 left hand, 5 right hand). A group is one quad laid out as
+    // on the panel, so pieces that interlock (health and EVE) travel whole.
+    constexpr int kGroups = 6;
     int side[kMaxRows];
-    uint32_t gbox[4][4] = {{W, H, 0, 0}, {W, H, 0, 0}, {W, H, 0, 0}, {W, H, 0, 0}}, gdst[4][2] = {};
-    bool gUsed[4] = {false, false, false, false};
+    uint32_t gbox[kGroups][4], gdst[kGroups][2] = {};
+    bool gUsed[kGroups] = {};
+    for (auto& b : gbox) { b[0] = W; b[1] = H; b[2] = 0; b[3] = 0; }
     const bool spread = spreadM > 0.0f || spreadYM > 0.0f;
     for (int i = 0; i < count; ++i) {
         const int s = spread && valid[i] ? edge_side(els[i]) : 0;
         const int low = (els[i].rect[1] + els[i].rect[3]) * 0.5f >= 0.5f ? 1 : 0;
         side[i] = s < 0 ? 1 + low : s > 0 ? 3 + low : 0;
+        if (valid[i] && !els[i].posed && (els[i].anchor == kHandL || els[i].anchor == kHandR))
+            side[i] = els[i].anchor == kHandL ? 5 : 6;
         if (!side[i]) continue;
         // A margin: the art runs a little past the rectangles (the health cog's teeth, the money
         // counter's left end; a 2026-12-14 headset dump), and on the panel nothing showed it.
@@ -451,7 +463,55 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         facing_quat(toEye, q.quat);
         ++stats->moved;
     }
-    float stackM[2] = {0.0f, 0.0f}; // how far up each hand's stack has grown
+    // The hand groups. Billboard: above the grip, facing the head. Watch: on the wrist, the
+    // panel's width along the forearm, seen only from its own side.
+    for (int g = 4; g < kGroups; ++g) {
+        if (!gUsed[g]) continue;
+        const int h = g - 4;
+        if (!f.handValid[h] || !f.headValid) { ++stats->dropped; continue; } // no stale panel
+        vr::HudElementQuad& q = out->quad[out->quads];
+        const uint32_t gw = gbox[g][2] - gbox[g][0], gh = gbox[g][3] - gbox[g][1];
+        q.rect[0] = gdst[g][0]; q.rect[1] = gdst[g][1]; q.rect[2] = gdst[g][0] + gw; q.rect[3] = gdst[g][1] + gh;
+        q.local = true;
+        q.widthM = hand.widthM;
+        q.heightM = q.widthM * (gh * mPerPxY) / (gw * mPerPx);
+        const float* hq = f.handQ[h];
+        auto axis = [&](float x, float y, float z, float o[3]) {
+            const float v[3] = {x, y, z};
+            xrmath::quat_rotate(hq[0], hq[1], hq[2], hq[3], v, o);
+        };
+        if (hand.face == 0) {
+            for (int k = 0; k < 3; ++k) q.pos[k] = f.hand[h][k];
+            q.pos[1] += hand.liftM;
+            float toHead[3] = {f.head[0] - q.pos[0], f.head[1] - q.pos[1], f.head[2] - q.pos[2]};
+            const float l = std::sqrt(toHead[0] * toHead[0] + toHead[1] * toHead[1] + toHead[2] * toHead[2]);
+            if (l < 0.02f) { ++stats->dropped; continue; } // inside the head
+            for (float& v : toHead) v /= l;
+            facing_quat(toHead, q.quat);
+        } else {
+            // Grip space: +Y the back of the hand, +Z toward the elbow. The forearm reads left to
+            // right across the view when the wrist is raised: the left wrist toward the fingers,
+            // the right one toward the elbow.
+            float n[3], r[3], back[3], u[3];
+            axis(0.0f, hand.face == 1 ? 1.0f : -1.0f, 0.0f, n);
+            axis(0.0f, 0.0f, h == 0 ? -1.0f : 1.0f, r);
+            axis(0.0f, 0.0f, 1.0f, back);
+            for (int k = 0; k < 3; ++k) q.pos[k] = f.hand[h][k] + n[k] * hand.liftM + back[k] * hand.backM;
+            u[0] = n[1] * r[2] - n[2] * r[1]; u[1] = n[2] * r[0] - n[0] * r[2]; u[2] = n[0] * r[1] - n[1] * r[0];
+            const float t = hand.tiltDeg * 0.01745329f, c = std::cos(t), sn = std::sin(t);
+            float nt[3], ut[3];
+            for (int k = 0; k < 3; ++k) { nt[k] = n[k] * c + u[k] * sn; ut[k] = u[k] * c - n[k] * sn; }
+            float toHead[3] = {f.head[0] - q.pos[0], f.head[1] - q.pos[1], f.head[2] - q.pos[2]};
+            const float l = std::sqrt(toHead[0] * toHead[0] + toHead[1] * toHead[1] + toHead[2] * toHead[2]);
+            if (l < 0.02f || (toHead[0] * nt[0] + toHead[1] * nt[1] + toHead[2] * nt[2]) < 0.2f * l) {
+                ++stats->dropped; // seen edge-on or from the other side of the wrist
+                continue;
+            }
+            basis_quat(r, ut, nt, q.quat);
+        }
+        ++out->quads;
+        ++stats->moved;
+    }
     for (int i = 0; i < count; ++i) {
         if (!moved[i] || side[i]) continue;
         const ElementCfg& e = els[i];
@@ -486,32 +546,6 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
                 for (int k = 0; k < 3; ++k) q.pos[k] = park->pos[k] + o[k];
                 for (int k = 0; k < 4; ++k) q.quat[k] = park->quat[k];
             }
-        } else {
-            const int h = e.anchor == kHandL ? 0 : 1;
-            if (!f.handValid[h] || !f.headValid) { ++stats->dropped; continue; } // no stale panel
-            // On a hand a piece fills the panel's width (times its scale); pieces stack upward.
-            q.local = true;
-            q.widthM = hand.widthM * scale;
-            q.heightM = q.widthM * (ph * mPerPxY) / (pw * mPerPx);
-            const float base[3] = {f.hand[h][0], f.hand[h][1] + hand.liftM, f.hand[h][2]};
-            if (hand.watch) {
-                float tilt[4];
-                xrmath::quat_axis_angle(1.0f, 0.0f, 0.0f, (-90.0f + hand.tiltDeg) * 0.01745329f, tilt);
-                xrmath::quat_mul(f.handQ[h], tilt, q.quat);
-            } else {
-                float toHead[3] = {f.head[0] - base[0], f.head[1] - base[1], f.head[2] - base[2]};
-                const float l = std::sqrt(toHead[0] * toHead[0] + toHead[1] * toHead[1] + toHead[2] * toHead[2]);
-                if (l < 0.02f) { ++stats->dropped; continue; } // inside the head
-                for (float& v : toHead) v /= l;
-                facing_quat(toHead, q.quat);
-            }
-            const float up0[3] = {0.0f, 1.0f, 0.0f}, right0[3] = {1.0f, 0.0f, 0.0f};
-            float up[3], right[3];
-            xrmath::quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], up0, up);
-            xrmath::quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], right0, right);
-            const float along = stackM[h] + q.heightM * 0.5f + e.offY;
-            for (int k = 0; k < 3; ++k) q.pos[k] = base[k] + up[k] * along + right[k] * e.offX;
-            stackM[h] += q.heightM + 0.01f;
         }
         ++out->quads;
         ++stats->moved;

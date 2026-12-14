@@ -74,7 +74,7 @@ enum class Setting {
     // The HUD pieces (hud_elements.cpp): one anchor each, in the element table's order,
     // then the hand panel, the piece being adjusted and its placement, then the screens.
     BVR_HUD_PIECES(BVR_HUD_ENUM_ANCHOR)
-    HudHandWidth, HudHandLift, HudHandFace, HudHandTilt,
+    HudHandWidth, HudHandLift, HudHandFace, HudHandTilt, HudHandBack,
     HudPiece,
     BVR_HUD_PIECES(BVR_HUD_ENUM_PLACE)
     // ORDER = kSpecs' row order: spec(id) indexes the table by this value (static_assert'ed).

@@ -106,22 +106,43 @@ int main() {
         build_plan(els, 10, hand, &park, g, 8, &plan, &st);
         check(plan.quads == 1 && st.dropped == 1, "untracked hand shows nothing", plan.quads, 1);
     }
-    {   // two pieces on one hand stack without overlap
+    {   // two pieces on one hand travel as one panel, laid out as on the HUD
         table(els, 10);
         els[1].anchor = kHandR;
         els[4].anchor = kHandR;
         WorldPark park;
         build_plan(els, 10, hand, &park, frame(), 8, &plan, &st);
-        const auto& a = plan.quad[1];
-        const auto& b = plan.quad[2];
-        // Along the panel's own up (a billboard below the eyes leans back).
-        const float d[3] = {b.pos[0] - a.pos[0], b.pos[1] - a.pos[1], b.pos[2] - a.pos[2]};
-        const float gap = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) - (a.heightM + b.heightM) * 0.5f;
-        check(b.pos[1] > a.pos[1], "the second piece is above the first", b.pos[1], a.pos[1]);
-        check(gap > 0.0f, "stacked pieces do not overlap", gap, 0.01);
-        check(plan.copy[0].dstY + (plan.copy[0].src[3] - plan.copy[0].src[1]) <= plan.copy[1].dstY ||
-              plan.copy[0].dstX + (plan.copy[0].src[2] - plan.copy[0].src[0]) <= plan.copy[1].dstX,
-              "strip copies do not overlap");
+        check(plan.quads == 2 && plan.copies == 2, "one quad for the hand's pieces", plan.quads, 2);
+        const auto& a = plan.copy[0];
+        const auto& b = plan.copy[1];
+        check(b.dstX - a.dstX == b.src[0] - a.src[0] && b.dstY - a.dstY == b.src[1] - a.src[1],
+              "the pieces keep their layout in the block", b.dstX - a.dstX, b.src[0] - a.src[0]);
+    }
+    {   // a watch: on the wrist, along the forearm, seen only from its own side
+        table(els, 10);
+        els[1].anchor = kHandL;
+        HandCfg w;
+        w.face = 1;
+        auto f = frame();
+        f.hand[0][0] = 0.0f; f.hand[0][1] = 1.2f; f.hand[0][2] = -0.3f; // identity grip: +Y up, +Z back
+        WorldPark park;
+        build_plan(els, 10, w, &park, f, 8, &plan, &st);
+        check(plan.quads == 2, "the head above the back of the wrist sees the watch", plan.quads, 2);
+        const auto& q = plan.quad[1];
+        const float z0[3] = {0, 0, 1}, x0[3] = {1, 0, 0};
+        float n[3], rr[3];
+        bvr::xrmath::quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], z0, n);
+        bvr::xrmath::quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], x0, rr);
+        check(n[1] > 0.99f, "faces out of the back of the hand", n[1], 1);
+        check(rr[2] < -0.99f, "the left watch reads toward the fingers", rr[2], -1);
+        check(std::fabs(q.pos[1] - (1.2f + w.liftM)) < 1e-4f && std::fabs(q.pos[2] - (-0.3f + w.backM)) < 1e-4f,
+              "out by the lift, back by the forearm offset", q.pos[2], -0.3f + w.backM);
+        w.face = 2;
+        build_plan(els, 10, w, &park, f, 8, &plan, &st);
+        check(plan.quads == 1 && st.dropped == 1, "the inside of the wrist is hidden from above", plan.quads, 1);
+        f.head[1] = 0.2f; // below the wrist
+        build_plan(els, 10, w, &park, f, 8, &plan, &st);
+        check(plan.quads == 2, "and shows from below", plan.quads, 2);
     }
     {   // world: parked in front, stays when the head turns, re-parks on request
         table(els, 10);
@@ -141,17 +162,20 @@ int main() {
     }
     {   // the layer budget: three quads allowed -> the window and two pieces
         table(els, 10);
-        for (int i = 0; i < 5; ++i) els[i].anchor = kHandL;
+        for (int i = 0; i < 5; ++i) els[i].anchor = kWorld;
         WorldPark park;
         build_plan(els, 10, hand, &park, frame(), 3, &plan, &st);
         check(plan.quads == 3 && st.dropped == 3, "budget caps the pieces", plan.quads, 3);
         check(plan.clears == 3, "dropped pieces are not cleared from the window", plan.clears, 3);
+        for (int i = 0; i < 5; ++i) els[i].anchor = kHandL;
+        build_plan(els, 10, hand, &park, frame(), 3, &plan, &st);
+        check(plan.quads == 2 && st.dropped == 0, "a hand's pieces take one quad", plan.quads, 2);
     }
 
     {   // ownership: Health (big, low priority) moved, EVE (inside it, owns) stays on the panel
         ElementCfg e[2];
         e[0].rect[0] = 0.04f; e[0].rect[1] = 0.05f; e[0].rect[2] = 0.32f; e[0].rect[3] = 0.20f;
-        e[0].priority = 6; e[0].anchor = kHandL;
+        e[0].priority = 6; e[0].anchor = kWorld;
         e[1].rect[0] = 0.10f; e[1].rect[1] = 0.13f; e[1].rect[2] = 0.31f; e[1].rect[3] = 0.17f;
         e[1].priority = 5;
         WorldPark park;
@@ -169,7 +193,7 @@ int main() {
               plan.postClear[0][2] == c.dstX + (620 - 80) && plan.postClear[0][3] == c.dstY + (340 - 100),
               "carve lands on the owner's pixels in the copy", plan.postClear[0][0], c.dstX + 120);
         // Reverse: EVE moved, Health on the panel - nothing restored, nothing carved.
-        e[0].anchor = kWindow; e[1].anchor = kHandR;
+        e[0].anchor = kWindow; e[1].anchor = kWorld;
         build_plan(e, 2, hand, &park, frame(), 8, &plan, &st);
         check(st.restored == 0 && st.carved == 0 && plan.postClears == 0, "the owner moving needs no carve",
               st.carved + st.restored, 0);
@@ -190,7 +214,7 @@ int main() {
     {   // the HUD stretched over a taller capture: the panel and its pieces take the panel's own shape
         table(els, 10);
         els[6].scale = 2.0f;
-        els[7].anchor = kHandL;
+        els[7].anchor = kWorld;
         WorldPark park;
         auto f = frame();
         f.winHeight = f.winWidth * 0.75f;
@@ -199,14 +223,14 @@ int main() {
         const auto& onPanel = plan.quad[1];
         const auto& onHand = plan.quad[2];
         check(std::fabs(onPanel.heightM / onPanel.widthM - 0.5f * 0.75f) < 1e-4f, "a placed piece", onPanel.heightM / onPanel.widthM, 0.375);
-        check(std::fabs(onHand.heightM / onHand.widthM - 0.5f * 0.75f) < 1e-4f, "a piece on a hand", onHand.heightM / onHand.widthM, 0.375);
+        check(std::fabs(onHand.heightM / onHand.widthM - 0.5f * 0.75f) < 1e-4f, "a piece in the world", onHand.heightM / onHand.widthM, 0.375);
         const float cy = -((0.30f + 0.32f) * 0.5f - 0.5f) * f.winHeight + f.winUp;
         check(std::fabs(onPanel.pos[1] - cy) < 1e-3f, "its place on the shorter panel", onPanel.pos[1], cy);
         check(build_screen_plan(&park, f, &plan) && std::fabs(plan.quad[0].heightM - f.winHeight) < 1e-6f, "a riding menu");
     }
     {   // state rows: an inactive row is neither moved nor carves anything
         table(els, 10);
-        els[2].anchor = kHandL;
+        els[2].anchor = kWorld;
         els[2].active = false;
         WorldPark park;
         check(!build_plan(els, 10, hand, &park, frame(), 8, &plan, &st), "an inactive moved row is no plan");
@@ -229,7 +253,7 @@ int main() {
         e[1].nParts = 2;
         const float p0[4] = {0.10f, 0.18f, 0.15f, 0.25f}, p1[4] = {0.15f, 0.15f, 0.30f, 0.20f};
         for (int k = 0; k < 4; ++k) { e[1].parts[0][k] = p0[k]; e[1].parts[1][k] = p1[k]; }
-        e[1].anchor = kHandL;
+        e[1].anchor = kWorld;
         WorldPark park;
         build_plan(e, 2, hand, &park, frame(), 8, &plan, &st);
         check(plan.clears == 3, "the panel loses only the columns (+ the strip)", plan.clears, 3);
@@ -243,7 +267,7 @@ int main() {
               plan.postClear[1][2] == c.dstX + 400 && plan.postClear[1][3] == c.dstY + 200,
               "below the second column", plan.postClear[1][1], c.dstY + 100);
         // Health moved instead: the columns inside its box go back on the panel, not the box.
-        e[1].anchor = kWindow; e[0].anchor = kHandR;
+        e[1].anchor = kWindow; e[0].anchor = kWorld;
         build_plan(e, 2, hand, &park, frame(), 8, &plan, &st);
         int restores = 0;
         for (int i = 1; i < plan.copies; ++i) ++restores;
@@ -255,7 +279,7 @@ int main() {
         e[0].nTrims = 1;
         const float t[4] = {0.10f, 0.18f, 0.12f, 0.30f}; // hangs below the box: clipped to it
         for (int k = 0; k < 4; ++k) e[0].trims[0][k] = t[k];
-        e[0].anchor = kHandL;
+        e[0].anchor = kWorld;
         WorldPark park;
         build_plan(e, 1, hand, &park, frame(), 8, &plan, &st);
         const auto& c = plan.copy[0];
