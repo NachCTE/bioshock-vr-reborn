@@ -325,9 +325,9 @@ int main() {
         const float lcx = ((0.04f + 0.32f) * 0.5f - 0.5f) * f.winWidth - 0.3f;
         check(!L.local && std::fabs(L.pos[0] - lcx) < 2e-3f, "left pushed out", L.pos[0], lcx);
         check(R.pos[0] > 0.5f * f.winWidth, "right pushed out", R.pos[0], 0.5f * f.winWidth);
-        check(L.rect[2] - L.rect[0] == 680 && L.rect[3] - L.rect[1] == 320, "left quad is the group's box plus its margin",
+        check(L.rect[2] - L.rect[0] == 680 && L.rect[3] - L.rect[1] == 360, "left quad is the group's box plus its margin",
               L.rect[2] - L.rect[0], 680);
-        check(L.rect[1] >= f.texH && plan.stripH >= 320, "group block in the strip", L.rect[1], f.texH);
+        check(L.rect[1] >= f.texH && plan.stripH >= 360, "group block in the strip", L.rect[1], f.texH);
         // Turned to the eye: the quad's +Z points from it toward the origin.
         const float z0[3] = {0, 0, 1};
         float zl[3], zr[3];

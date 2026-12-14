@@ -261,12 +261,15 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         if (!side[i]) continue;
         // A margin: the art runs a little past the rectangles (the health cog's teeth, the money
         // counter's left end; a 2026-12-14 headset dump), and on the panel nothing showed it.
-        const uint32_t mx = static_cast<uint32_t>(W * 0.03f), my = static_cast<uint32_t>(H * 0.015f);
+        const uint32_t mx = static_cast<uint32_t>(W * 0.03f), my = static_cast<uint32_t>(H * 0.025f);
         px[i][0] = px[i][0] > mx ? px[i][0] - mx : 0;
         px[i][1] = px[i][1] > my ? px[i][1] - my : 0;
         px[i][2] = px[i][2] + mx < W ? px[i][2] + mx : W;
         px[i][3] = px[i][3] + my < H ? px[i][3] + my : H;
-        if (els[i].nParts <= 0) for (int k = 0; k < 4; ++k) reg[i][0][k] = px[i][k];
+        // The whole box, columns or not: EVE's columns end at its gauge, and its cog's spikes
+        // run past them (left on the panel in the 2026-12-14 headset run).
+        for (int k = 0; k < 4; ++k) reg[i][0][k] = px[i][k];
+        nReg[i] = 1;
         uint32_t* b = gbox[side[i] - 1];
         if (px[i][0] < b[0]) b[0] = px[i][0];
         if (px[i][1] < b[1]) b[1] = px[i][1];
