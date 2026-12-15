@@ -34,6 +34,10 @@ void on_calcview(const FrameContext& ctx);
 // closes with the depth past it - or, in the stop mode, `head` is moved back there (true). Call every gameplay frame.
 bool clamp_head(void* pawn, const float base[3], float head[3]);
 void on_world_change();
+// 2026-12-15: how far along the ray from `start` (unit `dir`, UU) the first world surface or actor is, for the aim
+// laser and the reticle; `maxUu` when nothing is within it, < 0 when the trace could not run. `from` is ignored by
+// the trace (the pawn). Game thread.
+float ray_hit_uu(void* from, const float start[3], const float dir[3], float maxUu);
 
 // `vrcontact probe` (a trace straight ahead from the head, logged at the next frame) | `gun box|line` | `depth on|off` |
 // `depth|push|solid on|off` | `head fade|stop|off`. Game thread.

@@ -638,6 +638,9 @@ struct LaserConfig {
     float fixedDirXr[3] = {0.0f, 0.0f, -1.0f};
     // 2026-12-11 (additive): the dots' colour, 0..1. The default is the red every laser has always been.
     float rgb[3] = {1.0f, 60.0f / 255.0f, 40.0f / 255.0f};
+    // 2026-12-15 (additive, BS1 opts in): one continuous quad from nearM to farM along the ray instead of the dots,
+    // turned about the ray to face the head. Its width is what sizeDeg spans at half a metre. Off: the dots.
+    bool beam = false;
 };
 
 // Publish the laser state (game thread, once per frame). The render thread

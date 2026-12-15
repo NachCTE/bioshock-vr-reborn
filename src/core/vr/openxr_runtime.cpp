@@ -114,6 +114,7 @@ std::atomic<float> g_laserModelPitchTrim{0.0f}, g_laserModelYawTrim{0.0f},
     g_laserModelRollTrim{0.0f};
 // A fixed ray (LaserConfig::fixedRay), slot 0 only.
 std::atomic<bool> g_laserFixed{false};
+std::atomic<bool> g_laserBeam{false}, g_laser2Beam{false}; // 2026-12-15: LaserConfig::beam, per slot
 std::atomic<float> g_laserFixedStart[3] = {0.0f, 0.0f, 0.0f};
 std::atomic<float> g_laserFixedDir[3] = {0.0f, 0.0f, -1.0f};
 std::atomic<uint32_t> g_laserLayersSubmitted{0};
@@ -3864,6 +3865,29 @@ void on_present_begin(IDXGISwapChain* swapchain) {
     }
 }
 
+// 2026-12-15: the quaternion of the rotation whose columns are the unit, orthogonal x, y and z (the laser beam).
+XrQuaternionf quat_from_axes(const float x[3], const float y[3], const float z[3]) {
+    const float m00 = x[0], m01 = y[0], m02 = z[0];
+    const float m10 = x[1], m11 = y[1], m12 = z[1];
+    const float m20 = x[2], m21 = y[2], m22 = z[2];
+    XrQuaternionf q{};
+    const float tr = m00 + m11 + m22;
+    if (tr > 0.0f) {
+        const float s = sqrtf(tr + 1.0f) * 2.0f;
+        q.w = 0.25f * s; q.x = (m21 - m12) / s; q.y = (m02 - m20) / s; q.z = (m10 - m01) / s;
+    } else if (m00 > m11 && m00 > m22) {
+        const float s = sqrtf(1.0f + m00 - m11 - m22) * 2.0f;
+        q.w = (m21 - m12) / s; q.x = 0.25f * s; q.y = (m01 + m10) / s; q.z = (m02 + m20) / s;
+    } else if (m11 > m22) {
+        const float s = sqrtf(1.0f + m11 - m00 - m22) * 2.0f;
+        q.w = (m02 - m20) / s; q.x = (m01 + m10) / s; q.y = 0.25f * s; q.z = (m12 + m21) / s;
+    } else {
+        const float s = sqrtf(1.0f + m22 - m00 - m11) * 2.0f;
+        q.w = (m10 - m01) / s; q.x = (m02 + m20) / s; q.y = (m12 + m21) / s; q.z = 0.25f * s;
+    }
+    return q;
+}
+
 // Quaternion whose +Z axis points along `f` - the direction a quad layer's
 // face looks toward, so billboarding a dot at the head is "aim +Z at the eyes".
 XrQuaternionf quat_facing(const float f[3]) {
@@ -3930,6 +3954,7 @@ struct LaserSnapshot {
     float d0[3] = {0.0f, 0.0f, -1.0f};
     float modelPitch = 0.0f, modelYaw = 0.0f, modelRoll = 0.0f;
     bool fixed = false;               // LaserConfig::fixedRay
+    bool beam = false;                // LaserConfig::beam
     float fixedStart[3] = {}, fixedDir[3] = {0.0f, 0.0f, -1.0f};
     uint32_t tile = 1;                // the atlas tile (its colour)
 };
@@ -4033,6 +4058,38 @@ uint32_t build_laser_from(const LaserSnapshot& ls, XrCompositionLayerQuad* quads
     sub.swapchain = g_laserSwapchain;
     sub.imageRect = tile_rect(ls.tile);
 
+    // 2026-12-15: the beam (LaserConfig::beam). One quad, its x along the ray, its face turned about the ray toward
+    // the head; the texture is a two-texel column through the dot tile's centre, so the dot's profile runs across
+    // the beam and stays constant along it.
+    if (ls.beam) {
+        float c[3], toHead[3];
+        const float mid = 0.5f * (nearM + farM);
+        for (int k = 0; k < 3; ++k) {
+            c[k] = pos[k] + d[k] * mid;
+            toHead[k] = head[k] - c[k];
+        }
+        const float along = toHead[0] * d[0] + toHead[1] * d[1] + toHead[2] * d[2];
+        float z[3] = {toHead[0] - d[0] * along, toHead[1] - d[1] * along, toHead[2] - d[2] * along};
+        const float zl = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+        if (zl < 1e-4f) return 0; // looking straight down the ray: nothing to show edge-on
+        for (float& v : z) v /= zl;
+        const float y[3] = {z[1] * d[2] - z[2] * d[1], z[2] * d[0] - z[0] * d[2], z[0] * d[1] - z[1] * d[0]};
+        XrCompositionLayerQuad& q = quads[0];
+        q = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+        q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+        q.space = g_space;
+        q.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+        q.subImage = sub;
+        q.subImage.imageRect.offset.x += static_cast<int32_t>(kLaserTexSize / 2) - 1;
+        q.subImage.imageRect.extent.width = 2;
+        q.pose.position = {c[0], c[1], c[2]};
+        q.pose.orientation = quat_from_axes(d, y, z);
+        q.size = {farM - nearM, 2.0f * 0.5f * tanf(sizeRad * 0.5f)};
+        if (!g_loggedFirstLaser.exchange(true))
+            BVR_LOG("xr: aim laser live (beam, %.2f m, hand %c)", farM - nearM, hand ? 'R' : 'L');
+        return 1;
+    }
+
     uint32_t built = 0;
     for (int i = 0; i < n; ++i) {
         // Geometric spacing, so the dots read as a beam receding into the
@@ -4086,6 +4143,7 @@ LaserSnapshot snapshot_laser_slot(int slot) {
         // 2026-12-11: its fixed ray too (BS1's second hand) - it was slot 0 only, so slot 1 re-derived the beam from
         // the controller with the other hand's trims and stood off the hand's real aim.
         ls.fixed = g_laser2Fixed.load(std::memory_order_relaxed);
+        ls.beam = g_laser2Beam.load(std::memory_order_relaxed);
         for (int i = 0; i < 3; ++i) {
             ls.fixedStart[i] = g_laser2FixedStart[i].load(std::memory_order_relaxed);
             ls.fixedDir[i] = g_laser2FixedDir[i].load(std::memory_order_relaxed);
@@ -4110,6 +4168,7 @@ LaserSnapshot snapshot_laser_slot(int slot) {
     ls.modelYaw = g_laserModelYawTrim.load(std::memory_order_relaxed);
     ls.modelRoll = g_laserModelRollTrim.load(std::memory_order_relaxed);
     ls.fixed = g_laserFixed.load(std::memory_order_relaxed);
+    ls.beam = g_laserBeam.load(std::memory_order_relaxed);
     for (int i = 0; i < 3; ++i) {
         ls.fixedStart[i] = g_laserFixedStart[i].load(std::memory_order_relaxed);
         ls.fixedDir[i] = g_laserFixedDir[i].load(std::memory_order_relaxed);
@@ -6629,6 +6688,7 @@ void set_laser(const LaserConfig& cfg) {
         g_laserFixedDir[i].store(cfg.fixedDirXr[i], std::memory_order_relaxed);
     }
     g_laserFixed.store(cfg.fixedRay, std::memory_order_relaxed);
+    g_laserBeam.store(cfg.beam, std::memory_order_relaxed);
     g_tileRgb[1].store(pack_rgb(cfg.rgb), std::memory_order_relaxed);
 }
 
@@ -6661,6 +6721,7 @@ void set_laser_slot(int slot, const LaserConfig& cfg) {
     g_laser2FarM.store(cfg.farM, std::memory_order_relaxed);
     g_laser2SizeDeg.store(cfg.sizeDeg, std::memory_order_relaxed);
     g_laser2Fixed.store(cfg.fixedRay, std::memory_order_relaxed);
+    g_laser2Beam.store(cfg.beam, std::memory_order_relaxed);
     for (int i = 0; i < 3; ++i) {
         g_laser2FixedStart[i].store(cfg.fixedStartXr[i], std::memory_order_relaxed);
         g_laser2FixedDir[i].store(cfg.fixedDirXr[i], std::memory_order_relaxed);
