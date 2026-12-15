@@ -8857,3 +8857,8 @@ the floor (`head pos 0 0.1 0`).
 
 **Measure frame rate on Release only.** The Debug DLL ran the sim at about 80 fps against Release's 90 cap.
 Against that cap, these features cost nothing visible. `[contact]` logs its own game-thread cost every 5 s.
+
+## 2026-12-13 - The start-up logos in the headset
+
+- **The logo movies** play before the first `PlayerCalcView`. They are 16:9 and drawn at the top edge of the frame: in
+  a 2750x2850 frame their content is centred at y 778, where the frame's middle is 1425. The main menu fills the frame.
