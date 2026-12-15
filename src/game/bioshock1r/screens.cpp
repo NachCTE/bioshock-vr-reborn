@@ -11,11 +11,11 @@
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/script_call.h"
+#include "game/shared/menu_backdrop.h"
 #include "core/vr/openxr_runtime.h"
 #include "core/gfx/hud_capture.h"
 
 #include <cwchar>
-#include <iterator>
 
 namespace bvr::b1r::screens {
 namespace {
@@ -427,31 +427,29 @@ const wchar_t* map_name() { return g_map; }
 
 static void on_calcview_impl(void* pc, void* viewActor);
 
-// The movie behind the main menu. The engine fits it to the width of a 1440x1080 canvas that it stretches over the frame
-// as it does the menu, with black above and below. These fill the canvas: the full height, the sides cut off.
-void fill_menu_backdrop(void* pc, bool on) {
-    static const struct { const wchar_t* name; int32_t value; } kSize[] = {
-        {L"Bink43XOffsetOverride", -960}, {L"BinkXOffsetOverride", -960}, {L"BinkYOffsetOverride", -540},
-        {L"BinkWidthOverride", 1920},     {L"BinkHeightOverride", 1080},
-    };
-    static bool s_on = false;
-    if ((!on && !s_on) || !looks_like_object(g_ctrl) || !script::properties_ready(pc)) return;
-    int32_t* field[std::size(kSize)];
-    bool unset = true, ours = true;
-    for (size_t i = 0; i < std::size(kSize); ++i) {
-        const int32_t off = script::property_offset(g_ctrl, kSize[i].name);
-        int32_t v = 0;
-        if (off < 0 || !read_i32_at(g_ctrl, static_cast<size_t>(off), &v)) return;
-        field[i] = reinterpret_cast<int32_t*>(static_cast<uint8_t*>(g_ctrl) + off);
-        unset = unset && v == 0;
-        ours = ours && v == kSize[i].value;
+class MenuBackdrop final : public bvr::game::MenuBackdrop {
+public:
+    void on_calcview(void* pc, bool mainMenu) {
+        pc_ = pc;
+        tick(mainMenu);
     }
-    // Another movie's own sizes are left alone, both ways.
-    if (on ? unset : ours)
-        for (size_t i = 0; i < std::size(kSize); ++i) *field[i] = on ? kSize[i].value : 0;
-    if (on != s_on) BVR_LOG("[b1r] screens: the main menu's backdrop %s", on ? "fills the screen" : "is done");
-    s_on = on;
-}
+
+private:
+    bool find(int32_t* (&field)[kFields]) override {
+        static const wchar_t* const kNames[kFields] = {L"Bink43XOffsetOverride", L"BinkXOffsetOverride",
+                                                       L"BinkYOffsetOverride", L"BinkWidthOverride",
+                                                       L"BinkHeightOverride"};
+        if (!looks_like_object(g_ctrl) || !script::properties_ready(pc_)) return false;
+        for (int i = 0; i < kFields; ++i) {
+            const int32_t off = script::property_offset(g_ctrl, kNames[i]);
+            if (off < 0) return false;
+            field[i] = reinterpret_cast<int32_t*>(static_cast<uint8_t*>(g_ctrl) + off);
+        }
+        return true;
+    }
+    void* pc_ = nullptr;
+};
+static MenuBackdrop g_menuBackdrop;
 
 // 2026-12-12 (headset: dying put the Vita-Chamber on a flat screen in the middle of the view). While the player is in
 // ShockPlayer's death states the game renders the Vita-Chamber with its own field of view (the core's fov-mismatch leg
@@ -498,7 +496,7 @@ void death_watch(void* pc) {
 void on_calcview(void* pc, void* viewActor) {
     on_calcview_impl(pc, viewActor);
     if (g_level && pc) update_map(pc);
-    fill_menu_backdrop(pc, panel_kind() == PanelKind::Pause && !wcscmp(g_map, L"Entry"));
+    g_menuBackdrop.on_calcview(pc, panel_kind() == PanelKind::Pause && !wcscmp(g_map, L"Entry"));
 }
 
 static void on_calcview_impl(void* pc, void* viewActor) {

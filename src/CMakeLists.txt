@@ -256,6 +256,12 @@ add_library(bioshockvr SHARED
     game/bioshockinf/scenedraw.h
     game/bioshockinf/xhair.cpp
     game/bioshockinf/xhair.h
+    game/shared/menu_backdrop.cpp
+    game/shared/menu_backdrop.h
+    game/shared/menu_pause.cpp
+    game/shared/menu_pause.h
+    game/shared/startup_windows.cpp
+    game/shared/startup_windows.h
     game/shared/ue_math.h
 )
 set_target_properties(bioshockvr PROPERTIES PREFIX "")
