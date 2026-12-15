@@ -1637,6 +1637,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // scripted cameras bypass CalcView entirely).
     bool strictGameplay = body::is_gameplay_view(viewActor ? *viewActor : nullptr);
     bvr::vr::publish_gameplay_view(strictGameplay);
+    // Lets the HUD verdict latch a small level's world pass that never reaches 32 draws (VRTest).
+    if (strictGameplay && !screens::panel_screen_up()) bvr::hud::note_gameplay_view();
     // Alternate-eye stereo (alt_eye.h): the eye THIS FRAME renders - the same for every
     // CalcView call of the frame (the hands node takes its camera from the calls before
     // the build's own), decided once per frame at the render view. Applies a pending
