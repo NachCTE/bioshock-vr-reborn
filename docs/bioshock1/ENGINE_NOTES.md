@@ -9074,3 +9074,7 @@ axes, with z = x cross y. The mod rebuilds that frame in Unreal's left-handed ax
 the other way, so the point sits at z -3.65 while both hands' fingers curl toward +z (tips at +5 to +7). The middle of
 the curled fingers is z +3.65. The constant is left as it is: the hands' placement on the controllers was tuned with
 it, and a change moves both hands by 7 rig units.
+
+## 2026-12-15 - The two-handed grip reads the squeeze, not the bumper
+
+The free hand's grip reaches the game as LB through the bumper latch of `openxr_input.cpp` (`kGripPress` 0.70, `kGripRelease` 0.55). A light hold of a Touch grip at the fore-grip stays under 0.70, so the two-handed grip, which read that LB bit, never took hold of the gun there. The composer now hands the plasmid role's raw `squeeze/value` on with the pad (`publish_xr_state`'s `plasmidGrip`, `PadOverride::plasmidGrip`; -1 with no session or on a replayed pad), and the two-handed grip latches it with thresholds of its own: down at 0.35, up below 0.25 (`two_hand_math.h SqueezeLatch`). The LB the game gets keeps its 0.70, so the plasmid wheel and every other grab still need the full squeeze; on the Steam Frame the bumpers stay apart from the grips as before. The LB bit still counts as a squeeze, so an injected press (`vrinput test press LB`) and a replayed pad grab as before. The `[twohand] off hand` probe prints the raw squeeze.
