@@ -2,24 +2,34 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
-## Session 2026-12-15 (b) - BS1: the game starts windowed at the headset's size
+## Session 2026-12-15 (b) - BS1: v1.2.0, the windowed start, PR reviews
 
 ### Current state
 
+- **v1.2.0 released** (tag `v1.2.0`, notes in `docs/releases/v1.2.0.md`): everything since v1.1.0, including the
+  aim styles per hand and the startup check below.
 - **Startup check of `Bioshock.ini`** (`game_ini::startup_fix`, first thing in the adapter's init): a fullscreen
   start (`StartupFullscreen=True`, or the options menu's borderless/fullscreen `WindowDisplayMode`) becomes
-  windowed and the viewport becomes the render size the live resize confirmed last time
-  (`render-size.ini` in the data dir, 3024x3024 before the first). It lands in the same launch. A read-only file is
-  left alone and logged. Simulator-checked: fullscreen 2560x1440 -> windowed 3024x3024, then 3012x3122 remembered and
-  used on the next launch; read-only left alone.
-- **Issues:** #31 and #29 answered (#29 waits for a log from a run inside the headset). #33 (docs restructure) agreed
-  and closed; GitHub Project "BioShock VR roadmap" (NachCTE, number 3) made for the backlog, katsanva an editor.
+  windowed and the viewport becomes the render size the live resize confirmed last time (`render-size.ini` in the
+  data dir, 3024x3024 before the first). It lands in the same launch. A read-only file is left alone and logged.
+  Simulator- and headset-checked.
+- **PR #22 merged** (small, draggable window; the game runs unfocused; no menu cursor; logos centred by the
+  engine), headset-checked with the startup check.
+- **Issues:** #31 answered. #29 answered with the cause (borderless `WindowDisplayMode=1`) and pointed at v1.2.0.
+  #33 (docs restructure) agreed and closed; GitHub Project "BioShock VR roadmap" (NachCTE, number 3) made for the
+  backlog, katsanva an editor.
+- **PR #4 (research camera) on hold.** Its depth-of-field blur over the view works; its lens over the view does not
+  fit the split HUD. Three fixes were tried in the headset and dropped (ENGINE_NOTES on the local branch
+  `fix/bs1-camera-lens`, which also holds `vrcheat weapon <class>` to put the camera in hand in the simulator). The
+  user is looking at a 3D camera instead.
+- **PR #19 (Tommy Gun front grip):** headset report and settings posted; waiting for the author.
 
 ### Next steps
 
-1. Headset check of the startup check on Virtual Desktop; then point #29 at the next release. Their log matches
-   borderless (`WindowDisplayMode=1`): ask them to clear the read-only flag.
-2. Everything under the 2026-12-16 entry below.
+1. The research camera: a 3D camera (viewfinder on the held camera) to replace the head-locked lens; then decide #4.
+2. PR #19 once the author answers; PR #32 (release automation) needs a decision and a rebase; drafts #23-#26.
+3. #29: close once the reporter confirms v1.2.0.
+4. Everything under the 2026-12-16 entry below.
 
 ## Session 2026-12-16 - BS1: aim styles per hand, the laser beam
 
