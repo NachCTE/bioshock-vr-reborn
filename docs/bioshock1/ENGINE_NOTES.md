@@ -9007,3 +9007,44 @@ the sides went through. Now the gun's box is traced as well (F10 Hands > "Whole 
 - **Not covered:** the wrench (a static mesh, still a line), the Tommy Gun's drum (a separate model on a socket), the
   upgrades, and the reflection of a gun drawn in the left hand (the box is read off the engine's bones, which are not
   reflected; the boxes are nearly symmetric across the barrel except the chemical thrower's tank).
+
+## 2026-12-15 - The research camera in the hand
+
+The research camera (`ResearchCamera`) has no model of its own: DrawType 1, no StaticMesh, no Mesh. Its lens is the
+HUD movie's CameraOverlay clip, which `CallHUDFunction('ShowCameraOverlay')` turns on when the camera is raised; the
+depth-of-field pass (the R24G8 bind, see the HUD capture notes) blurs the view around it. In VR both are a flat sheet
+over the whole view. `research_camera.cpp` replaces them with the camera in the hand.
+
+- **The photo's view is the hand's.** `CameraDamageFactory::CalculatePhoto` is native: the exec thunk is at
+  `+0x269F60` and its body at `+0x26A070` (`patterns.h` `kCalculatePhotoRva`, 24 prologue bytes checked). Derivation:
+  the wide string `intUCameraDamageFactoryexecCalculatePhoto` (`+0x1122630`) is referenced by the native table entry
+  at `+0x1686E60`, whose impl dword is 0 in the file; the static initializer at `+0x1EAE0` writes
+  `0x10B69F60` into it (image base `0x10900000`). The thunk calls the body as thiscall with three stack arguments
+  (ShockPlayer*, PhotoScore* out, Actor** subject out; `ret 0Ch`). The body reads the pawn's controller
+  (`pawn+0x450`), takes its view from `eventPlayerCalcView` (`+0x1C37D0`, the camera detour) and its field of view
+  from the controller's FOV (`+0x45C`, `kPcWorldFovOffset`). The detour sets that FOV to the cone (50 degrees by
+  default) and a flag that makes the camera detour return the hand's aim pose, mapped by `xr_pose_to_game`; both are
+  restored when the body returns. So the photo's subject, centring and size are judged in a cone in front of the
+  camera, not along a laser.
+- **It runs every frame**, about twice: the game tracks the subject for the HUD continuously, then once more for the
+  shutter. `FPhotoScore` is seven ints (Centering, Size, Pose, DeadPenalty, RepeatPenalty, NumSubjects, TotalScore)
+  then the `EPhotoRejectReason` byte at `+0x1C` (ShockPlayer.uc); the mod logs it when it changes
+  (`[cam] in the cone: ...`).
+- **The lens overlay** is dropped at the Flash call (`wheel_state.cpp`'s ExternalInterface detour drops
+  `ShowCameraOverlay` on the HUD movie while the camera is held). The depth-of-field pass is set to Skip
+  (`hud_capture::set_depth_of_field`), and back to Panel when the camera is put away.
+- **The model** is the world pickup's StaticMesh `Pickup` with material `WP_Camera.Camera_Shader` (UModel). Loaded,
+  it is the top-level object `WP_Camera.Pickup`. The cooked game keeps it only in the maps that place a camera pickup
+  (`ResearchCameraAndFilmPickup`): 2-Fisheries, 3-Arcadia, 6-Resi, 6-Slums. Its bounds are about 34 x 28 x 37 uu, on
+  its base (z 0..37), lenses toward -Y. Elsewhere `DynamicLoadObject("2-Fisheries.WP_Camera.Pickup")` and
+  `StaticLoadObject` (`+0x6EC3A0`, called from execDynamicLoadObject `+0x724810` with flags 0x2002) with the .bsm path
+  given as the file all return null in under a millisecond (tried 2026-12-15 in 4-Recreation and 3-Market): the
+  engine will not open a map file as a package. There the screen shows without the camera.
+- **Holding it** is the spare-magazine method (`dropped_part.cpp`): a `PhysicalReactiveActor` from
+  `Hands.ApplyScriptedHandAttachment`, taken off `ScriptedAttachment`, physics and collision off, the mesh set, scale
+  0.5, placed each frame relative to `R_Wrist` (`bones::attach_relative`): 2 cm back, 8 cm down, turned 90 degrees
+  in yaw. Its LifeSpan is set to 1 s every frame, so a copy left by a save or a level change goes on its own.
+- **The screen** is core (`vr::set_hand_screen`): two quad layers on the hand's aim pose. The picture is the part of
+  the left eye's image inside the cone, cut with CopySubresourceRegion into its own swapchain; a frame with a ring and
+  a cross goes over it. It is 10 cm, 1.5 cm left and 1.5 cm down of the aim pose and 7.5 cm back, on the camera's
+  back. `vrcam on|off|status|probe|body|turn|screen|size|scale|fov|mesh` tunes it live.

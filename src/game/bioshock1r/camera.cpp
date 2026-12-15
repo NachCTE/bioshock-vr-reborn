@@ -46,6 +46,7 @@
 #include "game/bioshock1r/second_hands.h"
 #include "game/bioshock1r/cheats.h"
 #include "game/bioshock1r/lens_water.h"
+#include "game/bioshock1r/research_camera.h"
 #include "game/shared/ue_math.h"
 
 #include <windows.h>
@@ -822,6 +823,8 @@ void apply_command(const char* cmd, const char* args) {
         else BVR_LOG("[cheats] usage: vrcheat plasmids | vrcheat eve on|off");
     } else if (strcmp(cmd, "vraim") == 0) {
         aim::handle_command(args); // M6 decoupled aim; logs its own echoes
+    } else if (strcmp(cmd, "vrcam") == 0) {
+        research_camera::handle_command(args); // 2026-12-15 the research camera in the hand; logs its own echoes
     } else if (strcmp(cmd, "vrcontact") == 0) {
         hand_contact::handle_command(args); // 2026-12-14 the hands in the world; logs its own echoes
     } else if (strcmp(cmd, "vrhands") == 0) {
@@ -1457,6 +1460,13 @@ void menu_pause(void* pc, void* pawn, bool gameplay) {
 // register/stack/cleanup-identical and works as a plain free function.
 void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
                                FVector* loc, FRotator* rot) {
+    // 2026-12-15: the research camera's photo asks for the view (CalculatePhoto, patterns.h): the camera in the hand
+    // answers, and nothing else of this frame's camera work runs a second time.
+    if (research_camera::photo_view(nullptr, nullptr)) {
+        g_original(self, edx, viewActor, loc, rot);
+        research_camera::photo_view(loc, rot);
+        return;
+    }
     // DR-5/M4 second pass: while the reentry probe is inside its SECOND
     // build call, run only the original plus the second-pass camera - the
     // full body below must not run twice per frame (it would eat recenter
@@ -2216,6 +2226,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         probe_bob::on_calcview_pre(fc);
         hands::on_calcview(fc);
         probe_bob::on_calcview_post(fc);
+        research_camera::on_calcview(fc); // 2026-12-15: the research camera in the hand, after the hands are placed
         temporalFrame = fc;
     }
 

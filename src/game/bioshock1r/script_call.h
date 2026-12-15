@@ -36,6 +36,8 @@ bool set_bool(void* obj, const wchar_t* name, bool value);
 
 // A loaded object by its full path ("FXClass.Int_SheetingWater.SpriteEmitter20"), null when there is none.
 void* find_object(const wchar_t* path);
+// 2026-12-15: by its short name in any loaded package (StaticFindObject's ANY_PACKAGE), null when none.
+void* find_any(const wchar_t* name);
 
 // GNames index of `text` (exact, case-insensitive), -1 when absent. Scans once per text.
 int32_t name_index(const char* text);

@@ -20,6 +20,7 @@
 #include "game/bioshock1r/dial_input.h"
 #include "game/bioshock1r/menu_blur.h"
 #include "game/bioshock1r/wheel_state.h"
+#include "game/bioshock1r/research_camera.h"
 #include "game/bioshock1r/input_drive.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/resize.h"
@@ -220,6 +221,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     screens::set_ui_aspect(screens::ui_aspect()); // the HUD panel and flat screen 4:3 (F10 Display)
     hud_elements::init();     // the HUD's pieces on their own anchors; all on the panel until moved
     wheel_state::install(image); // the HUD movie's own calls: which wheel is up, how many slots
+    research_camera::init(image); // 2026-12-15: the research camera in the hand (its photo's view)
     menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)
     dial_input::init();       // pick from those wheels with the hand (F10 > Controls; on by default)
     // 2026-12-12 (the headset: menus cut to a see-through circle were hard to read): BS1's flat screen is solid with
