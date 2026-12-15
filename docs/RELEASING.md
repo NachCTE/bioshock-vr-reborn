@@ -42,3 +42,28 @@ the date of the rebase.
 
 Configuration: `release-please-config.json` and `.release-please-manifest.json` (the last released
 version). Counting starts after v1.2.0 (`bootstrap-sha` is the v1.2.0 commit).
+
+## Nightly builds
+
+`nightly.yml` runs every day at 18:00 UTC (GitHub can start it a few minutes late) and can be run by
+hand from the Actions tab. It publishes only when `main` has commits that neither the last nightly nor
+the last release has; otherwise it stops after the check.
+
+A nightly is a prerelease tagged `v<last release>-nightly-<yyyymmdd>` (UTC date), for example
+`v1.1.0-nightly-20261215`, with `bioshock-vr-v1.1.0-nightly-20261215.zip` attached. It is never marked
+Latest. A second run on the same day adds the time: `v1.1.0-nightly-20261215-1930`. The text lists
+the commits since the previous nightly, or since the last release when that is newer, with a compare
+link. The newest 14 nightlies are kept; older ones lose their release and their tag.
+
+release-please ignores the nightlies: it only takes a release whose version equals the one in
+`.release-please-manifest.json`.
+
+## Repository settings the workflows need
+
+Done once by a repository admin:
+
+1. Settings > Actions > General: Actions allowed. Under Workflow permissions, "Read and write
+   permissions" and "Allow GitHub Actions to create and approve pull requests" (release-please opens
+   its PR with the workflow token).
+2. Settings > Rules > Rulesets > "Protect release tags": add "GitHub Actions" to the bypass list.
+   Without it the workflow token cannot create the `v*` tags, nor delete old nightly tags.

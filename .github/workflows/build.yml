@@ -10,6 +10,10 @@ on:
         description: Commit to build
         type: string
         required: true
+      suffix:
+        description: Appended to the zip name, e.g. -nightly-20261215
+        type: string
+        default: ""
     outputs:
       artifact:
         description: Name of the uploaded artifact that holds the zip
@@ -42,8 +46,11 @@ jobs:
         # The scripts target Windows PowerShell 5.1, so they run in it; this step
         # itself is pwsh, whose >> writes $GITHUB_OUTPUT without a BOM.
         shell: pwsh
+        env:
+          SUFFIX: ${{ inputs.suffix }}
         run: |
           $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'tools\package.ps1')
+          if ($env:SUFFIX) { $a += @('-Suffix', $env:SUFFIX) }
           & powershell.exe @a
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $zip = Get-ChildItem dist\*.zip | Select-Object -First 1

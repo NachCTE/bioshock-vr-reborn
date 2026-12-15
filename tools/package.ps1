@@ -6,7 +6,9 @@
 # NOTE: keep this file pure ASCII (PowerShell 5.1 misreads BOM-less UTF-8).
 param(
     [string]$OutDir = "$PSScriptRoot\..\dist",
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    # Appended to the zip name, e.g. "-nightly-20261215" for a nightly build.
+    [ValidatePattern('^(-[0-9A-Za-z.]+)*$')][string]$Suffix = ""
 )
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
@@ -48,7 +50,7 @@ if ($Matches[1] -ne $version) {
     throw "generated header says $($Matches[1]) but CMakeLists.txt says $version - rebuild"
 }
 
-$stage = "$OutDir\bioshock-vr-v$version"
+$stage = "$OutDir\bioshock-vr-v$version$Suffix"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 # v0.7.0: one zip, two games - a preset folder per game (the BS2 one is
 # optional-by-design, its values are also baked into the DLL).
@@ -76,7 +78,7 @@ foreach ($n in @("vrpreset.ini", "HOW-TO-USE.txt")) {
     Copy-Item "$repo\release\preset-bsi\$n" "$stage\preset-bsi\$n"
 }
 
-$zip = "$OutDir\bioshock-vr-v$version.zip"
+$zip = "$OutDir\bioshock-vr-v$version$Suffix.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path "$stage\*" -DestinationPath $zip
 Remove-Item $stage -Recurse -Force

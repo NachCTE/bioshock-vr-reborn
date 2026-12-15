@@ -1,0 +1,142 @@
+# Every evening at 18:00 UTC: if main has commits that neither the last nightly
+# nor the last release has, build it and publish a prerelease tagged
+# v<last release>-nightly-<yyyymmdd>. Keeps the newest 14 nightlies. Can be run by
+# hand from the Actions tab. See docs/RELEASING.md.
+name: nightly
+
+on:
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  KEEP: 14
+  # Only tags this workflow makes count as nightlies (and only those are pruned).
+  NIGHTLY_TAG: '^v[0-9]+\.[0-9]+\.[0-9]+-nightly-[0-9]{8}(-[0-9]{4})?$'
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.plan.outputs.skip }}
+      sha: ${{ steps.plan.outputs.sha }}
+      tag: ${{ steps.plan.outputs.tag }}
+      suffix: ${{ steps.plan.outputs.suffix }}
+      base: ${{ steps.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether there is anything new
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+          release=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-nightly-*' HEAD)
+          echo "last release: $release"
+          nightly=$(gh release list --limit 200 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | test(env.NIGHTLY_TAG))] | sort_by(.createdAt) | last | .tagName // empty')
+          echo "last nightly: ${nightly:-none}"
+
+          if [ -z "$(git rev-list "$release..HEAD")" ]; then
+            echo "nothing on main since $release, skipping"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -n "$nightly" ] && [ -z "$(git rev-list "$nightly..HEAD")" ]; then
+            echo "nothing on main since $nightly, skipping"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The notes list what changed since the newer of the two.
+          base=$release
+          if [ -n "$nightly" ] && git merge-base --is-ancestor "$release" "$nightly"; then
+            base=$nightly
+          fi
+
+          tag="$release-nightly-$(date -u +%Y%m%d)"
+          # A second run on the same day (by hand) gets the time as well.
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            tag="$tag-$(date -u +%H%M)"
+          fi
+
+          cmake_version=$(sed -nE 's/^project\(BioshockVR VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)
+          if [ "v$cmake_version" != "$release" ]; then
+            echo "::warning::CMakeLists.txt says $cmake_version but the last release is $release; the zip is named after CMakeLists.txt"
+          fi
+
+          {
+            echo "skip=false"
+            echo "tag=$tag"
+            echo "suffix=${tag#"$release"}"
+            echo "base=$base"
+          } >> "$GITHUB_OUTPUT"
+          echo "will publish $tag ($sha), changes since $base"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.skip == 'false'
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+      suffix: ${{ needs.plan.outputs.suffix }}
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.plan.outputs.sha }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      BASE: ${{ needs.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: dist
+
+      - name: Publish the prerelease
+        run: |
+          set -euo pipefail
+          {
+            echo "Nightly build of \`main\` at ${SHA:0:7}, made automatically. It has not been tested in a headset."
+            echo
+            echo "Install: copy the four DLLs from the zip into the game's binary folder, as described in \`README.txt\`."
+            echo
+            echo "## Changes since $BASE"
+            echo
+            changes=$(git log --no-merges --format='- %s (%h)' "$BASE..$SHA")
+            echo "${changes:-- merge commits only}"
+            echo
+            echo "Full diff: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$TAG"
+          } > notes.md
+          gh release create "$TAG" dist/*.zip --target "$SHA" --title "$TAG" \
+            --notes-file notes.md --prerelease --latest=false
+
+      - name: Keep only the newest nightlies
+        run: |
+          set -euo pipefail
+          gh release list --limit 200 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | test(env.NIGHTLY_TAG))] | sort_by(.createdAt) | reverse | .[(env.KEEP | tonumber):] | .[].tagName' |
+          while read -r old; do
+            echo "deleting $old"
+            gh release delete "$old" --cleanup-tag --yes
+          done
