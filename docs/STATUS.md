@@ -2,6 +2,33 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-15 (c) - BS1: the research camera in the hand
+
+### Current state
+
+- **The research camera is a camera in the hand** (`research_camera.cpp`, ENGINE_NOTES "The research camera in
+  the hand"). The HUD lens and the depth-of-field blur are off while it is held. The world pickup's model
+  (`WP_Camera.Pickup`) sits in the weapon hand, and a screen on its back shows what is in front of it inside a 50
+  degree cone, with a ring and a cross. The photo is judged from the hand: `CalculatePhoto` is hooked and takes the
+  hand's aim pose and the cone as its view, so subject, centring and size follow where the camera points.
+- **Core, additive:** `vr::set_hand_screen` (two quads on the hand) and PR #4's depth-of-field routing
+  (`hud_capture::set_depth_of_field`), both off by default; PORT-CANDIDATES rows added.
+- **Simulator-checked** in 2-Fisheries (Debug): the camera and screen in the right hand, no lens or blur, a shutter
+  with no subject gives the game's own rejection, no crash; `vrcam off` brings back the game's lens. Not checked: a
+  photo of a real subject (none near the test save), left-handed and mirrored hands, Release, the headset.
+- **The model loads only in 2-Fisheries, 3-Arcadia, 6-Resi and 6-Slums.** Elsewhere the engine will not load it out
+  of the map file (two ways tried), so the screen shows alone.
+- PR #4 is replaced by this; its core half is merged with credit.
+
+### Next steps
+
+1. Headset (Release): the camera's place in the hand, the screen's size and place, the cone (`vrcam fov`), a photo
+   of a splicer; tune with `vrcam body|turn|screen|size|scale` and bake the values.
+2. The model outside the four maps: ship it another way (the mod's own package, or a mesh built at runtime), or keep
+   the screen alone.
+3. Close PR #4 with a pointer to this work.
+4. Everything under the 2026-12-15 (b) entry below.
+
 ## Session 2026-12-15 (b) - BS1: v1.2.0, the windowed start, PR reviews
 
 ### Current state
