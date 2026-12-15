@@ -1,6 +1,8 @@
 #include "game/bioshock2r/bioshock2r_adapter.h"
 
 #include "core/gfx/hud_capture.h"
+#include "core/input/xinput_bridge.h"
+#include "core/ui/overlay.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock2r/aim.h"
@@ -83,6 +85,18 @@ bool Bioshock2RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     // real fix (keepalives that carry layers) is queued in STATUS. Core
     // still ships the lever OFF, so BS1 is untouched either way.
     bvr::vr::set_pace_detach(false);
+
+    // The shared controls, menu and flat-screen behaviours BS1 opts into; checked on BS2 one by one, see
+    // docs/bioshock2/ENGINE_NOTES.md "BS1 behaviours on BS2".
+    bvr::input::set_flick_fourth_direction(true);     // right flick = DPAD_RIGHT, the med kit here
+    bvr::input::set_menu_modifier_context_help(true); // modifier + menu -> BACK
+    bvr::input::set_chord_tap_opens_panel(true);
+    bvr::input::set_flick_press_threshold(0.5f);
+    bvr::input::set_intro_skip_enter(true);
+    bvr::overlay::set_separate_layer(true);
+    bvr::overlay::set_pad_drive(true);
+    bvr::hud::set_scene_leader_latch(true);
+    bvr::vr::set_hud_aspect(patterns::kUiAspect);
     if (!camera::install(symbols)) return false;
     // Session 39: the fire-chain dispatch probe (fail-soft per name; the seam
     // itself lands after the probe's live verdict). Needs the installed

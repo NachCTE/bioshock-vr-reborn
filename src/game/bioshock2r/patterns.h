@@ -627,6 +627,21 @@ constexpr uint32_t kXInputGetStateIatRva = 0x2250DE0; // XINPUT1_3 ordinal 2 slo
 constexpr uint32_t kXInputSetStateIatRva = 0x2250DE4; // ordinal 3 - untouched
 constexpr uint32_t kPadConnectedFlagRva = 0x2075158;  // documented, never written
 
+// The game draws its HUD and menus for a screen of this shape and stretches them over a narrower frame.
+inline constexpr float kUiAspect = 4.0f / 3.0f;
+
+// The game's own pause: PlayerController.Level -> LevelInfo.Pauser, null while the game runs.
+constexpr uint32_t kActorLevelOffset = 0x10C;
+constexpr uint32_t kLevelInfoVtableRva = 0x1466260;
+constexpr uint32_t kLevelPauserOffset = 0x5D4;
+
+// The GUI controller, from the first viewport: the main-menu flag and the sizes of the movie behind the menu.
+constexpr uint32_t kViewportGuiControllerOffset = 0x7C;
+constexpr uint32_t kGuiControllerVtableRva = 0x150C4E0;
+constexpr uint32_t kGuiMenuFlagsOffset = 0x140;
+constexpr uint32_t kGuiInMainMenuBit = 0x2;
+constexpr uint32_t kGuiBinkOverridesOffset = 0x164; // 43X, X, Y, width, height: five int32
+
 // --- heap scan for vtable-identified objects (session 25) -------------------
 // BS2 shape of BS1's scanner (bioshock1r/patterns.cpp - duplicated per the
 // duplicate-now seam policy): walk the FULL 4 GB committed private RW space
