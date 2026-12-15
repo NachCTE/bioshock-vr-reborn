@@ -356,6 +356,15 @@ bool screen_only();
 void set_scene_leader_latch(bool on);
 bool scene_leader_latch();
 unsigned scene_leader_rescues();
+
+// The latch above only rescues a world it was once confident about. A small level
+// entered straight from a load (one room, under 32 draws) never gets there, so it
+// stays on the flat screen. The adapter calls note_gameplay_view() from every
+// gameplay CalcView with no menu up; while that is fresh and nothing is latched,
+// the busiest target of the interval is latched as the world. Inert without the
+// latch and without a caller: BS2 and Infinite never call it.
+void note_gameplay_view();
+unsigned scene_leader_seeds();
 unsigned postfx_count();
 
 // Session 22 round 2: engine-cinematic letterbox (plasmid FMV sequences

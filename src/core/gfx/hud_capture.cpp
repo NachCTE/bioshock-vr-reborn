@@ -71,6 +71,9 @@ Vote g_votes[4] = {};
 ID3D11Resource* g_worldRtLatched = nullptr;
 std::atomic<bool> g_sceneLeaderLatch{false};
 std::atomic<uint32_t> g_leaderRescues{0};
+// GetTickCount64 of the last gameplay CalcView the adapter reported; 0 = never.
+std::atomic<uint64_t> g_gameplayViewMs{0};
+std::atomic<uint32_t> g_leaderSeeds{0};
 ID3D11Resource* g_hudTarget = nullptr; // set when the tonemap is identified
 bool g_hudThisInterval = false;
 bool g_hadHudLastInterval = false;
@@ -1508,6 +1511,25 @@ void on_present(ID3D11DeviceContext* ctx, IDXGISwapChain* swapchain) {
     // BEFORE the vote reset below. The 20-draw floor keeps single stray swf
     // draws (subtitle fade, console line) from tripping it.
     {
+        // A level too small to reach 32 draws, entered straight from a load, has no
+        // confident interval to latch. The game says it is in gameplay, so the
+        // busiest target of this whole interval is the world; latch it here, where
+        // the votes are complete. A menu or a load stops the reports (no CalcView,
+        // or a panel up), so this never latches a target on one of those.
+        const uint64_t seen = g_gameplayViewMs.load(std::memory_order_relaxed);
+        if (g_sceneLeaderLatch.load(std::memory_order_relaxed) && !g_worldRtLatched &&
+            seen && GetTickCount64() - seen < 250 && !scene_leader()) {
+            Vote* best = nullptr;
+            for (Vote& v : g_votes)
+                if (v.res && v.n && (!best || v.n > best->n)) best = &v;
+            if (best) {
+                g_worldRtLatched = best->res;
+                BVR_LOG("[hud] scene leader seeded from gameplay: %u draws on %p "
+                        "(under the 32 a confident interval needs) - seeds so far %u",
+                        best->n, static_cast<void*>(best->res),
+                        g_leaderSeeds.fetch_add(1, std::memory_order_relaxed) + 1);
+            }
+        }
         bool screenOnly = scene_leader() == nullptr && g_swfDrawsThisInterval >= 20;
         if (screenOnly != g_screenOnlyOn.load(std::memory_order_relaxed)) {
             if (++g_screenOnlyStreak >= 3) {
@@ -1809,6 +1831,12 @@ void set_scene_leader_latch(bool on) {
 }
 
 bool scene_leader_latch() { return g_sceneLeaderLatch.load(std::memory_order_relaxed); }
+
+void note_gameplay_view() {
+    g_gameplayViewMs.store(GetTickCount64(), std::memory_order_relaxed);
+}
+
+unsigned scene_leader_seeds() { return g_leaderSeeds.load(std::memory_order_relaxed); }
 
 unsigned scene_leader_rescues() {
     return g_leaderRescues.load(std::memory_order_relaxed);
