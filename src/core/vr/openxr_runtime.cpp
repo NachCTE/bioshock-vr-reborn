@@ -2452,6 +2452,7 @@ const XrCompositionLayerBaseHeader* room_layer(XrCompositionLayerCubeKHR* cube, 
 }
 
 void destroy_veil(); // the comfort veil, below create_swapchains
+void destroy_hand_screen(); // the hand screen, below build_hand_ref_quad
 
 void destroy_hud_swapchain() {
     if (g_hudSwapchain != XR_NULL_HANDLE) {
@@ -2510,6 +2511,7 @@ void destroy_swapchains() {
     }
     destroy_laser();
     destroy_veil();
+    destroy_hand_screen();
     destroy_hud_swapchain();
     destroy_overlay_swapchain();
     destroy_cube_swapchain(); // the accumulated cube itself lives on the device and survives
@@ -4310,6 +4312,211 @@ uint32_t build_hand_ref_quad(XrCompositionLayerQuad* quad) {
     return 1;
 }
 
+// ---- 2026-12-15: a screen held in the hand (set_hand_screen; BS1: the research camera's viewfinder) -------------
+// Two quads on the hand's aim pose: the picture - the cone the camera sees, cut out of the eye image just captured
+// (CopySubresourceRegion; the compositor scales the cut to the quad) - and over it a lens frame made once on the CPU
+// (an opaque bezel, a ring, a centre mark). The cut is taken from the LEFT eye's image as the eye saw it, so near
+// things are off by the eye-to-camera parallax: a picture of the view, not a second render.
+static constexpr uint32_t kHsFrameTex = 256;
+static std::mutex g_hsMutex;
+static HandScreen g_hs;                 // guarded by g_hsMutex
+static XrSwapchain g_hsSwap = XR_NULL_HANDLE;
+static std::vector<XrSwapchainImageD3D11KHR> g_hsImages;
+static uint32_t g_hsSize = 0;           // the picture swapchain is square, this many texels a side
+static XrSwapchain g_hsFrameSwap = XR_NULL_HANDLE;
+static std::vector<XrSwapchainImageD3D11KHR> g_hsFrameImages;
+static bool g_hsFailed = false;
+static XrExtent2Di g_hsCut{};           // the last cut's size, in the picture swapchain's corner
+static uint64_t g_hsCutMs = 0;
+static std::atomic<uint64_t> g_hsCuts{0};
+
+namespace { // declared with the other teardowns, in the file's anonymous namespace
+void destroy_hand_screen() {
+    if (g_hsSwap != XR_NULL_HANDLE) xrDestroySwapchain(g_hsSwap);
+    if (g_hsFrameSwap != XR_NULL_HANDLE) xrDestroySwapchain(g_hsFrameSwap);
+    g_hsSwap = g_hsFrameSwap = XR_NULL_HANDLE;
+    g_hsImages.clear();
+    g_hsFrameImages.clear();
+    g_hsSize = 0;
+    g_hsCutMs = 0;
+    g_hsFailed = false;
+}
+} // namespace
+
+static HandScreen hand_screen_now() {
+    std::lock_guard<std::mutex> lk(g_hsMutex);
+    return g_hs;
+}
+
+static void quat_rotate(const float q[4], const float v[3], float out[3]) {
+    // v' = v + 2w(q x v) + 2 q x (q x v)
+    const float tx = 2.0f * (q[1] * v[2] - q[2] * v[1]);
+    const float ty = 2.0f * (q[2] * v[0] - q[0] * v[2]);
+    const float tz = 2.0f * (q[0] * v[1] - q[1] * v[0]);
+    out[0] = v[0] + q[3] * tx + (q[1] * tz - q[2] * ty);
+    out[1] = v[1] + q[3] * ty + (q[2] * tx - q[0] * tz);
+    out[2] = v[2] + q[3] * tz + (q[0] * ty - q[1] * tx);
+}
+
+static bool hs_create_swapchain(uint32_t w, uint32_t h, XrSwapchain* sc, std::vector<XrSwapchainImageD3D11KHR>* images) {
+    XrSwapchainCreateInfo sci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+    sci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+    sci.format = g_swapFormat;
+    sci.sampleCount = 1;
+    sci.width = w;
+    sci.height = h;
+    sci.faceCount = sci.arraySize = sci.mipCount = 1;
+    uint32_t count = 0;
+    if (XR_FAILED(xrCreateSwapchain(g_session, &sci, sc)) ||
+        XR_FAILED(xrEnumerateSwapchainImages(*sc, 0, &count, nullptr)) || !count)
+        return false;
+    images->assign(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
+    return XR_SUCCEEDED(xrEnumerateSwapchainImages(*sc, count, &count,
+                                                   reinterpret_cast<XrSwapchainImageBaseHeader*>(images->data())));
+}
+
+// The lens frame, premultiplied 0xAABBGGRR: opaque near-black bezel outside the lens circle, a thin light ring on its
+// edge, a small centre cross; clear inside so the picture shows.
+static void fill_hand_screen_frame(uint32_t* px) {
+    for (uint32_t y = 0; y < kHsFrameTex; ++y) {
+        for (uint32_t x = 0; x < kHsFrameTex; ++x) {
+            const float dx = (x + 0.5f) / kHsFrameTex * 2.0f - 1.0f, dy = (y + 0.5f) / kHsFrameTex * 2.0f - 1.0f;
+            const float r = sqrtf(dx * dx + dy * dy);
+            float a = 0.0f, c = 0.0f; // alpha and (premultiplied) grey
+            if (r > 0.94f) { a = 1.0f; c = 0.06f; }                                       // bezel
+            else if (r > 0.91f) { a = 0.85f; c = 0.75f; }                                 // ring
+            else if ((fabsf(dx) < 0.008f && fabsf(dy) < 0.06f) || (fabsf(dy) < 0.008f && fabsf(dx) < 0.06f)) {
+                a = 0.7f; c = 0.6f;                                                       // centre cross
+            }
+            const uint32_t A = static_cast<uint32_t>(a * 255.0f), C = static_cast<uint32_t>(c * 255.0f);
+            px[y * kHsFrameTex + x] = A << 24 | C << 16 | C << 8 | C;
+        }
+    }
+}
+
+static bool ensure_hand_screen() {
+    if (g_hsFailed || !g_swapFormat || g_session == XR_NULL_HANDLE || !g_device || !g_context) return false;
+    if (g_hsSwap != XR_NULL_HANDLE) return true;
+    const uint32_t size = g_swapW < 2048 ? g_swapW : 2048;
+    ID3D11Texture2D* frame = nullptr;
+    static uint32_t px[kHsFrameTex * kHsFrameTex];
+    fill_hand_screen_frame(px);
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = td.Height = kHsFrameTex;
+    td.MipLevels = td.ArraySize = 1;
+    td.Format = static_cast<DXGI_FORMAT>(g_swapFormat);
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    D3D11_SUBRESOURCE_DATA init{px, kHsFrameTex * 4, 0};
+    bool ok = size > 0 && hs_create_swapchain(size, size, &g_hsSwap, &g_hsImages) &&
+              hs_create_swapchain(kHsFrameTex, kHsFrameTex, &g_hsFrameSwap, &g_hsFrameImages) &&
+              SUCCEEDED(g_device->CreateTexture2D(&td, &init, &frame));
+    if (ok) { // the frame never changes: written once, then the same released image is shown every frame
+        uint32_t idx = 0;
+        XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+        ok = XR_SUCCEEDED(xrAcquireSwapchainImage(g_hsFrameSwap, &ai, &idx));
+        if (ok) {
+            XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+            wi.timeout = XR_INFINITE_DURATION;
+            ok = XR_SUCCEEDED(xrWaitSwapchainImage(g_hsFrameSwap, &wi)) && idx < g_hsFrameImages.size();
+            if (ok) g_context->CopyResource(g_hsFrameImages[idx].texture, frame);
+            XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+            xrReleaseSwapchainImage(g_hsFrameSwap, &ri);
+        }
+    }
+    if (frame) frame->Release();
+    if (!ok) {
+        BVR_LOG("xr: hand screen unavailable (swapchain or texture creation failed)");
+        destroy_hand_screen();
+        g_hsFailed = true;
+        return false;
+    }
+    g_hsSize = size;
+    BVR_LOG("xr: hand screen ready (picture %ux%u, frame %ux%u)", size, size, kHsFrameTex, kHsFrameTex);
+    return true;
+}
+
+// Render thread, right after an eye image was captured: cut the camera's cone out of it. `eyeQ` is the orientation
+// the image was rendered with; the layer claims a symmetric fov of tanH x tanV.
+static void hand_screen_cut(ID3D11Texture2D* eyeImage, const XrQuaternionf& eyeQ, float tanH, float tanV) {
+    const HandScreen hs = hand_screen_now();
+    if (!hs.on || !eyeImage || tanH <= 0.0f || tanV <= 0.0f || !ensure_hand_screen()) return;
+    float hp[3], hq[4];
+    if (!input_get_hand_pose(hs.hand, /*aimPose=*/true, hp, hq)) return;
+    const float fwd[3] = {0.0f, 0.0f, -1.0f};
+    float d[3], v[3];
+    quat_rotate(hq, fwd, d);
+    const float inv[4] = {-eyeQ.x, -eyeQ.y, -eyeQ.z, eyeQ.w};
+    quat_rotate(inv, d, v); // the camera's forward in the eye's view space
+    if (v[2] > -0.05f) { g_hsCutMs = 0; return; } // behind or beside the eye: nothing to cut
+    const float cx = (v[0] / -v[2] / tanH + 1.0f) * 0.5f * g_swapW;
+    const float cy = (1.0f - v[1] / -v[2] / tanV) * 0.5f * g_swapH;
+    const float t = tanf(hs.halfFovDeg / 57.29578f);
+    int half = static_cast<int>(t / tanH * 0.5f * g_swapW);
+    if (half > static_cast<int>(g_hsSize / 2)) half = static_cast<int>(g_hsSize / 2);
+    if (half < 8) return;
+    int x0 = static_cast<int>(cx) - half, y0 = static_cast<int>(cy) - half;
+    // Off the image: the cut slides back inside it (the picture stops following rather than tearing).
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x0 + 2 * half > static_cast<int>(g_swapW)) x0 = static_cast<int>(g_swapW) - 2 * half;
+    if (y0 + 2 * half > static_cast<int>(g_swapH)) y0 = static_cast<int>(g_swapH) - 2 * half;
+    if (x0 < 0 || y0 < 0) return;
+    uint32_t idx = 0;
+    XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (XR_FAILED(xrAcquireSwapchainImage(g_hsSwap, &ai, &idx))) return;
+    XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    const bool ready = XR_SUCCEEDED(xrWaitSwapchainImage(g_hsSwap, &wi)) && idx < g_hsImages.size();
+    if (ready) {
+        const D3D11_BOX box{static_cast<UINT>(x0), static_cast<UINT>(y0), 0, static_cast<UINT>(x0 + 2 * half),
+                            static_cast<UINT>(y0 + 2 * half), 1};
+        g_context->CopySubresourceRegion(g_hsImages[idx].texture, 0, 0, 0, 0, eyeImage, 0, &box);
+    }
+    XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    xrReleaseSwapchainImage(g_hsSwap, &ri);
+    if (!ready) return;
+    g_hsCut = {2 * half, 2 * half};
+    g_hsCutMs = GetTickCount64();
+    if (g_hsCuts.fetch_add(1, std::memory_order_relaxed) == 0)
+        BVR_LOG("xr: hand screen: first picture, %d px cut at (%d, %d) of the %ux%u eye image", 2 * half, x0, y0,
+                g_swapW, g_swapH);
+}
+
+// The two quads, picture then frame; returns how many were built (0 while off or untracked).
+static uint32_t build_hand_screen(XrCompositionLayerQuad* picture, XrCompositionLayerQuad* frame) {
+    const HandScreen hs = hand_screen_now();
+    if (!hs.on || g_hsFrameSwap == XR_NULL_HANDLE || bvr::overlay::visible()) return 0;
+    float hp[3], hq[4];
+    if (!input_get_hand_pose(hs.hand, /*aimPose=*/true, hp, hq)) return 0;
+    float off[3];
+    quat_rotate(hq, hs.offset, off);
+    XrPosef pose;
+    pose.orientation = {hq[0], hq[1], hq[2], hq[3]}; // the quad faces +Z of the aim pose: back, at the player
+    pose.position = {hp[0] + off[0], hp[1] + off[1], hp[2] + off[2]};
+    uint32_t n = 0;
+    if (g_hsCutMs && GetTickCount64() - g_hsCutMs < 250) {
+        *picture = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+        picture->space = g_space;
+        picture->eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+        picture->subImage.swapchain = g_hsSwap;
+        picture->subImage.imageRect = {{0, 0}, g_hsCut};
+        picture->pose = pose;
+        picture->size = {hs.sizeM * 0.94f, hs.sizeM * 0.94f};
+        ++n;
+    }
+    XrCompositionLayerQuad& f = n ? *frame : *picture;
+    f = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+    f.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT; // premultiplied
+    f.space = g_space;
+    f.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+    f.subImage.swapchain = g_hsFrameSwap;
+    f.subImage.imageRect = {{0, 0}, {static_cast<int32_t>(kHsFrameTex), static_cast<int32_t>(kHsFrameTex)}};
+    f.pose = pose;
+    f.size = {hs.sizeM, hs.sizeM};
+    return n + 1;
+}
+
 // The height to show a `w` by `h` picture at: one drawn for a wider shape (`aspect`, 0 = none) was stretched to the
 // frame's height, and goes back to its own.
 float shown_height(float w, float h, float aspect) { return aspect > 0.0f && w < h * aspect ? w / aspect : h; }
@@ -4565,7 +4772,8 @@ void on_present_end(IDXGISwapChain* swapchain) {
     // must accept). The HUD elements (a registered provider only) are capped at
     // submission so the total never passes 16.
     XrCompositionLayerQuad hudElementQuads[kMaxHudElementQuads] = {};
-    const XrCompositionLayerBaseHeader* layers[3 + kMaxLaserDots + 4 + kMaxHudElementQuads] = {};
+    XrCompositionLayerQuad screenQuads[2] = {}; // 2026-12-15: the hand screen (picture, frame)
+    const XrCompositionLayerBaseHeader* layers[3 + kMaxLaserDots + 4 + kMaxHudElementQuads + 2] = {};
     uint32_t layerCount = 0;
 
     // Claim the fov the game actually rendered with (adapter readback);
@@ -4887,6 +5095,9 @@ void on_present_end(IDXGISwapChain* swapchain) {
                     }
                     if (!processed) capture_frame(g_images[target][index].texture, backbuffer);
                     phase_record(kPhCapture, tCap);
+                    // 2026-12-15: the hand screen's picture, from the left eye's image as captured.
+                    if (projectionMode && target == 0)
+                        hand_screen_cut(g_images[0][index].texture, g_viewsContent[0].pose.orientation, seamTanH, seamTanV);
                     // Room snapshot: a world image (the projection layer is what shows it)
                     // goes into the room cube with the orientation the layer will claim
                     // for it - the attribution below, orientation only (the eye offset is
@@ -5329,6 +5540,10 @@ void on_present_end(IDXGISwapChain* swapchain) {
         if (handRef)
             layers[layerCount++] =
                 reinterpret_cast<const XrCompositionLayerBaseHeader*>(&handQuad);
+        // 2026-12-15: the hand screen, over the frame like the aim aids (its own swapchains).
+        const uint32_t screen = layerCount + 2 <= 14 ? build_hand_screen(&screenQuads[0], &screenQuads[1]) : 0;
+        for (uint32_t i = 0; i < screen; ++i)
+            layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&screenQuads[i]);
         g_laserLayersSubmitted.store(dots + dots2, std::memory_order_relaxed);
         g_dotLayersSubmitted.store(aimDot + aimDot2, std::memory_order_relaxed);
     } else {
@@ -5884,6 +6099,12 @@ bool get_hand_pose(int hand, bool aimPose, HeadPose& out) {
 }
 
 void set_hand_offset(int hand, const float d3[3]) { input_set_hand_offset(hand, d3); }
+
+void set_hand_screen(const HandScreen& s) {
+    std::lock_guard<std::mutex> lk(g_hsMutex);
+    if (g_hs.on != s.on) BVR_LOG("xr: hand screen %s (hand %d)", s.on ? "on" : "off", s.hand);
+    g_hs = s;
+}
 
 void set_comfort_veil(float closed) {
     g_veil.store(closed < 0 ? 0 : closed > 1 ? 1 : closed, std::memory_order_relaxed);
@@ -6848,6 +7069,7 @@ bool peek_head_pose(HeadPose&) { return false; }
 bool get_hand_pose(int, bool, HeadPose&) { return false; }
 void set_hand_offset(int, const float[3]) {}
 void set_comfort_veil(float) {}
+void set_hand_screen(const HandScreen&) {}
 bool get_hand_pose_raw(int, bool, HeadPose&) { return false; }
 void set_sim_hand_pose(int, bool, bool, const float[3], const float[4]) {}
 void clear_sim_hand_poses() {}

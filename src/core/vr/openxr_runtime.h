@@ -73,6 +73,19 @@ bool get_hand_pose_raw(int hand, bool aimPose, HeadPose& out);
 // teal toward the rim). `closed` 0 clear .. 1 opaque. Any thread; a value not refreshed
 // within 200 ms reads as open. A game smooths it itself.
 void set_comfort_veil(float closed);
+// 2026-12-15 (additive, off by default): a screen held in the hand (BS1: the research camera's viewfinder). Two
+// quads on `hand`'s AIM pose, `offset` meters along that pose's own axes (x right, y up, z back), facing back at the
+// player, `sizeM` a side: the cone of `halfFovDeg` about the aim pose's forward, cut out of the left eye image as it
+// was captured, under a lens frame (an opaque bezel and a ring). With the cone off the eye image, the cut stays at
+// its edge. Any thread.
+struct HandScreen {
+    bool on = false;
+    int hand = 1;
+    float offset[3] = {0.0f, 0.0f, 0.0f};
+    float sizeM = 0.08f;
+    float halfFovDeg = 25.0f;
+};
+void set_hand_screen(const HandScreen& s);
 
 // 2026-10-19: one haptic pulse on a PHYSICAL controller (0 left, 1 right - not the
 // role slot get_hand_pose takes), amplitude 0..1. Any thread: queued and applied at
