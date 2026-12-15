@@ -74,6 +74,13 @@ void* reflection_actor() {
     void* a = g_reflActor.load(std::memory_order_relaxed);
     return a && GetTickCount64() - g_reflMs.load(std::memory_order_relaxed) <= 250 ? a : nullptr;
 }
+// The mesh on the mirrored right hand (set_hand_mesh_reflection).
+std::atomic<void*> g_handMeshActor{nullptr};
+std::atomic<uint64_t> g_handMeshMs{0};
+bool is_hand_mesh(const void* owner) {
+    return owner && owner == g_handMeshActor.load(std::memory_order_relaxed) &&
+           GetTickCount64() - g_handMeshMs.load(std::memory_order_relaxed) <= 250;
+}
 // Row-vector 4x4 (rows 0-2 the axes' images, row 3 the translation). F flips local axis `a` about x_a = c.
 // After: v M F (the matrix's OUTPUT space reflected) - the skin palette and a WorldToLocal.
 void reflect_after(float* m, int a, float c) {
@@ -741,7 +748,8 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
     if (refl) gun_flip::note_gun_gather();
     const bool corrected = g_enabled.load(std::memory_order_relaxed) && owner && p.weapon.valid &&
                            owner == p.weapon.actor && GetTickCount64() - p.ms <= 250;
-    if (corrected || refl) {
+    const bool handMesh = is_hand_mesh(owner);
+    if (corrected || refl || handMesh) {
         uint8_t* b = static_cast<uint8_t*>(inst);
         if (readable(b + patterns::kMeshInstPaletteOffset, 8)) {
             float** wslot = reinterpret_cast<float**>(b + patterns::kMeshInstPaletteOffset);
@@ -757,6 +765,8 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
                     for (int i = 0; i < wn; ++i) reflect_after(g_copy + i * 16, ax, c);
                     g_reflSkinned.fetch_add(1, std::memory_order_relaxed);
                 }
+                if (handMesh)
+                    for (int i = 0; i < wn; ++i) reflect_after(g_copy + i * 16, 0, 0.0f);
                 if (corrected)
                     for (int i = 0; i < wn; ++i) apply_sim(g, g_copy + i * 16);
                 const int r = call_with_copy(self, inst, lod, out, a5, wslot, wengine);
@@ -1061,6 +1071,12 @@ bool active() { return g_installed && enabled(); }
 
 void set_gun_reflection(void* weaponActor, int axis, float planeWeaponSpace) {
     set_reflection(weaponActor, axis, planeWeaponSpace);
+}
+
+void set_hand_mesh_reflection(void* actor) {
+    if (g_handMeshActor.exchange(actor, std::memory_order_relaxed) != actor)
+        BVR_LOG("[palette] hand mesh %p drawn as the mirror image, on the right hand", actor);
+    g_handMeshMs.store(GetTickCount64(), std::memory_order_relaxed);
 }
 
 void publish(void* meshInstance, const HandXform hands[2], bool hideArms, const WeaponXform& weapon, bool mirrored,
