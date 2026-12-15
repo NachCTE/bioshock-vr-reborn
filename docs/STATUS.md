@@ -2,6 +2,25 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-15 - BS1: open PRs merged, the whole gun against walls
+
+### Current state
+
+On `main`, checked by the user in the headset:
+
+- **Contributor PRs merged:** 2, 5, 11, 14, 15, 16, 17, 18, 20, 21, 27, 28, 30. Drafts 22-25 are approved and wait
+  for their author to open them. Changes requested on 4 (the research camera's photo effect still in a box), 19 (the
+  off hand ahead of the Tommy Gun's grip) and 26 (the live lighthouse menu needs an off switch: memory).
+- **The whole gun stops at walls.** F10 Hands > "Whole gun collides" (on). Each gun's box from its mesh, placed on the
+  drawn gun by its bones, corners pushed out along the wall's normal. ENGINE_NOTES 2026-12-15.
+
+### Next steps
+
+1. Merge drafts 22-25 once their author opens them; re-review 4, 19 and 26 when updated.
+2. Whole gun: the wrench, the Tommy Gun's drum and the left-hand reflection are not in the box (ENGINE_NOTES).
+3. Virtual Desktop offers no controller models (PR 24): only the beam shows there.
+4. Open from before: condensing ENGINE_NOTES, BS2/Infinite on their Legacy Edition updates.
+
 ## Session 2026-12-14 (night) - BS1: HUD spread and the wrist watch
 
 ### Current state
