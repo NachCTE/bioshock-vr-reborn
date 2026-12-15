@@ -310,6 +310,9 @@ void set_menu_modifier_context_help(bool on);
 bool chord_tap_opens_panel();
 void set_chord_tap_opens_panel(bool on);
 
+// A controller button skips the start-up logos, until vrinput first goes on. Set by the adapter; off by default.
+void set_intro_skip_enter(bool on);
+
 // How far the right stick must deflect, with the modifier held, to count as a
 // flick. s63 lowered it from 0.65 to 0.5 and added a dominance test, because
 // 0.65 with no dominance could resolve a deliberate "up" as a diagonal. The

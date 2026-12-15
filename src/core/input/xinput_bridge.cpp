@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <thread>
 
 namespace bvr::input {
 namespace {
@@ -901,6 +902,39 @@ void set_enabled(bool on) {
     BVR_LOG("input: vrinput %s", on ? "ON (synthetic gamepad live)" : "off (passthrough)");
 }
 
+std::atomic<bool> g_introSkip{false};
+void set_intro_skip_enter(bool on) { g_introSkip.store(on, std::memory_order_relaxed); }
+
+// The start-up logos play before the game takes a pad, and only a key skips them: a button press is sent as Enter
+// until the pad first goes live. keybd_event goes to whatever has the focus, so only while that is the game.
+static void intro_skip(const Gamepad& pad) {
+    static bool s_down = false;
+    if (!g_introSkip.load(std::memory_order_relaxed)) return;
+    if (enabled()) {
+        set_intro_skip_enter(false);
+        return;
+    }
+    const bool down = (pad.buttons & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y |
+                                      XINPUT_GAMEPAD_START)) != 0 ||
+                      pad.lt > 128 || pad.rt > 128;
+    const bool pressed = down && !s_down;
+    s_down = down;
+    if (!pressed) return;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid != GetCurrentProcessId()) {
+        BVR_LOG("input: a button during the logos, but the game window does not have the focus");
+        return;
+    }
+    // Held for 100 ms: the game polls the key and misses a tap. On a thread of its own, so the release always comes.
+    std::thread([] {
+        keybd_event(0, 0x1C /* Enter, scancode set 1 */, KEYEVENTF_SCANCODE, 0);
+        Sleep(100);
+        keybd_event(0, 0x1C, KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP, 0);
+    }).detach();
+    BVR_LOG("input: a button during the logos - sent as Enter");
+}
+
 bool enabled() { return g_enabled.load(std::memory_order_relaxed); }
 
 void publish_xr_state(const Gamepad& pad, bool active, bool leftHanded, int grips) {
@@ -910,6 +944,7 @@ void publish_xr_state(const Gamepad& pad, bool active, bool leftHanded, int grip
     g_xrGrips = grips;
     g_xrActive = active;
     g_xrLastMs = GetTickCount64();
+    if (active) intro_skip(pad);
 }
 
 void last_xr_pad(Gamepad* pad, bool* active) {
