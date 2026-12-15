@@ -8904,6 +8904,10 @@ Against that cap, these features cost nothing visible. `[contact]` logs its own 
 
 - **The logo movies** play before the first `PlayerCalcView`. They are 16:9 and drawn at the top edge of the frame: in
   a 2750x2850 frame their content is centred at y 778, where the frame's middle is 1425. The main menu fills the frame.
+  That was Windows clamping the oversized window to the screen. The flat screen at first showed only the 16:9 band at
+  the top until the first camera call. Now the engine reads the full size from GetClientRect and centres the logos
+  (see "2026-12-13 - The game window on the desktop"), so the screen shows the whole frame again.
+
 ## 2026-12-13 - Water on the lens, a flat sheet in the headset
 
 As the player surfaces after the crash, the map script plays the effect event `WaterOnCamera`. It spawns the emitter class

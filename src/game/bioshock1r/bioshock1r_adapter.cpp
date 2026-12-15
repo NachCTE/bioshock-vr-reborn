@@ -100,7 +100,6 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     // a headset with anchored placement at all. The F10 slider and
     // `vrscreen width` still move it, and a saved preset still overrides.
     bvr::vr::set_screen_width_m(1.9f);
-    bvr::vr::set_screen_movie(true); // the start-up logos, until the first camera call
     // The room snapshot behind the flat screen (2026-10-22): a CORE behaviour,
     // armed here and only here. The F10 toggle and `vrsnap off` turn it off; a
     // saved preset overrides.
