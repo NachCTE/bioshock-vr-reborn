@@ -4,6 +4,20 @@ Living list. Each entry says which game it touches, where it came from, and its
 state. Fixed entries stay for one release so a tester log can be matched to the
 build that closed them; then prune.
 
+## BioShock 1
+
+### Aim laser over everything and a frame behind without DLSS or AFW - OPEN
+
+With DLSS, DLAA and AFW off, the laser and reticle are XR quad layers: the compositor draws them over the guns and
+walls, and they are placed from the game frame's ray, so in motion they trail the drawn gun a little. With DLSS, DLAA
+or AFW on they are drawn into each eye image instead and stay on the gun.
+
+Tried 2026-12-16 (d2fea45, reverted in 9747b64): run the eye processor for the laser alone (copy the image, draw the
+laser on it) and hide every pixel the scene's linear depth puts behind a surface. In the simulator the gun covered the
+beam's start and the far wall its end. In the headset the beam showed in one eye at a time and still trailed the gun.
+Not understood yet: the simulator's stereo and pacing did not reproduce it. Start from the eye processor's camera
+match in SequentialReentry (`latest_camera` by image sign) before trying again.
+
 ## BioShock 2
 
 ### Left-eye flicker (issue #31) - FIXED in s74, headset-confirmed

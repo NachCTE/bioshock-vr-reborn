@@ -29,6 +29,12 @@ struct Segment {
     float reticleUu = 500.0f;            // the reticle's distance along the ray
     int dots = 6;
     float dotDeg = 0.7f, reticleDeg = 0.5f; // angular diameters
+    // 2026-12-15: the laser as one continuous beam to where its ray meets the scene (F10 Aim style "Laser beam"),
+    // `beamUu` wide in the world; false: the dots, as before. `hitUu`/`hit2Uu`: the engine's trace along each ray
+    // (aim.cpp), the beam's end while the depth march has nothing (< 0: none).
+    bool beam = true, beam2 = true; // each ray's own (its hand's style)
+    float beamUu = 0.6f;
+    float hitUu = -1.0f, hit2Uu = -1.0f;
     // Diagnostics for the AFW capture (temporal.cpp dump_tick): the engine's muzzle socket and
     // the gun body's barrel axis as last measured (the gun posed one frame earlier).
     bool muzzleValid = false;

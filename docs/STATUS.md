@@ -2,6 +2,27 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-16 - BS1: aim styles per hand, the laser beam
+
+### Current state
+
+On `main`, checked by the user in the headset:
+
+- **F10 Aim > Aim style**, one per hand: Reticle, Laser beam, Laser beam + reticle, Laser dots or Nothing. The
+  wrench and the research camera show none. One colour per hand for the reticle and the laser (Aim color).
+- **Every aid ends where its ray meets the world.** The engine's trace along the fire ray
+  (`hand_contact::ray_hit_uu`, `ULevel::SingleLineCheck`), or with DLSS/DLAA/AFW the picture's depth march. The
+  reticle distance, the laser reach and the reticle on-surface switch left the menu (Debug rows now).
+- **The beam:** in the eye images with DLSS/DLAA/AFW (`laser_draw.cpp`), otherwise one XR quad turned about the ray
+  (`LaserConfig::beam`, additive; PORT-CANDIDATES row).
+
+### Next steps
+
+1. Without DLSS/AFW the laser draws over guns and walls and trails the gun a little: KNOWN-ISSUES, with the reverted
+   attempt (d2fea45) and where to start.
+2. Open from 2026-12-15: drafts 22-25, re-reviews of 4, 19 and 26; the whole gun's missing parts; ENGINE_NOTES
+   condensing; BS2/Infinite on their Legacy Edition updates.
+
 ## Session 2026-12-15 - BS1: open PRs merged, the whole gun against walls
 
 ### Current state

@@ -114,6 +114,7 @@ enum class Setting {
     HandsDepth, HandsSolid, WeaponReach, HeadInWalls, HandsPush, HandsPushStrength,
     WholeGun, // 2026-12-15: the gun's whole box against walls (hand_contact.h)
     ItemResize, ItemSize, // pickups in the world (item_scale.cpp)
+    AimStyle, AimStyleR, // 2026-12-15/16: each hand's aid - reticle, laser beam (+ reticle), laser dots or none
     Count
 };
 struct Spec {

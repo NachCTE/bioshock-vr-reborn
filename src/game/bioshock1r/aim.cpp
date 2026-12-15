@@ -21,6 +21,7 @@
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/body.h"
 #include "game/bioshock1r/bones.h"
+#include "game/bioshock1r/hand_contact.h"
 #include "game/bioshock1r/hand_grip.h"
 #include "game/bioshock1r/hand_loadout.h"
 #include "game/bioshock1r/second_hands.h"
@@ -226,6 +227,12 @@ bool g_presetBaselineValid = false;
 // It lives here rather than with the hands so it cannot drift from the trim
 // above - a laser that disagrees with the bullet is worse than no laser.
 std::atomic<bool> g_laser{true}; // s90: on by default (the tester's choice; a saved preset still wins)
+// 2026-12-15: the laser as one beam that stops where its ray meets the world (F10 Aim style); false: the dots.
+std::atomic<bool> g_laserBeam{true};
+// The engine's trace along each ray this frame (hand_contact::ray_hit_uu), UU; < 0 none. Where the beam ends, and
+// the reticle's distance without the image processing's depth march.
+constexpr float kAimTraceUu = 6000.0f; // 60 m, as the depth march
+float g_traceHitUu[2] = {-1.0f, -1.0f};
 std::atomic<int> g_laserDots{6};
 std::atomic<float> g_laserNearM{0.30f}, g_laserFarM{6.0f}, g_laserSizeDeg{0.7f};
 // Session 29 aim dot: ONE lever, default OFF. Unlike the laser it is not a
@@ -240,11 +247,12 @@ std::atomic<float> g_dotDistM{5.0f};
 // 2026-10-25: 5 mrad across (0.29 deg), BO3 Zombies VR's shipped aim aid (was 0.5 deg).
 std::atomic<float> g_dotSizeDeg{0.2865f};
 // 2026-12-11: each hand's reticle its own (F10 Aim > Reticle): the size above is the right hand's, this the left's;
-// a colour each from kReticleColors (the right white, as before; the left light blue), so with a gun and a plasmid
-// out you know which dot is which hand's.
+// a colour each from kReticleColors, so with a gun and a plasmid out you know which dot is which hand's.
+// 2026-12-15: one colour per hand for the reticle and the laser alike (F10 Aim style); the right red, the left light
+// blue. The laser colour settings are kept only as Debug rows that nothing reads.
 std::atomic<float> g_dotSizeDegL{0.2865f};
-std::atomic<int> g_reticleColor[2] = {{5}, {0}}; // [0] the left hand, [1] the right
-std::atomic<int> g_laserColor[2] = {{5}, {1}};   // the lasers' (the right red, as before)
+std::atomic<int> g_reticleColor[2] = {{5}, {1}}; // [0] the left hand, [1] the right
+std::atomic<int> g_laserColor[2] = {{5}, {1}};   // unused since 2026-12-15
 constexpr float kReticleColors[8][3] = {{1, 1, 1}, {1, 60.0f / 255.0f, 40.0f / 255.0f}, {0.3f, 1, 0.35f}, {0.35f, 0.55f, 1},
                                         {1, 0.9f, 0.25f},   {0.45f, 0.85f, 1}, {1, 0.4f, 0.9f}, {1, 0.6f, 0.15f}};
 float reticle_deg(int hand) {
@@ -254,10 +262,33 @@ const float* reticle_rgb(int hand) {
     const int c = g_reticleColor[hand ? 1 : 0].load(std::memory_order_relaxed);
     return kReticleColors[c >= 0 && c < 8 ? c : 0];
 }
-const float* laser_rgb(int hand) {
-    const int c = g_laserColor[hand ? 1 : 0].load(std::memory_order_relaxed);
-    return kReticleColors[c >= 0 && c < 8 ? c : 1];
+const float* laser_rgb(int hand) { return reticle_rgb(hand); }
+// The aim's hit along a ray: the image processing's depth march when it has one, else the engine's trace.
+float aim_hit_uu(int i) {
+    const float m = laser_draw::measured_uu(i);
+    return m > 0.0f ? m : g_traceHitUu[i ? 1 : 0];
 }
+// F10 Aim style, per hand ([0] the left, [1] the right): every aid finds its end by the trace above.
+enum AimStyle { kStyleReticle, kStyleBeam, kStyleBeamReticle, kStyleDots, kStyleNothing, kStyleCount };
+std::atomic<int> g_aimStyle[2] = {{kStyleBeam}, {kStyleBeam}};
+int style_of(int hand) {
+    const int v = g_aimStyle[hand ? 1 : 0].load(std::memory_order_relaxed);
+    return v >= 0 && v < kStyleCount ? v : kStyleBeam;
+}
+bool style_reticle(int st) { return st == kStyleReticle || st == kStyleBeamReticle; }
+bool style_laser(int st) { return st == kStyleBeam || st == kStyleBeamReticle || st == kStyleDots; }
+// The old switches (the `vraim laser|dot` commands, the vrpreset's laserOn/aimDotOn, the Reticle and Laser
+// preferences) set both hands at once; the per-hand styles, read after them, win.
+void sync_legacy_style() {
+    const bool dot = g_dot.load(std::memory_order_relaxed), laser = g_laser.load(std::memory_order_relaxed);
+    const bool beam = g_laserBeam.load(std::memory_order_relaxed);
+    const int st = laser ? (beam ? (dot ? kStyleBeamReticle : kStyleBeam) : kStyleDots) : dot ? kStyleReticle
+                                                                                               : kStyleNothing;
+    g_aimStyle[0].store(st, std::memory_order_relaxed);
+    g_aimStyle[1].store(st, std::memory_order_relaxed);
+}
+// 2026-12-16: the wrench and the research camera do not shoot along a ray: no aid at all while one is in hand.
+bool no_aim_item(const std::string& key) { return key == "Wrench" || key == "ResearchCamera"; }
 // 2026-10-25: the reticle where its ray meets the scene (laser_draw measure; BO3 Zombies VR and Darkness II VR
 // trace for it), the distance above only until a measurement comes in. F10 Aim > Reticle.
 std::atomic<bool> g_dotDynamic{true};
@@ -2010,7 +2041,8 @@ static void aim_spray(void* weapon, const float m[3], const RayBase& b, float wo
     ue_rot_to_dir(b.rayRot, dir);
     const float reachM = g_dot.load(std::memory_order_relaxed) ? g_dotDistM.load(std::memory_order_relaxed)
                                                                 : g_laserFarM.load(std::memory_order_relaxed);
-    const float reachUu = reachM * (worldScale > 1.0f ? worldScale : 100.0f);
+    const float hitUu = aim_hit_uu(0); // 2026-12-16: where the ray meets the world, when it is known
+    const float reachUu = hitUu > 0.0f ? hitUu : reachM * (worldScale > 1.0f ? worldScale : 100.0f);
     float want[3] = {b.rayOrigin.x + dir[0] * reachUu - m[0], b.rayOrigin.y + dir[1] * reachUu - m[1],
                      b.rayOrigin.z + dir[2] * reachUu - m[2]};
     const float len = sqrtf(want[0] * want[0] + want[1] * want[1] + want[2] * want[2]);
@@ -2463,9 +2495,35 @@ void on_calcview(const FrameContext& ctx) {
     // (fixedRay, below); otherwise it reads the aim pose itself at submit time and takes the
     // trim from here, so the beam and the bullet are one ray by shared algebra.
     bvr::vr::LaserConfig lc{};
-    lc.enabled = g_laser.load(std::memory_order_relaxed) && ctx.vrDriving && g_gameplayView;
     lc.hand = hands::active_hand();
     int lh = lc.hand == 0 ? 0 : 1;
+    // The second ray: the right hand's plasmid with the plasmids dual-wielded (mirrored aim); the left hand's with a
+    // gun + plasmid (the plasmid's cast aim). The second laser and reticle stand on it.
+    const Ray* r2 = g_plasmidRayR.valid ? &g_plasmidRayR
+                    : gun_plasmid() && g_ray[0].valid && !g_ray[0].synthetic ? &g_ray[0]
+                                                                               : nullptr;
+    const int h2 = r2 == &g_plasmidRayR ? 1 : 0;
+    // 2026-12-16: each ray takes its hand's aim style (F10 Aim style); the wrench and the camera take none.
+    const bool live = ctx.vrDriving && g_gameplayView;
+    const int st0 = no_aim_item(g_weaponKey) ? kStyleNothing : style_of(lh);
+    const int st1 = r2 ? style_of(h2) : kStyleNothing;
+    const bool beam0 = st0 != kStyleDots, beam1 = st1 != kStyleDots;
+    lc.enabled = live && style_laser(st0);
+    lc.beam = beam0;
+    // 2026-12-15: where each ray meets the world, by the engine's own trace, for every aid's end.
+    {
+        const int sts[2] = {st0, st1};
+        const Ray* rays[2] = {&g_ray[lh], r2};
+        for (int i = 0; i < 2; ++i) {
+            g_traceHitUu[i] = -1.0f;
+            const Ray* r = rays[i];
+            if (!live || sts[i] == kStyleNothing || !r || !r->valid || r->synthetic) continue;
+            float dir[3];
+            ue_rot_to_dir(r->rot, dir);
+            const float o[3] = {r->origin.x, r->origin.y, r->origin.z};
+            g_traceHitUu[i] = hand_contact::ray_hit_uu(ctx.viewActor, o, dir, kAimTraceUu);
+        }
+    }
     // Locked to the barrel: the laser takes no trim either (it draws the fire ray when there is
     // one; without one it is the controller's own aim).
     const bool lockL = barrel_locked_now();
@@ -2516,6 +2574,9 @@ void on_calcview(const FrameContext& ctx) {
         }
         lc.nearM = 0.05f; // the first dot at the muzzle
         lc.farM = reachM > 0.1f ? reachM : 0.1f;
+        // The beam stops where the ray meets the world.
+        const float hitUu = aim_hit_uu(0);
+        if (hitUu > 0.0f) lc.farM = hitUu / ctx.worldScale > 0.1f ? hitUu / ctx.worldScale : 0.1f;
         static bool s_logged = false;
         if (!s_logged) {
             s_logged = true;
@@ -2526,21 +2587,15 @@ void on_calcview(const FrameContext& ctx) {
     // into each eye image through that image's own camera - the camera the gun in it was drawn
     // with. While it is drawing, the XR laser and reticle quads stand down; they come straight
     // back if it stops (no DLSS/AFW image processing, a refused render target).
-    // 2026-10-25: the right hand's plasmid ray with the plasmids dual-wielded (mirrored aim); 2026-12-11: the left
-    // hand's with a gun + plasmid (the plasmid's cast aim). The second laser and reticle stand on it.
-    const Ray* r2 = g_plasmidRayR.valid ? &g_plasmidRayR
-                    : gun_plasmid() && g_ray[0].valid && !g_ray[0].synthetic ? &g_ray[0]
-                                                                               : nullptr;
-    const int h2 = r2 == &g_plasmidRayR ? 1 : 0;
-    // The second ray shows one dot, at its far end: the reticle, or the laser's last dot while the reticle is off.
-    // Its nearer dots read as stray lights by the palm.
-    const bool laser2On = lc.enabled && r2 &&
-                          !(g_dot.load(std::memory_order_relaxed) && g_enabled.load(std::memory_order_relaxed));
+    // The second ray's dots style shows one dot, at the hit: its nearer dots read as stray lights by the palm.
+    const bool laser2On = live && r2 && style_laser(st1);
+    const bool aimOn = g_enabled.load(std::memory_order_relaxed);
+    const bool reticle0 = aimOn && style_reticle(st0), reticle1 = aimOn && r2 && style_reticle(st1);
     g_seg = laser_draw::Segment{};
     if (g_laserInImage.load(std::memory_order_relaxed) && fr.valid && !fr.synthetic && g_gameplayView) {
         const bool laserOn = lc.enabled;
-        const bool reticleOn = g_dot.load(std::memory_order_relaxed) && g_enabled.load(std::memory_order_relaxed);
-        if (laserOn || reticleOn) {
+        const bool reticleOn = reticle0;
+        if (laserOn || reticleOn || laser2On || reticle1) {
             const float uuPerM = ctx.worldScale > 1.0f ? ctx.worldScale : 100.0f;
             const float reticleM = g_dotDistM.load(std::memory_order_relaxed);
             g_seg.valid = true;
@@ -2554,7 +2609,7 @@ void on_calcview(const FrameContext& ctx) {
             g_seg.dynamic = g_dotDynamic.load(std::memory_order_relaxed);
             if (r2) {
                 g_seg.laser2 = laser2On;
-                g_seg.reticle2 = reticleOn;
+                g_seg.reticle2 = reticle1;
                 g_seg.origin2[0] = r2->origin.x;
                 g_seg.origin2[1] = r2->origin.y;
                 g_seg.origin2[2] = r2->origin.z;
@@ -2568,6 +2623,13 @@ void on_calcview(const FrameContext& ctx) {
             g_seg.reticle2Deg = reticle_deg(h2);
             g_seg.dots = g_laserDots.load(std::memory_order_relaxed);
             g_seg.dotDeg = g_laserSizeDeg.load(std::memory_order_relaxed);
+            g_seg.beam = beam0;
+            g_seg.beam2 = beam1;
+            g_seg.hitUu = g_traceHitUu[0];
+            g_seg.hit2Uu = g_traceHitUu[1];
+            // 2026-12-15: the beam's width is what the laser size slider's angle spans at half a metre (0.6 cm at
+            // the default 0.7 deg).
+            g_seg.beamUu = 2.0f * tanf(g_seg.dotDeg * 0.5f * 3.14159265f / 180.0f) * 0.5f * uuPerM;
             g_seg.reticleDeg = reticle_deg(lh);
             g_seg.muzzleValid = g_barrel.valid && g_barrel.hand == lh;
             for (int k = 0; k < 3; ++k) {
@@ -2602,7 +2664,11 @@ void on_calcview(const FrameContext& ctx) {
             }
             l2.farM = reachM > 0.1f ? reachM : 0.1f;
             l2.dots = 1; // drawn at nearM
+            const float hitUu = aim_hit_uu(1);
+            if (hitUu > 0.0f) l2.farM = hitUu / ctx.worldScale > 0.1f ? hitUu / ctx.worldScale : 0.1f;
             l2.nearM = l2.farM;
+            l2.beam = beam1;
+            if (beam1) l2.nearM = 0.05f; // 2026-12-15: the beam, from the palm to where the ray meets the world
             if (lc.dots > 7) lc.dots = 7; // core draws 8 dots for both rays and serves the first one first
         }
         if (inImage && g_seg.laser) lc.enabled = false;
@@ -2616,7 +2682,7 @@ void on_calcview(const FrameContext& ctx) {
     // visible if and only if a shot fired right now would be substituted -
     // which makes the dot an instrument as well as a sight.
     bvr::vr::AimDotConfig dc{};
-    dc.enabled = g_dot.load(std::memory_order_relaxed) && !(inImage && g_seg.reticle);
+    dc.enabled = reticle0 && !(inImage && g_seg.reticle);
     dc.sizeDeg = reticle_deg(lh);
     memcpy(dc.rgb, reticle_rgb(lh), sizeof dc.rgb);
     const Ray& dr = g_ray[lh];
@@ -2625,7 +2691,7 @@ void on_calcview(const FrameContext& ctx) {
         ue_rot_to_dir(dr.rot, dir);
         float distUu = g_dotDistM.load(std::memory_order_relaxed) * ctx.worldScale;
         // 2026-10-25: at the measured hit when there is one (laser_draw measure).
-        const float hitUu = g_dotDynamic.load(std::memory_order_relaxed) ? laser_draw::measured_uu(0) : -1.0f;
+        const float hitUu = g_dotDynamic.load(std::memory_order_relaxed) ? aim_hit_uu(0) : -1.0f;
         if (hitUu > 0.0f) distUu = hitUu;
         FVector at{dr.origin.x + dir[0] * distUu, dr.origin.y + dir[1] * distUu,
                    dr.origin.z + dir[2] * distUu};
@@ -2653,14 +2719,14 @@ void on_calcview(const FrameContext& ctx) {
     bvr::vr::set_aim_dot(dc);
     // The second ray's XR dot (slot 1), as the first.
     bvr::vr::AimDotConfig d2{};
-    d2.enabled = g_dot.load(std::memory_order_relaxed) && r2 && !(inImage && g_seg.reticle2);
+    d2.enabled = reticle1 && !(inImage && g_seg.reticle2);
     d2.sizeDeg = reticle_deg(h2);
     memcpy(d2.rgb, reticle_rgb(h2), sizeof d2.rgb);
     if (d2.enabled && g_enabled.load(std::memory_order_relaxed) && g_gameplayView) {
         float dir[3];
         ue_rot_to_dir(r2->rot, dir);
         float distUu = g_dotDistM.load(std::memory_order_relaxed) * ctx.worldScale;
-        const float hitUu = g_dotDynamic.load(std::memory_order_relaxed) ? laser_draw::measured_uu(1) : -1.0f;
+        const float hitUu = g_dotDynamic.load(std::memory_order_relaxed) ? aim_hit_uu(1) : -1.0f;
         if (hitUu > 0.0f) distUu = hitUu;
         FVector at{r2->origin.x + dir[0] * distUu, r2->origin.y + dir[1] * distUu, r2->origin.z + dir[2] * distUu};
         at = seen_point(ctx, at);
@@ -2873,6 +2939,7 @@ void handle_command(const char* args) {
         } else {
             bool on = strncmp(rest, "on", 2) == 0;
             g_laser.store(on, std::memory_order_relaxed);
+            sync_legacy_style();
             BVR_LOG("[aim] laser %s (dots along the aim ray, XR quad layers)",
                     on ? "ON" : "off");
         }
@@ -2900,6 +2967,7 @@ void handle_command(const char* args) {
         } else {
             bool on = strncmp(rest, "on", 2) == 0;
             g_dot.store(on, std::memory_order_relaxed);
+            sync_legacy_style();
             BVR_LOG("[aim] aim dot %s (%.2f m, %.2f deg) - placed from the FIRE-SEAM ray "
                     "point, so it shows only while a shot would actually be substituted",
                     on ? "ON" : "off", g_dotDistM.load(std::memory_order_relaxed),
@@ -3149,7 +3217,7 @@ bool active() {
 float menu_read(menu::Setting id) {
     using S = menu::Setting;
     switch(id) {
-        case S::Reticle: return static_cast<float>(g_dot.load(std::memory_order_relaxed));
+        case S::Reticle: return style_reticle(style_of(0)) || style_reticle(style_of(1)) ? 1.0f : 0.0f;
         case S::ReticleDistance: return static_cast<float>(g_dotDistM.load(std::memory_order_relaxed));
         case S::ReticleSize: return static_cast<float>(g_dotSizeDeg.load(std::memory_order_relaxed));
         case S::ReticleDynamic: return g_dotDynamic.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
@@ -3164,7 +3232,9 @@ float menu_read(menu::Setting id) {
         case S::LaserColorL: return static_cast<float>(g_laserColor[0].load(std::memory_order_relaxed));
         case S::LaserColorR: return static_cast<float>(g_laserColor[1].load(std::memory_order_relaxed));
         case S::RightPlasmid: return static_cast<float>(second_hands::right_plasmid());
-        case S::Laser: return static_cast<float>(g_laser.load(std::memory_order_relaxed));
+        case S::Laser: return style_laser(style_of(0)) || style_laser(style_of(1)) ? 1.0f : 0.0f;
+        case S::AimStyle: return static_cast<float>(style_of(0));
+        case S::AimStyleR: return static_cast<float>(style_of(1));
         case S::LaserDots: return static_cast<float>(g_laserDots.load(std::memory_order_relaxed));
         case S::LaserReach: return static_cast<float>(g_laserFarM.load(std::memory_order_relaxed));
         case S::LaserSize: return static_cast<float>(g_laserSizeDeg.load(std::memory_order_relaxed));
@@ -3180,7 +3250,7 @@ float menu_read(menu::Setting id) {
 bool menu_write(menu::Setting id, float value) {
     using S = menu::Setting;
     switch(id) {
-        case S::Reticle: g_dot.store(static_cast<decltype(g_dot.load())>(value), std::memory_order_relaxed); return true;
+        case S::Reticle: g_dot.store(value != 0, std::memory_order_relaxed); sync_legacy_style(); return true;
         case S::ReticleDistance: g_dotDistM.store(static_cast<decltype(g_dotDistM.load())>(value), std::memory_order_relaxed); return true;
         case S::ReticleSize: g_dotSizeDeg.store(static_cast<decltype(g_dotSizeDeg.load())>(value), std::memory_order_relaxed); return true;
         case S::ReticleDynamic: g_dotDynamic.store(value != 0, std::memory_order_relaxed); return true;
@@ -3209,7 +3279,9 @@ bool menu_write(menu::Setting id, float value) {
                         value != 0 ? "ON: with a gun in hand the left trigger casts the plasmid from the left hand"
                                    : "off");
             return true;
-        case S::Laser: g_laser.store(static_cast<decltype(g_laser.load())>(value), std::memory_order_relaxed); return true;
+        case S::Laser: g_laser.store(value != 0, std::memory_order_relaxed); sync_legacy_style(); return true;
+        case S::AimStyle: g_aimStyle[0].store(static_cast<int>(value + 0.5f), std::memory_order_relaxed); return true;
+        case S::AimStyleR: g_aimStyle[1].store(static_cast<int>(value + 0.5f), std::memory_order_relaxed); return true;
         case S::LaserDots: g_laserDots.store(static_cast<decltype(g_laserDots.load())>(value), std::memory_order_relaxed); return true;
         case S::LaserReach: g_laserFarM.store(static_cast<decltype(g_laserFarM.load())>(value), std::memory_order_relaxed); return true;
         case S::LaserSize: g_laserSizeDeg.store(static_cast<decltype(g_laserSizeDeg.load())>(value), std::memory_order_relaxed); return true;

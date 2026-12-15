@@ -190,6 +190,16 @@ void push_prop(void* a, const float vel[3], const float hit[3]) {
 
 } // namespace
 
+float ray_hit_uu(void* from, const float start[3], const float dir[3], float maxUu) {
+    if (!from) return -1.0f;
+    const float end[3] = {start[0] + dir[0] * maxUu, start[1] + dir[1] * maxUu, start[2] + dir[2] * maxUu};
+    float hit[3] = {};
+    const uint32_t fails = g_traceFails;
+    if (!trace(from, start, end, 0.0f, patterns::kTraceActors, hit)) return g_traceFails != fails ? -1.0f : maxUu;
+    const float v[3] = {hit[0] - start[0], hit[1] - start[1], hit[2] - start[2]};
+    return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
+
 // ---- depth ---------------------------------------------------------------------------------------
 void before_draw(ID3D11DeviceContext* ctx) {
     g_savedCount = 0;

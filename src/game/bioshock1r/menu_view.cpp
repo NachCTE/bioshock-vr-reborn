@@ -172,6 +172,7 @@ void draw_page(Backend& backend,ViewState& state,Level level,const Context& cont
     std::size_t count=0;const Spec* all=specs(count);
     std::vector<std::string> sections;
     if(state.tab==Tab::Display) sections={"Rendering method: Stereo or AFW","Resolution (render size)","Upscaling and anti-aliasing (DLSS)"};
+    if(state.tab==Tab::Aim) sections={"Aim style","Aim color"};
     for(std::size_t i=0;i<count;++i) if(all[i].tab==state.tab && *all[i].section && visible(all[i],level,context)) {
         if(std::find(sections.begin(),sections.end(),all[i].section)==sections.end()) sections.emplace_back(all[i].section);
     }
