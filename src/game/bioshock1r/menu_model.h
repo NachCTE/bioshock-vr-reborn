@@ -112,6 +112,7 @@ enum class Setting {
     ButtonIconStyle,
     // 2026-12-14: the hands behind walls, and props pushed by them (hand_contact.h).
     HandsDepth, HandsSolid, WeaponReach, HeadInWalls, HandsPush, HandsPushStrength,
+    ItemResize, ItemSize, // pickups in the world (item_scale.cpp)
     Count
 };
 struct Spec {
