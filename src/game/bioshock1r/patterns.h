@@ -1146,6 +1146,13 @@ struct ScanResult {
 // The start-up splash, a dialog in the exe's resources, and the window class of the game itself.
 constexpr int kSplashDialogId = 119;
 constexpr const wchar_t* kGameWindowClass = L"BioshockUnrealWWindowsViewportWindow";
+// UWindowsViewport::SetMouseCapture(BOOL capture, BOOL clip, BOOL onlyFocus), vtable +0x120.
+constexpr uint32_t kSetMouseCaptureRva = 0x844F60;
+constexpr uint8_t kSetMouseCaptureHead[14] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8, 0x83,
+                                              0xEC, 0x24, 0x83, 0x7D, 0x10, 0x00, 0x53};
+// The GUI draw's `test byte ptr [movie+0xE8],1 ; jz <next movie>`: does this movie show the mouse cursor?
+constexpr uint32_t kMovieCursorTestRva = 0x44760B;
+constexpr uint8_t kMovieCursorTest[8] = {0xF6, 0x87, 0xE8, 0x00, 0x00, 0x00, 0x01, 0x74};
 
 // Advance one search. Returns true when a search COMPLETED this call and `out`
 // is meaningful; false means a sliced sweep is still running, so call again

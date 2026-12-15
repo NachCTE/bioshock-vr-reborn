@@ -421,9 +421,6 @@ void publish_aim_suppressed(bool active);
 // from a recenter so the screen comes back to the player.
 void handle_screen_command(const char* args);
 void release_screen_anchor();
-// The flat frame holds a 16:9 movie at its top edge, which is where the engine draws one in a taller frame. The screen
-// then shows only the movie, centred. Off by default.
-void set_screen_movie(bool on);
 int screen_place_mode();
 void set_screen_place_mode(int mode);
 const char* screen_place_name(int mode);

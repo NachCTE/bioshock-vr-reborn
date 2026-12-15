@@ -146,7 +146,8 @@ accepted probe reads 100, and the claimed hfov is 100.
 - **Boot sequence pauses while the window is unfocused** (observed 2026-07-23: launched in the
   background, the game rendered frames but never advanced past the intros - no PlayerController,
   no CalcView calls - until the window was foregrounded). Automated tests must foreground the
-  window (`SetForegroundWindow`) before expecting gameplay-side hooks to fire.
+  window (`SetForegroundWindow`) before expecting gameplay-side hooks to fire. Since 2026-12-13 the mod keeps the
+  game running without the focus (see "The game window on the desktop").
 - UI = Flash .swf via embedded gameswf (source path `...\d3ddrv\src\gameswf` in exe strings).
 - Havok 2012.2.0 r1 static; FMOD Ex via fmodex.dll; Bink 2 via bink2w32.dll.
 
@@ -8794,10 +8795,36 @@ Unverified in the headset.
 ## 2026-12-13 - The start-up windows in the headset
 
 - **The splash** is dialog 119 in the exe's resources, sized to its bitmap (343x82). SteamVR's theater screen stretches
-  it into a banner, so `startup_windows.cpp` keeps it hidden.
+  it into a banner, so `startup_windows.cpp` keeps it hidden. The game creates it about 0.45 s after the mod's DLL
+  starts, and each MH_EnableHook takes about 65 ms, so these hooks go first and are enabled together. When the splash
+  gets through, Steam's `logs\vrclient_steam.txt` has a 344x82 shared texture at the launch.
 - **The viewport window** opens about 9 s later and is white until its first frame, so it is painted black once. It
   has to be visible before the session starts: that is when Steam closes its menu in the headset. With no visible
   window the menu stays open, and the session does not get the focus until the player closes it.
+
+## 2026-12-13 - The game window on the desktop
+
+- **The focus.** The window procedure (RVA 0x846820) does all of the pausing in its WM_KILLFOCUS and inactive
+  WM_ACTIVATE cases: it clears the viewport's focus flag (+0x268) and calls the client's MakeCurrent(NULL)
+  (RVA 0x8427D0). Which of the two stops the frames was not isolated. `startup_windows.cpp` subclasses the window and
+  keeps both messages from the engine. Keys need nothing: the engine's input poll releases the ones that are up.
+- **The mouse.** On WM_SETFOCUS the engine calls the viewport's SetMouseCapture (vtable +0x120, RVA 0x844F60), which
+  hides the cursor and clips it to the client area, so the title bar was out of reach. The mod makes that function do
+  nothing, so there is no mouse look either.
+- **The menu cursor.** The GUI draw (RVA 0x4473D0) puts a movie's cursor (+0xE0, flag +0xE8) on the frame while the
+  keyboard and mouse are the active device: the flag at RVA 0x1686614, which starts as 1. UpdateInput (RVA 0x845380)
+  clears it when it first finds a pad, but a key message sets RVA 0x1885D7C, and that brings it back until the pad is
+  used. The headset then showed the cursor in the menu. The mod makes the jump over it unconditional.
+- **The size.** The viewport is the eye render (2750x2850), and the engine sizes the window to match, so Windows clamps
+  it to the screen. It asks in two places: CreateWindowExW, and MoveWindow at the end of every SetRes
+  (RVA 0x848DE0). Both now get half the desktop's height in the same proportions. The swapchain has a size of its own
+  and Present stretches it. WM_SIZE is kept from the engine too, or it could render at the window's size.
+- **The start-up logos** are 16:9 and drawn in the middle of the viewport that the renderer sets at the start of a
+  frame (RVA 0x752470): the window's client area, or the render target where that is smaller. Windows used to clamp
+  the window to the screen, which put them at the top edge of the eye render; the small window would put them in its
+  top left corner. The engine now reads the full size from GetClientRect (`startup_windows.cpp`), and they are centred.
+- **Simulator, 2026-12-13:** 180 presents/s with and without the focus, the stick moves the player without it, and the
+  eye swapchains stay at 2750x2850 behind a 727x737 client area.
 
 ## 2026-12-12 - Enemy health arc mask, and the death sequence in the headset
 
@@ -8898,6 +8925,10 @@ Against that cap, these features cost nothing visible. `[contact]` logs its own 
 
 - **The logo movies** play before the first `PlayerCalcView`. They are 16:9 and drawn at the top edge of the frame: in
   a 2750x2850 frame their content is centred at y 778, where the frame's middle is 1425. The main menu fills the frame.
+  That was Windows clamping the oversized window to the screen. The flat screen at first showed only the 16:9 band at
+  the top until the first camera call. Now the engine reads the full size from GetClientRect and centres the logos
+  (see "2026-12-13 - The game window on the desktop"), so the screen shows the whole frame again.
+
 ## 2026-12-13 - Water on the lens, a flat sheet in the headset
 
 As the player surfaces after the crash, the map script plays the effect event `WaterOnCamera`. It spawns the emitter class

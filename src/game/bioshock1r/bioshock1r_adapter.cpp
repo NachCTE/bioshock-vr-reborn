@@ -56,8 +56,8 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     game_ini::startup_fix();
     patterns::Symbols symbols{};
     if (!patterns::resolve(image, symbols)) return false; // resolve() logged why
+    startup_windows::install(image); // first: the game creates its splash while we are still hooking
     if (!camera::install(symbols.eventPlayerCalcView)) return false;
-    startup_windows::install();
     scenedraw::init(image); // stashes the image only - hooks are command-gated
     aim::init(image, symbols); // same: M6 seam hooks are command-gated
     hands::init(image);        // M7 viewmodel; the actor is located lazily
@@ -102,7 +102,6 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     // a headset with anchored placement at all. The F10 slider and
     // `vrscreen width` still move it, and a saved preset still overrides.
     bvr::vr::set_screen_width_m(1.9f);
-    bvr::vr::set_screen_movie(true); // the start-up logos, until the first camera call
     // The room snapshot behind the flat screen (2026-10-22): a CORE behaviour,
     // armed here and only here. The F10 toggle and `vrsnap off` turn it off; a
     // saved preset overrides.
