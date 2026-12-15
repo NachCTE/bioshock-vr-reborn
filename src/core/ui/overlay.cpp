@@ -11,6 +11,7 @@
 #include "core/vr/openxr_runtime.h"
 #include "game/igame_adapter.h"
 
+#include <algorithm>
 #include <windows.h>
 #include <d3d11.h>
 
@@ -451,16 +452,29 @@ void DrawUi() {
         if(g_padDrive.load(std::memory_order_relaxed) && g_renderTargetSize.x>0 && g_renderTargetSize.y>0) {
             bw=static_cast<unsigned>(g_renderTargetSize.x);bh=static_cast<unsigned>(g_renderTargetSize.y);
         }
+        // The separate layer draws on a canvas of the headset's size, not the game's: a wide game image put the
+        // panel in the canvas's top right corner.
+        if(g_separateLayer.load(std::memory_order_relaxed)) {
+            const auto canvas=ImGui::GetIO().DisplaySize;
+            if(canvas.x>0 && canvas.y>0) {bw=static_cast<unsigned>(canvas.x);bh=static_cast<unsigned>(canvas.y);}
+        }
         if (bw && bh) {
             const float w = static_cast<float>(bw), h = static_cast<float>(bh);
             // 45% of the eye image, centred - so trimming it pulls in equally
             // from the top and the bottom, which is what was asked for. (Before
             // the viewport fix above, height was moot: anything past the
             // client-rect height was invisible whatever the window asked for.)
-            const float sw = w * 0.42f, sh = h * 0.45f;
+            float sw = w * 0.42f, sh = h * 0.45f;
+            ImVec2 at((w - sw) * 0.5f, (h - sh) * 0.5f);
+            if (g_padDrive.load(std::memory_order_relaxed)) {
+                // On the headset-wide panel layer the window above was out of reach in the headset: too large and too
+                // high. BS1's own menu has the accepted place, 649x685 at 1027,1021 in a 2750x2850 eye.
+                sw = w * (649.0f / 2750.0f);
+                sh = h * (685.0f / 2850.0f);
+                at = ImVec2(w * (1027.0f / 2750.0f), h * (1021.0f / 2850.0f));
+            }
             ImGui::SetNextWindowSize(ImVec2(sw, sh), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowPos(ImVec2((w - sw) * 0.5f, (h - sh) * 0.5f),
-                                    ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowPos(at, ImGuiCond_FirstUseEver);
             // The font is authored for a 1080p desktop, so it needs SOME lift
             // at 2560 square - but h/1080 (2.37x) was reported as far too big
             // with the window itself sized right. Half that lift reads much
@@ -470,6 +484,7 @@ void DrawUi() {
             float fs = 1.0f + (h / 1080.0f - 1.0f) * 0.5f;
             if (fs < 1.0f) fs = 1.0f;
             if (fs > 2.0f) fs = 2.0f;
+            if (g_padDrive.load(std::memory_order_relaxed)) fs = std::max(0.8f, fs * 0.56f); // the smaller window above
             if (g_uiScale <= 0.0f) g_uiScale = fs;
             ImGui::GetIO().FontGlobalScale = g_uiScale;
         } else {
