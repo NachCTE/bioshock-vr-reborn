@@ -2,6 +2,23 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-15 (b) - BS1: the game starts windowed at the headset's size
+
+### Current state
+
+- **Startup check of `Bioshock.ini`** (`game_ini::startup_fix`, first thing in the adapter's init): a fullscreen
+  start becomes windowed and the viewport becomes the render size the live resize confirmed last time
+  (`render-size.ini` in the data dir, 3024x3024 before the first). It lands in the same launch. A read-only file is
+  left alone and logged. Simulator-checked: fullscreen 2560x1440 -> windowed 3024x3024, then 3012x3122 remembered and
+  used on the next launch; read-only left alone.
+- **Issues:** #31 and #29 answered (#29 waits for a log from a run inside the headset). #33 (docs restructure) agreed
+  and closed; GitHub Project "BioShock VR roadmap" (NachCTE, number 3) made for the backlog, katsanva an editor.
+
+### Next steps
+
+1. Headset check of the startup check on Virtual Desktop; then point #29 at the next release.
+2. Everything under the 2026-12-16 entry below.
+
 ## Session 2026-12-16 - BS1: aim styles per hand, the laser beam
 
 ### Current state

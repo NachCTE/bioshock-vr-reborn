@@ -3178,6 +3178,17 @@ already recorded above. The same sharpness is available near-square for ~18 MP. 
 how aggressively a derived target may clamp: 33 MP is a resolution a real user is happily
 running, so any total-pixel ceiling must be generous and overridable.
 
+**Startup check (2026-12-15, issue #29).** The mod's init thread reaches this file before the
+engine reads it, so a write from `Bioshock1RAdapter::init` takes effect in the SAME launch.
+Measured in the simulator on the Legacy Edition exe: the ini set to `StartupFullscreen=True` at
+2560x1440, `game_ini::startup_fix()` ran 12 ms after the log opened and rewrote it, and the first
+Present read `backbuffer 3024x3024, windowed=1`. The game also rewrites the viewport keys at exit
+with its live size: after the live resize to 3012x3122 the file read windowed 3012x3122. So the
+check runs at every launch: windowed, and the size the live resize last confirmed
+(`%LOCALAPPDATA%\BioshockVR\render-size.ini`, 3024x3024 before the first). A read-only file is
+left alone and logged; with it the game started fullscreen at 2560x1440 and the live resize still
+reached 3012x3122 in the simulator.
+
 ## Session 28: two lenses, and the one the watch was reading
 
 **This closes OPEN BUG 2 (yaw warping at non-16:9) and settles both lens laws.** Everything
