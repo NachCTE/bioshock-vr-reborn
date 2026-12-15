@@ -1,6 +1,7 @@
 #include "game/bioshock1r/second_hands.h"
 
 #include "core/util/log.h"
+#include "game/bioshock1r/attach_census.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/own_ability.h"
@@ -111,6 +112,57 @@ bool destroy_actor(void* a, int* role, uint32_t* flags) {
     return script::get_bool(a, L"bDeleteMe", &deleted) && deleted;
 }
 
+// What hangs on second hands (their plasmid's smoke, light, bolt, Winter Blast's shards). The engine only detaches an
+// actor's attachments when it destroys it, so they would stay in the air: where a save had them on a stray, where the
+// hand was on a pair the mod takes away (headset 2026-12-15: the shards after the gun went to the left hand). Never the
+// player's gun or plasmid, which the hands' animation can hang on them: a Holdable (it has Holdable.Holder).
+void destroy_attached(void* hands) {
+    void* linked[64];
+    const int n = attach_census::collect_linked(hands, linked, 64);
+    for (int i = 0; i < n; ++i) {
+        if (script::property_offset(linked[i], L"Holder") >= 0) continue;
+        const wchar_t* cls = patterns::object_class_name(linked[i]);
+        int role = 0;
+        uint32_t flags = 0;
+        // A pooled emitter (PoolInsteadOfDestroy) goes to the engine's pool with bDeleteMe clear.
+        const bool deleted = destroy_actor(linked[i], &role, &flags);
+        BVR_LOG("[hands2] attached to the hands going: %ls %p, %s", cls ? cls : L"?", linked[i], deleted ? "destroyed" : "pooled or refused");
+    }
+}
+
+// Effects an earlier load already left in the air, and a save then kept: a plasmid's hand effect with no base (the live
+// ones always hang on a hand). Once per loaded level.
+void destroy_loose_effects(void* mainHands) {
+    void** actors = nullptr;
+    int num = 0;
+    const int32_t baseAt = script::property_offset(mainHands, L"Base");
+    if (baseAt < 0 || !attach_census::level_actors(mainHands, &actors, &num)) return;
+    void* loose[32];
+    int n = 0;
+    for (int i = 0; i < num && n < 32; ++i) {
+        void* a = nullptr;
+        void* base = nullptr;
+        if (!rd(actors + i, &a) || !a) continue;
+        const wchar_t* cls = patterns::object_class_name(a);
+        if (!cls) continue;
+        bool handFx = !wcscmp(cls, L"IceShardSpawn");
+        for (const wchar_t* end : {L"HandLight", L"HandHeat", L"FidgetFX", L"EquipFX"}) {
+            const size_t lc = wcslen(cls), le = wcslen(end);
+            handFx = handFx || (lc > le && !wcscmp(cls + lc - le, end));
+        }
+        if (handFx && rd(static_cast<uint8_t*>(a) + baseAt, &base) && !base) loose[n++] = a;
+    }
+    BVR_LOG("[hands2] loose plasmid effects in this level: %d (Base at +0x%X)", n, baseAt);
+    for (int i = 0; i < n; ++i) { // after the walk: destroying changes the list
+        const wchar_t* cls = patterns::object_class_name(loose[i]);
+        int role = 0;
+        uint32_t flags = 0;
+        const bool deleted = destroy_actor(loose[i], &role, &flags);
+        BVR_LOG("[hands2] a loose %ls %p (from a saved game): %s", cls ? cls : L"?", loose[i],
+                deleted ? "destroyed" : "pooled or refused");
+    }
+}
+
 // The plasmid's effect on `rig` taken away (Hands.SetAbilityEffects: the 'SelectedAbility' event and its persistent
 // context, keyed by the ability's class name), as the script's own ability change does - before the hands go, so no
 // idle effect is left behind (the 16:03 run's right-hand electro glow with a gun in it).
@@ -152,6 +204,7 @@ void destroy(const char* why) {
     if (!rig) return;
     drop_object(prop_ptr(rig, L"CurrentAbility")); // a right-hand Telekinesis hold lets go first
     take_ability_effects(rig);
+    destroy_attached(rig);
     int role = 0;
     uint32_t flags = 0;
     // Its PostBeginPlay spawned a gatherer tool of its own (Hands.PostBeginPlay): that goes with it.
@@ -563,12 +616,18 @@ void tick(void* mainHands, bool wanted, int hand) {
             } else {
                 int role = 0;
                 uint32_t flags = 0;
+                destroy_attached(stray);
                 const bool gone = destroy_actor(stray, &role, &flags);
                 if (!gone && g_zombieN < kMaxZombies) g_zombie[g_zombieN++] = stray; // collapsed, tried again
                 BVR_LOG("[hands2] a stray hands actor %p (from a saved game) found: %s", stray,
                         gone ? "destroyed" : "kept collapsed, destroyed when it lets go");
             }
         }
+    }
+    static void* s_swept = nullptr;
+    if (mainHands && mainHands != s_swept && script::ready()) {
+        s_swept = mainHands;
+        destroy_loose_effects(mainHands);
     }
     void* rig = g_rig.load(std::memory_order_relaxed);
     // A change of the hand it serves is a new pair: the old one goes (its placement and draw were the other hand's).

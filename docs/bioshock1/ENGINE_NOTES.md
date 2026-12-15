@@ -6225,6 +6225,11 @@ Measured in the simulator with `vrhands attach` (census, `attach_census.cpp`) on
   attach name at FireballSocket moved it to that socket's BONE (the head) with its old zero relative,
   which is how this was found. A hand-bone attachment sits exactly on bone array A (gap 0.00); the
   (15, -30, 30) gap is the head bone's only.
+- **Destroying an actor leaves its attachments in the level (2026-12-14):** `ULevel::DestroyActor` only clears their
+  base, `Actor.Base` at +0xB0 (by property name; the decompile's SetBase call reads the same slot). A saved game keeps
+  such loose effects, so the second hands' plasmid effects are destroyed with them, and those an older save already
+  holds (`ElectricFidgetFX`, `ElectroBoltHandLight`, with no base) once per loaded level. An emitter with
+  `PoolInsteadOfDestroy` goes to the engine's pool with `bDeleteMe` clear; that is not a refusal.
 ## 2026-10-11 - the live resolution change: the engine resizes itself on WM_SIZE
 
 `SETRES` through the viewport Exec seam faults (session 27, above), and the fault site is now
