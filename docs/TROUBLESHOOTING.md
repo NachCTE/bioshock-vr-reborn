@@ -266,6 +266,25 @@ Saved settings override the shipped defaults key by key, so a value written by a
 version keeps applying until it is cleared. Pressing **VR PRESET 1** (F10) restores a
 working configuration.
 
+## Other mods (BioShock Remastered)
+
+Checked against the Legacy Edition (December 2026). Many older mods break on that update by themselves, with or
+without VR. If the game hangs on a load or shows wrong objects, take these out first.
+
+| Mod | With the VR mod |
+|---|---|
+| HD Texture Pack 1.0 | Loads, but it keeps its 4096 textures in memory, and `1-Welcome` can run out of memory. A variant whose textures are streamed avoids that and needs a VR mod build that logs `[streamlimit] streamed textures up to ...`; without it those textures stay blurry |
+| GUI Fixes Pack 1.6 | Partly. Its `sharedlibrary.swf` stores the button pictures in a format the VR mod does not read, so prompts show the Xbox buttons instead of your controller's (`[icons] no Button_* glyph found` in the log). Its `.lbf` text files also lack the strings the Legacy Edition added |
+| BioShock Remastered Fixes 1.0 (`dinput8.dll`) | Works. Keep `AttractMovie=0`: with `1` the game sometimes crashes at start. Keep `D3DCapture=0`: it captures on F10, the VR menu's key. F9 and F11 switch its own fixes |
+| HQ Sound For Video | No conflict found: it replaces only movie files |
+| Fullscreen Cutscenes | Does nothing in VR. It changes `HUDPC.swf`, the mouse HUD; with controllers the game uses `HUDRadial.swf`, and the VR mod hides the black bars itself |
+| BS1R Visual Fixes 2.5, BS1R Reflective Water 3.0, Enemy Behavior Fix 1.0, Disable Headbob 1.0 | Do not use on the Legacy Edition. They patch packages by object number, the update moved those numbers, and the patches damage other objects. Visual Fixes also hangs the Lighthouse |
+
+Any other mod that ships its own `xinput1_3.dll` cannot be installed beside this one: that file is how the VR mod loads.
+
+To undo a package mod, restore the originals from `TFCInstallerBackups` in the game folder, or verify the game files in
+Steam.
+
 ## None of that worked
 
 Open an issue at https://github.com/mohamad-balouza/bioshock-vr/issues and attach
