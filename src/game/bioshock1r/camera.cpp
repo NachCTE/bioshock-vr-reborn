@@ -816,6 +816,7 @@ void apply_command(const char* cmd, const char* args) {
         if (strncmp(args, "plasmids", 8) == 0) cheats::request_all_plasmids();
         else if (strncmp(args, "weapons", 7) == 0) cheats::request_all_weapons(false);
         else if (strncmp(args, "plasmid ", 8) == 0) cheats::request_equip_plasmid(args + 8);
+        else if (strncmp(args, "weapon ", 7) == 0) cheats::request_equip_weapon(args + 7);
         else if (strncmp(args, "eve on", 6) == 0) cheats::set_infinite_eve(true);
         else if (strncmp(args, "eve off", 7) == 0) cheats::set_infinite_eve(false);
         else BVR_LOG("[cheats] usage: vrcheat plasmids | vrcheat eve on|off");

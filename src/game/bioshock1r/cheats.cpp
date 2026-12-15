@@ -279,15 +279,19 @@ void top_up_eve(void* pawn) {
 // 2026-10-25, for the harness: the plasmid in hand by its ability class (ShockPlayer.EquipAbilityByClassName).
 char g_equipName[64] = "";
 std::atomic<bool> g_equipRequest{false};
-void request_equip_plasmid(const char* abilityClass) {
-    strncpy_s(g_equipName, abilityClass, _TRUNCATE);
+bool g_equipWeapon = false; // the request is a holdable (ShockPlayer.EquipHoldableByClassName), not a plasmid
+void request_equip(const char* className, bool weapon) {
+    strncpy_s(g_equipName, className, _TRUNCATE);
     for (char* c = g_equipName; *c; ++c) // the command file's line end and spaces
         if (*c == '\r' || *c == '\n' || *c == ' ' || *c == '\t') {
             *c = 0;
             break;
         }
+    g_equipWeapon = weapon;
     g_equipRequest.store(true, std::memory_order_release);
 }
+void request_equip_plasmid(const char* abilityClass) { request_equip(abilityClass, false); }
+void request_equip_weapon(const char* holdableClass) { request_equip(holdableClass, true); }
 
 void request_all_plasmids() {
     g_plasmidRequest.store(true, std::memory_order_relaxed);
@@ -321,8 +325,10 @@ void tick_hands(void* handsActor) {
             int32_t name[2];
             int32_t pad[6];
         } p{{nm, 0}, {}};
-        const bool ok = nm >= 0 && script::call(pawn, "EquipAbilityByClassName", &p);
-        BVR_LOG("[cheats] equip the plasmid %s: %s", g_equipName, ok ? "asked" : "the name or the call failed");
+        const char* fn = g_equipWeapon ? "EquipHoldableByClassName" : "EquipAbilityByClassName";
+        const bool ok = nm >= 0 && script::call(pawn, fn, &p);
+        BVR_LOG("[cheats] equip the %s %s: %s", g_equipWeapon ? "holdable" : "plasmid", g_equipName,
+                ok ? "asked" : "the name or the call failed");
     }
     if (eve) {
         g_eveMs = now;
