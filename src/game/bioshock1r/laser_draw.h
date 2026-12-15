@@ -32,7 +32,7 @@ struct Segment {
     // 2026-12-15: the laser as one continuous beam to where its ray meets the scene (F10 Aim style "Laser beam"),
     // `beamUu` wide in the world; false: the dots, as before. `hitUu`/`hit2Uu`: the engine's trace along each ray
     // (aim.cpp), the beam's end while the depth march has nothing (< 0: none).
-    bool beam = true;
+    bool beam = true, beam2 = true; // each ray's own (its hand's style)
     float beamUu = 0.6f;
     float hitUu = -1.0f, hit2Uu = -1.0f;
     // Diagnostics for the AFW capture (temporal.cpp dump_tick): the engine's muzzle socket and

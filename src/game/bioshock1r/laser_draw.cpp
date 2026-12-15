@@ -413,7 +413,7 @@ void collect(ID3D11DeviceContext* ctx) {
 
 void measure(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* linearZ, ID3D11ShaderResourceView* handsMask,
              uint32_t w, uint32_t h, const tgpu::Camera& cam, const Segment& s) {
-    if (!ctx || !linearZ || !w || !h || !s.valid || !((s.beam && (s.laser || s.laser2)) || (s.dynamic && (s.reticle || s.reticle2 || s.laser2)))) return;
+    if (!ctx || !linearZ || !w || !h || !s.valid || (!s.laser && !s.laser2 && !s.reticle && !s.reticle2)) return;
     ID3D11Device* dev = nullptr;
     ctx->GetDevice(&dev);
     if (!dev) return;
@@ -428,7 +428,7 @@ void measure(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* linearZ, ID3D11
     put(cb.camFwd, cam.fwd, cam.tanV);
     put(cb.camRight, cam.right, static_cast<float>(w));
     put(cb.camUp, cam.up, static_cast<float>(h));
-    put(cb.o0, s.origin, s.reticle || (s.beam && s.laser) ? 1.0f : 0.0f); // the beam stops on the hit too
+    put(cb.o0, s.origin, s.reticle || s.laser ? 1.0f : 0.0f); // the laser stops on the hit too
     put(cb.d0, s.dir, 0.0f);
     put(cb.o1, s.origin2, s.reticle2 || s.laser2 ? 1.0f : 0.0f); // the second laser's dot sits on the hit too
     put(cb.d1, s.dir2, 0.0f);
@@ -521,10 +521,15 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         const float px = s.beamUu * 0.5f / (z * cam.tanH) * 0.5f * static_cast<float>(w);
         return px > 0.75f ? px : 0.75f;
     };
+    // 2026-12-16: every aid ends where its ray meets the scene - the depth march, else the engine's trace, else the
+    // set reach.
+    auto end_uu = [&](int r) {
+        const float m = measured_uu(r), t = r ? s.hit2Uu : s.hitUu;
+        return m > nearUu ? m : t > nearUu ? t : farUu;
+    };
     auto beam = [&](const float* o, const float* d, int r, int kind) {
         if (n >= kMaxDots) return;
-        const float m = measured_uu(r), t = r ? s.hit2Uu : s.hitUu;
-        const float endUu = m > nearUu ? m : t > nearUu ? t : farUu;
+        const float endUu = end_uu(r);
         float a[3], b[3];
         for (int k = 0; k < 3; ++k) { a[k] = o[k] + d[k] * nearUu; b[k] = o[k] + d[k] * endUu; }
         // An end behind the camera is clipped to just in front of it.
@@ -545,24 +550,22 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         cb.style[n][2] = halfPx(bz);
         ++n;
     };
-    if (s.beam) {
-        if (s.laser) beam(s.origin, s.dir, 0, 4);
-        if (s.laser2) beam(s.origin2, s.dir2, 1, 5);
-    } else {
-        // The dots (F10 Aim style "Laser dots"), as before: geometric spacing, a beam receding into the distance.
+    if (s.laser && s.beam) {
+        beam(s.origin, s.dir, 0, 4);
+    } else if (s.laser) {
+        // The dots (F10 Aim style "Laser dots"): geometric spacing to the hit, a beam receding into the distance.
         const int maxDots = kMaxDots - 3; // three kept: the second ray's one and the two reticles
         const int dots = s.dots < 1 ? 1 : s.dots > maxDots ? maxDots : s.dots;
-        for (int i = 0; s.laser && i < dots; ++i) {
+        const float endUu = end_uu(0) > nearUu * 1.01f ? end_uu(0) : nearUu * 1.01f;
+        for (int i = 0; i < dots; ++i) {
             const float t = dots == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(dots - 1);
-            add_at(s.origin, s.dir, nearUu * powf(farUu / nearUu, t), s.dotDeg, 0);
-        }
-        // The second laser shows its far end only, where its ray meets the scene: its origin is the palm, well off
-        // the eye, so a dot at a set distance stood off the spot the cast reaches.
-        if (s.laser2) {
-            const float m = s.dynamic ? measured_uu(1) : -1.0f;
-            add_at(s.origin2, s.dir2, m > 0.0f ? m : farUu, s.dotDeg, 3);
+            add_at(s.origin, s.dir, nearUu * powf(endUu / nearUu, t), s.dotDeg, 0);
         }
     }
+    // The second laser's dots style shows its far end only, at the hit: its origin is the palm, well off the eye,
+    // and its nearer dots read as stray lights there.
+    if (s.laser2 && s.beam2) beam(s.origin2, s.dir2, 1, 5);
+    else if (s.laser2) add_at(s.origin2, s.dir2, end_uu(1), s.dotDeg, 3);
     // The reticle is a dot of the slider's diameter, as the XR aim dot (build_aim_dot_layer) is.
     // 2026-10-14: it was a ring at twice that size, which read as a circle, not the dot.
     // 2026-10-25: at the measured hit (measure()) while one is recent, else the set distance.
