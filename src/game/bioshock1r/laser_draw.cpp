@@ -31,6 +31,7 @@ cbuffer C : register(b0) {
     float4 rim;        // the reticle's rim: rgb, a = opacity
     float4 reticle2;   // 2026-12-11: the second reticle's fill (style.x 2)
     float4 color2;     // 2026-12-11: the second laser (style.x 3)
+    float4 screen;     // 2026-12-15: the image's width and height in pixels (the beams)
 };
 struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; nointerpolation float2 st : TEXCOORD1; };
 V vs(uint id : SV_VertexID) {
@@ -39,9 +40,21 @@ V vs(uint id : SV_VertexID) {
     uint d = id / 6;
     float2 k = corner[id % 6];
     V o;
+    o.st = style[d].xy;
+    if (style[d].x > 3.5f) {
+        // 2026-12-15, a beam (style.x 4 the first laser, 5 the second): dots.xy and dots.zw are its two ends (NDC),
+        // style.y and style.z their half-widths in pixels. k.x picks the end, k.y the side.
+        float2 h = screen.xy * 0.5f;
+        float2 a = dots[d].xy * h, b = dots[d].zw * h;
+        float2 ab = b - a;
+        float2 dir = dot(ab, ab) > 1e-6f ? normalize(ab) : float2(1, 0);
+        float2 p = (k.x < 0 ? a : b) + float2(-dir.y, dir.x) * k.y * (k.x < 0 ? style[d].y : style[d].z);
+        o.pos = float4(p / h, 0, 1);
+        o.uv = float2(0, k.y);
+        return o;
+    }
     o.pos = float4(dots[d].xy + k * dots[d].zw, 0, 1);
     o.uv = k;
-    o.st = style[d].xy;
     return o;
 }
 float4 ps(V i) : SV_Target {
@@ -58,8 +71,9 @@ float4 ps(V i) : SV_Target {
     }
     // The XR laser's own dot (openxr_runtime.cpp create_laser): a solid core to a quarter of
     // the radius, then (1 - r)^1.5, so the two lasers read the same size.
+    // A beam takes the same profile across its width (uv.x is 0 there).
     float a = r >= 1.0f ? 0.0f : (r < 0.25f ? 1.0f : pow(1.0f - r, 1.5f));
-    float4 lc = i.st.x > 2.5f ? color2 : color;
+    float4 lc = (i.st.x > 2.5f && i.st.x < 3.5f) || i.st.x > 4.5f ? color2 : color;
     a *= lc.a;
     return float4(lc.rgb * a, a);
 }
@@ -73,6 +87,7 @@ struct alignas(16) CB {
     float rim[4];
     float reticle2[4];
     float color2[4];
+    float screen[4];
 };
 
 // ---- 2026-10-25: the dynamic reticle distance (measure) ---------------------------------------------------------
@@ -398,7 +413,7 @@ void collect(ID3D11DeviceContext* ctx) {
 
 void measure(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* linearZ, ID3D11ShaderResourceView* handsMask,
              uint32_t w, uint32_t h, const tgpu::Camera& cam, const Segment& s) {
-    if (!ctx || !linearZ || !w || !h || !s.valid || !s.dynamic || (!s.reticle && !s.reticle2 && !s.laser2)) return;
+    if (!ctx || !linearZ || !w || !h || !s.valid || !s.dynamic || (!s.laser && !s.reticle && !s.reticle2 && !s.laser2)) return;
     ID3D11Device* dev = nullptr;
     ctx->GetDevice(&dev);
     if (!dev) return;
@@ -413,7 +428,7 @@ void measure(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* linearZ, ID3D11
     put(cb.camFwd, cam.fwd, cam.tanV);
     put(cb.camRight, cam.right, static_cast<float>(w));
     put(cb.camUp, cam.up, static_cast<float>(h));
-    put(cb.o0, s.origin, s.reticle ? 1.0f : 0.0f);
+    put(cb.o0, s.origin, s.reticle || s.laser ? 1.0f : 0.0f); // the beam stops on the hit too
     put(cb.d0, s.dir, 0.0f);
     put(cb.o1, s.origin2, s.reticle2 || s.laser2 ? 1.0f : 0.0f); // the second laser's dot sits on the hit too
     put(cb.d1, s.dir2, 0.0f);
@@ -494,23 +509,46 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         cb.style[n][1] = share;
         return n++;
     };
-    auto add = [&](float distUu, float diamDeg) { return add_at(s.origin, s.dir, distUu, diamDeg, 0); };
-    // Three dots kept: the second ray's one and the two reticles.
-    const int maxDots = kMaxDots - 3;
-    const int dots = s.dots < 1 ? 1 : s.dots > maxDots ? maxDots : s.dots;
+    // 2026-12-15: each laser is one continuous beam from its origin to where its ray meets the scene (the depth
+    // march, measure()), or to its set reach while nothing is measured; it was a chain of dots ending at a set
+    // distance. The beam has a width in the world, so it narrows with distance as a real one does, but never under
+    // a pixel or two. With the reticle off, a dot of the slider's size marks the hit.
     const float nearUu = s.nearUu > 0.1f ? s.nearUu : 0.1f;
     const float farUu = s.farUu > nearUu * 1.01f ? s.farUu : nearUu * 1.01f;
-    // Geometric spacing, as the XR laser: a beam receding into the distance.
-    for (int i = 0; s.laser && i < dots; ++i) {
-        const float t = dots == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(dots - 1);
-        add(nearUu * powf(farUu / nearUu, t), s.dotDeg);
-    }
-    // The second laser shows its far end only (aim.cpp, laser2On), where its ray meets the scene: its origin is the
-    // palm, well off the eye, so a dot at a set distance stood off the spot the cast reaches.
-    if (s.laser2) {
-        const float m = s.dynamic ? measured_uu(1) : -1.0f;
-        add_at(s.origin2, s.dir2, m > 0.0f ? m : farUu, s.dotDeg, 3);
-    }
+    auto depth = [&](const float* p) {
+        return (p[0] - cam.loc[0]) * cam.fwd[0] + (p[1] - cam.loc[1]) * cam.fwd[1] + (p[2] - cam.loc[2]) * cam.fwd[2];
+    };
+    auto halfPx = [&](float z) {
+        const float px = s.beamUu * 0.5f / (z * cam.tanH) * 0.5f * static_cast<float>(w);
+        return px > 0.75f ? px : 0.75f;
+    };
+    auto beam = [&](const float* o, const float* d, int r, int kind) {
+        if (n >= kMaxDots) return;
+        const float m = s.dynamic ? measured_uu(r) : -1.0f;
+        const float endUu = m > nearUu ? m : farUu;
+        float a[3], b[3];
+        for (int k = 0; k < 3; ++k) { a[k] = o[k] + d[k] * nearUu; b[k] = o[k] + d[k] * endUu; }
+        // An end behind the camera is clipped to just in front of it.
+        const float za = depth(a), zb = depth(b), zMin = 2.0f;
+        if (za < zMin && zb < zMin) return;
+        if (za < zMin || zb < zMin) {
+            const float t = (zMin - za) / (zb - za);
+            float* p = za < zMin ? a : b;
+            float c[3];
+            for (int k = 0; k < 3; ++k) c[k] = a[k] + (b[k] - a[k]) * t;
+            for (int k = 0; k < 3; ++k) p[k] = c[k];
+        }
+        float ax, ay, az, bx, by, bz;
+        if (!project(cam, a, &ax, &ay, &az) || !project(cam, b, &bx, &by, &bz)) return;
+        cb.dots[n][0] = ax; cb.dots[n][1] = ay; cb.dots[n][2] = bx; cb.dots[n][3] = by;
+        cb.style[n][0] = static_cast<float>(kind);
+        cb.style[n][1] = halfPx(az);
+        cb.style[n][2] = halfPx(bz);
+        ++n;
+        if (!(r ? s.reticle2 : s.reticle)) add_at(o, d, endUu, s.dotDeg, r ? 3 : 0);
+    };
+    if (s.laser) beam(s.origin, s.dir, 0, 4);
+    if (s.laser2) beam(s.origin2, s.dir2, 1, 5);
     // The reticle is a dot of the slider's diameter, as the XR aim dot (build_aim_dot_layer) is.
     // 2026-10-14: it was a ring at twice that size, which read as a circle, not the dot.
     // 2026-10-25: at the measured hit (measure()) while one is recent, else the set distance.
@@ -524,6 +562,7 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
     }
     if (n == 0) return false;
     cb.color[0] = s.laserRgb[0]; cb.color[1] = s.laserRgb[1]; cb.color[2] = s.laserRgb[2]; cb.color[3] = 1.0f;
+    cb.screen[0] = static_cast<float>(w); cb.screen[1] = static_cast<float>(h);
     cb.color2[0] = s.laser2Rgb[0]; cb.color2[1] = s.laser2Rgb[1]; cb.color2[2] = s.laser2Rgb[2]; cb.color2[3] = 1.0f;
     // 2026-10-25: the reticle as BO3 Zombies VR ships its aim aid - white at 90 %, on a dark rim (12, 0, 0) at
     // 150/255 of that.

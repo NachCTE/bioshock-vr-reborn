@@ -27,8 +27,9 @@ struct Segment {
     float dir[3] = {1, 0, 0};            // unit
     float nearUu = 5.0f, farUu = 500.0f; // first and last laser dot along the ray
     float reticleUu = 500.0f;            // the reticle's distance along the ray
-    int dots = 6;
+    int dots = 6;                        // the XR fallback's dots only; the in-image laser is one beam
     float dotDeg = 0.7f, reticleDeg = 0.5f; // angular diameters
+    float beamUu = 0.6f;                 // 2026-12-15: the in-image beam's width in the world
     // Diagnostics for the AFW capture (temporal.cpp dump_tick): the engine's muzzle socket and
     // the gun body's barrel axis as last measured (the gun posed one frame earlier).
     bool muzzleValid = false;

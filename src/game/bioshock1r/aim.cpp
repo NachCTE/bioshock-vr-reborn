@@ -2553,7 +2553,9 @@ void on_calcview(const FrameContext& ctx) {
             g_seg.reticleUu = reticleM * uuPerM;
             g_seg.dynamic = g_dotDynamic.load(std::memory_order_relaxed);
             if (r2) {
-                g_seg.laser2 = laser2On;
+                // 2026-12-15: the in-image second laser is a beam to its hit, which reads fine beside the reticle;
+                // laser2On (one dot, off with the reticle) is the XR fallback's.
+                g_seg.laser2 = laserOn;
                 g_seg.reticle2 = reticleOn;
                 g_seg.origin2[0] = r2->origin.x;
                 g_seg.origin2[1] = r2->origin.y;
@@ -2568,6 +2570,9 @@ void on_calcview(const FrameContext& ctx) {
             g_seg.reticle2Deg = reticle_deg(h2);
             g_seg.dots = g_laserDots.load(std::memory_order_relaxed);
             g_seg.dotDeg = g_laserSizeDeg.load(std::memory_order_relaxed);
+            // 2026-12-15: the beam's width is what the laser size slider's angle spans at half a metre (0.6 cm at
+            // the default 0.7 deg).
+            g_seg.beamUu = 2.0f * tanf(g_seg.dotDeg * 0.5f * 3.14159265f / 180.0f) * 0.5f * uuPerM;
             g_seg.reticleDeg = reticle_deg(lh);
             g_seg.muzzleValid = g_barrel.valid && g_barrel.hand == lh;
             for (int k = 0; k < 3; ++k) {
