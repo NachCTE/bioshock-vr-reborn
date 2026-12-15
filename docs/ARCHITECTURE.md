@@ -3216,3 +3216,12 @@ The watch sits on the wrist in grip space (OpenXR: the back of the hand is -X on
 follows a forearm axis from a two-bone arm estimated off the head in the planner, not the drawn arm's own solve,
 which lives in game space on the game thread. That is close enough that bending the wrist does not move the watch.
 It shows only from its own side. Each hand has its own placement: three moves and three turns in the panel's frame.
+
+### 2026-12-15: the BS1 research camera judges photos from the hand, and shows them on a cropped screen
+
+The photo's view is changed inside `CalculatePhoto` only: its body takes the view from `eventPlayerCalcView` and the
+FOV from the controller, so a flag in the camera detour and a FOV swapped for the call make the game judge the
+subject in a cone in front of the hand. The rest of the frame keeps the head's view. The screen is a crop of the left
+eye's image, not a second render: BS1 has no render-to-texture the mod can call, and a second scene render would cost
+a whole eye. Rejected: a laser like the other weapons (the photo is graded on centring and size, which a ray cannot
+show); keeping the HUD lens (a flat sheet over the whole view in VR).

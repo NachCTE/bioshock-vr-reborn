@@ -18,6 +18,14 @@ beam's start and the far wall its end. In the headset the beam showed in one eye
 Not understood yet: the simulator's stereo and pacing did not reproduce it. Start from the eye processor's camera
 match in SequentialReentry (`latest_camera` by image sign) before trying again.
 
+### Research camera screen is a crop of the eye image - OPEN
+
+The camera's screen shows the left eye's image inside the cone, not a render from the camera. It has the eye's
+parallax, and held up to the face it can show the camera's own back. The shutter flash and the photo-grading screen
+still draw on the HUD panel. Outside 2-Fisheries, 3-Arcadia, 6-Resi and 6-Slums the camera model is not loaded, so
+the screen floats in the hand alone. A photo of a real subject has not been taken in the simulator yet (no subject near
+the test save).
+
 ## BioShock 2
 
 ### Left-eye flicker (issue #31) - FIXED in s74, headset-confirmed
