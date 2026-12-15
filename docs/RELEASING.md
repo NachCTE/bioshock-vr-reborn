@@ -15,3 +15,30 @@ replace both with the new release's tag and the commit that tag points to.
 It runs when another workflow calls it, or by hand from the Actions tab (Run workflow). A build of every
 pull request into `main` is written in but commented out; remove the `#` on the two `pull_request`
 lines to turn it on.
+
+## Releases: release-please
+
+`release-please.yml` runs on every push to `main`. It reads the conventional commits since the last
+release and keeps one release pull request open that bumps `VERSION` in `CMakeLists.txt` (the line
+marked `x-release-please-version`) and adds the new entry to `CHANGELOG.md`. The changelog follows
+the conventional-changelog sections: `feat` (Features), `fix` (Bug Fixes), `perf`, `revert` and
+breaking changes. `docs`, `build`, `tools`, `chore` and merge commits stay out. A `feat` raises the
+minor version, a `fix` the patch, a `!` or `BREAKING CHANGE:` the major.
+
+Merging the release pull request makes release-please tag the merge commit `vX.Y.Z` and create the
+GitHub release. The same run then builds that commit and attaches `bioshock-vr-vX.Y.Z.zip`.
+
+The release text is the generated changelog entry, unless `docs/releases/vX.Y.Z.md` exists in the
+released commit: then that file becomes the release text. To write the notes by hand, take the
+version from the release PR's title and land that file on `main` (a `docs:` commit, which stays out
+of the changelog) before merging the release PR. Do not push it to the release PR's branch:
+release-please rewrites that branch whenever `main` moves.
+
+**Rebase a pull request onto `main` before merging it** (or merge it with GitHub's Rebase or Squash
+button). release-please reads `main` newest first by commit date and stops at the last release
+commit. A commit dated before the last release that arrives later through a plain merge sorts below
+that point, so it is left out of the changelog and of the version bump. A rebase gives the commits
+the date of the rebase.
+
+Configuration: `release-please-config.json` and `.release-please-manifest.json` (the last released
+version). Counting starts after v1.2.0 (`bootstrap-sha` is the v1.2.0 commit).
