@@ -350,6 +350,10 @@ void tick(void* holdable) {
     run(pawn, req == 2);
 }
 
+void give_all_weapons(void* playerPawn) {
+    if (script::ready() && is_player(playerPawn)) run(playerPawn, false);
+}
+
 void draw_panel() {
     namespace theme = menu::theme;
     if (!theme::section("Weapons")) return;

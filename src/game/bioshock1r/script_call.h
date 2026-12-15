@@ -47,6 +47,9 @@ void warm_names();
 // Run `fn` on `obj` with a parameter block (at least the function's ParmsSize; zero-filled by the
 // caller). False when unresolved, not found on that class, or the call faulted.
 bool call(void* obj, const char* fn, void* parms);
+// The same on an object that is not an actor (a SpawningManager): `call` goes through the actor's ProcessEvent,
+// which does nothing unless the object has a level that has begun play.
+bool call_object(void* obj, const char* fn, void* parms);
 
 // Actor's animation API. `handle` is an animation instance handle the game returned.
 bool anim_valid(void* actor, int32_t handle);

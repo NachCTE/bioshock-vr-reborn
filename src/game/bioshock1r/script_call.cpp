@@ -22,6 +22,7 @@ using ProcessEventFn = void(__thiscall*)(void* obj, void* fn, void* parms, void*
 using FindFieldFn = void*(__fastcall*)(void* strct, const wchar_t* name);
 FindFunctionFn g_find = nullptr;
 ProcessEventFn g_process = nullptr;
+ProcessEventFn g_processObject = nullptr; // the outer's jump target: no actor gate (patterns.h)
 using FindObjectFn = void*(__cdecl*)(void* cls, void* outer, const wchar_t* name, int32_t exactClass);
 FindFieldFn g_findField = nullptr;
 FindObjectFn g_findObject = nullptr;
@@ -57,9 +58,9 @@ void* find_field_guarded(void* cls, const wchar_t* name) {
     }
 }
 
-bool process_guarded(void* obj, void* fn, void* parms) {
+bool process_guarded(ProcessEventFn process, void* obj, void* fn, void* parms) {
     __try {
-        g_process(obj, fn, parms, nullptr);
+        process(obj, fn, parms, nullptr);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -87,6 +88,11 @@ void init(void* findFunction, void* processEvent, void* findField, void* findObj
     g_findObject = reinterpret_cast<FindObjectFn>(findObject);
     g_find = reinterpret_cast<FindFunctionFn>(findFunction);
     g_process = reinterpret_cast<ProcessEventFn>(processEvent);
+    if (const auto* j = static_cast<const uint8_t*>(processEvent)) {
+        j += patterns::kProcessEventInnerJmpOffset;
+        if (j[0] == 0x5D && j[1] == 0xE9) // pop ebp; jmp rel32
+            g_processObject = reinterpret_cast<ProcessEventFn>(const_cast<uint8_t*>(j) + 6 + *reinterpret_cast<const int32_t*>(j + 2));
+    }
     g_findField = reinterpret_cast<FindFieldFn>(findField);
     BVR_LOG("[script] calls by name %s, properties by name %s", ready() ? "ready" : "UNAVAILABLE (a prologue did not match)",
             g_findField ? "pending the live check" : "UNAVAILABLE (FindField did not match)");
@@ -260,7 +266,17 @@ bool call(void* obj, const char* fname, void* parms) {
     void* fn = function_of(obj, fname);
     if (!fn) return false;
     g_calls.fetch_add(1, std::memory_order_relaxed);
-    if (process_guarded(obj, fn, parms)) return true;
+    if (process_guarded(g_process, obj, fn, parms)) return true;
+    if (g_failures.fetch_add(1, std::memory_order_relaxed) < 5) BVR_LOG("[script] %s FAULTED (caught)", fname);
+    return false;
+}
+
+bool call_object(void* obj, const char* fname, void* parms) {
+    if (!ready() || !g_processObject || !obj) return false;
+    void* fn = function_of(obj, fname);
+    if (!fn) return false;
+    g_calls.fetch_add(1, std::memory_order_relaxed);
+    if (process_guarded(g_processObject, obj, fn, parms)) return true;
     if (g_failures.fetch_add(1, std::memory_order_relaxed) < 5) BVR_LOG("[script] %s FAULTED (caught)", fname);
     return false;
 }

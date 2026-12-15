@@ -9048,3 +9048,54 @@ over the whole view. `research_camera.cpp` replaces them with the camera in the 
   the left eye's image inside the cone, cut with CopySubresourceRegion into its own swapchain; a frame with a ring and
   a cross goes over it. It is 10 cm, 1.5 cm left and 1.5 cm down of the aim pose and 7.5 cm back, on the camera's
   back. `vrcam on|off|status|probe|body|turn|screen|size|scale|fov|mesh` tunes it live.
+
+## 2026-12-15 - God mode and frozen AI for the VRTest kit
+
+The developer-only VRTest kit (`vrtest_kit.cpp`, `BVR_DEVTOOLS`) sets god mode through a script property and
+freezes the AI through the creatures' own native functions, both by name. The one engine number it adds is the
+offset of a jump inside ProcessEvent, below:
+
+- **God mode is `Controller.bGodMode`.** `CheatManager.God` toggles it on the player controller, and the scripting
+  action `ActionSetPlayerInvincibility` sets the same flag on `Level.GetLocalPlayerController()`, so the game's own
+  damage path honours it. The kit reaches the controller through the player pawn's `Controller` property.
+- **The frozen AI is `ShockAI.DisableAI()` / `EnableAI()`**, two native functions on the creature class (corpus:
+  declared native in `ShockAI.uc`, no script caller). Their bodies, found through the native table (the wide string
+  `intAShockAIexecDisableAI` sits in the name table; the table's function slot is filled by a static initializer,
+  `mov [slot], <fn>`): DisableAI (RVA `0x2DA350`) sets a state byte in the creature to 0 and pauses its skeleton
+  instance; EnableAI (RVA `0x2DA300`) sets the byte to 4, runs one more internal step and resumes the skeleton.
+  The kit calls both by name through ProcessEvent on every level actor; actors without the function refuse the
+  call, so no class test is needed. Checked in the simulator on VRTest: the splicer stands still over 20 s
+  (identical captures but for the player's own gun idle), the pistol, shotgun and machine gun come into the hand,
+  and after `EnableAI` the splicer walks up and attacks.
+- **`LevelInfo.bPlayersOnly` does not do for this.** `CheatManager.PlayersOnly` toggles it, and it does stop the
+  AI, but it also stops the player's hands: a weapon change stays at "asked", and the hands' state machine stays in
+  its plasmid-equip animation until the flag clears. Setting `Actor.bAlwaysTick` (a native property; the corpus
+  sets it only in sound classes' defaults) on the hands and on every actor the player owns or instigates did not
+  free them. `ShockCheatManager` also has `DisableVision` (AI stop seeing the player) and `MakeAIsGod`, but neither
+  stops an AI that already moves.
+- **A map can hold its creatures back: `SpawningManager.bDontSpawnAIs`.** The level's spawning manager runs
+  `SpawnInitialAIs` once from `Initialize`. Its native body (RVA `0x341F70`, found through the native table as
+  above) spawns from the aggressor, protector, camera, turret and bot spawner lists only while neither
+  `bInitialAIsSpawned` nor `bDontSpawnAIs` is set, then sets `bInitialAIsSpawned`. So a map baked with
+  `bDontSpawnAIs` starts empty, and clearing the flag and calling `SpawnInitialAIs` later brings the creatures in
+  once (`vrtest spawn`). VRTest is baked that way (`demo-map-build.ps1`). The simulator confirmed it: the property
+  lookup puts `bDontSpawnAIs` at `+0x8C` mask 1, as the native reads it, and the splicer appears at its spawner.
+- **A script call on a plain object needs the inner ProcessEvent.** The ProcessEvent the mod calls by name
+  (`kNativeConstantAnchorRva`) is the actor's outer: it reads `[this+0xF8]` (`AActor::Level`) and returns at once
+  unless that level has begun play. On a SpawningManager, a UObject, that field is not a level, so the call
+  returned without running (the simulator showed `bInitialAIsSpawned` still clear after it). The outer ends
+  `pop ebp; jmp rel32` at `+0x28` (`kProcessEventInnerJmpOffset`, read in the static database), and the jump's
+  target is the object's own ProcessEvent: `script::call_object` decodes it at start-up, checking the two opcode
+  bytes first, and calls that.
+- **What looked like a stalled load was the flat view in a small level.** Without a creature moving, VRTest's
+  view stayed on the flat screen quad and the kit never ran; the same happened when either freeze started on the
+  level's first frame. The fix that keeps stereo in a level with few draws (`hud_capture`) ended it with no
+  creature in the level; the first-frame freezes were not tried again, as the held-back splicer makes them
+  unnecessary. The kit also
+  ticks from the camera path now, not from the hands' bones, which run only while the hands are drawn. Without
+  the held-back splicer, the creatures that spawn with the level meet the player before the kit runs, and where
+  both stand differs from run to run.
+- **The cheat function itself is not called**: the cheat manager exists only with cheats enabled, and `God`
+  refuses in the censored build. `bGodMode` is a packed bool, set with `script::set_bool` (`script_call.h`).
+- The weapons and plasmids are the F10 cheats' (`cheats.cpp`), given straight to the pawn the hands actor names
+  (`PawnOwner`): on `VRTest` the player starts with no weapon in hand, which the menu's request waits for.

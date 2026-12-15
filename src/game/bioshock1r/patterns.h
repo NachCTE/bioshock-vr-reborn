@@ -600,6 +600,10 @@ inline constexpr uint8_t kFindFunctionPrologue[8] = {0x55, 0x8B, 0xEC, 0x83, 0xE
 // UObject::ProcessEvent outer (kNativeConstantAnchorRva): (UFunction*, void* parms, void* result),
 // ret 0xC. Head: push ebp; mov ebp,esp; mov eax,[ecx+0xF8].
 inline constexpr uint8_t kProcessEventPrologue[9] = {0x55, 0x8B, 0xEC, 0x8B, 0x81, 0xF8, 0x00, 0x00, 0x00};
+// That outer is the actor's: it returns at once unless [this+0xF8] (AActor::Level) has begun play, so on a plain
+// UObject (a SpawningManager) the call never runs. Its body ends `pop ebp; jmp rel32` at +0x28, and the jump's
+// target is the object's own ProcessEvent (script::call_object; ENGINE_NOTES 2026-12-15).
+inline constexpr uint32_t kProcessEventInnerJmpOffset = 0x28;
 // ---- 2026-10-20: SCRIPT PROPERTIES BY NAME (the cheats, script_call.h) ----------------------------
 // FindField(UStruct*, const TCHAR* name) -> UProperty*, __fastcall (ecx struct, edx name): the
 // console's GET/SET look a property up with it (tools\ida\rf2/rf3: "Unrecognized property %s" in

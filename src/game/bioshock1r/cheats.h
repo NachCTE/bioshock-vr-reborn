@@ -20,6 +20,9 @@ void request_all_weapons(bool upgraded);
 
 // Game thread, once per frame: `holdable` = the weapon in hand (hands::current_holdable).
 void tick(void* holdable);
+// Game thread: the same grant at once, to a player pawn the caller already has (the VRTest kit, whose
+// player starts with no weapon in hand).
+void give_all_weapons(void* playerPawn);
 
 // 2026-10-25: every active plasmid (the game's own ShockPlayer.TestAddAvailablePlasmid / UnlockTrackSlot /
 // TestEquipPlasmid, as ShockCheatManager.GEP), and infinite EVE (AddBioAmmo up to GetMaxBioAmmo once a second).

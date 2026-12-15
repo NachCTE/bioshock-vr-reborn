@@ -59,6 +59,31 @@ guide warns that some stock materials draw black on new geometry, because the DX
 for them. A first room in `Gen_FloorsWallsAndCeilings.Cream_Plaster` drew black in the game, although it was
 lit in the editor.
 
+## The VRTest kit (developer builds only)
+
+A loadout for test runs, above all on the developer test map `VRTest`, where the player starts with nothing. It
+exists only in a developer build: every Debug build, and a Release build made with `-Dev`. A plain Release build has
+none of it, and `tools\package.ps1` refuses to package a DLL that has it.
+
+```powershell
+.\tools\build.ps1 -Release -Dev           # Release with the developer tools; a later build without -Dev drops them
+.\tools\xrsim-launch.ps1 -Game bs1 -Release -ExtraArgs '-nointro','-loadmap=VRTest','-vrtestkit'
+```
+
+| Command (`game-cmd` / `xrsim-cmd` command file) | Does |
+|---|---|
+| `vrtest kit` | every weapon with full ammunition, every plasmid, infinite EVE, god mode on, the AI frozen |
+| `vrtest god on` / `vrtest god off` | the player cannot die / can again (`Controller.bGodMode`) |
+| `vrtest ai off` / `vrtest ai on` | every creature stands still / moves again (`ShockAI.DisableAI` / `EnableAI`); the player, weapons and plasmids keep working |
+| `vrtest spawn` | the level's initial creatures, on a map that holds them back (VRTest's splicer); `-vrtestkit` does it after the freeze, so the splicer stands frozen where it spawned |
+
+The launch argument `-vrtestkit` gives the kit once, as soon as the level is up and the hands are there. The log
+says `[vrtest] kit on <map>`, then the weapons and plasmids the F10 cheats gave, then `[vrtest] god mode: on` and
+`[vrtest] AI frozen: on`, `[vrtest] spawn: the level's initial creatures asked for`, then
+`[vrtest] AI off on <n> more creature(s)` (a creature a spawner brings in later is
+frozen within a second). Do not save with the kit on: god mode and the frozen AI live on actors, which a save may
+keep (not checked).
+
 ## Per-milestone smoke checks
 
 - **M0**: log contains the init banner + D3D device/swapchain info lines; F10 toggles the

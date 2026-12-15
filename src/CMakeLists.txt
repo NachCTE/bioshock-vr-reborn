@@ -158,6 +158,8 @@ add_library(bioshockvr SHARED
     game/bioshock1r/scripted.h
     game/bioshock1r/quick_boot.cpp
     game/bioshock1r/quick_boot.h
+    game/bioshock1r/vrtest_kit.cpp
+    game/bioshock1r/vrtest_kit.h
     game/bioshock1r/startup_windows.cpp
     game/bioshock1r/startup_windows.h
     game/bioshock1r/afw_gpu.cpp
@@ -309,6 +311,12 @@ target_link_libraries(bioshockvr PRIVATE
     d3dcompiler
     dbghelp
 )
+# Developer-only test tools (BVR_DEVTOOLS: the VRTest kit): every Debug build, and a Release build
+# configured with -DBIOSHOCKVR_DEVTOOLS=ON (tools\build.ps1 -Release -Dev). tools\package.ps1 builds
+# without it and refuses a DLL that has it.
+option(BIOSHOCKVR_DEVTOOLS "Compile the developer-only test tools into the mod" OFF)
+target_compile_definitions(bioshockvr PRIVATE
+    $<$<OR:$<CONFIG:Debug>,$<BOOL:${BIOSHOCKVR_DEVTOOLS}>>:BVR_DEVTOOLS>)
 if(BIOSHOCKVR_WITH_OPENXR)
     # Static loader linked straight into the mod DLL (no extra DLL shipped).
     target_link_libraries(bioshockvr PRIVATE openxr_loader)
