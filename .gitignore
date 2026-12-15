@@ -24,6 +24,51 @@ tools/uscript/*
 *.fsb
 *.bik
 
+# Every other file format of the game, its mods and the Unofficial BioShock SDK - all of it
+# is game content or derived from it (core.ignorecase also covers *.U, *.IBF, *.PNG).
+# Game: localized sound banks, subtitles, Scaleform movies, catalog, config bundle, shader
+# cache, debug sidecars, save games.
+*_fsb
+*.srt
+*.swf
+*.gsc
+*.off
+*.bdc
+*.ibf
+*.pcs11
+*.debug
+*.bsb
+# Mod managers: TFC Installer backups, Vortex backups, the streamed HD texture pack.
+*.blkBackup
+*.bsmBackup
+*.bdcBackup
+*.UBackup
+*.vortex_backup
+*.tfc
+*.TFCMapping
+# UE2 packages and maps, as the SDK and older tools name them.
+*.pkg
+*.unr
+*.utx
+*.usx
+*.ukx
+*.uax
+*.umx
+*.int
+# SDK exports: UnrealScript, T3D text, object properties, meshes, animation, Havok, textures.
+*.uc
+*.t3d
+!tools/demo-map/*.t3d
+*.props
+*.ase
+*.anim
+*.skel
+*.proxy
+*.hkx
+*.thm
+*.dds
+*.tga
+
 # OS noise
 Thumbs.db
 desktop.ini
