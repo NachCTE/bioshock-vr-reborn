@@ -112,18 +112,21 @@ bool destroy_actor(void* a, int* role, uint32_t* flags) {
     return script::get_bool(a, L"bDeleteMe", &deleted) && deleted;
 }
 
-// What hangs on a stray (its plasmid's smoke, light and bolt). The engine only detaches an actor's attachments when it
-// destroys it, so they would stay in the air where the save had them.
-void destroy_attached(void* stray) {
+// What hangs on second hands (their plasmid's smoke, light, bolt, Winter Blast's shards). The engine only detaches an
+// actor's attachments when it destroys it, so they would stay in the air: where a save had them on a stray, where the
+// hand was on a pair the mod takes away (headset 2026-12-15: the shards after the gun went to the left hand). Never the
+// player's gun or plasmid, which the hands' animation can hang on them: a Holdable (it has Holdable.Holder).
+void destroy_attached(void* hands) {
     void* linked[64];
-    const int n = attach_census::collect_linked(stray, linked, 64);
+    const int n = attach_census::collect_linked(hands, linked, 64);
     for (int i = 0; i < n; ++i) {
+        if (script::property_offset(linked[i], L"Holder") >= 0) continue;
         const wchar_t* cls = patterns::object_class_name(linked[i]);
         int role = 0;
         uint32_t flags = 0;
         // A pooled emitter (PoolInsteadOfDestroy) goes to the engine's pool with bDeleteMe clear.
         const bool deleted = destroy_actor(linked[i], &role, &flags);
-        BVR_LOG("[hands2] the stray's %ls %p: %s", cls ? cls : L"?", linked[i], deleted ? "destroyed" : "pooled or refused");
+        BVR_LOG("[hands2] attached to the hands going: %ls %p, %s", cls ? cls : L"?", linked[i], deleted ? "destroyed" : "pooled or refused");
     }
 }
 
@@ -201,6 +204,7 @@ void destroy(const char* why) {
     if (!rig) return;
     drop_object(prop_ptr(rig, L"CurrentAbility")); // a right-hand Telekinesis hold lets go first
     take_ability_effects(rig);
+    destroy_attached(rig);
     int role = 0;
     uint32_t flags = 0;
     // Its PostBeginPlay spawned a gatherer tool of its own (Hands.PostBeginPlay): that goes with it.
