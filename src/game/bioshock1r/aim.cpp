@@ -30,6 +30,7 @@
 #include "game/bioshock1r/script_call.h"
 #include "game/bioshock1r/temporal.h"
 #include "game/bioshock1r/two_hand.h"
+#include "game/bioshock1r/manual_reload.h"
 #include "game/shared/ue_math.h"
 
 #include <windows.h>
@@ -841,6 +842,13 @@ void __fastcall TkRayDetour(void* self, void* edx, float* outOrigin, float* outD
 // other trigger already down lets the plasmid trigger go for two polls first, so the game sees a fresh press.
 bool dual_cast_pad_impl(bvr::input::PadOverride* pad) {
     if (!pad) return false;
+    // No cast, EVE hypo or switch to the plasmids from a hand that works the gun (held two-handed, or a manual reload).
+    // pad->lt is the hand WITHOUT the gun, whichever that is. The trigger stays off until it is let go, so letting go
+    // of the gun does not cast either.
+    static bool s_offHandBusy = false;
+    if (pad->lt <= loadout::CastRouter::kPull) s_offHandBusy = false;
+    else if (two_hand::held() || manual_reload::active()) s_offHandBusy = true;
+    if (s_offHandBusy) pad->lt = 0;
     std::lock_guard<std::mutex> lock(g_loadoutMutex);
     // The roles are composed with the gun handed to the left (leftHanded): the router is by physical hand, so it
     // stands aside then, as it does while no second hand holds a plasmid (the game's own triggers, untouched).
@@ -849,7 +857,7 @@ bool dual_cast_pad_impl(bvr::input::PadOverride* pad) {
         const uint8_t t[2] = {pad->lt, pad->rt};
         g_router.route(kNone, t, GetTickCount64()); // resets its edge state
         second_hands::set_trigger(false);
-        return false;
+        return s_offHandBusy;
     }
     const uint8_t t[2] = {pad->lt, pad->rt}; // the plasmid role is the left hand, the weapon role the right
     const loadout::GameTriggers g = g_router.route(g_loadout, t, GetTickCount64());
