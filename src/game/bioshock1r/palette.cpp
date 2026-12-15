@@ -74,6 +74,13 @@ void* reflection_actor() {
     void* a = g_reflActor.load(std::memory_order_relaxed);
     return a && GetTickCount64() - g_reflMs.load(std::memory_order_relaxed) <= 250 ? a : nullptr;
 }
+// The mesh on the mirrored right hand (set_hand_mesh_reflection).
+std::atomic<void*> g_handMeshActor{nullptr};
+std::atomic<uint64_t> g_handMeshMs{0};
+bool is_hand_mesh(const void* owner) {
+    return owner && owner == g_handMeshActor.load(std::memory_order_relaxed) &&
+           GetTickCount64() - g_handMeshMs.load(std::memory_order_relaxed) <= 250;
+}
 // Row-vector 4x4 (rows 0-2 the axes' images, row 3 the translation). F flips local axis `a` about x_a = c.
 // After: v M F (the matrix's OUTPUT space reflected) - the skin palette and a WorldToLocal.
 void reflect_after(float* m, int a, float c) {
@@ -169,6 +176,7 @@ std::atomic<uint64_t> g_secondDrawMs{0};
 constexpr uint64_t kSecondDrawGraceMs = 100;
 // 2026-12-11, gun + plasmid: when the second hands last were asked to draw the LEFT arm (set_second_draws_left).
 std::atomic<uint64_t> g_secondLeftMs{0};
+std::atomic<uint64_t> g_secondGunRightMs{0}; // the same, for the right arm beside a gun in the left hand (2026-12-15)
 
 // Main-hands space to the second hands' space, from the two actors as they stand (Location, Rotation, DrawScale): a
 // palette point p is at L + DrawScale * p * B in the world (B the rotation's axes as rows - the model rig2_place puts
@@ -571,9 +579,11 @@ void rigid_wrist_slot(uint8_t* base, int lod, bool census, void*** vslot, void**
 
 // The second hands draw the right hand this frame - one answer for both draws, so the right hand is never drawn
 // twice or not at all.
+// Dual plasmids, or gun + plasmid with the gun in the left hand (the hands mirrored for it).
 bool second_right_now(const Published& p) {
-    return g_secondRight.load(std::memory_order_relaxed) && g_enabled.load(std::memory_order_relaxed) && p.copyLeft &&
-           !p.mirror && p.hand[1].valid && GetTickCount64() - p.ms <= 250 &&
+    const bool gunRight = p.mirror && GetTickCount64() - g_secondGunRightMs.load(std::memory_order_relaxed) <= 250;
+    return g_secondRight.load(std::memory_order_relaxed) && g_enabled.load(std::memory_order_relaxed) &&
+           ((p.copyLeft && !p.mirror) || gunRight) && p.hand[1].valid && GetTickCount64() - p.ms <= 250 &&
            g_mirrorState.load(std::memory_order_acquire) == 1 && second_hands::actor() != nullptr;
 }
 
@@ -741,7 +751,8 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
     if (refl) gun_flip::note_gun_gather();
     const bool corrected = g_enabled.load(std::memory_order_relaxed) && owner && p.weapon.valid &&
                            owner == p.weapon.actor && GetTickCount64() - p.ms <= 250;
-    if (corrected || refl) {
+    const bool handMesh = is_hand_mesh(owner);
+    if (corrected || refl || handMesh) {
         uint8_t* b = static_cast<uint8_t*>(inst);
         if (readable(b + patterns::kMeshInstPaletteOffset, 8)) {
             float** wslot = reinterpret_cast<float**>(b + patterns::kMeshInstPaletteOffset);
@@ -757,6 +768,8 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
                     for (int i = 0; i < wn; ++i) reflect_after(g_copy + i * 16, ax, c);
                     g_reflSkinned.fetch_add(1, std::memory_order_relaxed);
                 }
+                if (handMesh)
+                    for (int i = 0; i < wn; ++i) reflect_after(g_copy + i * 16, 0, 0.0f);
                 if (corrected)
                     for (int i = 0; i < wn; ++i) apply_sim(g, g_copy + i * 16);
                 const int r = call_with_copy(self, inst, lod, out, a5, wslot, wengine);
@@ -1063,6 +1076,12 @@ void set_gun_reflection(void* weaponActor, int axis, float planeWeaponSpace) {
     set_reflection(weaponActor, axis, planeWeaponSpace);
 }
 
+void set_hand_mesh_reflection(void* actor) {
+    if (g_handMeshActor.exchange(actor, std::memory_order_relaxed) != actor)
+        BVR_LOG("[palette] hand mesh %p drawn as the mirror image, on the right hand", actor);
+    g_handMeshMs.store(GetTickCount64(), std::memory_order_relaxed);
+}
+
 void publish(void* meshInstance, const HandXform hands[2], bool hideArms, const WeaponXform& weapon, bool mirrored,
              bool copyLeft, bool holdRight) {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -1129,6 +1148,7 @@ void set_second_draws_right(bool on) {
                                                                      : "off - the game's hands draw both");
 }
 bool second_draws_right() { return g_secondRight.load(std::memory_order_relaxed); }
+void set_second_gun_right(bool on) { g_secondGunRightMs.store(on ? GetTickCount64() : 0, std::memory_order_relaxed); }
 void set_second_draws_left(bool on) {
     // Off is at once: the game's left arm must be back the same frame (headset 2026-12-11: a 250 ms lapse here left
     // the left hand missing on every grab of the fore-grip).

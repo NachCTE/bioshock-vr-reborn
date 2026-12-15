@@ -21,6 +21,7 @@
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/body.h"
 #include "game/bioshock1r/bones.h"
+#include "game/bioshock1r/hand_grip.h"
 #include "game/bioshock1r/hand_loadout.h"
 #include "game/bioshock1r/second_hands.h"
 #include "game/bioshock1r/handback.h"
@@ -723,11 +724,11 @@ void __fastcall AbilityFireDetour(void* self, void* edx, void* instigator, float
         // whatever was learned (AbilityInitDetour).
         // The second hands' cast (second_hands.h) is the right hand's even outside InitiateDamage.
         const bool rig2 = g_castHand < 0 && second_hands::on_stack(self);
-        Hand h = rig2 ? (second_hands::hand() ? Hand::Right : Hand::Left)
+        Hand h = rig2 ? (second_hands::role() ? Hand::Right : Hand::Left)
                       : g_castHand >= 0 ? (g_castHand ? Hand::Right : Hand::Left) : hand_for_object(self, Hand::Left);
         float* outs[3] = {outA, outB, outC};
         const bool wasForced = g_forceRight;
-        if (rig2) g_forceRight = second_hands::hand() == 1;
+        if (rig2) g_forceRight = second_hands::role() == 1;
         bool subbed = substitute(g_abilityFire, h, outs, 3);
         g_forceRight = wasForced;
         bones::note_bolt_cast(h == Hand::Right ? 1 : 0); // the bolt probe (bones.cpp), log only
@@ -759,10 +760,13 @@ int __fastcall AbilityInitDetour(void* self, void* edx, int32_t nameIndex, int32
     // says why.
     const bool rig2Cast = second_hands::on_stack(self); // takes the armed cast: called once per cast
     if (second_hands::actor())
-        BVR_LOG("[dualcast] a cast from the %s hands", rig2Cast ? (second_hands::hand() ? "SECOND (right)" : "SECOND (left, gun + plasmid)") : "game's");
+        BVR_LOG("[dualcast] a cast from the %s hands", !rig2Cast ? "game's"
+                                                       : !second_hands::gun() ? "SECOND (right)"
+                                                       : second_hands::hand() ? "SECOND (right, gun + plasmid)"
+                                                                              : "SECOND (left, gun + plasmid)");
     // The second hands' own cast (second_hands.h): the right hand's, aimed along its ray - once, as the game cast it.
     if (rig2Cast) {
-        g_castHand = second_hands::hand();
+        g_castHand = second_hands::role();
         g_forceRight = g_castHand == 1;
         const int r = orig(self, edx, nameIndex, nameNumber);
         (g_castHand ? g_castsR : g_castsL).fetch_add(1, std::memory_order_relaxed);
@@ -810,7 +814,7 @@ std::atomic<uint32_t> g_tkRays[2] = {0, 0};
 void __fastcall TkRayDetour(void* self, void* edx, float* outOrigin, float* outDir) {
     using RayFn = void(__fastcall*)(void*, void*, float*, float*);
     const RayFn orig = reinterpret_cast<RayFn>(g_tkRay.original);
-    const int hand = second_hands::is_right_ability(self) ? second_hands::hand() : 0;
+    const int hand = second_hands::is_right_ability(self) ? second_hands::role() : 0;
     float o[3], d[3];
     const bool ok = g_enabled.load(std::memory_order_relaxed) && outOrigin && outDir &&
                     (hand ? plasmid_ray_right(o, d) : hand_ray(0, o, d));
@@ -852,7 +856,10 @@ bool dual_cast_pad_impl(bvr::input::PadOverride* pad) {
     std::lock_guard<std::mutex> lock(g_loadoutMutex);
     // The roles are composed with the gun handed to the left (leftHanded): the router is by physical hand, so it
     // stands aside then, as it does while no second hand holds a plasmid (the game's own triggers, untouched).
-    if (pad->leftHanded || !(g_loadout.plasmid(1) || g_loadout.hand[0].ownHands)) {
+    // 2026-12-15: except gun + plasmid, whose loadout is by role (hand 0 the plasmid role, on whichever controller):
+    // the plasmid trigger must reach only the second hands, or the game puts the gun away for its plasmid.
+    const bool byRole = g_loadout.hand[0].ownHands && !g_loadout.plasmid(1);
+    if ((pad->leftHanded && !byRole) || !(g_loadout.plasmid(1) || g_loadout.hand[0].ownHands)) {
         static const loadout::Loadout kNone{};
         const uint8_t t[2] = {pad->lt, pad->rt};
         g_router.route(kNone, t, GetTickCount64()); // resets its edge state
@@ -2339,31 +2346,20 @@ void on_calcview(const FrameContext& ctx) {
                                        lock ? 0.0f : g_yawOffsetDeg[i].load(std::memory_order_relaxed));
         out.origin = gp.loc;
         out.rot = gp.rot;
-        // 2026-12-11, gun + plasmid: the left hand's ray from the palm, out of it (the grip pose: +X out of the left
-        // palm). Its pose turned so its forward (-Z) is +X: a -90 deg turn about its own Y, then the tilt about its
-        // new X. No profile trims or offsets on it (the palm is the origin), and never the aim pose.
+        // 2026-12-11, gun + plasmid: the plasmid hand's ray from the palm, out of it (hand_grip.h palm_ray). Its slot is
+        // the plasmid role's controller: the left, or the right with the gun handed to the left. No profile trims or
+        // offsets on it (the palm is the origin), and never the aim pose.
         bool palm = false;
         bvr::vr::HeadPose gpz{};
         if (i == 0 && g_palmAim.load(std::memory_order_relaxed) && gun_plasmid() &&
             bvr::vr::get_hand_pose(0, false, gpz)) {
-            auto qmul = [](const float a[4], const float b[4], float o[4]) {
-                o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
-                o[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
-                o[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
-                o[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
-            };
-            const float q[4] = {gpz.qx, gpz.qy, gpz.qz, gpz.qw};
-            const float h = 0.70710678f;
-            const float turn[4] = {0.0f, -h, 0.0f, h};
-            const float t = g_palmAimTiltDeg.load(std::memory_order_relaxed) * 0.5f * 3.14159265f / 180.0f;
-            const float tilt[4] = {sinf(t), 0.0f, 0.0f, cosf(t)};
-            float q1[4], q2[4];
-            qmul(q, turn, q1);
-            qmul(q1, tilt, q2);
-            // +X of the grip in XR: the first column of its rotation.
-            const float x[3] = {1 - 2 * (q[1] * q[1] + q[2] * q[2]), 2 * (q[0] * q[1] + q[3] * q[2]),
-                                2 * (q[0] * q[2] - q[3] * q[1])};
-            const float pp[3] = {gpz.px + x[0] * kPalmOutM, gpz.py + x[1] * kPalmOutM, gpz.pz + x[2] * kPalmOutM};
+            arm_ik::Vec o;
+            const arm_ik::Quat r =
+                hand_grip::palm_ray(arm_ik::Quat{{gpz.qx, gpz.qy, gpz.qz, gpz.qw}}, arm_ik::Vec{gpz.px, gpz.py, gpz.pz},
+                                    g_palmAimTiltDeg.load(std::memory_order_relaxed), kPalmOutM,
+                                    bvr::input::left_handed(), &o);
+            const float pp[3] = {o.x, o.y, o.z};
+            const float* q2 = r.v;
             const GamePose pg = ray_pose_from_xr(ctx, pp, q2, 0.0f, 0.0f);
             out.origin = pg.loc;
             out.rot = pg.rot;

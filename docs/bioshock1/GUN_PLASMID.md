@@ -63,6 +63,12 @@ this rather than patching the engine.
     (`openxr_runtime.cpp`) now uses a five-tile colour atlas, one tile per consumer: slot 0 and 1 laser, slot 0 and
     1 aim dot, and the default red. Colours come from `LaserConfig::rgb` and `AimDotConfig::rgb`. Laser slot 1 now
     keeps its fixed ray; it used to re-derive the beam from the controller with the other hand's trims.
+11. **The gun in the left hand (2026-12-15).** A gun handed to the left hand mirrors the hands, and the plasmid
+    goes to the right hand: the second hands serve hand 1 with `second_hands::gun()` set, and their casts take the
+    plasmid aim role 0 (`second_hands::role()`), which the input puts on the right controller with the gun on the
+    left. `m4_pose` mirrors their left arm onto the right in place of the game's free left arm, `palette.cpp` draws
+    it there (`set_second_gun_right`, as for dual plasmids), and the palm ray leaves the right palm along the grip's
+    -X (`hand_grip.h` `palm_ray`). The trigger router stays on for it: its loadout is by role.
 
 ## Open
 

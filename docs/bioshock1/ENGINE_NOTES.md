@@ -6230,6 +6230,11 @@ Measured in the simulator with `vrhands attach` (census, `attach_census.cpp`) on
   such loose effects, so the second hands' plasmid effects are destroyed with them, and those an older save already
   holds (`ElectricFidgetFX`, `ElectroBoltHandLight`, with no base) once per loaded level. An emitter with
   `PoolInsteadOfDestroy` goes to the engine's pool with `bDeleteMe` clear; that is not a refusal.
+- **A skinned mesh on a socket composes differently (2026-12-14):** Winter Blast's `IceShardSpawn` (14 bones, socket
+  `IceShards` on bone 6) holds a zero relative location and rotation, and the engine places it at
+  bone x socket record x relative. The record is at (8, 1, 0.6) with its X along the bone's -Z and its Y along the
+  bone's -X, so a relative written as if it sat straight on the bone turns the mesh about the wrong axis. Found by
+  writing it both ways and turning the hand (simulator, headset). `RelativeRotation` is looked up by name.
 ## 2026-10-11 - the live resolution change: the engine resizes itself on WM_SIZE
 
 `SETRES` through the viewport Exec seam faults (session 27, above), and the fault site is now
