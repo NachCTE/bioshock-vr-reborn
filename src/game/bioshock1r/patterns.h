@@ -631,6 +631,16 @@ inline constexpr uint32_t kClassDefaultsOffset = 0x54C;
 // movie's filename is the string at movie+0x40 (screens.cpp reads the same field).
 // Prologue: push ebp / mov ebp,esp / mov eax,fs:0 / push -1 | push <SEH, relocated> | push eax /
 // mov fs:0,esp / sub esp,130h / push esi / push edi / mov edi,[ebp+8] / cmp [edi+114h],0 / jz.
+// ---- 2026-12-15: THE RESEARCH CAMERA'S PHOTO (ENGINE_NOTES "The research camera in the hand") ----
+// UCameraDamageFactory::CalculatePhoto(ShockPlayer*, FPhotoScore*, IPhotographTarget**), thiscall, ret 0Ch - the
+// body of execCalculatePhoto (+0x269F60, the address the static initializer at +0x1EAE0 writes into the native table
+// entry named intUCameraDamageFactoryexecCalculatePhoto). It reads the pawn's controller and calls
+// eventPlayerCalcView (+0x1C37D0) for the view it projects the photo's subjects with, at the controller's FOVAngle
+// (+0x45C). Prologue (aligning frame): push ebx / mov ebx,esp / sub esp,8 / and esp,-10h / add esp,4 / push ebp /
+// mov ebp,[ebx+4] / mov [esp+4],ebp / mov ebp,esp / push -1 / push <SEH, relocated>.
+inline constexpr uint32_t kCalculatePhotoRva = 0x26A070;
+inline constexpr uint8_t kCalculatePhotoHead[24] = {0x53, 0x8B, 0xDC, 0x83, 0xEC, 0x08, 0x83, 0xE4, 0xF0, 0x83, 0xC4, 0x04,
+                                                    0x55, 0x8B, 0x6B, 0x04, 0x89, 0x6C, 0x24, 0x04, 0x8B, 0xEC, 0x6A, 0xFF};
 inline constexpr uint32_t kFlashCallMethodRva = 0x432510;
 inline constexpr uint8_t kFlashCallMethodHead[11] = {0x55, 0x8B, 0xEC, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x6A, 0xFF};
 inline constexpr uint32_t kFlashCallMethodTailAt = 0x10; // after the relocated 68 <imm32>

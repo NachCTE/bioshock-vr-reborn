@@ -112,6 +112,16 @@ int32_t property_offset(void* obj, const wchar_t* name) {
     return off;
 }
 
+// 2026-12-15: StaticFindObject with ANY_PACKAGE (an outer of -1): a short object name in any loaded package.
+void* find_any(const wchar_t* name) {
+    if (!g_findObject) return nullptr;
+    __try {
+        return g_findObject(nullptr, reinterpret_cast<void*>(-1), name, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
 void* find_object(const wchar_t* path) {
     if (!g_findObject) return nullptr;
     __try {

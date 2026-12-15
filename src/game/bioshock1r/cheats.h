@@ -27,6 +27,8 @@ void tick(void* holdable);
 void request_all_plasmids();
 // The plasmid in hand, by its ability class name (ShockPlayer.EquipAbilityByClassName) - the harness's `vrcheat plasmid`.
 void request_equip_plasmid(const char* abilityClass);
+// The same for a weapon or tool, by its holdable class (ShockPlayer.EquipHoldableByClassName): `vrcheat weapon`.
+void request_equip_weapon(const char* holdableClass);
 void set_infinite_eve(bool on);
 bool infinite_eve();
 // Game thread, once per frame: the hands actor.

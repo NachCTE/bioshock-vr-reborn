@@ -2,6 +2,7 @@
 #include "wheel_mirror.h"
 #include "swap_hold.h"
 #include "patterns.h"
+#include "research_camera.h"
 #include "core/util/log.h"
 
 #include <windows.h>
@@ -129,6 +130,14 @@ void __cdecl detour(void* movie, const char* method, const char* fmt, ...) {
         want = false;
     }
     swap_hold::poll(g_image); // one pointer compare once it is in
+    // 2026-12-15: the research camera in the hand keeps the game's lens off the view.
+    bool drop = false;
+    __try {
+        drop = research_camera::drop_hud_call(method) && is_hud(movie);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        drop = false;
+    }
+    if (drop) return;
     if (want) {
         va_list ap;
         va_start(ap, fmt);
