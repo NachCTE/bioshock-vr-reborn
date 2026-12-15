@@ -412,7 +412,13 @@ void startup_fix() {
     render_size(&nw, &nh);
     const long wx = section_value(text, start, end, "WindowedViewportX");
     const long wy = section_value(text, start, end, "WindowedViewportY");
-    const bool fullscreen = section_bool(text, start, end, "StartupFullscreen");
+    // The options menu's display mode is a second switch the Remastered build added:
+    // WindowDisplayMode, in the order PCOptionsData lists the modes (0 windowed,
+    // 1 borderless fullscreen, 2 fullscreen). Borderless re-sizes the window to the
+    // desktop right after the first Present, whatever StartupFullscreen says (issue
+    // #29: 3840x2160 windowed=1). A missing key is the windowed default.
+    const long displayMode = section_value(text, start, end, "WindowDisplayMode");
+    const bool fullscreen = section_bool(text, start, end, "StartupFullscreen") || displayMode > 0;
     const bool sizeOff = wx != static_cast<long>(nw) || wy != static_cast<long>(nh);
     if (!fullscreen && !sizeOff) {
         BVR_LOG("[b1r] game ini: startup check OK - windowed %ldx%ld in %ls", wx, wy, g_path);
@@ -424,7 +430,8 @@ void startup_fix() {
                 g_path, fullscreen ? "fullscreen" : "windowed", wx, wy, nw, nh);
         return;
     }
-    bool ok = !fullscreen || set_section_text(text, start, end, "StartupFullscreen", "False");
+    bool ok = !fullscreen || (set_section_text(text, start, end, "StartupFullscreen", "False") &&
+                              (displayMode <= 0 || set_section_value(text, start, end, "WindowDisplayMode", 0)));
     if (ok && sizeOff)
         ok = set_section_value(text, start, end, "WindowedViewportX", nw) &&
              set_section_value(text, start, end, "WindowedViewportY", nh) &&

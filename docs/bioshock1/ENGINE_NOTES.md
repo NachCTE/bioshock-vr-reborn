@@ -3189,6 +3189,16 @@ check runs at every launch: windowed, and the size the live resize last confirme
 left alone and logged; with it the game started fullscreen at 2560x1440 and the live resize still
 reached 3012x3122 in the simulator.
 
+**`WindowDisplayMode` is a second fullscreen switch** (same `[WinDrv.WindowsClient]` section; the
+options menu's display mode, in the order `PCOptionsData` lists them: 0 windowed, 1 borderless
+fullscreen, 2 fullscreen; absent in a file the menu never saved). At 1 the engine creates the
+window at the ini size and windowed, then about 0.5 s after the first Present re-sizes it to the
+desktop (3840x2160 here), sets the viewport's fullscreen flag (`flags 0x11`), so the live SetRes
+asks for fullscreen and is NOT TAKEN, and at exit saves `StartupFullscreen=True` with the desktop
+size. This is issue #29's log exactly (`3840x2160, windowed=1`). The startup check sets it to 0
+along with `StartupFullscreen=False`; measured: windowed 3024x3024, then `flags 0x10` and the live
+resize CONFIRMED.
+
 ## Session 28: two lenses, and the one the watch was reading
 
 **This closes OPEN BUG 2 (yaw warping at non-16:9) and settles both lens laws.** Everything

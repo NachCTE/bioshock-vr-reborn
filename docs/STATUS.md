@@ -7,7 +7,8 @@
 ### Current state
 
 - **Startup check of `Bioshock.ini`** (`game_ini::startup_fix`, first thing in the adapter's init): a fullscreen
-  start becomes windowed and the viewport becomes the render size the live resize confirmed last time
+  start (`StartupFullscreen=True`, or the options menu's borderless/fullscreen `WindowDisplayMode`) becomes
+  windowed and the viewport becomes the render size the live resize confirmed last time
   (`render-size.ini` in the data dir, 3024x3024 before the first). It lands in the same launch. A read-only file is
   left alone and logged. Simulator-checked: fullscreen 2560x1440 -> windowed 3024x3024, then 3012x3122 remembered and
   used on the next launch; read-only left alone.
@@ -16,7 +17,8 @@
 
 ### Next steps
 
-1. Headset check of the startup check on Virtual Desktop; then point #29 at the next release.
+1. Headset check of the startup check on Virtual Desktop; then point #29 at the next release. Their log matches
+   borderless (`WindowDisplayMode=1`): ask them to clear the read-only flag.
 2. Everything under the 2026-12-16 entry below.
 
 ## Session 2026-12-16 - BS1: aim styles per hand, the laser beam
