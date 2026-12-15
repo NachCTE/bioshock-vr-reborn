@@ -32,8 +32,21 @@ cbuffer C : register(b0) {
     float4 reticle2;   // 2026-12-11: the second reticle's fill (style.x 2)
     float4 color2;     // 2026-12-11: the second laser (style.x 3)
     float4 screen;     // 2026-12-15: the image's width and height in pixels (the beams)
+    // 2026-12-16: each item's view depth (uu) - x a dot's, or a beam's first end, y a beam's second end
+    float4 vz[16];
+    float4 cLoc, cFwd, cRight, cUp;   // the image's camera: xyz; cLoc.w tanH, cFwd.w tanV
+    float4 dLoc, dFwd, dRight, dUp;   // the depth's camera: xyz; dLoc.w tanH, dFwd.w tanV, dRight.w/dUp.w its size
+    float4 depthOn;                   // x: 1 = hide what the scene's depth puts behind a surface
 };
-struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; nointerpolation float2 st : TEXCOORD1; };
+Texture2D<float> linZ : register(t0);
+// The position is written with w = the view depth, so the world point interpolates correctly across a beam.
+struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; nointerpolation float2 st : TEXCOORD1;
+           float3 world : TEXCOORD2; };
+V finish(V o, float2 ndc, float z) {
+    o.world = cLoc.xyz + z * (cFwd.xyz + ndc.x * cLoc.w * cRight.xyz + ndc.y * cFwd.w * cUp.xyz);
+    o.pos = float4(ndc * z, 0, z);
+    return o;
+}
 V vs(uint id : SV_VertexID) {
     const float2 corner[6] = {float2(-1, -1), float2(-1, 1), float2(1, 1),
                               float2(-1, -1), float2(1, 1), float2(1, -1)};
@@ -49,15 +62,28 @@ V vs(uint id : SV_VertexID) {
         float2 ab = b - a;
         float2 dir = dot(ab, ab) > 1e-6f ? normalize(ab) : float2(1, 0);
         float2 p = (k.x < 0 ? a : b) + float2(-dir.y, dir.x) * k.y * (k.x < 0 ? style[d].y : style[d].z);
-        o.pos = float4(p / h, 0, 1);
         o.uv = float2(0, k.y);
-        return o;
+        return finish(o, p / h, k.x < 0 ? vz[d].x : vz[d].y);
     }
-    o.pos = float4(dots[d].xy + k * dots[d].zw, 0, 1);
     o.uv = k;
-    return o;
+    return finish(o, dots[d].xy + k * dots[d].zw, vz[d].x);
 }
 float4 ps(V i) : SV_Target {
+    // 2026-12-16: in the world, as the guns are - a pixel the scene's depth puts behind a surface (a wall, the gun
+    // in front of it) is not drawn. A little slack keeps the end that sits ON the surface, and the reticle there.
+    if (depthOn.x > 0.5f) {
+        float3 v = i.world - dLoc.xyz;
+        float z = dot(v, dFwd.xyz);
+        if (z > 1.0f) {
+            float x = dot(v, dRight.xyz) / (z * dLoc.w), y = dot(v, dUp.xyz) / (z * dFwd.w);
+            if (abs(x) < 1.0f && abs(y) < 1.0f) {
+                int2 px = int2(min((x * 0.5f + 0.5f) * dRight.w, dRight.w - 1.0f),
+                               min((0.5f - y * 0.5f) * dUp.w, dUp.w - 1.0f));
+                float sz = linZ.Load(int3(px, 0));
+                if (sz > 0.0f && z > sz * 1.03f + 2.0f) discard;
+            }
+        }
+    }
     float r = length(i.uv);
     if (i.st.x > 0.5f && i.st.x < 2.5f) {
         // 2026-10-25, the reticle as BO3 Zombies VR's aim aid draws it: a solid disc on a dark rim, edges
@@ -88,6 +114,10 @@ struct alignas(16) CB {
     float reticle2[4];
     float color2[4];
     float screen[4];
+    float vz[kMaxDots][4];
+    float cLoc[4], cFwd[4], cRight[4], cUp[4];
+    float dLoc[4], dFwd[4], dRight[4], dUp[4];
+    float depthOn[4];
 };
 
 // ---- 2026-10-25: the dynamic reticle distance (measure) ---------------------------------------------------------
@@ -349,6 +379,7 @@ struct Saved {
     ID3D11GeometryShader* gs = nullptr;
     ID3D11Buffer* vcb = nullptr;
     ID3D11Buffer* pcb = nullptr;
+    ID3D11ShaderResourceView* psrv = nullptr;
     explicit Saved(ID3D11DeviceContext* c) : ctx(c) {
         ctx->OMGetRenderTargets(1, &rtv, &dsv);
         ctx->OMGetBlendState(&blend, blendFactor, &sampleMask);
@@ -362,6 +393,7 @@ struct Saved {
         ctx->GSGetShader(&gs, nullptr, nullptr);
         ctx->VSGetConstantBuffers(0, 1, &vcb);
         ctx->PSGetConstantBuffers(0, 1, &pcb);
+        ctx->PSGetShaderResources(0, 1, &psrv);
     }
     ~Saved() {
         ctx->OMSetRenderTargets(1, &rtv, dsv);
@@ -376,6 +408,8 @@ struct Saved {
         ctx->GSSetShader(gs, nullptr, 0);
         ctx->VSSetConstantBuffers(0, 1, &vcb);
         ctx->PSSetConstantBuffers(0, 1, &pcb);
+        ctx->PSSetShaderResources(0, 1, &psrv);
+        rel(psrv);
         rel(rtv); rel(dsv); rel(blend); rel(ds); rel(rs); rel(il); rel(vs); rel(ps); rel(gs); rel(vcb); rel(pcb);
     }
     ID3D11DeviceContext* ctx;
@@ -472,7 +506,7 @@ float measured_uu(int i) {
 }
 
 bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h, const tgpu::Camera& cam,
-          const Segment& s) {
+          const Segment& s, ID3D11ShaderResourceView* linearZ, uint32_t zw, uint32_t zh, const tgpu::Camera* zcam) {
     if (!ctx || !dst || !w || !h || !s.valid || (!s.laser && !s.laser2 && !s.reticle && !s.reticle2)) return false;
     ID3D11Device* dev = nullptr;
     ctx->GetDevice(&dev);
@@ -507,6 +541,7 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         cb.dots[n][3] = ry;
         cb.style[n][0] = static_cast<float>(isReticle); // 0 a laser dot, 1 the first reticle, 2 the second
         cb.style[n][1] = share;
+        cb.vz[n][0] = z;
         return n++;
     };
     // 2026-12-15 (F10 Aim style "Laser beam"): each laser is one continuous beam from its origin to where its ray
@@ -548,6 +583,8 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         cb.style[n][0] = static_cast<float>(kind);
         cb.style[n][1] = halfPx(az);
         cb.style[n][2] = halfPx(bz);
+        cb.vz[n][0] = az;
+        cb.vz[n][1] = bz;
         ++n;
     };
     if (s.laser && s.beam) {
@@ -580,6 +617,18 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
     if (n == 0) return false;
     cb.color[0] = s.laserRgb[0]; cb.color[1] = s.laserRgb[1]; cb.color[2] = s.laserRgb[2]; cb.color[3] = 1.0f;
     cb.screen[0] = static_cast<float>(w); cb.screen[1] = static_cast<float>(h);
+    auto put = [](float* d, const float* v, float w4) { d[0] = v[0]; d[1] = v[1]; d[2] = v[2]; d[3] = w4; };
+    put(cb.cLoc, cam.loc, cam.tanH);
+    put(cb.cFwd, cam.fwd, cam.tanV);
+    put(cb.cRight, cam.right, 0.0f);
+    put(cb.cUp, cam.up, 0.0f);
+    const bool depthTest = linearZ && zw && zh;
+    const tgpu::Camera& dc = zcam ? *zcam : cam;
+    put(cb.dLoc, dc.loc, dc.tanH);
+    put(cb.dFwd, dc.fwd, dc.tanV);
+    put(cb.dRight, dc.right, static_cast<float>(zw));
+    put(cb.dUp, dc.up, static_cast<float>(zh));
+    cb.depthOn[0] = depthTest ? 1.0f : 0.0f;
     cb.color2[0] = s.laser2Rgb[0]; cb.color2[1] = s.laser2Rgb[1]; cb.color2[2] = s.laser2Rgb[2]; cb.color2[3] = 1.0f;
     // 2026-10-25: the reticle as BO3 Zombies VR ships its aim aid - white at 90 %, on a dark rim (12, 0, 0) at
     // 150/255 of that.
@@ -607,6 +656,8 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
     ctx->GSSetShader(nullptr, nullptr, 0);
     ctx->VSSetConstantBuffers(0, 1, &g_cb);
     ctx->PSSetConstantBuffers(0, 1, &g_cb);
+    ID3D11ShaderResourceView* srv = depthTest ? linearZ : nullptr;
+    ctx->PSSetShaderResources(0, 1, &srv);
     ctx->Draw(static_cast<UINT>(n) * 6, 0);
     return true;
 }

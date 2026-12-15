@@ -69,8 +69,11 @@ float measured_uu(int i);
 
 // Draw `s` over `dst` (w x h) as seen by `cam`. False when there is nothing to draw or the
 // image cannot be rendered into (logged once).
+// 2026-12-16: with `linearZ` (zw x zh, the scene's linear view depth as `zcam` saw it; `cam` when null), what lies
+// behind the scene's surfaces is not drawn, so walls and the gun cover the laser as they cover anything else.
 bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h, const tgpu::Camera& cam,
-          const Segment& s);
+          const Segment& s, ID3D11ShaderResourceView* linearZ = nullptr, uint32_t zw = 0, uint32_t zh = 0,
+          const tgpu::Camera* zcam = nullptr);
 
 // Device objects (shutdown / device loss).
 void release();

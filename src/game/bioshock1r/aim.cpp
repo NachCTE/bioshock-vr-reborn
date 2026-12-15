@@ -2592,6 +2592,10 @@ void on_calcview(const FrameContext& ctx) {
     const bool aimOn = g_enabled.load(std::memory_order_relaxed);
     const bool reticle0 = aimOn && style_reticle(st0), reticle1 = aimOn && r2 && style_reticle(st1);
     g_seg = laser_draw::Segment{};
+    // 2026-12-16: the eye images carry the laser even with DLSS and AFW off (temporal.h want_laser): in the world,
+    // behind walls and the gun, and on the very image the gun is drawn in, so it cannot trail it.
+    temporal::want_laser(g_laserInImage.load(std::memory_order_relaxed) && g_gameplayView &&
+                         (lc.enabled || laser2On || reticle0 || reticle1));
     if (g_laserInImage.load(std::memory_order_relaxed) && fr.valid && !fr.synthetic && g_gameplayView) {
         const bool laserOn = lc.enabled;
         const bool reticleOn = reticle0;
