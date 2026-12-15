@@ -8,9 +8,11 @@
 #include "game/bioshock2r/aim.h"
 #include "game/bioshock2r/body.h"
 #include "game/bioshock2r/camera.h"
+#include "game/bioshock2r/game_ini.h"
 #include "game/bioshock2r/hands.h"
 #include "game/bioshock2r/patterns.h"
 #include "game/bioshock2r/scenedraw.h"
+#include "game/shared/startup_windows.h"
 
 namespace bvr::b2r {
 
@@ -36,6 +38,9 @@ bool Bioshock2RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     patterns::Symbols symbols{};
     if (!patterns::resolve(image, symbols)) return false; // resolve() logged why
     camera::init_image(image); // vtable-RVA identity checks need the bounds
+    game_ini::make_windowed(); // before the engine reads its window mode
+    static bvr::game::StartupWindows s_windows(patterns::kSplashDialogId, patterns::kGameWindowClass);
+    s_windows.install(image);
     scenedraw::init(image);    // RVA math for the discovery instruments
     body::init(image);         // session 42 r2: M7.5 transfer (image base only)
     // BS2's cb0 ray block sits at float 16, not BS1's 12 (session 32; the

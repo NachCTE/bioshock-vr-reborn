@@ -99,6 +99,9 @@ virtual function reads the field. The live object did: +0x58 holds 10 (`MouseIco
 Where both games have the same problem, the rule lives once in `src/game/shared/` and each game supplies only what
 differs. The numbers below are for the Legacy Edition build.
 
+**Start-up windows** (`shared/startup_windows`). BS2 shows the same splash dialog as BS1 (resource id 119) and then its
+viewport window, class `Bioshock2UnrealWWindowsViewportWindow`.
+
 **The pause under the F10 menu** (`shared/menu_pause`). `PlayerController.SetPause` by name. The state is
 `Actor.Level` (`+0x10C`) -> `LevelInfo.Pauser` (`+0x5D4`), null while the game runs. Found by looking in the running game
 for pointers to the one `ALevelInfo` (vtable `0x1466260`), on the controller, the pawn and the hands alike, and then for
@@ -117,6 +120,18 @@ HUD panel and the flat screen are shown 4:3. The start-up logos keep the frame's
 
 **The pad.** The stock bindings give the fourth flick direction and the help gesture something to do: `XENON_DPAD_RIGHT`
 is the med kit (`OnPressedUseMedKit`, with a hold and a release), and `XENON_BACK` is `ShowHelp`.
+
+**The window mode.** The Legacy Edition adds `WindowDisplayMode` to `[SharedOptions]` of `Shared.ini`. With 2
+(borderless) the game keeps its window, and the two viewport keys, at the size of the desktop; with 0 (windowed) it
+takes the size in the keys. `game_ini` therefore writes 0 along with a resolution, and switches 2 to 0 before the
+engine reads the ini, because the small window needs the windowed mode.
+
+**The small window.** As in BS1, the window on the desktop stays small while the engine renders at the size it asked
+for. A resolution change no longer resizes the window: `WM_SIZE` with the new size goes straight to the engine's own
+window procedure, which resizes its buffers, and the engine's `GetClientRect` calls are answered with that size. The
+engine also clips the mouse to the window it thinks it has, so `ClipCursor` from the game image is dropped while the
+window is small. Once the render is free of the desktop, a render at exactly the monitor's size (what borderless mode
+leaves in the keys) becomes the headset's recommended size on entering the first level; a size picked in F10 is kept.
 
 ## PE identity (verified 2026-07-29, session 24)
 

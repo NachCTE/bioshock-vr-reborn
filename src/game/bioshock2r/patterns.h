@@ -630,6 +630,10 @@ constexpr uint32_t kPadConnectedFlagRva = 0x2075158;  // documented, never writt
 // The game draws its HUD and menus for a screen of this shape and stretches them over a narrower frame.
 inline constexpr float kUiAspect = 4.0f / 3.0f;
 
+// The splash dialog in the exe's resources and the window class of the game itself, as for BS1.
+constexpr int kSplashDialogId = 119;
+constexpr const wchar_t* kGameWindowClass = L"Bioshock2UnrealWWindowsViewportWindow";
+
 // The game's own pause: PlayerController.Level -> LevelInfo.Pauser, null while the game runs.
 constexpr uint32_t kActorLevelOffset = 0x10C;
 constexpr uint32_t kLevelInfoVtableRva = 0x1466260;

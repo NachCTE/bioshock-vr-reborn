@@ -26,6 +26,7 @@
 #include "game/bioshock2r/scenedraw.h"
 #include "game/shared/menu_backdrop.h"
 #include "game/shared/menu_pause.h"
+#include "game/shared/startup_windows.h"
 #include "game/shared/ue_math.h"
 
 #include <windows.h>
@@ -586,6 +587,12 @@ HWND game_window() {
 // so the F10 overlay stays on the visible desktop while any excess hangs off
 // the bottom. Saves the original style/rect once for `vrres restore`.
 bool enforce_client_size(uint32_t w, uint32_t h) {
+    if (bvr::game::StartupWindows::decoupled()) {
+        // The small window: the render changes size, the window on the desktop does not.
+        bvr::game::StartupWindows::render_at(static_cast<int>(w), static_cast<int>(h));
+        BVR_LOG("[b2r] resolution: rendering at %ux%u in the small window", w, h);
+        return true;
+    }
     HWND wnd = game_window();
     if (!wnd) {
         BVR_LOG("[b2r] resolution: game window not found - cannot resize");
@@ -2499,6 +2506,24 @@ void __fastcall ProcessEventDetour(void* self, void* edx, void* fn, void* parms,
                 if (uint64_t req = g_resWritePending.exchange(0, std::memory_order_relaxed))
                     apply_resolution(static_cast<uint32_t>(req >> 32),
                                      static_cast<uint32_t>(req & 0xFFFFFFFFu));
+                // The small window frees the render size from the desktop. A render at the monitor's size (what the
+                // Legacy Edition's borderless mode leaves in the ini) becomes the headset's size, once per launch;
+                // a size picked in F10 is left alone.
+                static bool s_autoRes = false;
+                if (!s_autoRes && bvr::game::StartupWindows::decoupled()) {
+                    uint32_t rw = 0, rh = 0;
+                    unsigned bw = 0, bh = 0;
+                    if (bvr::vr::recommended_eye_size(&rw, &rh) && rw && rh &&
+                        bvr::hud::backbuffer_dims(&bw, &bh) && bw && bh) {
+                        s_autoRes = true;
+                        if (bw == static_cast<unsigned>(GetSystemMetrics(SM_CXSCREEN)) &&
+                            bh == static_cast<unsigned>(GetSystemMetrics(SM_CYSCREEN)) && (bw != rw || bh != rh)) {
+                            BVR_LOG("[b2r] resolution: the render is the monitor's %ux%u, switching to the headset's %ux%u",
+                                    bw, bh, rw, rh);
+                            apply_resolution(rw, rh);
+                        }
+                    }
+                }
                 // F10 "APPLY PRESET" (session 40 round 2): full arming on the
                 // game thread outside hooked calls, same lane as vrstereo.
                 if (g_vrPresetPending.exchange(0, std::memory_order_relaxed))
@@ -2544,7 +2569,7 @@ void __fastcall ProcessEventDetour(void* self, void* edx, void* fn, void* parms,
                     unsigned bw = 0, bh = 0;
                     RECT c{};
                     HWND wnd = game_window();
-                    if (s_healFullscreen == 0 && wnd &&
+                    if (s_healFullscreen == 0 && wnd && !bvr::game::StartupWindows::decoupled() &&
                         bvr::hud::backbuffer_dims(&bw, &bh) && bw && bh &&
                         GetClientRect(wnd, &c) && c.right > 0 && c.bottom > 0 &&
                         (static_cast<unsigned>(c.right) < bw ||

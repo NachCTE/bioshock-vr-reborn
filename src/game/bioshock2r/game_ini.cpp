@@ -299,6 +299,18 @@ Viewport read_viewport() {
     return v;
 }
 
+void make_windowed() {
+    std::string text;
+    size_t start = 0, end = 0;
+    if (!path()[0] || !read_all(g_path, text) || !section_span(text, kSharedSection, start, end) ||
+        section_value(text, start, end, "WindowDisplayMode") != 2)
+        return;
+    const char* key[] = {"WindowDisplayMode"};
+    const uint32_t windowed[] = {0};
+    if (edit_section_keys(g_path, kSharedSection, key, windowed, 1))
+        BVR_LOG("[b2r] game ini: borderless mode off, the game starts in its small window");
+}
+
 bool write_viewport(uint32_t w, uint32_t h) {
     if (w < 640 || h < 480 || w > 16384 || h > 16384) {
         BVR_LOG("[b2r] game ini: refusing %ux%u (outside 640x480..16384x16384)", w, h);
@@ -313,6 +325,11 @@ bool write_viewport(uint32_t w, uint32_t h) {
     const char* sharedKeys[] = {"ViewportX", "ViewportY"};
     const uint32_t sharedVals[] = {w, h};
     if (!edit_section_keys(g_path, kSharedSection, sharedKeys, sharedVals, 2)) return false;
+    // The Legacy Edition's borderless mode (2) keeps the window at the desktop's size, whatever these two say. Windowed
+    // (0) takes any size. The 2022 build has no such key, so a failure is fine.
+    const char* modeKey[] = {"WindowDisplayMode"};
+    const uint32_t windowed[] = {0};
+    edit_section_keys(g_path, kSharedSection, modeKey, windowed, 1);
 
     // 2. Keep the ignored pair in sync. Best effort: a failure here cannot undo
     // the write that matters, so it is logged and swallowed rather than
