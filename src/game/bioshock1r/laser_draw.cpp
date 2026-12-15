@@ -398,7 +398,7 @@ void collect(ID3D11DeviceContext* ctx) {
 
 void measure(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* linearZ, ID3D11ShaderResourceView* handsMask,
              uint32_t w, uint32_t h, const tgpu::Camera& cam, const Segment& s) {
-    if (!ctx || !linearZ || !w || !h || !s.valid || !s.dynamic || (!s.reticle && !s.reticle2)) return;
+    if (!ctx || !linearZ || !w || !h || !s.valid || !s.dynamic || (!s.reticle && !s.reticle2 && !s.laser2)) return;
     ID3D11Device* dev = nullptr;
     ctx->GetDevice(&dev);
     if (!dev) return;
@@ -415,7 +415,7 @@ void measure(ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* linearZ, ID3D11
     put(cb.camUp, cam.up, static_cast<float>(h));
     put(cb.o0, s.origin, s.reticle ? 1.0f : 0.0f);
     put(cb.d0, s.dir, 0.0f);
-    put(cb.o1, s.origin2, s.reticle2 ? 1.0f : 0.0f);
+    put(cb.o1, s.origin2, s.reticle2 || s.laser2 ? 1.0f : 0.0f); // the second laser's dot sits on the hit too
     put(cb.d1, s.dir2, 0.0f);
     cb.range[0] = kMarchNearUu;
     cb.range[1] = kMarchFarUu;
@@ -505,7 +505,12 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         const float t = dots == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(dots - 1);
         add(nearUu * powf(farUu / nearUu, t), s.dotDeg);
     }
-    if (s.laser2) add_at(s.origin2, s.dir2, farUu, s.dotDeg, 3); // the far end only (aim.cpp, laser2On)
+    // The second laser shows its far end only (aim.cpp, laser2On), where its ray meets the scene: its origin is the
+    // palm, well off the eye, so a dot at a set distance stood off the spot the cast reaches.
+    if (s.laser2) {
+        const float m = s.dynamic ? measured_uu(1) : -1.0f;
+        add_at(s.origin2, s.dir2, m > 0.0f ? m : farUu, s.dotDeg, 3);
+    }
     // The reticle is a dot of the slider's diameter, as the XR aim dot (build_aim_dot_layer) is.
     // 2026-10-14: it was a ring at twice that size, which read as a circle, not the dot.
     // 2026-10-25: at the measured hit (measure()) while one is recent, else the set distance.
