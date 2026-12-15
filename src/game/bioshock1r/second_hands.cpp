@@ -46,7 +46,8 @@ constexpr int kMaxZombies = 8;
 void* volatile g_zombie[kMaxZombies] = {};
 volatile int g_zombieN = 0;
 void* g_main = nullptr;             // the main hands it was made beside
-int g_hand = 1;                     // the physical hand it serves: 1 dual plasmids, 0 gun + plasmid (2026-12-11)
+int g_hand = 1;                     // the physical hand it serves: 1 the right, 0 the left
+bool g_gun = false;                 // gun + plasmid (2026-12-11): the plasmid hand beside a gun, not dual plasmids
 std::atomic<bool> g_rightDown{false};
 bool g_rightWas = false;
 bool g_armed[2] = {false, false};   // a fire state entered and its cast not yet seen: [0] the game's hands, [1] ours
@@ -539,8 +540,10 @@ void note_stray(void* owner) {
 void set_trigger(bool down) { g_rightDown.store(down, std::memory_order_relaxed); }
 
 int hand() { return g_hand; }
+bool gun() { return g_gun; }
+int role() { return g_gun ? 0 : g_hand; }
 
-void tick(void* mainHands, bool wanted, int hand) {
+void tick(void* mainHands, bool wanted, int hand, bool gun) {
     // Re-entered from inside one of its own script calls (they evaluate the hands, which runs the drive): nothing.
     static bool s_in = false;
     if (s_in) return;
@@ -572,7 +575,7 @@ void tick(void* mainHands, bool wanted, int hand) {
     }
     void* rig = g_rig.load(std::memory_order_relaxed);
     // A change of the hand it serves is a new pair: the old one goes (its placement and draw were the other hand's).
-    if (rig && hand != g_hand) wanted = false;
+    if (rig && (hand != g_hand || gun != g_gun)) wanted = false;
     if (rig && (!wanted || mainHands != g_main)) {
         // A new main hands is a new level (the old actors are the level's to free): forget, never touch.
         if (mainHands != g_main) {
@@ -646,11 +649,13 @@ void tick(void* mainHands, bool wanted, int hand) {
         if (!prop_ptr(rig, L"PawnOwner")) set_prop_ptr(rig, L"PawnOwner", pawn);
         call_name(rig, "SetHandsMode", "Ability");
         g_hand = hand;
+        g_gun = gun;
         g_rig.store(rig, std::memory_order_relaxed);
         g_main = mainHands;
         g_casts = g_releases = g_equips = 0;
-        BVR_LOG("[hands2] the second hands spawned: %p (the main %p, owner %p, PawnOwner %s)", rig, mainHands, pawn,
-                prop_ptr(rig, L"PawnOwner") ? "set" : "NOT set");
+        BVR_LOG("[hands2] the second hands spawned: %p (the main %p, owner %p, PawnOwner %s) for the %s hand, %s", rig,
+                mainHands, pawn, prop_ptr(rig, L"PawnOwner") ? "set" : "NOT set", hand ? "right" : "left",
+                gun ? "a gun in the other" : "dual plasmids");
     }
     // Placed as the game places its hands (Hands.UpdateLocation: the pawn, plus its view offset - which bones.cpp
     // sets so its left palm lands on the right hand), called here too in case the engine only ticks Pawn.Hands.
@@ -665,10 +670,10 @@ void tick(void* mainHands, bool wanted, int hand) {
     // flight (OldAbility none).
     void* const mainAb = prop_ptr(mainHands, L"CurrentAbility");
     void* const have = prop_ptr(rig, L"CurrentAbility");
-    // Gun + plasmid (hand 0): the game's hands hold the gun, so the plasmid is the player's last one (LastAbility,
+    // Gun + plasmid: the game's hands hold the gun, so the plasmid is the player's last one (LastAbility,
     // the class the plasmid trigger would switch to) - Telekinesis on the player's own object, as right_choice does.
     RightChoice c;
-    if (hand == 0) {
+    if (gun) {
         c.cls = prop_ptr(pawn, L"LastAbility");
         const wchar_t* cn = name_of(c.cls);
         if (cn && !wcsncmp(cn, L"Telekinesis", 11)) c.shared = ability_for(pawn, c.cls);
@@ -729,7 +734,7 @@ void tick(void* mainHands, bool wanted, int hand) {
     // hands' animation notifies act on the LOCAL PLAYER's hands and holdable, not on their owner. Hanging the gun back
     // on its bone (the first fix) left it drawn wrong and dead to the trigger (headset), so the game is asked to equip
     // it again properly - ShockPawn.Equip(gun, forceSwitch) - once per loss.
-    if (hand == 0) {
+    if (gun) {
         static void* s_asked = nullptr;
         static uint64_t s_askedMs = 0;
         static void* s_shown = nullptr; // the gun last seen drawn on the hands (a gun never shown is never "hidden")
@@ -845,7 +850,7 @@ void tick(void* mainHands, bool wanted, int hand) {
             } p{0, {}};
             if (script::call(rig, "UseActiveAbility", &p)) ++g_casts;
             // Gun + plasmid: watched for a cast that never starts (no EVE for it) - see below.
-            if (hand == 0) {
+            if (gun) {
                 g_pullMs = now;
                 g_pullFired = false;
             }
@@ -862,7 +867,7 @@ void tick(void* mainHands, bool wanted, int hand) {
     // CurrentHypo.FinishedUsing, which fills the EVE and spends the hypo. CurrentHypo is cleared first, so it is set
     // only when the game accepted the use now (a hypo owned, the bar not full) - a stale one would give free EVE.
     // Asked by a left-trigger pull that started no cast (no EVE for it).
-    if (hand == 0 && !g_pullFired && now - g_pullMs >= kNoCastMs) {
+    if (gun && !g_pullFired && now - g_pullMs >= kNoCastMs) {
         g_pullFired = true;
         set_prop_ptr(pawn, L"CurrentHypo", nullptr);
         struct {

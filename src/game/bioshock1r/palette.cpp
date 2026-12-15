@@ -176,6 +176,7 @@ std::atomic<uint64_t> g_secondDrawMs{0};
 constexpr uint64_t kSecondDrawGraceMs = 100;
 // 2026-12-11, gun + plasmid: when the second hands last were asked to draw the LEFT arm (set_second_draws_left).
 std::atomic<uint64_t> g_secondLeftMs{0};
+std::atomic<uint64_t> g_secondGunRightMs{0}; // the same, for the right arm beside a gun in the left hand (2026-12-15)
 
 // Main-hands space to the second hands' space, from the two actors as they stand (Location, Rotation, DrawScale): a
 // palette point p is at L + DrawScale * p * B in the world (B the rotation's axes as rows - the model rig2_place puts
@@ -578,9 +579,11 @@ void rigid_wrist_slot(uint8_t* base, int lod, bool census, void*** vslot, void**
 
 // The second hands draw the right hand this frame - one answer for both draws, so the right hand is never drawn
 // twice or not at all.
+// Dual plasmids, or gun + plasmid with the gun in the left hand (the hands mirrored for it).
 bool second_right_now(const Published& p) {
-    return g_secondRight.load(std::memory_order_relaxed) && g_enabled.load(std::memory_order_relaxed) && p.copyLeft &&
-           !p.mirror && p.hand[1].valid && GetTickCount64() - p.ms <= 250 &&
+    const bool gunRight = p.mirror && GetTickCount64() - g_secondGunRightMs.load(std::memory_order_relaxed) <= 250;
+    return g_secondRight.load(std::memory_order_relaxed) && g_enabled.load(std::memory_order_relaxed) &&
+           ((p.copyLeft && !p.mirror) || gunRight) && p.hand[1].valid && GetTickCount64() - p.ms <= 250 &&
            g_mirrorState.load(std::memory_order_acquire) == 1 && second_hands::actor() != nullptr;
 }
 
@@ -1145,6 +1148,7 @@ void set_second_draws_right(bool on) {
                                                                      : "off - the game's hands draw both");
 }
 bool second_draws_right() { return g_secondRight.load(std::memory_order_relaxed); }
+void set_second_gun_right(bool on) { g_secondGunRightMs.store(on ? GetTickCount64() : 0, std::memory_order_relaxed); }
 void set_second_draws_left(bool on) {
     // Off is at once: the game's left arm must be back the same frame (headset 2026-12-11: a 250 ms lapse here left
     // the left hand missing on every grab of the fore-grip).

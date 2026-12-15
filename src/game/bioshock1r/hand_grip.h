@@ -118,4 +118,16 @@ inline Quat calibration(Vec aLocal, Vec nLocal, float side) {
     return arm_ik::normalized(q);
 }
 
+// 2026-12-11, gun + plasmid: the plasmid ray out of the palm. The grip pose turned so its forward (-Z) runs along the
+// palm normal out of the palm - its +X on the left hand, -X on the right (a -90 or +90 deg turn about its own Y) - then
+// tilted by tiltDeg about its new X (a rotation about X is its own mirror image, so one tilt serves both hands). The
+// origin: outM along that normal from the grip's centre.
+inline Quat palm_ray(const Quat& grip, Vec gripPos, float tiltDeg, float outM, bool right, Vec* origin) {
+    const float s = right ? 1.0f : -1.0f;
+    *origin = gripPos + arm_ik::rotate(grip, Vec{-s, 0.0f, 0.0f}) * outM;
+    const Quat turn = arm_ik::axis_angle(Vec{0.0f, 1.0f, 0.0f}, s * 0.5f * arm_ik::kPi);
+    const Quat tilt = arm_ik::axis_angle(Vec{1.0f, 0.0f, 0.0f}, tiltDeg * arm_ik::kDeg);
+    return arm_ik::mul(arm_ik::mul(grip, turn), tilt);
+}
+
 } // namespace bvr::b1r::hand_grip

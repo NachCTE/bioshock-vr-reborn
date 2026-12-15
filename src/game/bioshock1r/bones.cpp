@@ -1425,6 +1425,9 @@ Qts g_rig2Eval[kMaxBones];
 // 2026-12-11, gun + plasmid: the second hands draw the left arm this frame (set where they are ticked; m4_pose then
 // composes the left hand from their pose).
 bool g_gpLeftDrawn = false;
+// 2026-12-15, the same with the gun handed to the left hand: the second hands draw the RIGHT arm, mirrored from their
+// left, as the hands' mirror draws the game's left arm there (m4_pose takes their left arm for it).
+bool g_gpRightDrawn = false;
 std::atomic<uint64_t> g_rig2EvalMs{0};
 std::atomic<void*> g_rig2EvalInst{nullptr};
 std::atomic<uint32_t> g_rig2EvalRejects{0};
@@ -7594,7 +7597,9 @@ const Qts* m4_pose(const Qts* A, int n) {
     }
     // 2026-12-11, gun + plasmid: the second hands' skeleton for the evaluation hook (ev2_post), which rig2_place
     // reads; the game's own pose is drawn as it is.
-    if (!g_m4.copyLeft && !g_m4.mirror && second_hands::actor() && second_hands::hand() == 0) {
+    // 2026-12-15: and with the gun in the left hand, their left arm mirrored onto the right (below).
+    bool rig2Right = false;
+    if (!g_m4.copyLeft && second_hands::actor() && second_hands::gun()) {
         Skel s2;
         if (resolve_skel(second_hands::actor(), s2) && s2.count >= n) {
             g_bones2 = s2.bones;
@@ -7605,7 +7610,9 @@ const Qts* m4_pose(const Qts* A, int n) {
             // (The headset run of 12:33: composed from the game's pose and applied to theirs, the left arm broke apart.)
             // Their last sound pose of THIS skeleton, however old: an open wheel pauses the game and their evaluation
             // with it, and composing from the game's pose then broke the arm again (headset, 2026-12-11).
-            if (g_gpLeftDrawn && s2.inst && g_rig2EvalInst.load(std::memory_order_relaxed) == s2.inst) {
+            const bool fresh = s2.inst && g_rig2EvalInst.load(std::memory_order_relaxed) == s2.inst;
+            rig2Right = g_m4.mirror && g_gpRightDrawn && fresh;
+            if (!g_m4.mirror && g_gpLeftDrawn && fresh) {
                 memcpy(g_evMirror, A, sizeof(Qts) * static_cast<size_t>(n));
                 for (int k = 0; k < mirror::kPairs; ++k) g_evMirror[mirror::kPairLeft[k]] = g_rig2Eval[mirror::kPairLeft[k]];
                 return g_evMirror;
@@ -7647,7 +7654,10 @@ const Qts* m4_pose(const Qts* A, int n) {
     for (int k = 0; k < mirror::kPairs; ++k) {   // the hands AND the arms
         const int L = mirror::kPairLeft[k], R = mirror::kPairRight[k];
         mirror_into(mirror::mirrored_pose(*b, aff(R), b->mbLeft[k]), g_evMirror[L]);
-        mirror_into(mirror::mirrored_pose(*b, aff(L), b->mbRight[k]), g_evMirror[R]);
+        // Gun + plasmid with the gun on the left: the right hand is the second hands' plasmid arm, not the game's free
+        // left arm (their idle and cast), so the drive's corrections are made for the arm that is drawn.
+        const Qts& fl = rig2Right ? g_rig2Eval[L] : A[L];
+        mirror_into(mirror::mirrored_pose(*b, mirror::from_frame(fl.q, fl.p, fl.s), b->mbRight[k]), g_evMirror[R]);
     }
     // The gun's grip and tip, as a solid: the gun's sideways axis flipped about its centre plane. THE PLANE
     // FLIPPED IS THE GUN'S: the weapon hangs off the grip through its socket, whose rotation (the socket
@@ -8914,15 +8924,17 @@ void rig2_place(const palette::HandXform X[2], const Qts* A, float k) {
     void* rig = second_hands::actor();
     // 2026-12-11: the hand they serve - the right (dual plasmids) or the left (gun + plasmid: their left palm onto
     // the drawn LEFT palm, the cast socket along the left hand's ray).
+    // 2026-12-15: or the right beside a gun in the left hand (gun + plasmid mirrored: the plasmid role's ray, 0).
     const int h = second_hands::hand();
-    if (!rig || (h == 1 && !g_m4.copyLeft) || !X[h].valid || !g_m4.actor) return;
-    auto ray = [h](float* o, float* d) { return h ? aim::plasmid_ray_right(o, d) : aim::hand_ray(0, o, d); };
+    const bool gun = second_hands::gun();
+    if (!rig || (h == 1 && !g_m4.copyLeft && !(gun && g_gpRightDrawn)) || !X[h].valid || !g_m4.actor) return;
+    auto ray = [gun](float* o, float* d) { return gun ? aim::hand_ray(0, o, d) : aim::plasmid_ray_right(o, d); };
     Skel s2;
     const bool skel = resolve_skel(rig, s2) && s2.count > patterns::kBoneLPalm && s2.count > kBoneHead;
     // Its pose as evaluated (ev2_post, checked sound there), not the array read now.
     // (Gun + plasmid: any sound pose of this skeleton - the game, and their evaluation, pause under an open wheel.)
-    const bool posed = skel && (h == 0 ? s2.inst && g_rig2EvalInst.load(std::memory_order_relaxed) == s2.inst
-                                       : rig2_pose_fresh(s2.inst));
+    const bool posed = skel && (gun ? s2.inst && g_rig2EvalInst.load(std::memory_order_relaxed) == s2.inst
+                                    : rig2_pose_fresh(s2.inst));
     const Qts palm = g_rig2Eval[patterns::kBoneLPalm], head = g_rig2Eval[kBoneHead];
     float k2 = 1.0f;
     if (!ds_read(rig, &k2) || !(k2 > 0.01f)) k2 = 1.0f;
@@ -9264,7 +9276,7 @@ void m4_compose(bool late) {
         // 2026-12-11, gun + plasmid (headset: the plasmid hand never moved on a cast): while the second hands draw the
         // left hand it is THEIR animation, already in A (m4_pose) - this engine rebuilds the free hand from the game's
         // gun-hand pose and would lay relaxed fingers over the cast. Left alone, as the plasmid hand is in plasmid mode.
-        if (!(fh == 0 && g_gpLeftDrawn) && n > hi && n <= kMaxBones && gw < n && patterns::kBoneWeaponAttach < n) {
+        if (!(fh == 0 && g_gpLeftDrawn) && !(fh == 1 && g_gpRightDrawn) && n > hi && n <= kMaxBones && gw < n && patterns::kBoneWeaponAttach < n) {
             void* curGun = nullptr;
             hands::current_holdable(&curGun);
             // 2026-10-23 late (the snapshots: the hand on the crossbow's lever stays open): the crossbow's own rest pose
@@ -10453,8 +10465,10 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         // cinematic or a load - every moment a save can happen - takes it away.
         // 2026-12-11: gun + plasmid - the left hand's plasmid on the second hands while a gun is in the right
         // (never with the gun handed to the left).
+        // 2026-12-15: and with the gun handed to the left, the plasmid in the right hand (the hands mirrored).
         const bool gp = !m && !c && aim::gun_plasmid();
-        second_hands::tick(handsActor, (c || gp) && aim::gameplay_view(), gp ? 0 : 1);
+        const bool gpR = m && aim::gun_plasmid();
+        second_hands::tick(handsActor, (c || gp || gpR) && aim::gameplay_view(), gp ? 0 : 1, gp || gpR);
         // Their left arm drawn in place of the game's - except while the left hand is on the gun (the fore-grip, a
         // part or a magazine of the manual reload), when the game's left arm is the one that holds it.
         // ...and the game's hand for a whole manual reload: its grips and alignments are built on the game's hand
@@ -10462,6 +10476,9 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         g_gpLeftDrawn = gp && second_hands::actor() && !two_hand::held() && !manual_reload::active() &&
                         !manual_reload::hand_closed_on_part() && !manual_reload::dragging();
         palette::set_second_draws_left(g_gpLeftDrawn);
+        g_gpRightDrawn = gpR && second_hands::actor() && !two_hand::held() && !manual_reload::active() &&
+                         !manual_reload::hand_closed_on_part() && !manual_reload::dragging();
+        palette::set_second_gun_right(g_gpRightDrawn);
         cheats::tick_hands(handsActor); // F10 > Cheats: plasmids, infinite EVE
     }
     const uint64_t now = GetTickCount64();

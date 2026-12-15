@@ -148,5 +148,8 @@ bool second_draws_right();
 // animates, placed as the game's left hand) and the game's mesh hides its left arm. Game thread, every frame (bones.cpp:
 // gun + plasmid on and the left hand not on the gun); off takes effect at once, a request older than 250 ms lapses.
 void set_second_draws_left(bool on);
+// 2026-12-15, gun + plasmid with the gun handed to the left hand: the second hands draw the RIGHT hand (their left arm
+// mirrored, as with dual plasmids) while the hands are mirrored for the gun. Set every frame; off at once.
+void set_second_gun_right(bool on);
 
 } // namespace bvr::b1r::palette

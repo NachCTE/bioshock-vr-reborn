@@ -348,6 +348,32 @@ int main() {
               dist(hand_grip::point(f2, hand_grip::kFistCentre), pr * 2.0f), 0);
     }
 
+    // ---- 9. the plasmid ray out of the palm (hand_grip.h palm_ray; gun + plasmid on either hand) --------------------
+    {
+        const Vec fwdLocal{0, 0, -1}, gp{0.1f, 1.2f, -0.3f};
+        const Quat grips[2] = {Quat{}, arm_ik::normalized(Quat{{0.3f, -0.5f, 0.2f, 0.8f}})};
+        for (const Quat& g : grips)
+            for (int right = 0; right < 2; ++right) {
+                Vec o;
+                const Quat r = hand_grip::palm_ray(g, gp, 0.0f, 0.04f, right != 0, &o);
+                // Out of the palm: the grip's +X on the left hand, -X on the right (OpenXR grip pose).
+                const Vec outN = arm_ik::rotate(g, Vec{right ? -1.0f : 1.0f, 0, 0});
+                check(dist(arm_ik::rotate(r, fwdLocal), outN) < 1e-4f, right ? "right: the ray leaves the palm (-X)"
+                                                                            : "left: the ray leaves the palm (+X)",
+                      dist(arm_ik::rotate(r, fwdLocal), outN), 0);
+                check(dist(o, gp + outN * 0.04f) < 1e-5f, "the ray starts on the palm's surface", dist(o, gp + outN * 0.04f), 0);
+            }
+        // The tilt turns the ray by its angle on either hand, and the two hands' rays mirror each other (x -> -x).
+        Vec o;
+        const Quat l = hand_grip::palm_ray(Quat{}, Vec{0, 0, 0}, 20.0f, 0.0f, false, &o);
+        const Quat rr = hand_grip::palm_ray(Quat{}, Vec{0, 0, 0}, 20.0f, 0.0f, true, &o);
+        const Vec fl = arm_ik::rotate(l, fwdLocal), fr = arm_ik::rotate(rr, fwdLocal);
+        check(std::fabs(arm_ik::dot(fl, Vec{1, 0, 0}) - std::cos(20.0f * arm_ik::kDeg)) < 1e-4f, "the tilt is 20 deg",
+              arm_ik::dot(fl, Vec{1, 0, 0}), std::cos(20.0f * arm_ik::kDeg));
+        check(dist(Vec{-fl.x, fl.y, fl.z}, fr) < 1e-4f, "the right hand's tilted ray mirrors the left's",
+              dist(Vec{-fl.x, fl.y, fl.z}, fr), 0);
+    }
+
     printf("palette-math: %d checks, %d failures\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

@@ -35,11 +35,17 @@ namespace bvr::b1r::second_hands {
 
 // Game thread, once per frame (bones.cpp m4_frame): the main hands actor, whether the second hands are wanted
 // (dual-wielded plasmids on and a plasmid in hand, or gun + plasmid on and a gun in hand; gameplay), and the
-// physical hand they serve: 1 the right (dual plasmids), 0 the left (2026-12-11, gun + plasmid: the game's hands
-// keep the gun, the second hands hold the player's LastAbility). A change of hand makes a new pair.
-void tick(void* mainHands, bool wanted, int hand);
+// physical hand they serve: 1 the right, 0 the left; and whether a gun is out (gun + plasmid, 2026-12-11: the game's
+// hands keep the gun, the second hands hold the player's LastAbility; with the gun handed to the left hand they serve
+// the right). Without a gun: dual plasmids, the right hand. A change of either makes a new pair.
+void tick(void* mainHands, bool wanted, int hand, bool gun);
 // The physical hand the second hands serve (0 left, 1 right).
 int hand();
+// Whether they serve the plasmid hand beside a gun (gun + plasmid) rather than dual plasmids.
+bool gun();
+// The aim role their casts take (aim.cpp's Hand): with a gun out the plasmid role (0) on whichever controller holds
+// it - the input swaps the roles with the gun - else the hand they serve.
+int role();
 // 2026-12-11, gun + plasmid: a plasmid wheel pick (the movie's SelectPlasmid args, "class=<name>") made the player's
 // LastAbility, which the left hand's second hands take - instead of the game equipping it, which puts the gun away.
 // Game thread. False when the player does not own that class.
