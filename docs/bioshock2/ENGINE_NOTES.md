@@ -20,6 +20,80 @@ dispatch that gave us ProcessEvent-by-name hooking). For every BS1 subsystem bei
 over: first check what BS2 does natively, and prefer the cleaner path when BS2 affords one -
 only port BS1's compensation machinery once BS2 has proven it needs it.
 
+**Target build: the 2026-12 "Legacy Edition" update**, 35,681,048 bytes, PE timestamp 0x6B1C6936,
+SizeOfImage 0x02663000 (Steam buildid 27329463, depot 409721 manifest 1572855609078772612). Everything
+below the port section was derived on the 2022-04-13 build: **RVAs quoted there, and in the comments of
+`patterns.h`, are 2022 RVAs** - translate them through the port table.
+
+## Legacy Edition port (2026-12-14)
+
+A full relink: `.text` grew from 0x1032893 to 0x140F2CD, a `.2k` section appeared and every RVA moved.
+The image base is still 0x10900000.
+
+**Method:** `tools/rva-port.ps1 -Old <2022 exe> -New <2026 exe>`. The 2022 exe (29,024,256 bytes,
+0x6256F3A5) comes from DepotDownloader: `-app 409720 -depot 409721 -manifest 1322567444167388333` with a
+`regex:(?i).*Bioshock2HD\.exe$` file list. Then, independently of the byte signatures:
+
+- All ten vtables were looked up again by RTTI class name. This found `AShockPlayer`, which the xref vote
+  had lost, and corrected `UShockUserSettings`: the vote named 0x14CD660, the RTTI walk 0x150BB80.
+- The vtable slots hold the ported bodies: ProcessEvent (+0xC), Draw (+0x118), the weapon
+  `GetPerfectFireStart` (+0x374) and the skeleton update (+0xA4, whose call site is also unchanged).
+- The two XInput import slots were read from the import table (ordinals 2 and 3).
+- The flush thunk is the target of the ported flush call site, one `E9` hop from the ported flush point.
+
+**Struct offsets.** The functions behind every slot of nine vtables, and the hooked bodies, were compared
+byte for byte with relocations and calls masked. Every offset in `patterns.h` that the code reads this way
+is unchanged (actor location and rotation, hands and weapon skeleton instance, holdable, skeleton,
+engine client, client viewport list). What did move, as on BS1: `UWindowsViewport` and `UWindowsClient`
+fields from about +0x98 up, by four. `AShockPlayer` fields from about +0xACC up moved by 4 to 0x10, and
+`UShockUserSettings` fields from about +0x80 up by 0x2C. The mod hardcodes none of these, with one
+exception: **`HorizontalFOV` moved from +0x4C to +0x5C**. The vtable comparison could not show it, because no
+virtual function reads the field. The live object did: +0x58 holds 10 (`MouseIconScale`), +0x5C holds 100.
+
+| Constant | 2022 | Legacy Edition |
+|---|---|---|
+| `kShockPlayerVtableRva` | `0x11197C0` | `0x14D1BC0` |
+| `kShockPlayerControllerVtableRva` | `0x1117BF0` | `0x14CFFF0` |
+| `kProcessEventRva` | `0x37A7E0` | `0x39D4D0` |
+| `kFindFuncCheckedRva` | `0xB6BA30` | `0xADB7C0` |
+| `kGameEngineVtableRva` | `0x10BD7DC` | `0x149FC4C` |
+| `kSceneBuildRva` | `0x4EE8D0` | `0x515390` |
+| `kSceneBuildGameplayRetRva` | `0xCD5D7B` | `0xC4161B` |
+| `kFlushCallSiteRva` | `0x4EF4A1` | `0x515F61` |
+| `kFlushThunkRva` | `0x24A28` | `0x25545` |
+| `kFlushPointRva` | `0x69FC30` | `0x6C7670` |
+| `kFlushThreadedRetRva` | `0x69FD33` | `0x6C7773` |
+| `kGateWaitRva` | `0xBB1950` | `0xB21530` |
+| `kEventWaitWrapperRva` | `0xB8108F` | `0xAF0C8F` |
+| `kRenderMgrGlobalRva` | `0x17DBF4C` | `0x1DF9A68` |
+| `kDrainRva` | `0x69F3F0` | `0x6C6E30` |
+| `kStreamViewRva` | `0x5C7C80` | `0x5EF280` |
+| `kEventTriggerRva` | `0xB81050` | `0xAF0C50` |
+| `kDrawCounterRva` | `0x17D7D2C` | `0x1DF5818` |
+| `kStreamMgrGlobalRva` | `0x17F5D54` | `0x1E13894` |
+| `kStreamCamLocRva` | `0x17F5D7C` | `0x1E138BC` |
+| `kStreamFrameIdARva` | `0x17F5D8C` | `0x1E138CC` |
+| `kStreamCamRotRva` | `0x17F5D90` | `0x1E138D0` |
+| `kStreamFrameIdBRva` | `0x17F5DA0` | `0x1E138E0` |
+| `kHwThreadsRva` | `0x149760C` | `0x19605B4` |
+| `kThreadDivisorRva` | `0x1497798` | `0x1960740` |
+| `kFlashTaskGlobalRva` | `0x17F7794` | `0x1E152F4` |
+| `kUserSettingsVtableRva` | `0x11523D8` | `0x150BB80` |
+| `kGNamesArrayRva` | `0x1A614D0` | `0x2070CD8` |
+| `kPlayerWeaponVtableRva` | `0x112CC78` | `0x14E5248` |
+| `kWeaponGpfsImplRva` | `0x89DCB0` | `0x811BF0` |
+| `kAbilityGpfsImplRva` | `0x81CE80` | `0x78EE20` |
+| `kAHandsVtableRva` | `0x1125478` | `0x14DDA48` |
+| `kSkeletonInstanceVtableRva` | `0x10D0FC0` | `0x14B3620` |
+| `kSkelInstUpdateCallSiteRva` | `0x5FB810` | `0x622E90` |
+| `kUClassVtableRva` | `0x11E71F8` | `0x159E118` |
+| `kGameEnginePtrRva` | `0x1A638F0` | `0x20730F0` |
+| `kWindowsClientVtableRva` | `0x120B268` | `0x15BD980` |
+| `kWindowsViewportVtableRva` | `0x120B5FC` | `0x15BDD40` |
+| `kXInputGetStateIatRva` | `0x1C0DBFC` | `0x2250DE0` |
+| `kXInputSetStateIatRva` | `0x1C0DBF8` | `0x2250DE4` |
+| `kPadConnectedFlagRva` | `0x14977A0` | `0x2075158` |
+
 ## PE identity (verified 2026-07-29, session 24)
 
 | field | BioShock 1 | BioShock 2 |
