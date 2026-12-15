@@ -106,6 +106,9 @@ constexpr uint32_t kMaxPaths = 256;
 constexpr uint32_t kMaxEvents = 64;
 constexpr uint32_t kMaxBindings = 128;
 
+// Steam Frame controllers. Not in the pinned OpenXR headers; SteamVR's name.
+constexpr const char* kFrameExtension = "XR_VALVE_frame_controller_interaction";
+
 // ---------------------------------------------------------------------------
 // Virtual controls
 // ---------------------------------------------------------------------------
@@ -121,6 +124,10 @@ enum VirtualControl : uint8_t {
     VC_MENU,
     VC_CLICK_L,   VC_CLICK_R,      // thumbstick click
     VC_REST_L,    VC_REST_R,       // thumbrest touch
+    VC_BUMPER_L,  VC_BUMPER_R,     // Steam Frame only, down to VC_VIEW
+    VC_DPAD_UP,   VC_DPAD_DOWN,
+    VC_DPAD_LEFT, VC_DPAD_RIGHT,
+    VC_VIEW,
     VC_POSE_GRIP_L, VC_POSE_GRIP_R,
     VC_POSE_AIM_L,  VC_POSE_AIM_R,
     VC_COUNT
@@ -150,6 +157,9 @@ struct Rig {
     bool  btnA, btnB, btnX, btnY, menu;
     bool  click[2];
     bool  rest[2];
+    bool  bumper[2];
+    bool  dpad[4];        // up, down, left, right
+    bool  view;
 
     float ipdM;
     float worldScale;

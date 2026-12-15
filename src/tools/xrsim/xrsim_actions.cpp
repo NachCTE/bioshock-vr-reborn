@@ -20,6 +20,7 @@ SimAction g_actions[kMaxActions];
 bool g_attached = false;
 XrPath g_profileTouch = XR_NULL_PATH;
 XrPath g_profileSimple = XR_NULL_PATH;
+XrPath g_profileFrame = XR_NULL_PATH;
 bool g_useSimpleProfile = false;
 uint64_t g_lastSyncFrame = 0;
 
@@ -214,29 +215,94 @@ const BindingEntry kWmr[] = {
     {"/user/hand/right/output/haptic", VC_NONE, 1},
 };
 
-// Profile registry. `authoritative` marks the ONE profile whose bindings may
-// overwrite an already-resolved control - the sim presents as a Quest 3, so
-// touch stays the profile the rig actually drives; every other table only
-// fills VC_NONE slots (first-writer), preserving the s62 typo-catcher without
-// letting a SteamVR-family suggestion steal a resolved touch control.
+// valve/frame_controller_valve (Steamworks, "Steam Frame Input"): all four face buttons and
+// the menu on the RIGHT controller, a d-pad and the view button on the left, real bumpers on
+// both, no thumbrest.
+const BindingEntry kFrame[] = {
+    {"/user/hand/left/input/thumbstick", VC_STICK_L, 0},
+    {"/user/hand/right/input/thumbstick", VC_STICK_R, 1},
+    {"/user/hand/left/input/trigger/value", VC_TRIGGER_L, 0},
+    {"/user/hand/right/input/trigger/value", VC_TRIGGER_R, 1},
+    {"/user/hand/left/input/squeeze/value", VC_SQUEEZE_L, 0},
+    {"/user/hand/right/input/squeeze/value", VC_SQUEEZE_R, 1},
+    {"/user/hand/left/input/bumper/click", VC_BUMPER_L, 0},
+    {"/user/hand/right/input/bumper/click", VC_BUMPER_R, 1},
+    {"/user/hand/right/input/a/click", VC_BTN_A, 1},
+    {"/user/hand/right/input/b/click", VC_BTN_B, 1},
+    {"/user/hand/right/input/x/click", VC_BTN_X, 1},
+    {"/user/hand/right/input/y/click", VC_BTN_Y, 1},
+    {"/user/hand/right/input/menu/click", VC_MENU, 1},
+    {"/user/hand/left/input/dpad_up/click", VC_DPAD_UP, 0},
+    {"/user/hand/left/input/dpad_down/click", VC_DPAD_DOWN, 0},
+    {"/user/hand/left/input/dpad_left/click", VC_DPAD_LEFT, 0},
+    {"/user/hand/left/input/dpad_right/click", VC_DPAD_RIGHT, 0},
+    {"/user/hand/left/input/view/click", VC_VIEW, 0},
+    {"/user/hand/left/input/thumbstick/click", VC_CLICK_L, 0},
+    {"/user/hand/right/input/thumbstick/click", VC_CLICK_R, 1},
+    {"/user/hand/left/input/grip/pose", VC_POSE_GRIP_L, 0},
+    {"/user/hand/right/input/grip/pose", VC_POSE_GRIP_R, 1},
+    {"/user/hand/left/input/aim/pose", VC_POSE_AIM_L, 0},
+    {"/user/hand/right/input/aim/pose", VC_POSE_AIM_R, 1},
+    // Accepted, not driven.
+    {"/user/hand/left/input/system/touch", VC_NONE, 0},
+    {"/user/hand/right/input/system/touch", VC_NONE, 1},
+    {"/user/hand/left/input/system/click", VC_NONE, 0},
+    {"/user/hand/right/input/system/click", VC_NONE, 1},
+    {"/user/hand/left/input/bumper/touch", VC_NONE, 0},
+    {"/user/hand/right/input/bumper/touch", VC_NONE, 1},
+    {"/user/hand/left/input/squeeze/touch", VC_NONE, 0},
+    {"/user/hand/right/input/squeeze/touch", VC_NONE, 1},
+    {"/user/hand/left/input/squeeze/click", VC_NONE, 0},
+    {"/user/hand/right/input/squeeze/click", VC_NONE, 1},
+    {"/user/hand/left/input/trigger/touch", VC_NONE, 0},
+    {"/user/hand/right/input/trigger/touch", VC_NONE, 1},
+    {"/user/hand/left/input/trigger/click", VC_NONE, 0},
+    {"/user/hand/right/input/trigger/click", VC_NONE, 1},
+    {"/user/hand/left/input/thumbstick/touch", VC_NONE, 0},
+    {"/user/hand/right/input/thumbstick/touch", VC_NONE, 1},
+    {"/user/hand/left/input/thumbstick/x", VC_NONE, 0},
+    {"/user/hand/right/input/thumbstick/x", VC_NONE, 1},
+    {"/user/hand/left/input/thumbstick/y", VC_NONE, 0},
+    {"/user/hand/right/input/thumbstick/y", VC_NONE, 1},
+    {"/user/hand/right/input/a/touch", VC_NONE, 1},
+    {"/user/hand/right/input/b/touch", VC_NONE, 1},
+    {"/user/hand/right/input/x/touch", VC_NONE, 1},
+    {"/user/hand/right/input/y/touch", VC_NONE, 1},
+    {"/user/hand/right/input/menu/touch", VC_NONE, 1},
+    {"/user/hand/left/input/dpad_up/touch", VC_NONE, 0},
+    {"/user/hand/left/input/dpad_down/touch", VC_NONE, 0},
+    {"/user/hand/left/input/dpad_left/touch", VC_NONE, 0},
+    {"/user/hand/left/input/dpad_right/touch", VC_NONE, 0},
+    {"/user/hand/left/input/view/touch", VC_NONE, 0},
+    {"/user/hand/left/output/haptic", VC_NONE, 0},
+    {"/user/hand/right/output/haptic", VC_NONE, 1},
+};
+
+// Profile registry. With Touch controllers, touch is the ONE profile whose bindings
+// may overwrite an already-resolved control; every other table only fills VC_NONE
+// slots (first-writer), preserving the s62 typo-catcher without letting a
+// SteamVR-family suggestion steal a resolved touch control. With Steam Frame
+// controllers only the Frame table resolves anything: an action it leaves out must
+// read inactive, as on the device, so no other table may fill the gap.
 struct ProfileEntry {
     const char* profile;
     const char* shortName;
     const BindingEntry* table;
     size_t n;
-    bool authoritative;
 };
 const ProfileEntry kProfiles[] = {
     {"/interaction_profiles/oculus/touch_controller", "touch", kTouch,
-     sizeof(kTouch) / sizeof(kTouch[0]), true},
+     sizeof(kTouch) / sizeof(kTouch[0])},
     {"/interaction_profiles/khr/simple_controller", "simple", kSimple,
-     sizeof(kSimple) / sizeof(kSimple[0]), false},
+     sizeof(kSimple) / sizeof(kSimple[0])},
     {"/interaction_profiles/valve/index_controller", "index", kIndex,
-     sizeof(kIndex) / sizeof(kIndex[0]), false},
+     sizeof(kIndex) / sizeof(kIndex[0])},
     {"/interaction_profiles/htc/vive_controller", "vive", kVive,
-     sizeof(kVive) / sizeof(kVive[0]), false},
+     sizeof(kVive) / sizeof(kVive[0])},
     {"/interaction_profiles/microsoft/motion_controller", "wmr", kWmr,
-     sizeof(kWmr) / sizeof(kWmr[0]), false},
+     sizeof(kWmr) / sizeof(kWmr[0])},
+    {"/interaction_profiles/valve/frame_controller_valve", "frame", kFrame,
+     sizeof(kFrame) / sizeof(kFrame[0])},
 };
 
 const BindingEntry* find_binding(const BindingEntry* table, size_t n, const char* path) {
@@ -272,6 +338,13 @@ bool control_bool(const Rig& rig, VirtualControl c) {
     case VC_CLICK_R: return rig.click[1];
     case VC_REST_L: return rig.rest[0];
     case VC_REST_R: return rig.rest[1];
+    case VC_BUMPER_L: return rig.bumper[0];
+    case VC_BUMPER_R: return rig.bumper[1];
+    case VC_DPAD_UP: return rig.dpad[0];
+    case VC_DPAD_DOWN: return rig.dpad[1];
+    case VC_DPAD_LEFT: return rig.dpad[2];
+    case VC_DPAD_RIGHT: return rig.dpad[3];
+    case VC_VIEW: return rig.view;
     default: return false;
     }
 }
@@ -395,6 +468,7 @@ static XrResult impl_SuggestInteractionProfileBindings(
     const char* profile = path_str(info->interactionProfile);
     const ProfileEntry* pe = nullptr;
     for (const ProfileEntry& cand : kProfiles) {
+        if (cand.table == kFrame && !g.frameControllers) continue; // extension not enabled
         if (profile && strcmp(profile, cand.profile) == 0) {
             pe = &cand;
             break;
@@ -422,9 +496,9 @@ static XrResult impl_SuggestInteractionProfileBindings(
         SimAction* a = action_get(b.action);
         if (!a) return XR_ERROR_HANDLE_INVALID;
 
-        // The touch profile is the one the mod actually runs on; no other
-        // profile's suggestion may overwrite a resolved control.
-        if (pe->authoritative || a->control == VC_NONE) {
+        // Which table may resolve a control: see the registry's comment.
+        if (g.frameControllers ? pe->table == kFrame
+                               : pe->table == kTouch || a->control == VC_NONE) {
             a->control = e->control;
             a->hand = e->hand;
         }
@@ -475,7 +549,11 @@ static XrResult impl_GetCurrentInteractionProfile(XrSession session, XrPath,
         g_profileTouch = path_intern("/interaction_profiles/oculus/touch_controller");
     if (g_profileSimple == XR_NULL_PATH)
         g_profileSimple = path_intern("/interaction_profiles/khr/simple_controller");
-    state->interactionProfile = g_useSimpleProfile ? g_profileSimple : g_profileTouch;
+    if (g_profileFrame == XR_NULL_PATH)
+        g_profileFrame = path_intern("/interaction_profiles/valve/frame_controller_valve");
+    state->interactionProfile = g_useSimpleProfile ? g_profileSimple
+                                : g.frameControllers ? g_profileFrame
+                                                     : g_profileTouch;
     return XR_SUCCESS;
 }
 

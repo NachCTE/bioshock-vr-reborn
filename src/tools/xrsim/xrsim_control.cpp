@@ -169,6 +169,13 @@ VirtualControl button_by_name(const char* s) {
     if (_stricmp(s, "x") == 0) return VC_BTN_X;
     if (_stricmp(s, "y") == 0) return VC_BTN_Y;
     if (_stricmp(s, "menu") == 0) return VC_MENU;
+    if (_stricmp(s, "bumper_l") == 0) return VC_BUMPER_L;
+    if (_stricmp(s, "bumper_r") == 0) return VC_BUMPER_R;
+    if (_stricmp(s, "dpad_up") == 0) return VC_DPAD_UP;
+    if (_stricmp(s, "dpad_down") == 0) return VC_DPAD_DOWN;
+    if (_stricmp(s, "dpad_left") == 0) return VC_DPAD_LEFT;
+    if (_stricmp(s, "dpad_right") == 0) return VC_DPAD_RIGHT;
+    if (_stricmp(s, "view") == 0) return VC_VIEW;
     return VC_NONE;
 }
 
@@ -183,6 +190,13 @@ void set_control(Rig& rig, VirtualControl c, bool down) {
     case VC_CLICK_R: rig.click[1] = down; break;
     case VC_REST_L: rig.rest[0] = down; break;
     case VC_REST_R: rig.rest[1] = down; break;
+    case VC_BUMPER_L: rig.bumper[0] = down; break;
+    case VC_BUMPER_R: rig.bumper[1] = down; break;
+    case VC_DPAD_UP: rig.dpad[0] = down; break;
+    case VC_DPAD_DOWN: rig.dpad[1] = down; break;
+    case VC_DPAD_LEFT: rig.dpad[2] = down; break;
+    case VC_DPAD_RIGHT: rig.dpad[3] = down; break;
+    case VC_VIEW: rig.view = down; break;
     default: break;
     }
 }
@@ -352,6 +366,10 @@ void apply_line(const char* line) {
     if (a.is(0, "btn")) {
         const VirtualControl c = button_by_name(a.s(1));
         if (c == VC_NONE) { set_error("unknown button '%s'", a.s(1)); return; }
+        if (c >= VC_BUMPER_L && c <= VC_VIEW && !g.frameControllers) {
+            set_error("button '%s' is on the Steam Frame controllers only", a.s(1));
+            return;
+        }
         if (a.is(2, "down")) { set_control(rig, c, true); g_holds[c].active = false; }
         else if (a.is(2, "up")) { set_control(rig, c, false); g_holds[c].active = false; }
         else if (a.is(2, "press") || a.is(2, "click")) { set_control(rig, c, true); arm_hold(c, a, 3, 150); }
@@ -403,9 +421,10 @@ void apply_line(const char* line) {
         return;
     }
     if (a.is(0, "input") && a.is(1, "clear")) {
-        rig.btnA = rig.btnB = rig.btnX = rig.btnY = rig.menu = false;
+        rig.btnA = rig.btnB = rig.btnX = rig.btnY = rig.menu = rig.view = false;
+        for (bool& d : rig.dpad) d = false;
         for (int h = 0; h < 2; ++h) {
-            rig.click[h] = rig.rest[h] = false;
+            rig.click[h] = rig.rest[h] = rig.bumper[h] = false;
             rig.trigger[h] = rig.squeeze[h] = 0.0f;
             rig.stick[h][0] = rig.stick[h][1] = 0.0f;
         }
@@ -694,14 +713,20 @@ void write_state_json() {
                 r.handValid[h] ? "true" : "false", r.handFollowsHead[h] ? "true" : "false");
     }
 
+    fprintf(f, "  \"controllers\": \"%s\",\n", g.frameControllers ? "frame" : "touch");
     fprintf(f, "  \"controls\": {\"a\": %s, \"b\": %s, \"x\": %s, \"y\": %s, \"menu\": %s, "
                "\"clickL\": %s, \"clickR\": %s, \"restL\": %s, \"restR\": %s, "
+               "\"bumperL\": %s, \"bumperR\": %s, \"dpadUp\": %s, \"dpadDown\": %s, "
+               "\"dpadLeft\": %s, \"dpadRight\": %s, \"view\": %s, "
                "\"trigL\": %.3f, \"trigR\": %.3f, \"gripL\": %.3f, \"gripR\": %.3f, "
                "\"stickL\": [%.3f, %.3f], \"stickR\": [%.3f, %.3f]},\n",
             r.btnA ? "true" : "false", r.btnB ? "true" : "false", r.btnX ? "true" : "false",
             r.btnY ? "true" : "false", r.menu ? "true" : "false", r.click[0] ? "true" : "false",
             r.click[1] ? "true" : "false", r.rest[0] ? "true" : "false",
-            r.rest[1] ? "true" : "false", r.trigger[0], r.trigger[1], r.squeeze[0], r.squeeze[1],
+            r.rest[1] ? "true" : "false", r.bumper[0] ? "true" : "false",
+            r.bumper[1] ? "true" : "false", r.dpad[0] ? "true" : "false",
+            r.dpad[1] ? "true" : "false", r.dpad[2] ? "true" : "false",
+            r.dpad[3] ? "true" : "false", r.view ? "true" : "false", r.trigger[0], r.trigger[1], r.squeeze[0], r.squeeze[1],
             r.stick[0][0], r.stick[0][1], r.stick[1][0], r.stick[1][1]);
 
     fprintf(f, "  \"layersLastFrame\": %u,\n", compositor_last_layer_count());
