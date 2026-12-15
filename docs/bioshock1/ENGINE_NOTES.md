@@ -8930,3 +8930,28 @@ Other emitters use the same camera space and are left alone: `Damage_Left`/`Dama
   keeps the written size there, also when the level is visited later with resizing off.
 - **Checking it.** `vrhands iscale <f>` sets the size and logs every pickup with its DrawScale now and
   its class default (TESTING "Visible hands + weapon").
+
+## 2026-12-15 - The whole gun against walls
+
+`hand_contact.cpp` stopped a gun at walls by one line, from the knuckles to the muzzle. The stock, the magazine and
+the sides went through. Now the gun's box is traced as well (F10 Hands > "Whole gun collides", on by default;
+`vrcontact gun box|line`).
+
+- **The box** holds every LOD-0 vertex of the gun's skeletal mesh at its reference pose (`gun_geometry.h` `kBounds`,
+  measured by `tools\bsmesh\gun_bounds.py` from `BakedScripts\pc\ShockGame.U`). Its frame is a bone the engine's
+  GetBoneCoords gives on the drawn gun (`muzzle::bone_coords`): the bone the `muzzle` socket hangs on, or `R_grip` on
+  the crossbow, which has no muzzle socket. `R_grip` itself is no good as the frame of the others: its rest rotation is
+  15-25 degrees off the barrel, so a box in it is far wider than the gun.
+- **The size** is the drawn distance between the frame's origin and a second point over the authored one: `R_grip`;
+  the muzzle socket on the shotgun, whose root is the frame and whose other bones (the pump, the shell) move; the limb
+  bone `X_Larm` on the crossbow. The same distance checks the frame: the second point predicted from the table must land
+  within 15% of the drawn one, or the gun keeps the line alone. The first frame of each gun logs
+  `[contact] <class> box: drawn at <scale>x the mesh, frame check <err> uu off`.
+- **Held like the muzzle's reach:** the eight corners are taken into the aim pose's frame while the hand is free and
+  held while it is against a wall, since the drawn gun is where the correction put it. Each corner is traced from the
+  knuckles with a 1 uu box, after the chain. A corner in geometry moves the hand out along the surface's normal (the
+  check result's `Normal`) by its depth: moved back along the trace, as a link is, a side or the stock against a wall
+  pushed the gun backwards (headset, 2026-12-15).
+- **Not covered:** the wrench (a static mesh, still a line), the Tommy Gun's drum (a separate model on a socket), the
+  upgrades, and the reflection of a gun drawn in the left hand (the box is read off the engine's bones, which are not
+  reflected; the boxes are nearly symmetric across the barrel except the chemical thrower's tank).

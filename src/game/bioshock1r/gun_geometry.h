@@ -116,6 +116,41 @@ inline const Gun* find(const wchar_t* cls) {
     return nullptr;
 }
 
+// ---- the whole gun's box (2026-12-15) -----------------------------------------------------------
+// The box that holds every vertex of the gun's mesh at its reference pose, in the frame of one of its bones as the
+// engine's GetBoneCoords gives it on the drawn gun (`frame`: the bone the muzzle socket hangs on, or R_grip). The
+// drawn size comes from a second point (`ref`, a bone or the "muzzle" socket; `refAt` is it in that frame): its
+// drawn distance over the authored one. Measured by tools\bsmesh\gun_bounds.py from the game's ShockGame.U, mesh
+// units. The Tommy Gun's drum is a separate model and is not in its box. hand_contact.cpp traces the corners.
+struct Bounds {
+    const wchar_t* cls;
+    const char* frame;
+    const char* ref;
+    Vec lo, hi, refAt;
+};
+inline constexpr Bounds kBounds[] = {
+    {L"Pistol", "barrel", "R_grip", {-23.0f, -4.0f, -17.7f}, {25.0f, 3.9f, 10.1f}, {-20.1f, 2.5f, -7.6f}},
+    {L"ChemicalThrower", "ChemBodyDUMMY", "R_grip", {-35.3f, -25.1f, -11.7f}, {81.8f, 12.0f, 38.8f}, {11.5f, 0.0f, 20.2f}},
+    {L"Crossbow", "R_grip", "X_Larm", {-34.5f, -24.5f, -7.3f}, {47.3f, 24.3f, 23.0f}, {39.7f, 8.3f, 11.8f}},
+    {L"GrenadeLauncher", "MainBarrelBone", "R_grip", {-50.8f, -8.5f, -18.3f}, {31.6f, 19.2f, 15.7f}, {-42.1f, 4.4f, -6.6f}},
+    {L"MachineGun", "TG_TommyGunBody", "R_grip", {-65.1f, -3.9f, -22.7f}, {55.4f, 3.9f, 5.3f}, {-21.4f, 3.5f, -11.5f}},
+    {L"Shotgun", "SG_Body", "muzzle", {-46.4f, -3.6f, -11.0f}, {78.7f, 3.6f, 11.2f}, {78.0f, 0.0f, 8.5f}},
+};
+inline const Bounds* find_bounds(const wchar_t* cls) {
+    for (const Bounds& b : kBounds)
+        if (same(b.cls, cls)) return &b;
+    return nullptr;
+}
+// The box's eight corners in world: `origin` and `axes` (X, Y, Z, unit) are the frame bone's, `scale` the drawn size
+// over the authored one. Corner i takes hi on axis k when bit k of i is set.
+inline void box_corners(const Bounds& b, const float origin[3], const float axes[3][3], float scale, float out[8][3]) {
+    for (int i = 0; i < 8; ++i) {
+        const float l[3] = {(i & 1) ? b.hi.x : b.lo.x, (i & 2) ? b.hi.y : b.lo.y, (i & 4) ? b.hi.z : b.lo.z};
+        for (int k = 0; k < 3; ++k)
+            out[i][k] = origin[k] + scale * (l[0] * axes[0][k] + l[1] * axes[1][k] + l[2] * axes[2][k]);
+    }
+}
+
 // ---- the mirror ---------------------------------------------------------------------------------
 // The gun in the left hand is the right-hand pose mirrored with the gun's sideways axis u flipped about
 // its centre plane (mirror_math.h mirrored_solid_u), so a point of the gun given in the grip's frame is

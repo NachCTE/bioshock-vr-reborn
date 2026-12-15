@@ -35,7 +35,7 @@ void on_calcview(const FrameContext& ctx);
 bool clamp_head(void* pawn, const float base[3], float head[3]);
 void on_world_change();
 
-// `vrcontact probe` (a trace straight ahead from the head, logged at the next frame) | `depth on|off` |
+// `vrcontact probe` (a trace straight ahead from the head, logged at the next frame) | `gun box|line` | `depth on|off` |
 // `depth|push|solid on|off` | `head fade|stop|off`. Game thread.
 void handle_command(const char* args);
 
@@ -45,6 +45,9 @@ void set_push(bool on);
 bool push_on();
 void set_solid_hands(bool on);
 bool solid_hands();
+// 2026-12-15: the held gun's whole box stops at walls, not only the line to its muzzle (F10 "Whole gun collides").
+void set_whole_gun(bool on);
+bool whole_gun();
 void set_head_mode(int mode);   // 0 the view fades, 1 the head stops, 2 nothing
 int head_mode();
 // How far past a gun's measured muzzle its collision reaches, UU (negative: short of it). F10 "Weapon reach".

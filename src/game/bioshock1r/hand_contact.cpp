@@ -2,6 +2,9 @@
 
 #include "aim.h"
 #include "body.h"
+#include "gun_geometry.h"
+#include "hands.h"
+#include "muzzle.h"
 #include "patterns.h"
 #include "script_call.h"
 #include "temporal.h"
@@ -32,6 +35,7 @@ uint32_t g_widened = 0;  // draws widened, for the log
 // ---- contact (game thread) ---------------------------------------------------------------------
 std::atomic<bool> g_push{true};
 std::atomic<bool> g_solidHands{true};   // the hands and the weapon stop at world geometry
+std::atomic<bool> g_wholeGun{true};     // the gun's whole box stops at it too, not only the line to its muzzle
 // The head in world geometry (a lean into a wall): 0 the view fades out (the comfort veil), 1 the head stops at the
 // surface, 2 nothing.
 std::atomic<int> g_headMode{0};
@@ -95,10 +99,12 @@ bool rd(const void* p, T* out) {
 }
 
 // ULevel::SingleLineCheck called as execTrace calls it (patterns.h): the script's Trace and FastTrace, called by
-// name, write nothing back (ENGINE_NOTES 2026-12-14). The actor hit, or null; `hit` its location.
+// name, write nothing back (ENGINE_NOTES 2026-12-14). The actor hit, or null; `hit` its location, `norm` (optional)
+// the surface's normal there.
 using LineCheckFn = int(__thiscall*)(void* level, void* result, void* source, const float* end, const float* start,
                                      uint32_t flags, const float* extent, int);
-void* trace(void* from, const float start[3], const float end[3], float extent, uint32_t flags, float hit[3]) {
+void* trace(void* from, const float start[3], const float end[3], float extent, uint32_t flags, float hit[3],
+            float* norm = nullptr) {
     void* level = nullptr;
     void** vt = nullptr;
     LineCheckFn fn = nullptr;
@@ -130,6 +136,7 @@ void* trace(void* from, const float start[3], const float end[3], float extent, 
     }
     ++g_traces;
     memcpy(hit, r.loc, sizeof r.loc);
+    if (norm) memcpy(norm, r.norm, sizeof r.norm);
     return r.actor;
 }
 
@@ -247,6 +254,87 @@ void add(float* a, const float* b, float k) {
     for (int i = 0; i < 3; ++i) a[i] += b[i] * k;
 }
 
+float dist3(const float* a, const float* b) {
+    const float d[3] = {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+    return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+}
+
+// 2026-12-15: the whole gun. Its box (gun_geometry.h kBounds, measured from its mesh) is put on the drawn gun through
+// the engine's own bones, and its eight corners are kept in the aim pose's frame (fwd, right, up), so each frame they
+// follow the controller. Like the muzzle's reach above they are LATCHED while the hand is free and held against a
+// wall: the drawn gun is where the correction put it. Lightly smoothed: the bones are read a frame late. The wrench and
+// a gun the table does not know keep the line to the muzzle alone.
+struct GunBox {
+    char key[64] = {};
+    bool valid = false;
+    float c[8][3] = {}; // the corners, UU along the aim pose's fwd, right, up from its origin
+};
+GunBox g_box;
+
+// The box on the drawn gun now, world. False when a bone is missing or the drawn gun does not match the table.
+bool drawn_box(void* weapon, const gun_geometry::Bounds& b, float out[8][3]) {
+    static const gun_geometry::Bounds* s_row = nullptr;
+    static int32_t s_frame = -1, s_ref = -1;
+    if (s_row != &b) {
+        s_row = &b;
+        s_frame = script::name_index(b.frame);
+        s_ref = strcmp(b.ref, "muzzle") ? script::name_index(b.ref) : -1;
+    }
+    float o[3], ax[3][3], r[3], rax[3][3], sax[3][3];
+    if (s_frame < 0 || !muzzle::bone_coords(weapon, s_frame, o, ax)) return false;
+    const bool refOk = s_ref >= 0 ? muzzle::bone_coords(weapon, s_ref, r, rax) : muzzle::locate(weapon, r, sax, rax);
+    const float authored[3] = {b.refAt.x, b.refAt.y, b.refAt.z}, zero[3] = {};
+    const float scale = refOk ? dist3(o, r) / dist3(authored, zero) : 0.0f;
+    if (!(scale > 0.2f && scale < 5.0f)) return false;
+    // The check that the table's frame is the engine's: the reference point predicted from the frame lands on the
+    // drawn one. A wrong axis convention puts it tens of units away.
+    float at[3];
+    for (int k = 0; k < 3; ++k) at[k] = o[k] + scale * (authored[0] * ax[0][k] + authored[1] * ax[1][k] + authored[2] * ax[2][k]);
+    const float err = dist3(at, r);
+    static const gun_geometry::Bounds* s_said = nullptr;
+    if (s_said != &b) {
+        s_said = &b;
+        BVR_LOG("[contact] %ls box: drawn at %.2fx the mesh, frame check %.1f uu off (of %.0f)", b.cls, scale, err,
+                dist3(o, r));
+    }
+    if (err > 0.15f * dist3(o, r)) return false;
+    gun_geometry::box_corners(b, o, ax, scale, out);
+    return true;
+}
+
+// The held gun's corners in world this frame, into `out`; how many (0: none).
+int gun_box(int slot, bool mayMeasure, const float aimOrg[3], const FRotator& aimRot,
+            float out[8][3]) {
+    if (slot != 1 || !g_wholeGun.load(std::memory_order_relaxed)) return 0;
+    char key[64];
+    aim::weapon_key_name(key, sizeof key);
+    if (strcmp(key, g_box.key) != 0) {
+        strcpy_s(g_box.key, key);
+        g_box.valid = false;
+    }
+    float f[3], r[3], u[3];
+    ue_rot_basis(aimRot, f, r, u);
+    void* weapon = nullptr;
+    const gun_geometry::Bounds* b = nullptr;
+    float w[8][3];
+    if (mayMeasure && hands::current_holdable(&weapon) && weapon &&
+        (b = gun_geometry::find_bounds(patterns::object_class_name(weapon))) != nullptr && drawn_box(weapon, *b, w)) {
+        const float a = g_box.valid ? 0.3f : 1.0f;
+        for (int i = 0; i < 8; ++i) {
+            const float d[3] = {w[i][0] - aimOrg[0], w[i][1] - aimOrg[1], w[i][2] - aimOrg[2]};
+            const float l[3] = {d[0] * f[0] + d[1] * f[1] + d[2] * f[2], d[0] * r[0] + d[1] * r[1] + d[2] * r[2],
+                                d[0] * u[0] + d[1] * u[1] + d[2] * u[2]};
+            for (int k = 0; k < 3; ++k) g_box.c[i][k] += a * (l[k] - g_box.c[i][k]);
+        }
+        g_box.valid = true;
+    }
+    if (!g_box.valid) return 0;
+    for (int i = 0; i < 8; ++i)
+        for (int k = 0; k < 3; ++k)
+            out[i][k] = aimOrg[k] + g_box.c[i][0] * f[k] + g_box.c[i][1] * r[k] + g_box.c[i][2] * u[k];
+    return 8;
+}
+
 // The game-space correction `c` as an XR-space offset: xr_pose_to_game is a scaled rotation plus a translation, so
 // its linear part is read from three probe steps and inverted by its transpose over the scale squared.
 void game_to_xr_delta(const FrameContext& ctx, const float c[3], float out[3]) {
@@ -268,9 +356,10 @@ void game_to_xr_delta(const FrameContext& ctx, const float c[3], float out[3]) {
 
 // The hand as a rigid chain - head to wrist, wrist to knuckles, knuckles to the weapon's tip - each link traced
 // against the world from the end the previous link left in the clear. Where a link meets geometry the whole hand
-// is moved back by what that point went in, so the fist and the weapon stop at the surface. The correction, game UU.
+// is moved back by what that point went in, so the fist and the weapon stop at the surface. Then the gun's box
+// corners (gun_box), each traced from the knuckles, the same way. The correction, game UU.
 bool solve_hand(void* pawn, const float head[3], const float wrist[3], const float fwd[3], const float aimOrg[3],
-                const float aimFwd[3], float reach, float corr[3]) {
+                const float aimFwd[3], float reach, const float (*box)[3], int boxN, float corr[3]) {
     float pts[3][3];
     memcpy(pts[0], wrist, sizeof pts[0]);
     memcpy(pts[1], wrist, sizeof pts[1]);
@@ -292,6 +381,25 @@ bool solve_hand(void* pawn, const float head[3], const float wrist[3], const flo
             hitAny = true;
         } else {
             memcpy(from, p, sizeof from);
+        }
+    }
+    for (int j = 0; j < boxN; ++j) {
+        float kn[3], p[3], hit[3];
+        for (int k = 0; k < 3; ++k) {
+            kn[k] = pts[1][k] + corr[k];
+            p[k] = box[j][k] + corr[k];
+        }
+        // Out of the surface along its normal, by how far the corner went in: the trace runs from the knuckles, so
+        // moving back along it pushed the gun backwards whatever face hit (the owner's 2026-12-15 run, a side or the
+        // stock against a wall). A normal that is not one keeps that old way.
+        float n[3];
+        if (trace(pawn, kn, p, kTipExtentUu, patterns::kTraceWorld, hit, n)) {
+            const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            const float depth = len > 0.9f && len < 1.1f
+                                    ? ((hit[0] - p[0]) * n[0] + (hit[1] - p[1]) * n[1] + (hit[2] - p[2]) * n[2]) / len
+                                    : -1.0f;
+            for (int k = 0; k < 3; ++k) corr[k] += depth >= 0.0f ? n[k] / len * depth : hit[k] - p[k];
+            hitAny = true;
         }
     }
     return hitAny;
@@ -400,6 +508,7 @@ static void on_calcview_body(const FrameContext& ctx) {
         const float quat[4] = {hp.qx, hp.qy, hp.qz, hp.qw};
         const GamePose gp = xr_pose_to_game(ctx, pos, quat);
         float fwd[3], aimFwd[3], aimOrg[3] = {gp.loc.x, gp.loc.y, gp.loc.z};
+        FRotator aimRot = gp.rot;
         ue_rot_to_dir(gp.rot, fwd);
         memcpy(aimFwd, fwd, sizeof aimFwd);
         if (bvr::vr::get_hand_pose_raw(i, true, ap)) {
@@ -407,6 +516,7 @@ static void on_calcview_body(const FrameContext& ctx) {
             const float aq[4] = {ap.qx, ap.qy, ap.qz, ap.qw};
             const GamePose ag = xr_pose_to_game(ctx, apos, aq);
             ue_rot_to_dir(ag.rot, aimFwd);
+            aimRot = ag.rot;
             aimOrg[0] = ag.loc.x;
             aimOrg[1] = ag.loc.y;
             aimOrg[2] = ag.loc.z;
@@ -415,7 +525,10 @@ static void on_calcview_body(const FrameContext& ctx) {
         const int phys = lefty ? 1 - i : i;
 
         float corr[3] = {0, 0, 0};
-        const bool inWall = solid && solve_hand(pawn, head, wrist, fwd, aimOrg, aimFwd, weapon_reach_uu(ctx, i, !h.inWall), corr);
+        float box[8][3];
+        const int boxN = solid ? gun_box(i, !h.inWall, aimOrg, aimRot, box) : 0;
+        const bool inWall = solid && solve_hand(pawn, head, wrist, fwd, aimOrg, aimFwd, weapon_reach_uu(ctx, i, !h.inWall),
+                                                box, boxN, corr);
         float d[3];
         game_to_xr_delta(ctx, corr, d);
         bvr::vr::set_hand_offset(i, inWall ? d : nullptr);
@@ -482,13 +595,15 @@ void handle_command(const char* args) {
     else if (strncmp(args, "push off", 8) == 0) set_push(false);
     else if (strncmp(args, "solid on", 8) == 0) set_solid_hands(true);
     else if (strncmp(args, "solid off", 9) == 0) set_solid_hands(false);
+    else if (strncmp(args, "gun box", 7) == 0) set_whole_gun(true);
+    else if (strncmp(args, "gun line", 8) == 0) set_whole_gun(false);
     else if (strncmp(args, "tip ", 4) == 0) {
         g_tipTrimUu.store(static_cast<float>(atof(args + 4)));
         BVR_LOG("[contact] weapon tip %+.1f uu past the muzzle", g_tipTrimUu.load());
     } else if (strncmp(args, "head fade", 9) == 0) set_head_mode(0);
     else if (strncmp(args, "head stop", 9) == 0) set_head_mode(1);
     else if (strncmp(args, "head off", 8) == 0) set_head_mode(2);
-    else BVR_LOG("[contact] usage: vrcontact probe | depth|push|solid on|off | head fade|stop|off | tip <uu>");
+    else BVR_LOG("[contact] usage: vrcontact probe | depth|push|solid on|off | head fade|stop|off | tip <uu> | gun box|line");
 }
 
 void set_depth(bool on) {
@@ -502,6 +617,10 @@ void set_solid_hands(bool on) {
     if (g_solidHands.exchange(on) != on) BVR_LOG("[contact] hands stop at walls %s", on ? "on" : "off");
 }
 bool solid_hands() { return g_solidHands.load(std::memory_order_relaxed); }
+void set_whole_gun(bool on) {
+    if (g_wholeGun.exchange(on) != on) BVR_LOG("[contact] the whole gun stops at walls %s", on ? "on" : "off");
+}
+bool whole_gun() { return g_wholeGun.load(std::memory_order_relaxed); }
 void set_head_mode(int mode) {
     static const char* const kName[] = {"the view fades", "the head stops", "nothing happens"};
     mode = mode < 0 ? 0 : mode > 2 ? 2 : mode;

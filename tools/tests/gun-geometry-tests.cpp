@@ -155,6 +155,26 @@ int main() {
         }
     }
 
+    // ---- the whole gun's box (2026-12-15) ----
+    {
+        for (const wchar_t* c : {L"Pistol", L"MachineGun", L"Shotgun", L"GrenadeLauncher", L"ChemicalThrower", L"Crossbow"}) {
+            const gg::Bounds* b = gg::find_bounds(c);
+            check(b && b->lo.x < b->hi.x && b->lo.y < b->hi.y && b->lo.z < b->hi.z, "a box per gun");
+            check(b && dist(b->refAt, Vec{}) > 5.0f, "a scale reference away from the frame's origin");
+        }
+        check(!gg::find_bounds(L"Wrench"), "the wrench has no box (no skeleton)");
+        // A frame turned 90 deg about Z (its X along world +Y), at (10, 0, 0), drawn at twice the size.
+        const gg::Bounds& b = *gg::find_bounds(L"MachineGun");
+        const float o[3] = {10, 0, 0}, ax[3][3] = {{0, 1, 0}, {-1, 0, 0}, {0, 0, 1}};
+        float c[8][3];
+        gg::box_corners(b, o, ax, 2.0f, c);
+        check(std::fabs(c[0][0] - (10 - 2 * b.lo.y)) < 1e-4f && std::fabs(c[0][1] - 2 * b.lo.x) < 1e-4f &&
+                  std::fabs(c[0][2] - 2 * b.lo.z) < 1e-4f, "corner 0 is lo, turned and scaled", c[0][1], 2 * b.lo.x);
+        check(std::fabs(c[7][1] - 2 * b.hi.x) < 1e-4f && std::fabs(c[7][2] - 2 * b.hi.z) < 1e-4f, "corner 7 is hi",
+              c[7][1], 2 * b.hi.x);
+        check(std::fabs(c[1][1] - 2 * b.hi.x) < 1e-4f && std::fabs(c[1][2] - 2 * b.lo.z) < 1e-4f, "bit 0 picks hi on X");
+    }
+
     printf("gun-geometry: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }
