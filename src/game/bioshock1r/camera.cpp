@@ -36,6 +36,7 @@
 #include "game/bioshock1r/two_hand.h"
 #include "core/gfx/anim_shots.h"
 #include "game/bioshock1r/scripted.h"
+#include "game/bioshock1r/quick_boot.h"
 #include "game/bioshock1r/recorder.h"
 #include "game/bioshock1r/scenedraw.h"
 #include "game/bioshock1r/temporal.h"
@@ -2419,6 +2420,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // flows draw over a live world, so no render-side signal can see them; the
     // engine's own movie stack names them exactly.
     screens::on_calcview(self, viewActor ? *viewActor : nullptr);
+    quick_boot::on_calcview();
     menu_pause(self, viewActor ? *viewActor : nullptr, strictGameplay);
     room_capture::on_calcview(strictGameplay); // the per-level room and the capture sweep
     // 2026-10-23 the animation snapshots' label (core/gfx/anim_shots): what is playing now, empty when nothing is -

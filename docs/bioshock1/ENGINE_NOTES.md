@@ -8817,6 +8817,11 @@ but leave the parameter block untouched, even for a ray that must hit the floor.
 (`intAActorexecTrace`/`FastTrace` exist), and `Spawn` and `SetLocation` work through the same path; the cause is
 unknown. Call the C++ instead.
 
+**Loading a saved game by name** (`quick_boot.cpp`): `UGameEngine::Exec` takes `LOADGAME <file name without .bsb>` and
+only stores the name; the engine loads it on a later tick. It works from the map Entry, before the menu is used.
+`LOADGAMEFROMINDEX <n>` indexes the Load Game screen's list and faulted from the main menu, with that list not yet filled.
+`open <map>` starts a level. `-NOINTRO` on the command line is read where the engine plays `IntroMoviesList`.
+
 **ULevel::SingleLineCheck** (`patterns.h`; derived with objdump from the Legacy exe):
 - **How execTrace was found.** Its native table entry `intAActorexecTrace` holds no code pointer in the file; a
   static initializer writes the exec thunk (+0x55A440) into it.

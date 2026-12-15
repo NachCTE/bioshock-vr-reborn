@@ -155,6 +155,8 @@ add_library(bioshockvr SHARED
     game/bioshock1r/scenedraw.h
     game/bioshock1r/scripted.cpp
     game/bioshock1r/scripted.h
+    game/bioshock1r/quick_boot.cpp
+    game/bioshock1r/quick_boot.h
     game/bioshock1r/startup_windows.cpp
     game/bioshock1r/startup_windows.h
     game/bioshock1r/afw_gpu.cpp

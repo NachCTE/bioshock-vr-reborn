@@ -12,6 +12,24 @@
    `%LOCALAPPDATA%\BioshockVR\bioshockvr.log`.
 5. `.\tools\uninstall.ps1` restores the game folder to stock.
 
+## Straight into a save or a level
+
+Launch arguments, in Steam's launch options or on the simulator. They skip the logos and the main menu.
+
+| Argument | Starts in |
+|---|---|
+| `-nointro -loadsave` | the newest saved game |
+| `-nointro -loadsave=12_13_2026_16_19_10` | that saved game: its file name in `Documents\BioshockHD\BioShock\SaveGames`, without `.bsb` |
+| `-nointro -loadmap=1-Medical` | a level from its start, with an empty inventory: a file name in `ContentBaked\pc\Maps`, without `.bsm` |
+
+```powershell
+.\tools\xrsim-launch.ps1 -Game bs1 -Release -ExtraArgs '-nointro','-loadsave'
+```
+
+The log has `[quickboot] <map> is up after <n> ms` when the level is there. The load happens once per start;
+after that the main menu works as usual. `-nointro` is the game's own argument and skips only the logo movies.
+Keep the game window in front: the game stops while it is not.
+
 ## Per-milestone smoke checks
 
 - **M0**: log contains the init banner + D3D device/swapchain info lines; F10 toggles the
