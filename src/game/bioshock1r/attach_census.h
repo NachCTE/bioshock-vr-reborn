@@ -18,6 +18,8 @@ void run();
 // where it sits against the hands and the left/right hand bones, its attach name, and which field
 // links it to the hands, the pawn or the weapon). tick() runs it; called every CalcView.
 void watch(float seconds);
+// The level's Actors array (found through `hands`). Entries can be null. Game thread.
+bool level_actors(void* hands, void*** data, int* num);
 // The actors attached to `hands` (linked at +0xAC or +0xB0, with an attach name at +0xF0), into out[].
 // Cheap: guarded raw reads over the level's actor list, no per-actor validation calls. Game thread.
 int collect_linked(void* hands, void** out, int cap);

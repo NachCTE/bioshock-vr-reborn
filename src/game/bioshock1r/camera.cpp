@@ -44,6 +44,7 @@
 #include "game/bioshock1r/native_proof.h"
 #include "game/bioshock1r/second_hands.h"
 #include "game/bioshock1r/cheats.h"
+#include "game/bioshock1r/lens_water.h"
 #include "game/shared/ue_math.h"
 
 #include <windows.h>
@@ -1554,6 +1555,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     input_drive::on_frame(now);
     assert_crosshair(now); // M8 part 2: flat crosshair hidden by default
     assert_lockon(now);    // session 22: pad aim magnetism off by default
+    lens_water::tick(self);
     if (g_logCamera.load(std::memory_order_relaxed)) {
         if (g_lastHeartbeatMs == 0) {
             g_lastHeartbeatMs = now;

@@ -8862,3 +8862,31 @@ Against that cap, these features cost nothing visible. `[contact]` logs its own 
 
 - **The logo movies** play before the first `PlayerCalcView`. They are 16:9 and drawn at the top edge of the frame: in
   a 2750x2850 frame their content is centred at y 778, where the frame's middle is 1425. The main menu fills the frame.
+## 2026-12-13 - Water on the lens, a flat sheet in the headset
+
+As the player surfaces after the crash, the map script plays the effect event `WaterOnCamera`. It spawns the emitter class
+`FXClass.Int_SheetingWater` on the player, plus the camera shake `FXcameraClass.WaveWash`. The emitter has two sprite
+emitters with `CoordinateSystem` 3, the camera's own space: one 150x300 sprite 50 units ahead with the distortion shader
+`WaterOnCamera_Shader`, alive for 5 s and fading from 2 s, and a 1 s burst of splash sprites. It covers a monitor; in the
+headset's field of view its edges show. `FXClass.sheetingwater` is the same sheet, present in all 20 story maps.
+
+`lens_water.cpp` makes the sheet 750x750. The game's covers 0.87 by 1.7 of the view's tangent, against about 3.4 both ways
+for the world lens in the headset. The size is the sprite emitter's `StartSizeRange` (X min, max, Y min, max, Z min, max),
+and it has to be written in two places:
+
+- The template inside the class, `FXClass.Int_SheetingWater.SpriteEmitter20` and `FXClass.sheetingwater.SpriteEmitter38`.
+  An emitter spawned later copies it. A load brings the template back as it was.
+- The emitter already in the level. A saved game brings back its own copy, so the template does nothing for it. Found by
+  class in the level's actor list, then through `AEmitter::Emitters`.
+
+The templates are found with `StaticFindObject(UClass*, UObject* Outer, const TCHAR* name, BOOL exactClass)`, cdecl, RVA
+0x6E7520. Derivation: the console's SET handler reports `Unrecognized class %s`; the call that decides it, at RVA 0x6EA910,
+goes there with `UClass::StaticClass` (0x1B5CF0) as the first argument. A null outer takes a dotted path, a null class any
+class.
+
+Checked in the simulator for `Int_SheetingWater`, from a saved game and from the start of the level. `sheetingwater` has
+the same sheet and was only seen to take the new size.
+
+Other emitters use the same camera space and are left alone: `Damage_Left`/`Damage_Right`, `ScreenDrips`, `Int_Drips`,
+`Int_TitleCard`, `Int_blackout`, `PlayerDeathOverlay`, `GhostStatic`, the `Gatherer*` ones, `Med_HeadSteam`,
+`Rec_EyeVeins`, `Rec_FrostOver` and the `FB_*` ghost scenes. Found by reading `CoordinateSystem` from the emitter exports.
