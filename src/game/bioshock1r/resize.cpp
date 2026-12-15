@@ -5,6 +5,7 @@
 #include "core/hooks/d3d11_hook.h"
 #include "core/hooks/pattern_scan.h"
 #include "core/util/log.h"
+#include "game/bioshock1r/game_ini.h"
 #include "game/bioshock1r/input_drive.h"
 #include "game/bioshock1r/patterns.h"
 
@@ -203,6 +204,7 @@ void tick() {
         if (bvr::hud::backbuffer_dims(&bw, &bh) && bw == w && bh == h) {
             g_state.store(kConfirmed);
             g_confirmedW.store(w); g_confirmedH.store(h);
+            game_ini::remember_render_size(w, h);
             set_status("live at %ux%u", w, h);
             BVR_LOG("[resize] CONFIRMED: the backbuffer is %ux%u (%s)", w, h, g_who);
         } else if (GetTickCount64() - g_stampMs.load() > 3000) {

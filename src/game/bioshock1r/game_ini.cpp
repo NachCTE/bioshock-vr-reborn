@@ -23,6 +23,8 @@ constexpr char kUserSection[] = "[ShockGame.ShockUserSettings]";
 wchar_t g_path[MAX_PATH] = {};
 bool g_searched = false;
 
+bool commit(const std::string& text); // below write_viewport
+
 bool file_exists(const wchar_t* p) {
     DWORD a = GetFileAttributesW(p);
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
@@ -127,8 +129,8 @@ long section_value(const std::string& text, size_t start, size_t end, const char
 // Replace `key`'s value inside [start, end) in place. Returns false if the key is
 // not present in that section (this code never ADDS keys - the shipped file has
 // all of them, and inventing one is how a config stops loading).
-bool set_section_value(std::string& text, size_t start, size_t& end, const char* key,
-                       uint32_t value) {
+bool set_section_text(std::string& text, size_t start, size_t& end, const char* key,
+                      const char* value) {
     const size_t keyLen = strlen(key);
     size_t p = start;
     while (p < end) {
@@ -139,18 +141,23 @@ bool set_section_value(std::string& text, size_t start, size_t& end, const char*
             size_t valStart = p + keyLen + 1;
             size_t valEnd = valStart;
             while (valEnd < lineEnd && text[valEnd] != '\r' && text[valEnd] != '\n') ++valEnd;
-            char buf[16];
-            int n = _snprintf_s(buf, sizeof buf, _TRUNCATE, "%u", value);
-            if (n <= 0) return false;
+            const size_t n = strlen(value);
             const size_t oldLen = valEnd - valStart;
-            text.replace(valStart, oldLen, buf, static_cast<size_t>(n));
-            end += static_cast<size_t>(n) - oldLen; // span shifts with the edit
+            text.replace(valStart, oldLen, value, n);
+            end += n - oldLen; // span shifts with the edit
             return true;
         }
         if (nl == std::string::npos) break;
         p = nl + 1;
     }
     return false;
+}
+
+bool set_section_value(std::string& text, size_t start, size_t& end, const char* key,
+                       uint32_t value) {
+    char buf[16];
+    if (_snprintf_s(buf, sizeof buf, _TRUNCATE, "%u", value) <= 0) return false;
+    return set_section_text(text, start, end, key, buf);
 }
 
 bool section_bool(const std::string& text, size_t start, size_t end, const char* key) {
@@ -315,6 +322,26 @@ bool write_viewport(uint32_t w, uint32_t h) {
         return false;
     }
 
+    if (!commit(text)) return false;
+
+    // READ BACK. A write that reports success and changes nothing is the failure
+    // mode worth catching by hand - it is what UAC redirection looks like.
+    Viewport after = read_viewport();
+    if (!after.valid || after.windowedW != w || after.windowedH != h) {
+        BVR_LOG("[b1r] game ini: WROTE %ux%u but it reads back %ux%u - the write did not stick",
+                w, h, after.windowedW, after.windowedH);
+        return false;
+    }
+    BVR_LOG("[b1r] game ini: viewport set to %ux%u (windowed AND fullscreen pairs, verified) "
+            "- takes effect on the NEXT launch",
+            w, h);
+    return true;
+}
+
+namespace {
+
+// Back the file up once, then swap `text` in atomically.
+bool commit(const std::string& text) {
     // One-time backup, matching the existing .bvr-bak-* convention. Never
     // overwritten, so the first backup is always the user's original.
     wchar_t bak[MAX_PATH];
@@ -340,19 +367,84 @@ bool write_viewport(uint32_t w, uint32_t h) {
         BVR_LOG("[b1r] game ini: replace failed (err %lu) - config untouched", err);
         return false;
     }
-
-    // READ BACK. A write that reports success and changes nothing is the failure
-    // mode worth catching by hand - it is what UAC redirection looks like.
-    Viewport after = read_viewport();
-    if (!after.valid || after.windowedW != w || after.windowedH != h) {
-        BVR_LOG("[b1r] game ini: WROTE %ux%u but it reads back %ux%u - the write did not stick",
-                w, h, after.windowedW, after.windowedH);
-        return false;
-    }
-    BVR_LOG("[b1r] game ini: viewport set to %ux%u (windowed AND fullscreen pairs, verified) "
-            "- takes effect on the NEXT launch",
-            w, h);
     return true;
+}
+
+// The last render size the live resize confirmed (the headset's, or one picked
+// in F10), kept by remember_render_size(); the fallback is the Quest 3 size
+// headset-verified on this fork (2026-12).
+void render_size(uint32_t* w, uint32_t* h) {
+    wchar_t file[MAX_PATH];
+    swprintf_s(file, L"%s\\render-size.ini", bvr::log::data_dir());
+    *w = GetPrivateProfileIntW(L"Eye", L"Width", 3024, file);
+    *h = GetPrivateProfileIntW(L"Eye", L"Height", 3024, file);
+    if (*w < 640 || *h < 480 || *w > 8192 || *h > 8192) *w = *h = 3024;
+}
+
+} // namespace
+
+void remember_render_size(uint32_t w, uint32_t h) {
+    uint32_t oldW = 0, oldH = 0;
+    render_size(&oldW, &oldH);
+    if (w == oldW && h == oldH) return;
+    wchar_t file[MAX_PATH], v[16];
+    swprintf_s(file, L"%s\\render-size.ini", bvr::log::data_dir());
+    swprintf_s(v, L"%u", w);
+    WritePrivateProfileStringW(L"Eye", L"Width", v, file);
+    swprintf_s(v, L"%u", h);
+    WritePrivateProfileStringW(L"Eye", L"Height", v, file);
+    BVR_LOG("[b1r] game ini: render size %ux%u remembered for the next launch's startup check", w, h);
+}
+
+void startup_fix() {
+    if (!path()[0]) return; // search() logged where it looked
+    std::string text;
+    size_t start = 0, end = 0;
+    if (!read_all(g_path, text) || !pc_section_span(text, start, end)) {
+        BVR_LOG("[b1r] game ini: startup check skipped - unreadable or no %s", kPcSection);
+        return;
+    }
+    // The live resize sets the render size every launch anyway (temporal.cpp
+    // tick_resolution); starting at the size it confirmed last time means that
+    // resize has nothing to do, and a lane where it is not taken still starts at
+    // a headset shape instead of the desktop's.
+    uint32_t nw = 0, nh = 0;
+    render_size(&nw, &nh);
+    const long wx = section_value(text, start, end, "WindowedViewportX");
+    const long wy = section_value(text, start, end, "WindowedViewportY");
+    // The options menu's display mode is a second switch the Remastered build added:
+    // WindowDisplayMode, in the order PCOptionsData lists the modes (0 windowed,
+    // 1 borderless fullscreen, 2 fullscreen). Borderless re-sizes the window to the
+    // desktop right after the first Present, whatever StartupFullscreen says (issue
+    // #29: 3840x2160 windowed=1). A missing key is the windowed default.
+    const long displayMode = section_value(text, start, end, "WindowDisplayMode");
+    const bool fullscreen = section_bool(text, start, end, "StartupFullscreen") || displayMode > 0;
+    const bool sizeOff = wx != static_cast<long>(nw) || wy != static_cast<long>(nh);
+    if (!fullscreen && !sizeOff) {
+        BVR_LOG("[b1r] game ini: startup check OK - windowed %ldx%ld in %ls", wx, wy, g_path);
+        return;
+    }
+    if (GetFileAttributesW(g_path) & FILE_ATTRIBUTE_READONLY) {
+        BVR_LOG("[b1r] game ini: %ls is READ-ONLY - left alone, though it asks for %s %ldx%ld (VR wants "
+                "windowed %ux%u). Clear the read-only flag to let the mod fix it.",
+                g_path, fullscreen ? "fullscreen" : "windowed", wx, wy, nw, nh);
+        return;
+    }
+    bool ok = !fullscreen || (set_section_text(text, start, end, "StartupFullscreen", "False") &&
+                              (displayMode <= 0 || set_section_value(text, start, end, "WindowDisplayMode", 0)));
+    if (ok && sizeOff)
+        ok = set_section_value(text, start, end, "WindowedViewportX", nw) &&
+             set_section_value(text, start, end, "WindowedViewportY", nh) &&
+             set_section_value(text, start, end, "FullscreenViewportX", nw) &&
+             set_section_value(text, start, end, "FullscreenViewportY", nh);
+    if (!ok) {
+        BVR_LOG("[b1r] game ini: startup check - a key is missing from %s, nothing written", kPcSection);
+        return;
+    }
+    if (commit(text))
+        BVR_LOG("[b1r] game ini: startup check rewrote %ls: %s%ldx%ld -> windowed %ux%u", g_path,
+                fullscreen ? "fullscreen " : "", wx, wy, sizeOff ? nw : static_cast<uint32_t>(wx),
+                sizeOff ? nh : static_cast<uint32_t>(wy));
 }
 
 void log_status(uint32_t liveW, uint32_t liveH) {

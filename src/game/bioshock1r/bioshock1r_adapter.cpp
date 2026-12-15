@@ -52,6 +52,8 @@ uint32_t Bioshock1RAdapter::capabilities() const {
 }
 
 bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
+    // First, so it races the engine's own read of Bioshock.ini as little as it can.
+    game_ini::startup_fix();
     patterns::Symbols symbols{};
     if (!patterns::resolve(image, symbols)) return false; // resolve() logged why
     if (!camera::install(symbols.eventPlayerCalcView)) return false;

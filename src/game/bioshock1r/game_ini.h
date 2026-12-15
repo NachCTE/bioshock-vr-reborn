@@ -52,6 +52,16 @@ Viewport read_viewport();
 // partially written file. Game thread, on explicit request only.
 bool write_viewport(uint32_t w, uint32_t h);
 
+// At every launch, before the engine reads the file: StartupFullscreen=True
+// becomes False (windowed is the VR lane), and the viewport becomes the render
+// size the live resize confirmed last time (3024x3024 before the first one).
+// A read-only file is left alone and logged.
+void startup_fix();
+
+// A render size the live resize confirmed, kept for the next launch's
+// startup_fix().
+void remember_render_size(uint32_t w, uint32_t h);
+
 // s63: the game's own turn-sensitivity slider ("7" in the options menu = 70).
 // Negative leaves the player's choice alone, which is the default. Pairs with
 // the TurnAxisMax cap - see the definition for why one without the other is
