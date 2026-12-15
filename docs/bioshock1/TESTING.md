@@ -30,6 +30,35 @@ The log has `[quickboot] <map> is up after <n> ms` when the level is there. The 
 after that the main menu works as usual. `-nointro` is the game's own argument and skips only the logo movies.
 Keep the game window in front: the game stops while it is not.
 
+## The developer test map `VRTest`
+
+A small room built for repeatable VR tests. It is a developer tool and is never shipped: `package.ps1` copies
+no map. The room is 12 x 12 x 4 m at 100 UU = 1 m, the mod's world scale. It holds:
+
+- one fixed light;
+- a wall of 1 m grid squares facing the start;
+- 1 m blocks whose near faces are 1, 2 and 5 m from the start;
+- a 3 x 3 m pool, 60 cm deep;
+- five 20 cm steps and a ramp up to a 1 m platform;
+- one splicer spawner, 5 m from the start. It spawns nothing at level start (the spawning manager's
+  `bDontSpawnAIs`), so a run is not met by a splicer before it is ready: a developer build's `vrtest spawn`
+  brings the splicer in.
+
+The source is `tools\demo-map\VRTest.t3d`. The map needs the SDK set up first (`docs\MODDING_SDKS.md`).
+
+```powershell
+.\tools\demo-map-build.ps1               # -> build\demo-map\VRTest.bsm, checked with UCC BioCheckPackage
+.\tools\install.ps1 -DemoMap             # copies VRTest.bsm into ContentBaked\pc\Maps (BS1 only)
+.\tools\xrsim-launch.ps1 -Game bs1 -Release -ExtraArgs '-nointro','-loadmap=VRTest'
+.\tools\uninstall.ps1 -DemoMap           # removes it again; a full uninstall removes it too
+```
+
+The bake is inline: the one `.bsm` (about 250 MB) carries its textures and leaves the game's catalog alone.
+Use only materials that retail maps put on BSP (`BIO SURFS` on a loaded retail map lists them). The SDK
+guide warns that some stock materials draw black on new geometry, because the DX11 shader cache has no shader
+for them. A first room in `Gen_FloorsWallsAndCeilings.Cream_Plaster` drew black in the game, although it was
+lit in the editor.
+
 ## Per-milestone smoke checks
 
 - **M0**: log contains the init banner + D3D device/swapchain info lines; F10 toggles the

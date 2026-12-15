@@ -15,6 +15,37 @@ tested in a running game.** The open questions at the end are what a test has to
 
 ## 1. The Unofficial BioShock SDK
 
+### 0.2.0 has a Legacy target for Remastered (tested 2026-12-15)
+
+The table above describes 0.1.10. **0.2.0 adds a `legacy` component** that edits and bakes maps for
+BioShock Remastered (the SDK calls it Legacy Edition). This is the part we use, for the developer test map
+`VRTest` (`docs/bioshock1/TESTING.md`).
+
+- **Install.** Inno Setup. A silent install selects only `classic` (the 2007 game), so name both components.
+  It needs elevation:
+  `Start-Process BioShockSDK-0.2.0-Setup.exe -Verb RunAs -ArgumentList '/VERYSILENT','/COMPONENTS="classic,legacy"','/LOG=<file>'`.
+  The Legacy workspace is `C:\BioShockSDK\Legacy` (`System`, `Content`, `Logs`).
+- **Set up needs a stock game.** In the SDK Manager pick BioShock Legacy, press Set up, and point it at a
+  Remastered folder with no mod files and the original files in place of any mod manager's. We use a full copy
+  of the game (`D:\BioShockSDK-game`, 21.6 GB), so nothing the SDK does can touch the Steam install. Set up
+  writes nothing into the game folder. It took 20 minutes: it validated 463 content packages (8.3 GB) and
+  exported 1439 class sources. That export is game-derived and stays outside the repo. It also writes
+  `[Play] GameDir` in `UnrealEd.ini` and `BulkContentPath` in `BioShockSDK.ini`. Without `BulkContentPath`
+  retail textures are blank.
+- **Scripted editing.** `UnrealEd.exe -edserver` (started from `Legacy\System`) opens the pipe
+  `bioed-<pid>`. `edctl --pid <pid> exec "<command>"` sends one command, and `edctl --pid <pid> run -` sends one
+  command per line and stops at the first `ERR`. `edctl shot` renders a viewport to a PNG, so a layout can be
+  checked without the game. Guide chapter 39 is the reference. A T3D file with brushes and actors comes in
+  through `BIO IMPORT FILE=`. `BIO BUILD` builds geometry, lighting and paths. `MAP SAVE ... BAKE=1 LEVELNAME=`
+  writes the game's `.bsm`.
+- **Inline bake.** A single `.bsm` that carries its own textures, about 250 MB for a one-room map. The game's
+  `Catalog.bdc` is not touched. `UCC BioCheckPackage <bsm>` reads it back: package version 142, licensee 56,
+  as the retail maps. The game loads it with `-loadmap=VRTest`, in about 14 s on the simulator, with a peak
+  working set of 2.1 GB.
+- **What T3D cannot carry.** The spawning manager is an object inside the LevelInfo, so
+  `tools\demo-map-build.ps1` creates it with `BIO NEW` and `BIO SET` after the import. Without it no AI spawns.
+- **Materials.** Only use materials that retail maps put on BSP. See `docs/bioshock1/TESTING.md`.
+
 ### What it does, from the guide
 
 - **`ucc make` compiles UnrealScript packages.** Your own classes go in

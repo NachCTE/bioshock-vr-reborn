@@ -1,9 +1,11 @@
 # Removes the mod from the game folder; restores a backed-up xinput1_3.dll if
 # one exists. Touches only files we put there.
 # NOTE: keep this file pure ASCII (PowerShell 5.1 misreads BOM-less UTF-8).
+# -DemoMap removes only the dev test map that install.ps1 -DemoMap put there.
 param(
     [ValidateSet("bs1", "bs2", "bsi")][string]$Game = "bs1",
-    [string]$GamePath = ""
+    [string]$GamePath = "",
+    [switch]$DemoMap
 )
 
 $ErrorActionPreference = "Stop"
@@ -16,6 +18,14 @@ if (-not $GamePath) {
         }
     }
 }
+
+# VRTest.bsm is our own file name; no game map uses it.
+$demoMap = Join-Path (Split-Path -Parent (Split-Path -Parent $GamePath)) "ContentBaked\pc\Maps\VRTest.bsm"
+if ($Game -eq "bs1" -and (Test-Path $demoMap)) {
+    Remove-Item $demoMap -Force
+    Write-Host "Removed the dev test map VRTest.bsm"
+}
+if ($DemoMap) { return }
 
 $mod = Join-Path $GamePath "bioshockvr.dll"
 $proxy = Join-Path $GamePath "xinput1_3.dll"
