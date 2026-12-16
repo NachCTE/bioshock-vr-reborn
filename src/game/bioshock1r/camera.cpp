@@ -41,6 +41,7 @@
 #include "game/bioshock1r/scenedraw.h"
 #include "game/bioshock1r/temporal.h"
 #include "game/bioshock1r/menu_blur.h"
+#include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/wheel_state.h"
 #include "game/bioshock1r/native_proof.h"
 #include "game/bioshock1r/second_hands.h"
@@ -877,6 +878,8 @@ void apply_command(const char* cmd, const char* args) {
         bvr::vr::handle_room_snapshot_command(args); // the room around the flat screen (2026-10-22)
     } else if (strcmp(cmd, "vrroom") == 0) {
         room_capture::handle_command(args); // per-level rooms and the capture sweep (2026-10-23)
+    } else if (strcmp(cmd, "vrmenuscene") == 0) {
+        menu_scene::handle_command(args); // the lighthouse behind the main menu (2026-12-13)
     } else if (strcmp(cmd, "vroverlay") == 0) {
         bool on = strncmp(args, "on", 2) == 0;
         bvr::overlay::set_visible(on);
@@ -1506,6 +1509,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         return;
     }
     g_original(self, edx, viewActor, loc, rot);
+    menu_scene::override_camera(loc, rot);
     scenedraw::note_calcview();
     int aerSignApplied = 0; // the AlternateEye offset this build renders with (temporal guides)
     FVector aerEyeTranslation{}; // render-only offset; never move the head/shoulders with it
@@ -1633,7 +1637,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         if (xrActive) turnStickX = static_cast<float>(xr.rx) / 32767.0f;
     }
     scripted::observe(self, gameYawUnitsRaw, turnStickX);
-    if (rot) rot->yaw += scripted::yaw_adjust_units();
+    if (rot && !menu_scene::active()) rot->yaw += scripted::yaw_adjust_units(); // the scene's camera is fixed
 
     // Session 22: the strict gameplay-view verdict (body.cpp predicate, no
     // menu-attract escape hatch) now gates the live head drive, the FOV
@@ -2443,7 +2447,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // flows draw over a live world, so no render-side signal can see them; the
     // engine's own movie stack names them exactly.
     screens::on_calcview(self, viewActor ? *viewActor : nullptr);
-    quick_boot::on_calcview();
+    if (!quick_boot::on_calcview()) menu_scene::on_calcview(self, viewActor ? *viewActor : nullptr);
     menu_pause(self, viewActor ? *viewActor : nullptr, strictGameplay);
     room_capture::on_calcview(strictGameplay); // the per-level room and the capture sweep
     // 2026-10-23 the animation snapshots' label (core/gfx/anim_shots): what is playing now, empty when nothing is -
@@ -2548,9 +2552,11 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // gameswf draws into the HUD capture over the live world, goes where that
     // row says. Off (the default) is exactly the line before this change.
     const bool uiPause = panelUp && (!sceneOwnsPanel || g_playerOpenedPanel);
-    const bool rides = uiPause && hud_elements::screen_rides(static_cast<int>(screens::panel_kind()));
+    const bool rides = uiPause && (menu_scene::active() ||
+                                  hud_elements::screen_rides(static_cast<int>(screens::panel_kind())));
     hud_elements::set_riding_screen(rides ? static_cast<int>(screens::panel_kind()) : 0);
-    bvr::vr::publish_ui_pause(uiPause && !rides);
+    // The credits, opened from the main menu's scene, are a movie: the flat screen, not the HUD panel.
+    bvr::vr::publish_ui_pause((uiPause && !rides) || (menu_scene::menu_up() && !panelUp));
     // The paused game's blurred backdrop (F10 HUD > Menus): skipped while a menu
     // the player opened or a weapon/plasmid wheel is up, so the world shows behind.
     menu_blur::set_suppressed(hud_elements::hide_backdrop() && (uiPause || wheel_state::open_kind() >= 0));

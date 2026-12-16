@@ -120,6 +120,8 @@ enum class Setting {
     CamScreenSize, CamAimPitch, CamAimYaw, CamAimRoll, CamScreen,
     HudScreenOther, CamScreenShape,
     RecenterMode, // 2026-12-15: seated (a recenter sets the height too) or standing (it keeps the height) (camera.cpp)
+    // 2026-12-15: the main menu over the live lighthouse level (menu_scene.h), off by default.
+    MenuScene,
     Count
 };
 struct Spec {

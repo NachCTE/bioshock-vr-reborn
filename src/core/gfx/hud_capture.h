@@ -355,6 +355,10 @@ bool screen_only();
 // BioShock 1 opts in from its adapter.
 void set_scene_leader_latch(bool on);
 bool scene_leader_latch();
+// 2026-12-15 (additive, off by default): while on, a render target of half the frame's width or less is never voted the
+// world. A water reflection drawn at half size can take more draws than the view itself (looking down at the sea).
+// BS1 turns it on only while its main menu stands over the live lighthouse level (bioshock1r/menu_scene.cpp).
+void set_half_size_not_world(bool on);
 unsigned scene_leader_rescues();
 unsigned postfx_count();
 

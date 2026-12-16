@@ -288,6 +288,11 @@ XRAPI_ATTR XrResult XRAPI_CALL xrsim_CreateActionSpace(XrSession, const XrAction
                                                        XrSpace*);
 XRAPI_ATTR XrResult XRAPI_CALL xrsim_LocateSpace(XrSpace, XrSpace, XrTime, XrSpaceLocation*);
 XRAPI_ATTR XrResult XRAPI_CALL xrsim_DestroySpace(XrSpace);
+XrResult create_grip_space(int hand, XrSpace* out); // a controller model's
+
+// xrsim_models.cpp: the controller models' extensions.
+bool models_offered();
+PFN_xrVoidFunction model_proc(const char* name); // null for any other name
 
 XRAPI_ATTR XrResult XRAPI_CALL xrsim_EnumerateSwapchainFormats(XrSession, uint32_t, uint32_t*,
                                                                int64_t*);

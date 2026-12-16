@@ -31,6 +31,8 @@ namespace bvr::b1r::screens {
 // Locates LevelInfo, resolves the GUI controller, then costs a few reads.
 // Self-throttling.
 void on_calcview(void* pc, void* viewActor);
+// The same without the ~30 Hz limit, for a caller that has just changed the movies.
+void rescan(void* pc, void* viewActor);
 
 // The top playing movie's filename, e.g. "PausePC.swf". Empty string when the
 // chain has not resolved. Never null.
@@ -56,6 +58,9 @@ PanelKind panel_kind();
 
 // Located LevelInfo, for anything else that needs it. Null until found.
 void* level();
+
+// The engine's FlashGUIController. Null until found.
+void* gui_controller();
 
 // `vrscreens list|add <name>|clear|status`.
 void handle_command(const char* args);

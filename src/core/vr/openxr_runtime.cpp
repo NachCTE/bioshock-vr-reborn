@@ -30,6 +30,7 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 
+#include "core/vr/controller_models.h"
 #include "core/vr/openxr_input.h"
 
 #include <imgui.h>
@@ -178,6 +179,7 @@ std::atomic<bool> g_enabled{true};        // kill switch: tears the session down
 std::atomic<float> g_screenDistM{1.75f};  // quad distance in meters
 std::atomic<float> g_screenWidthM{2.4f};  // quad width in meters
 std::atomic<float> g_screenAspect{0.0f};  // width / height its picture is drawn for; 0 = the frame's own
+std::atomic<uint64_t> g_screenHiddenUntil{0};
 std::atomic<bool> g_cameraMode{false};    // M3: drive the game camera from the HMD
 
 // ---- SCREEN PLACEMENT (ported from the BRVR mod, docs/bioshock1/PORT-PLAN.md)
@@ -2694,6 +2696,7 @@ void teardown_session(const char* why) {
     BVR_LOG("xr: session teardown (%s)", why);
     input_on_session_teardown(); // action spaces are session children
     destroy_swapchains();
+    controller_models::release();
     {
         std::lock_guard<std::mutex> lock(g_poseMutex);
         g_poseValid = false;
@@ -3121,6 +3124,7 @@ void try_bring_up(IDXGISwapChain* swapchain) {
 void pump_events() {
     XrEventDataBuffer ev{XR_TYPE_EVENT_DATA_BUFFER};
     while (xrPollEvent(g_instance, &ev) == XR_SUCCESS) {
+        if (ev.type == XR_TYPE_EVENT_DATA_INTERACTION_RENDER_MODELS_CHANGED_EXT) controller_models::on_changed();
         if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
             auto* sc = reinterpret_cast<XrEventDataSessionStateChanged*>(&ev);
             g_state = sc->state;
@@ -3361,7 +3365,9 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
     // Steam Frame controllers: without this extension SteamVR emulates Touch.
     const char* kFrameExt = "XR_VALVE_frame_controller_interaction";
     bool hasFrame = false;
+    size_t modelExts = 0; // the controllers' models for the menus: all three or none
     for (const auto& e : exts) {
+        for (const char* m : controller_models::kExtensions) modelExts += strcmp(e.extensionName, m) == 0;
         if (strcmp(e.extensionName, kFrameExt) == 0) hasFrame = true;
         if (strcmp(e.extensionName, XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0) hasD3D11 = true;
         if (strcmp(e.extensionName, XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME) == 0) hasCube = true;
@@ -3373,10 +3379,13 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
 
     // The cube layer (the room snapshot) is optional: enabled when offered, and
     // the feature simply stays off on a runtime without it.
-    const char* enabled[3] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    const char* enabled[3 + std::size(controller_models::kExtensions)] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
     uint32_t enabledCount = 1;
     if (hasCube) enabled[enabledCount++] = XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME;
     if (hasFrame) enabled[enabledCount++] = kFrameExt;
+    const bool hasModels = modelExts == std::size(controller_models::kExtensions);
+    if (hasModels)
+        for (const char* m : controller_models::kExtensions) enabled[enabledCount++] = m;
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO};
     strcpy_s(ici.applicationInfo.applicationName, "bioshock-vr");
     ici.applicationInfo.applicationVersion = 1;
@@ -3386,6 +3395,7 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
     ici.enabledExtensionNames = enabled;
     r = xrCreateInstance(&ici, &g_instance);
     g_cubeExtEnabled = XR_SUCCEEDED(r) && hasCube;
+    if (XR_SUCCEEDED(r) && hasModels) controller_models::set_instance(g_instance);
     if (XR_SUCCEEDED(r) && !hasCube)
         BVR_LOG("xr: [%s] runtime lacks XR_KHR_composition_layer_cube - no room snapshot "
                 "behind the flat screen", label);
@@ -4024,6 +4034,7 @@ struct LaserSnapshot {
     bool beam = false;                // LaserConfig::beam
     float fixedStart[3] = {}, fixedDir[3] = {0.0f, 0.0f, -1.0f};
     uint32_t tile = 1;                // the atlas tile (its colour)
+    bool menu = false;                // the menu pointer: shown while aiming is suppressed
 };
 
 // Fill `quads` with the dots along one laser's ray and return how many were
@@ -4039,7 +4050,7 @@ uint32_t build_laser_from(const LaserSnapshot& ls, XrCompositionLayerQuad* quads
     // mod fighting the scene. Same suppression contract: the setting is
     // untouched and returns with the scene. (Adapter-published; see
     // publish_aim_suppressed.)
-    if (g_aimSuppressed.load(std::memory_order_relaxed)) return 0;
+    if (!ls.menu && g_aimSuppressed.load(std::memory_order_relaxed)) return 0;
     if (!ls.on || budget < 1) return 0;
     if (g_laserSwapchain == XR_NULL_HANDLE || !g_laserDot || !g_viewsValid) return 0;
 
@@ -4187,6 +4198,64 @@ uint32_t build_laser_from(const LaserSnapshot& ls, XrCompositionLayerQuad* quads
 
     if (built && !g_loggedFirstLaser.exchange(true))
         BVR_LOG("xr: aim laser live (%u dot layers, hand %c)", built, hand ? 'R' : 'L');
+    return built;
+}
+
+// The menu pointer (request_menu_pointer). Where the beam meets `screen` goes to the adapter, the beam itself to `quads`.
+std::atomic<int> g_menuPointerHand{1};
+std::atomic<uint64_t> g_menuPointerMs{0};
+std::atomic<uint64_t> g_menuPointerHit{0}; // u and v as two floats, 0 = missed
+constexpr uint64_t kMenuPointerLeaseMs = 250;
+constexpr float kMenuPointerMissM = 1.5f; // the beam's length when it meets nothing
+
+uint32_t build_menu_pointer(const XrCompositionLayerQuad* screen, XrCompositionLayerQuad* quads, int budget) {
+    uint64_t hit = 0;
+    uint32_t built = 0;
+    const int hand = g_menuPointerHand.load(std::memory_order_relaxed);
+    LaserSnapshot ls;
+    float q[4];
+    if (screen && GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs && g_viewsValid &&
+        !bvr::overlay::visible() && input_get_hand_pose(hand, /*aimPose=*/true, ls.fixedStart, q)) {
+        const float fwd[3] = {0.0f, 0.0f, -1.0f};
+        bvr::xrmath::quat_rotate(q[0], q[1], q[2], q[3], fwd, ls.fixedDir);
+        // The screen's centre and orientation in LOCAL space; a head-locked one goes through the head's pose.
+        float c[3] = {screen->pose.position.x, screen->pose.position.y, screen->pose.position.z};
+        float o[4] = {screen->pose.orientation.x, screen->pose.orientation.y, screen->pose.orientation.z,
+                      screen->pose.orientation.w};
+        if (screen->space == g_viewSpace) {
+            const XrPosef &l = g_views[0].pose, &r = g_views[1].pose;
+            const float hq[4] = {l.orientation.x, l.orientation.y, l.orientation.z, l.orientation.w};
+            float at[3], turned[4];
+            bvr::xrmath::quat_rotate(hq[0], hq[1], hq[2], hq[3], c, at);
+            bvr::xrmath::quat_mul(hq, o, turned);
+            c[0] = at[0] + (l.position.x + r.position.x) * 0.5f;
+            c[1] = at[1] + (l.position.y + r.position.y) * 0.5f;
+            c[2] = at[2] + (l.position.z + r.position.z) * 0.5f;
+            memcpy(o, turned, sizeof o);
+        }
+        // The ray as the screen sees it. quad_pixel's plane is `depth` in front of its origin, hence the 1 m.
+        const float from[3] = {ls.fixedStart[0] - c[0], ls.fixedStart[1] - c[1], ls.fixedStart[2] - c[2]};
+        float origin[3], dir[3], uv[2];
+        bvr::xrmath::quat_rotate(-o[0], -o[1], -o[2], o[3], from, origin);
+        bvr::xrmath::quat_rotate(-o[0], -o[1], -o[2], o[3], ls.fixedDir, dir);
+        const float height = origin[2];
+        origin[2] -= 1.0f;
+        ls.farM = kMenuPointerMissM;
+        if (height > 0.0f &&
+            bvr::overlay::quad_pixel(origin, dir, {1.0f, screen->size.width, screen->size.height}, 1, 1, &uv[0], &uv[1]) &&
+            uv[0] >= 0.0f && uv[0] <= 1.0f && uv[1] >= 0.0f && uv[1] <= 1.0f) {
+            ls.farM = height / -dir[2];
+            memcpy(&hit, uv, sizeof hit);
+            if (!hit) hit = 1; // the exact corner is not a miss
+        }
+        ls.on = ls.menu = ls.fixed = true;
+        ls.hand = hand;
+        ls.dots = kMaxLaserDots;
+        ls.nearM = 0.08f;
+        ls.sizeDeg = 0.5f;
+        built = build_laser_from(ls, quads, budget);
+    }
+    g_menuPointerHit.store(hit, std::memory_order_relaxed);
     return built;
 }
 
@@ -4615,6 +4684,7 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
     HudElementFrame f;
     f.texW = hd.Width;
     f.texH = hd.Height;
+    f.bgra = g_swapFormat == DXGI_FORMAT_B8G8R8A8_UNORM || g_swapFormat == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
     f.headValid = true;
     f.head[0] = (g_views[0].pose.position.x + g_views[1].pose.position.x) * 0.5f;
     f.head[1] = (g_views[0].pose.position.y + g_views[1].pose.position.y) * 0.5f;
@@ -4647,8 +4717,10 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
     // opening adds its rows), and recreating the swapchain each time stalled the frame the
     // wheel opened on. A taller image is reused; rows below the strip are never shown.
     const uint32_t needH = hd.Height + plan.stripH;
-    if (g_hudSwapchain == XR_NULL_HANDLE || g_hudSwapW != hd.Width || g_hudSwapH < needH)
+    if (g_hudSwapchain == XR_NULL_HANDLE || g_hudSwapW != hd.Width || g_hudSwapH < needH) {
         create_hud_swapchain(hd.Width, (needH + 63u) & ~63u);
+        plan.hold = false; // a new swapchain has no image yet
+    }
     const uint32_t imgH = g_hudSwapH;
     if (g_hudSwapchain == XR_NULL_HANDLE) return false;
     if ((plan.clears || plan.postClears || corners) && g_hudImageRtvs.size() != g_hudImages.size()) {
@@ -4665,12 +4737,12 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
 
     uint32_t idx = 0;
     XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
-    if (XR_FAILED(xrAcquireSwapchainImage(g_hudSwapchain, &ai, &idx))) return false;
+    if (!plan.hold && XR_FAILED(xrAcquireSwapchainImage(g_hudSwapchain, &ai, &idx))) return false;
     XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
     wi.timeout = XR_INFINITE_DURATION;
-    const bool ready = XR_SUCCEEDED(xrWaitSwapchainImage(g_hudSwapchain, &wi)) &&
-                       idx < g_hudImages.size();
-    if (ready) {
+    const bool ready = plan.hold || (XR_SUCCEEDED(xrWaitSwapchainImage(g_hudSwapchain, &wi)) &&
+                                     idx < g_hudImages.size());
+    if (ready && !plan.hold) {
         ID3D11Texture2D* img = g_hudImages[idx].texture;
         if (imgH == hd.Height)
             g_context->CopyResource(img, hudTex);
@@ -4736,12 +4808,17 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
             const float zero[4] = {0, 0, 0, 0};
             if (n) ctx1->ClearView(rtv, zero, rows, n);
         }
+        if (plan.picture && plan.pictureW <= hd.Width && plan.pictureY + plan.pictureH <= imgH) {
+            const D3D11_BOX box{0, plan.pictureY, 0, plan.pictureW, plan.pictureY + plan.pictureH, 1};
+            g_context->UpdateSubresource(img, 0, &box, plan.picture, plan.pictureW * 4, 0);
+        }
         if (ctx1) ctx1->Release();
     }
     XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
-    xrReleaseSwapchainImage(g_hudSwapchain, &ri);
+    if (!plan.hold) xrReleaseSwapchainImage(g_hudSwapchain, &ri);
     if (!ready) return false;
 
+    if (plan.hide) return true;
     for (int i = 0; i < plan.quads; ++i) {
         const HudElementQuad& e = plan.quad[i];
         XrCompositionLayerQuad& q = quads[i];
@@ -5597,7 +5674,9 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                             static_cast<float>(g_swapW)};
                     // The room snapshot goes UNDER the screen: the cube first, the
                     // opaque quad over it, so the room shows all around the board.
-                    if (const XrCompositionLayerBaseHeader* room = room_layer(&cube, &roomProj, roomViews, false)) {
+                    const bool hidden = GetTickCount64() < g_screenHiddenUntil.load(std::memory_order_relaxed);
+                    if (const XrCompositionLayerBaseHeader* room =
+                            hidden ? nullptr : room_layer(&cube, &roomProj, roomViews, false)) {
                         layers[layerCount++] = room;
                         // The pace feed re-submits a cube as is; a projection backdrop is
                         // drawn from this frame's eye poses and is not banked.
@@ -5608,6 +5687,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                     }
                     quad.size.height = shown_height(quad.size.width, quad.size.height,
                                                     g_screenAspect.load(std::memory_order_relaxed));
+                    if (hidden) quad.size = {0.001f, 0.001f}; // a frame with no layer at all can bring up the runtime's own scene
                     layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad);
                     g_lastLayer = 1;
                 }
@@ -5626,6 +5706,8 @@ void on_present_end(IDXGISwapChain* swapchain) {
     composite_hud(swapchain);
     phase_record(kPhComposite, tComp);
 
+    const XrCompositionLayerQuad* menuScreen = layerCount && !projectionMode ? &quad : nullptr;
+    bool laserImage = false; // the dots' image is published: once a frame
     // 2026-12-14: the comfort veil, straight over the game frame (the laser and the HUD stay above it).
     if (layerCount && projectionMode && build_veil(&veilQuad))
         layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&veilQuad);
@@ -5644,7 +5726,8 @@ void on_present_end(IDXGISwapChain* swapchain) {
         uint32_t handRef = build_hand_ref_quad(&handQuad);
         // ONE acquire feeds every quad that referenced this swapchain, lasers
         // and aim dots alike - two acquires in a frame would be invalid.
-        if ((dots || dots2 || aimDot || aimDot2 || handRef) && !publish_laser_image()) {
+        if (dots || dots2 || aimDot || aimDot2 || handRef) laserImage = publish_laser_image();
+        if (!laserImage) {
             dots = 0;
             dots2 = 0;
             aimDot = 0;
@@ -5689,11 +5772,19 @@ void on_present_end(IDXGISwapChain* swapchain) {
             D3D11_TEXTURE2D_DESC hd{};
             hudTex->GetDesc(&hd);
             const int room = 16 - 1 /*the F10 overlay*/ - static_cast<int>(layerCount);
+            const uint32_t before = layerCount;
             if (submit_hud_elements(elements, hudTex, hd, room, hudElementQuads, layers,
                                     &layerCount,
                                     layers[0] == reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj)
-                                        ? &proj : nullptr))
+                                        ? &proj : nullptr)) {
                 hudTex = nullptr; // submitted as pieces: skip the single quad
+                // A menu's quad is the last quad (the foreground's projection layer may follow it).
+                for (uint32_t i = layerCount; i > before; --i)
+                    if (layers[i - 1]->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
+                        menuScreen = reinterpret_cast<const XrCompositionLayerQuad*>(layers[i - 1]);
+                        break;
+                    }
+            }
         }
         if (hudTex) {
             D3D11_TEXTURE2D_DESC hd{};
@@ -5735,6 +5826,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                              -g_hudDistM.load(std::memory_order_relaxed)};
                     float w = g_hudWidthM.load(std::memory_order_relaxed);
                     hudQuad.size = {w, hud_height_m(hd)};
+                    menuScreen = &hudQuad;
                     layers[layerCount++] =
                         reinterpret_cast<const XrCompositionLayerBaseHeader*>(&hudQuad);
                     g_hudFramesSubmitted.fetch_add(1, std::memory_order_relaxed);
@@ -5745,6 +5837,24 @@ void on_present_end(IDXGISwapChain* swapchain) {
                 }
             }
         }
+    }
+
+    // The menu pointer and the controllers it comes from, over the menu. One layer stays free for F10.
+    {
+        const uint32_t taken = layerCount + 1 + kMaxLaserDots;
+        if (layerCount && taken < 16 &&
+            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
+            const controller_models::Frame f{g_session, g_space, g_frameState.predictedDisplayTime, g_device, g_context,
+                                             g_swapFormat};
+            layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
+        }
+        XrCompositionLayerQuad* quads = laserQuads;
+        const int budget = (std::min)(kMaxLaserDots, 16 - 1 - static_cast<int>(layerCount));
+        if (g_laserLayersSubmitted.load(std::memory_order_relaxed)) menuScreen = nullptr; // the aim laser has the quads
+        const uint32_t dots = build_menu_pointer(menuScreen, quads, budget);
+        if (dots && (laserImage || publish_laser_image()))
+            for (uint32_t i = 0; i < dots; ++i)
+                layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[i]);
     }
 
     // F10 is composed last and never enters the eye processor/AFW history.
@@ -6719,6 +6829,7 @@ void set_screen_place_mode(int mode) {
 
 float screen_width_m() { return g_screenWidthM.load(std::memory_order_relaxed); }
 void set_screen_aspect(float aspect) { g_screenAspect.store(aspect, std::memory_order_relaxed); }
+void hide_screen(uint32_t ms) { g_screenHiddenUntil.store(GetTickCount64() + ms, std::memory_order_relaxed); }
 
 void set_screen_width_m(float m) {
     if (m < 0.3f) m = 0.3f;
@@ -7007,6 +7118,21 @@ int current_eye_sign() {
     return g_aerEyeSign.load(std::memory_order_relaxed);
 }
 
+void request_menu_pointer(int hand) {
+    g_menuPointerHand.store(hand ? 1 : 0, std::memory_order_relaxed);
+    g_menuPointerMs.store(GetTickCount64(), std::memory_order_relaxed);
+}
+
+bool menu_pointer_hit(float* u, float* v) {
+    const uint64_t hit = g_menuPointerHit.load(std::memory_order_relaxed);
+    if (!hit || GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) >= kMenuPointerLeaseMs) return false;
+    float uv[2];
+    memcpy(uv, &hit, sizeof uv);
+    *u = uv[0];
+    *v = uv[1];
+    return true;
+}
+
 void set_laser(const LaserConfig& cfg) {
     g_laserOn.store(cfg.enabled, std::memory_order_relaxed);
     g_laserHand.store(cfg.hand ? 1 : 0, std::memory_order_relaxed);
@@ -7271,6 +7397,7 @@ void set_screen_distance_m(float) {}
 bool cinematic_stereo() { return false; }
 void set_cinematic_stereo(bool) {}
 void set_screen_aspect(float) {}
+void hide_screen(uint32_t) {}
 bool room_snapshot() { return false; }
 void set_room_snapshot(bool) {}
 void reset_room_snapshot() {}
@@ -7296,6 +7423,8 @@ void set_sr_drift_resync(bool) {}
 void set_pair_edge_log(bool) {}
 bool pair_edge_log() { return false; }
 int sr_last_pop_sign() { return 0; }
+void request_menu_pointer(int) {}
+bool menu_pointer_hit(float*, float*) { return false; }
 void set_laser(const LaserConfig&) {}
 void set_aim_dot(const AimDotConfig&) {}
 void set_hud_quad(float, float, float) {}

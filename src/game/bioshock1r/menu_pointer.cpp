@@ -1,0 +1,139 @@
+#include "game/bioshock1r/menu_pointer.h"
+
+#include "core/gfx/hud_capture.h"
+#include "core/ui/overlay.h"
+#include "core/util/log.h"
+#include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/patterns.h"
+#include "game/bioshock1r/screens.h"
+#include "game/bioshock1r/menu_scene.h"
+
+#include <windows.h>
+#include <MinHook.h>
+
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+
+namespace bvr::b1r::menu_pointer {
+namespace {
+
+constexpr uint8_t kPress = 128, kRelease = 64; // of 255
+constexpr int16_t kStick = 12000;
+constexpr uint16_t kDpad = 0x000F;
+constexpr float kWakeMove = 0.03f; // of the picture: the beam this far from where the stick took over has the menu again
+
+std::atomic<bool> g_menu{false};   // a menu is up
+std::atomic<bool> g_onMenu{false}; // the beam is on a menu: the triggers are the pointer's
+std::atomic<int> g_hand{1};        // the hand that points: the one that pulled its trigger last
+std::atomic<bool> g_down{false};   // its trigger, as the menu's mouse button
+std::atomic<bool> g_stick{false};  // the stick or the d-pad was used since the last frame
+
+using AdvanceFn = void(__thiscall*)(uint8_t* movie, float dt, int32_t mouse);
+AdvanceFn g_advance = nullptr;
+uint8_t* g_mouseOff = nullptr;
+
+// Game thread, the top movie only. True = the movie is to get the mouse on this frame.
+bool point(uint8_t* movie) {
+    static bool s_held = false;              // the button is down in the movie, by us
+    static bool s_asleep = false;            // the stick has the menu
+    static float s_u = 0.0f, s_v = 0.0f;     // where the pointer stood then
+    auto field = [movie](uint32_t at) -> int32_t& { return *reinterpret_cast<int32_t*>(movie + at); };
+
+    const bool menu = (screens::panel_screen_up() || menu_scene::active()) && !bvr::overlay::visible();
+    g_menu.store(menu, std::memory_order_relaxed);
+    if (menu) bvr::vr::request_menu_pointer(g_hand.load(std::memory_order_relaxed));
+    float u = 0.0f, v = 0.0f;
+    unsigned w = 0, h = 0;
+    const bool hit = menu && bvr::vr::menu_pointer_hit(&u, &v) && bvr::hud::backbuffer_dims(&w, &h);
+    g_onMenu.store(hit, std::memory_order_relaxed);
+    const bool stick = g_stick.exchange(false, std::memory_order_relaxed);
+    const bool down = hit && g_down.load(std::memory_order_relaxed);
+    if (!hit) {
+        const bool release = s_held;
+        if (release) field(patterns::kMovieMouseButtonOffset) &= ~1;
+        s_held = false;
+        return release;
+    }
+    if (stick && !down) {
+        s_asleep = true;
+        s_u = u;
+        s_v = v;
+    } else if (down || fabsf(u - s_u) > kWakeMove || fabsf(v - s_v) > kWakeMove) {
+        s_asleep = false;
+    }
+    if (s_asleep) return false;
+    field(patterns::kMovieMouseXOffset) = static_cast<int32_t>(u * static_cast<float>(w));
+    field(patterns::kMovieMouseYOffset) = static_cast<int32_t>(v * static_cast<float>(h));
+    int32_t& button = field(patterns::kMovieMouseButtonOffset);
+    button = down ? button | 1 : button & ~1;
+    if (down != s_held) BVR_LOG("[menuptr] %s at %.3f %.3f on %s", down ? "press" : "release", u, v, screens::top_movie());
+    s_held = down;
+    return true;
+}
+
+void __fastcall advance_detour(uint8_t* movie, void*, float dt, int32_t mouse) {
+    if (point(movie)) {
+        // While the pad is in use the engine passes 0 and the movie library ignores the mouse. Both are lifted for this one
+        // step: making the mouse the active device would swap every button prompt for a keyboard key.
+        const uint8_t off = *g_mouseOff;
+        *g_mouseOff = 0;
+        g_advance(movie, dt, 1);
+        *g_mouseOff = off;
+    } else {
+        g_advance(movie, dt, mouse);
+    }
+    menu_scene::on_movie_advanced(movie);
+}
+
+} // namespace
+
+void install(const bvr::pattern_scan::ProcessImage& image) {
+    uint8_t* target = const_cast<uint8_t*>(image.base) + patterns::kMovieAdvanceRva;
+    const uint8_t* read = image.base + patterns::kMovieMouseOffReadRva;
+    g_mouseOff = const_cast<uint8_t*>(image.base) + patterns::kMovieMouseOffRva;
+    if (!bvr::pattern_scan::is_memory_valid(target, sizeof patterns::kMovieAdvanceHead) ||
+        memcmp(target, patterns::kMovieAdvanceHead, sizeof patterns::kMovieAdvanceHead) != 0 ||
+        !bvr::pattern_scan::is_memory_valid(read, 7) || read[0] != 0x80 || read[1] != 0x3D ||
+        memcmp(read + 2, &g_mouseOff, 4) != 0) {
+        BVR_LOG("[menuptr] the menus' mouse does not match at RVA 0x%X / 0x%X - no pointer in the menus",
+                patterns::kMovieAdvanceRva, patterns::kMovieMouseOffReadRva);
+        return;
+    }
+    MH_STATUS st = MH_CreateHook(target, reinterpret_cast<void*>(&advance_detour), reinterpret_cast<void**>(&g_advance));
+    if (st == MH_OK) st = MH_EnableHook(target);
+    if (st != MH_OK) BVR_LOG("[menuptr] hooking the top movie's advance failed: %s", MH_StatusToString(st));
+}
+
+bool filter_pad(bvr::input::PadOverride* pad) {
+    // A pull that began outside the menu is not a click, and one that began on it does not reach the game after it closes.
+    // The other hand's first pull only takes the pointer over: the beam is not on its own spot yet.
+    static bool s_pulled[2] = {}, s_ours[2] = {}, s_click[2] = {};
+    const bool onMenu = g_onMenu.load(std::memory_order_relaxed);
+    if ((pad->buttons & kDpad) || abs(pad->lx) > kStick || abs(pad->ly) > kStick)
+        g_stick.store(true, std::memory_order_relaxed);
+    bool changed = false;
+    for (int h = 0; h < 2; ++h) {
+        uint8_t& t = (h == 1) != pad->leftHanded ? pad->rt : pad->lt; // the triggers are by role, the hands are not
+        const bool pulled = t >= (s_pulled[h] ? kRelease : kPress);
+        const bool points = g_hand.load(std::memory_order_relaxed) == h;
+        if (pulled && !s_pulled[h] && (points ? onMenu : g_menu.load(std::memory_order_relaxed))) {
+            s_ours[h] = true;
+            s_click[h] = points;
+            g_hand.store(h, std::memory_order_relaxed);
+        }
+        s_pulled[h] = pulled;
+        if (g_hand.load(std::memory_order_relaxed) == h)
+            g_down.store(s_click[h] && pulled, std::memory_order_relaxed);
+        if ((onMenu || s_ours[h]) && t) {
+            t = 0;
+            changed = true;
+        }
+        if (!pulled) s_ours[h] = s_click[h] = false;
+    }
+    return changed;
+}
+
+} // namespace bvr::b1r::menu_pointer

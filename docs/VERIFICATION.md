@@ -197,6 +197,12 @@ device. `x` and `y` are on the right controller, `menu` too, and there is no thu
 
 With Touch controllers these are refused with an error in the acknowledgement.
 
+**Controller models**
+
+Set `BVR_XRSIM_CONTROLLER_MODEL` to a `.glb` file before the launch, and the simulator offers
+`XR_EXT_interaction_render_model` with that file as both controllers, at the grip pose. SteamVR ships some under
+`SteamVR\resources\rendermodels\vr_glove\`. The log line `xr: controller model ready` says the mod read it.
+
 **Pacing**
 
 | Command | Effect |

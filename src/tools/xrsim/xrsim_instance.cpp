@@ -12,6 +12,9 @@
 #include "xrsim_common.h"
 #include "xrsim_internal.h"
 
+#include <algorithm>
+#include <iterator>
+
 #include <cstring>
 #include <string>
 #include <vector>
@@ -41,6 +44,9 @@ bool frame_offered() {
     GetEnvironmentVariableA("BVR_XRSIM_CONTROLLERS", v, sizeof(v));
     return _stricmp(v, "frame") == 0;
 }
+
+const char* const kModelExtensions[3] = {XR_EXT_UUID_EXTENSION_NAME, XR_EXT_RENDER_MODEL_EXTENSION_NAME,
+                                         XR_EXT_INTERACTION_RENDER_MODEL_EXTENSION_NAME};
 
 } // namespace
 
@@ -121,11 +127,11 @@ static XrResult impl_EnumerateInstanceExtensionProperties(const char* layerName,
     // Exactly what the mod asks for and the sim implements: D3D11, and the cube
     // layer (the room snapshot, 2026-10-22). Advertising more than we implement
     // would be a lie a test tool has no business telling.
-    static const char* kExts[] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME,
-                                  XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME,
-                                  kFrameExtension}; // LAST: dropped unless offered
-    const uint32_t total =
-        static_cast<uint32_t>(sizeof(kExts) / sizeof(kExts[0])) - (frame_offered() ? 0u : 1u);
+    const char* kExts[6] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME};
+    uint32_t total = 2;
+    if (frame_offered()) kExts[total++] = kFrameExtension;
+    if (models_offered())
+        for (const char* e : kModelExtensions) kExts[total++] = e;
 
     *countOutput = total;
     if (capacity == 0) return XR_SUCCESS;
@@ -164,6 +170,10 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
             cube = true;
         else if (frame_offered() && strcmp(info->enabledExtensionNames[i], kFrameExtension) == 0)
             frame = true;
+        else if (models_offered() && std::any_of(std::begin(kModelExtensions), std::end(kModelExtensions), [&](const char* e) {
+                     return strcmp(info->enabledExtensionNames[i], e) == 0;
+                 }))
+            continue;
         else {
             XRSIM_LOG("xrsim: app asked for unsupported extension '%s'",
                       info->enabledExtensionNames[i]);
@@ -572,6 +582,8 @@ XRAPI_ATTR XrResult XRAPI_CALL xrsim_GetInstanceProcAddr(XrInstance instance, co
     // pointer" is actively harmful: the loader would then CALL it and fail the
     // whole runtime load if it errored. It must be reported unsupported.
     if (strcmp(name, "xrInitializeLoaderKHR") == 0) return XR_ERROR_FUNCTION_UNSUPPORTED;
+
+    if (models_offered() && (*function = model_proc(name)) != nullptr) return XR_SUCCESS;
 
     XRSIM_BIND("xrGetInstanceProcAddr", xrsim_GetInstanceProcAddr)
     XRSIM_BIND("xrEnumerateApiLayerProperties", xrsim_EnumerateApiLayerProperties)
