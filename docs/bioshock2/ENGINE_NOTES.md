@@ -96,20 +96,20 @@ virtual function reads the field. The live object did: +0x58 holds 10 (`MouseIco
 
 ## BS1 behaviours on BS2 (2026-12-14)
 
-Where both games have the same problem, the rule lives once in `src/game/shared/` and each game supplies only what
-differs. The numbers below are for the Legacy Edition build.
+These are copies of BS1's behaviour, adapted in `src/game/bioshock2r/` (2026-12-16: the per-game mods stay
+decoupled, so BS1's own files are unchanged). The numbers below are for the Legacy Edition build.
 
-**Start-up windows** (`shared/startup_windows`). BS2 shows the same splash dialog as BS1 (resource id 119) and then its
+**Start-up windows** (`bioshock2r/startup_windows`). BS2 shows the same splash dialog as BS1 (resource id 119) and then its
 viewport window, class `Bioshock2UnrealWWindowsViewportWindow`.
 
-**The pause under the F10 menu** (`shared/menu_pause`). `PlayerController.SetPause` by name. The state is
+**The pause under the F10 menu** (`bioshock2r/menu_pause`). `PlayerController.SetPause` by name. The state is
 `Actor.Level` (`+0x10C`) -> `LevelInfo.Pauser` (`+0x5D4`), null while the game runs. Found by looking in the running game
 for pointers to the one `ALevelInfo` (vtable `0x1466260`), on the controller, the pawn and the hands alike, and then for
 a pointer to the player's `PlayerReplicationInfo` that is there only while the pause menu is up. While the game is
 paused, every ProcessEvent call comes from inside Draw, so the maintenance lane in the ProcessEvent detour never runs:
 the resume has to be ticked at the entry of Draw.
 
-**The movie behind the main menu** (`shared/menu_backdrop`). The first viewport holds `UShockFlashGUIController` (vtable
+**The movie behind the main menu** (`bioshock2r/menu_backdrop`). The first viewport holds `UShockFlashGUIController` (vtable
 `0x150C4E0`) at `+0x7C`. Its layout follows the declaration order in `FlashGUIController`, anchored on values that are
 known: `TimeToSuppressGuiInterfaceButton` = 0.5 at `+0x13C`, the menu flags at `+0x140` (`bIsInMainMenu` = bit 1),
 `Bink43XOffsetOverride` at `+0x164` with X, Y, width and height after it, `BinkAlphaOverrideValue` = 1.0 at `+0x17C`,
