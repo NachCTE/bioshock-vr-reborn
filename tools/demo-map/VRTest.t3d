@@ -1,0 +1,631 @@
+Begin Map
+Begin Actor Class=Brush Name=vrtRoom
+    CsgOper=CSG_Subtract
+    Location=(X=800.000000,Y=0.000000,Z=200.000000)
+    Begin Brush Name=vrtRoomModel
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.w_marble_wall1024_diffuse_shader
+             Vertex   -600,-600,-200
+             Vertex   -600,-600,+200
+             Vertex   -600,+600,+200
+             Vertex   -600,+600,-200
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.w_marble_wall1024_diffuse_shader
+             Vertex   -600,+600,-200
+             Vertex   -600,+600,+200
+             Vertex   +600,+600,+200
+             Vertex   +600,+600,-200
+          End Polygon
+          Begin Polygon Texture=Utility_TX.util_grid01
+             Origin   +600.000000,+00000.000000,-00200.000000
+             TextureU +00000.000000,+00002.560000,+00000.000000
+             TextureV +00000.000000,+00000.000000,-00002.560000
+             Vertex   +600,+600,-200
+             Vertex   +600,+600,+200
+             Vertex   +600,-600,+200
+             Vertex   +600,-600,-200
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.w_marble_wall1024_diffuse_shader
+             Vertex   +600,-600,-200
+             Vertex   +600,-600,+200
+             Vertex   -600,-600,+200
+             Vertex   -600,-600,-200
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.lob_ceiling
+             Vertex   -600,+600,+200
+             Vertex   -600,-600,+200
+             Vertex   +600,-600,+200
+             Vertex   +600,+600,+200
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.Marble_floor_Diffuse_shader LightMapScale=16
+             Vertex   -600,-600,-200
+             Vertex   -600,+600,-200
+             Vertex   +600,+600,-200
+             Vertex   +600,-600,-200
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtRoomModel'
+End Actor
+Begin Actor Class=Brush Name=vrtBlock1m
+    CsgOper=CSG_Add
+    Location=(X=500.000000,Y=-150.000000,Z=50.000000)
+    Begin Brush Name=vrtBlock1mModel
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,-50,-50
+             Vertex   -50,-50,+50
+             Vertex   -50,+50,+50
+             Vertex   -50,+50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,+50,-50
+             Vertex   -50,+50,+50
+             Vertex   +50,+50,+50
+             Vertex   +50,+50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +50,+50,-50
+             Vertex   +50,+50,+50
+             Vertex   +50,-50,+50
+             Vertex   +50,-50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +50,-50,-50
+             Vertex   +50,-50,+50
+             Vertex   -50,-50,+50
+             Vertex   -50,-50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,+50,+50
+             Vertex   -50,-50,+50
+             Vertex   +50,-50,+50
+             Vertex   +50,+50,+50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,-50,-50
+             Vertex   -50,+50,-50
+             Vertex   +50,+50,-50
+             Vertex   +50,-50,-50
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtBlock1mModel'
+End Actor
+Begin Actor Class=Brush Name=vrtBlock2m
+    CsgOper=CSG_Add
+    Location=(X=600.000000,Y=150.000000,Z=50.000000)
+    Begin Brush Name=vrtBlock2mModel
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,-50,-50
+             Vertex   -50,-50,+50
+             Vertex   -50,+50,+50
+             Vertex   -50,+50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,+50,-50
+             Vertex   -50,+50,+50
+             Vertex   +50,+50,+50
+             Vertex   +50,+50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +50,+50,-50
+             Vertex   +50,+50,+50
+             Vertex   +50,-50,+50
+             Vertex   +50,-50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +50,-50,-50
+             Vertex   +50,-50,+50
+             Vertex   -50,-50,+50
+             Vertex   -50,-50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,+50,+50
+             Vertex   -50,-50,+50
+             Vertex   +50,-50,+50
+             Vertex   +50,+50,+50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,-50,-50
+             Vertex   -50,+50,-50
+             Vertex   +50,+50,-50
+             Vertex   +50,-50,-50
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtBlock2mModel'
+End Actor
+Begin Actor Class=Brush Name=vrtBlock5m
+    CsgOper=CSG_Add
+    Location=(X=900.000000,Y=0.000000,Z=50.000000)
+    Begin Brush Name=vrtBlock5mModel
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,-50,-50
+             Vertex   -50,-50,+50
+             Vertex   -50,+50,+50
+             Vertex   -50,+50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,+50,-50
+             Vertex   -50,+50,+50
+             Vertex   +50,+50,+50
+             Vertex   +50,+50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +50,+50,-50
+             Vertex   +50,+50,+50
+             Vertex   +50,-50,+50
+             Vertex   +50,-50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +50,-50,-50
+             Vertex   +50,-50,+50
+             Vertex   -50,-50,+50
+             Vertex   -50,-50,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,+50,+50
+             Vertex   -50,-50,+50
+             Vertex   +50,-50,+50
+             Vertex   +50,+50,+50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -50,-50,-50
+             Vertex   -50,+50,-50
+             Vertex   +50,+50,-50
+             Vertex   +50,-50,-50
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtBlock5mModel'
+End Actor
+Begin Actor Class=Brush Name=vrtStep1
+    CsgOper=CSG_Add
+    Location=(X=1025.000000,Y=400.000000,Z=10.000000)
+    Begin Brush Name=vrtStep1Model
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -75,-150,-10
+             Vertex   -75,-150,+10
+             Vertex   -75,+150,+10
+             Vertex   -75,+150,-10
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -75,+150,-10
+             Vertex   -75,+150,+10
+             Vertex   +75,+150,+10
+             Vertex   +75,+150,-10
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +75,+150,-10
+             Vertex   +75,+150,+10
+             Vertex   +75,-150,+10
+             Vertex   +75,-150,-10
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +75,-150,-10
+             Vertex   +75,-150,+10
+             Vertex   -75,-150,+10
+             Vertex   -75,-150,-10
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -75,+150,+10
+             Vertex   -75,-150,+10
+             Vertex   +75,-150,+10
+             Vertex   +75,+150,+10
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -75,-150,-10
+             Vertex   -75,+150,-10
+             Vertex   +75,+150,-10
+             Vertex   +75,-150,-10
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtStep1Model'
+End Actor
+Begin Actor Class=Brush Name=vrtStep2
+    CsgOper=CSG_Add
+    Location=(X=1040.000000,Y=400.000000,Z=20.000000)
+    Begin Brush Name=vrtStep2Model
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -60,-150,-20
+             Vertex   -60,-150,+20
+             Vertex   -60,+150,+20
+             Vertex   -60,+150,-20
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -60,+150,-20
+             Vertex   -60,+150,+20
+             Vertex   +60,+150,+20
+             Vertex   +60,+150,-20
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +60,+150,-20
+             Vertex   +60,+150,+20
+             Vertex   +60,-150,+20
+             Vertex   +60,-150,-20
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +60,-150,-20
+             Vertex   +60,-150,+20
+             Vertex   -60,-150,+20
+             Vertex   -60,-150,-20
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -60,+150,+20
+             Vertex   -60,-150,+20
+             Vertex   +60,-150,+20
+             Vertex   +60,+150,+20
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -60,-150,-20
+             Vertex   -60,+150,-20
+             Vertex   +60,+150,-20
+             Vertex   +60,-150,-20
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtStep2Model'
+End Actor
+Begin Actor Class=Brush Name=vrtStep3
+    CsgOper=CSG_Add
+    Location=(X=1055.000000,Y=400.000000,Z=30.000000)
+    Begin Brush Name=vrtStep3Model
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -45,-150,-30
+             Vertex   -45,-150,+30
+             Vertex   -45,+150,+30
+             Vertex   -45,+150,-30
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -45,+150,-30
+             Vertex   -45,+150,+30
+             Vertex   +45,+150,+30
+             Vertex   +45,+150,-30
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +45,+150,-30
+             Vertex   +45,+150,+30
+             Vertex   +45,-150,+30
+             Vertex   +45,-150,-30
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +45,-150,-30
+             Vertex   +45,-150,+30
+             Vertex   -45,-150,+30
+             Vertex   -45,-150,-30
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -45,+150,+30
+             Vertex   -45,-150,+30
+             Vertex   +45,-150,+30
+             Vertex   +45,+150,+30
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -45,-150,-30
+             Vertex   -45,+150,-30
+             Vertex   +45,+150,-30
+             Vertex   +45,-150,-30
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtStep3Model'
+End Actor
+Begin Actor Class=Brush Name=vrtStep4
+    CsgOper=CSG_Add
+    Location=(X=1070.000000,Y=400.000000,Z=40.000000)
+    Begin Brush Name=vrtStep4Model
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -30,-150,-40
+             Vertex   -30,-150,+40
+             Vertex   -30,+150,+40
+             Vertex   -30,+150,-40
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -30,+150,-40
+             Vertex   -30,+150,+40
+             Vertex   +30,+150,+40
+             Vertex   +30,+150,-40
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +30,+150,-40
+             Vertex   +30,+150,+40
+             Vertex   +30,-150,+40
+             Vertex   +30,-150,-40
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +30,-150,-40
+             Vertex   +30,-150,+40
+             Vertex   -30,-150,+40
+             Vertex   -30,-150,-40
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -30,+150,+40
+             Vertex   -30,-150,+40
+             Vertex   +30,-150,+40
+             Vertex   +30,+150,+40
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -30,-150,-40
+             Vertex   -30,+150,-40
+             Vertex   +30,+150,-40
+             Vertex   +30,-150,-40
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtStep4Model'
+End Actor
+Begin Actor Class=Brush Name=vrtStep5
+    CsgOper=CSG_Add
+    Location=(X=1085.000000,Y=400.000000,Z=50.000000)
+    Begin Brush Name=vrtStep5Model
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -15,-150,-50
+             Vertex   -15,-150,+50
+             Vertex   -15,+150,+50
+             Vertex   -15,+150,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -15,+150,-50
+             Vertex   -15,+150,+50
+             Vertex   +15,+150,+50
+             Vertex   +15,+150,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +15,+150,-50
+             Vertex   +15,+150,+50
+             Vertex   +15,-150,+50
+             Vertex   +15,-150,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +15,-150,-50
+             Vertex   +15,-150,+50
+             Vertex   -15,-150,+50
+             Vertex   -15,-150,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -15,+150,+50
+             Vertex   -15,-150,+50
+             Vertex   +15,-150,+50
+             Vertex   +15,+150,+50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -15,-150,-50
+             Vertex   -15,+150,-50
+             Vertex   +15,+150,-50
+             Vertex   +15,-150,-50
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtStep5Model'
+End Actor
+Begin Actor Class=Brush Name=vrtPlatform
+    CsgOper=CSG_Add
+    Location=(X=1200.000000,Y=400.000000,Z=50.000000)
+    Begin Brush Name=vrtPlatformModel
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -100,-150,-50
+             Vertex   -100,-150,+50
+             Vertex   -100,+150,+50
+             Vertex   -100,+150,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -100,+150,-50
+             Vertex   -100,+150,+50
+             Vertex   +100,+150,+50
+             Vertex   +100,+150,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +100,+150,-50
+             Vertex   +100,+150,+50
+             Vertex   +100,-150,+50
+             Vertex   +100,-150,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +100,-150,-50
+             Vertex   +100,-150,+50
+             Vertex   -100,-150,+50
+             Vertex   -100,-150,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -100,+150,+50
+             Vertex   -100,-150,+50
+             Vertex   +100,-150,+50
+             Vertex   +100,+150,+50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -100,-150,-50
+             Vertex   -100,+150,-50
+             Vertex   +100,+150,-50
+             Vertex   +100,-150,-50
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtPlatformModel'
+End Actor
+Begin Actor Class=Brush Name=vrtRamp
+    CsgOper=CSG_Add
+    Location=(X=1200.000000,Y=150.000000,Z=50.000000)
+    Begin Brush Name=vrtRampModel
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -100,+100,-50
+             Vertex   +100,+100,-50
+             Vertex   +100,-100,-50
+             Vertex   -100,-100,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -100,+100,+50
+             Vertex   +100,+100,+50
+             Vertex   +100,+100,-50
+             Vertex   -100,+100,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +100,-100,-50
+             Vertex   +100,+100,+50
+             Vertex   -100,+100,+50
+             Vertex   -100,-100,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -100,+100,+50
+             Vertex   -100,+100,-50
+             Vertex   -100,-100,-50
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +100,+100,-50
+             Vertex   +100,+100,+50
+             Vertex   +100,-100,-50
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtRampModel'
+End Actor
+Begin Actor Class=Brush Name=vrtPool
+    CsgOper=CSG_Subtract
+    Location=(X=1200.000000,Y=-400.000000,Z=-30.000000)
+    Begin Brush Name=vrtPoolModel
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -150,-150,-30
+             Vertex   -150,-150,+30
+             Vertex   -150,+150,+30
+             Vertex   -150,+150,-30
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -150,+150,-30
+             Vertex   -150,+150,+30
+             Vertex   +150,+150,+30
+             Vertex   +150,+150,-30
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +150,+150,-30
+             Vertex   +150,+150,+30
+             Vertex   +150,-150,+30
+             Vertex   +150,-150,-30
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   +150,-150,-30
+             Vertex   +150,-150,+30
+             Vertex   -150,-150,+30
+             Vertex   -150,-150,-30
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.concrete_03_shader
+             Vertex   -150,+150,+30
+             Vertex   -150,-150,+30
+             Vertex   +150,-150,+30
+             Vertex   +150,+150,+30
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.Marble_floor_Diffuse_shader
+             Vertex   -150,-150,-30
+             Vertex   -150,+150,-30
+             Vertex   +150,+150,-30
+             Vertex   +150,-150,-30
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtPoolModel'
+End Actor
+Begin Actor Class=Brush Name=vrtWater
+    CsgOper=CSG_Add
+    PolyFlags=8
+    Location=(X=1200.000000,Y=-400.000000,Z=-10.000000)
+    Begin Brush Name=vrtWaterModel
+       Begin PolyList
+          Begin Polygon Texture=Gen_WaterSurface.CalmWater_NoRef Flags=8
+             Vertex   -150,-150,+0
+             Vertex   +150,-150,+0
+             Vertex   +150,+150,+0
+             Vertex   -150,+150,+0
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtWaterModel'
+End Actor
+Begin Actor Class=FluidVolume Name=vrtFluid
+    Location=(X=1200.000000,Y=-400.000000,Z=-35.000000)
+    Begin Brush Name=vrtFluidModel
+       Begin PolyList
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.w_marble_wall1024_diffuse_shader
+             Vertex   -150,-150,-25
+             Vertex   -150,-150,+25
+             Vertex   -150,+150,+25
+             Vertex   -150,+150,-25
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.w_marble_wall1024_diffuse_shader
+             Vertex   -150,+150,-25
+             Vertex   -150,+150,+25
+             Vertex   +150,+150,+25
+             Vertex   +150,+150,-25
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.w_marble_wall1024_diffuse_shader
+             Vertex   +150,+150,-25
+             Vertex   +150,+150,+25
+             Vertex   +150,-150,+25
+             Vertex   +150,-150,-25
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.w_marble_wall1024_diffuse_shader
+             Vertex   +150,-150,-25
+             Vertex   +150,-150,+25
+             Vertex   -150,-150,+25
+             Vertex   -150,-150,-25
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.w_marble_wall1024_diffuse_shader
+             Vertex   -150,+150,+25
+             Vertex   -150,-150,+25
+             Vertex   +150,-150,+25
+             Vertex   +150,+150,+25
+          End Polygon
+          Begin Polygon Texture=Gen_FloorsWallsAndCeilings.w_marble_wall1024_diffuse_shader
+             Vertex   -150,-150,-25
+             Vertex   -150,+150,-25
+             Vertex   +150,+150,-25
+             Vertex   +150,-150,-25
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.vrtFluidModel'
+End Actor
+Begin Actor Class=ZoneInfo Name=vrtZone
+    NormalPressureAmbientColorHigh=(R=32,G=44,B=53)
+    NormalPressureAmbientColorHighMultiplier=40.000000
+    NormalPressureAmbientContrastPower=2.000000
+    Location=(X=800.000000,Y=-300.000000,Z=200.000000)
+End Actor
+Begin Actor Class=Light Name=vrtLight
+    LightBrightness=1.000000
+    LightRadius=1500.000000
+    LightColor=(R=255,G=245,B=230)
+    Location=(X=800.000000,Y=0.000000,Z=370.000000)
+End Actor
+Begin Actor Class=PlayerStart Name=vrtStart
+    Location=(X=350.000000,Y=0.000000,Z=80.000000)
+    Rotation=(Yaw=0)
+End Actor
+Begin Actor Class=PathNode Name=vrtNode0
+    Location=(X=500.000000,Y=-400.000000,Z=101.000000)
+End Actor
+Begin Actor Class=PathNode Name=vrtNode1
+    Location=(X=500.000000,Y=420.000000,Z=101.000000)
+End Actor
+Begin Actor Class=PathNode Name=vrtNode2
+    Location=(X=1000.000000,Y=-100.000000,Z=101.000000)
+End Actor
+Begin Actor Class=PathNode Name=vrtNode3
+    Location=(X=880.000000,Y=200.000000,Z=101.000000)
+End Actor
+Begin Actor Class=AggressorSpawner Name=vrtSplicer
+    InitialAITypes(0)=Class'ShockAIClasses.SpawnedMeleeThug'
+    SpawnZones(0)=VRTest
+    Location=(X=750.000000,Y=300.000000,Z=101.000000)
+    Rotation=(Yaw=32768)
+End Actor
+End Map

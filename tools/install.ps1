@@ -3,10 +3,14 @@
 # NOTE: keep this file pure ASCII (PowerShell 5.1 misreads BOM-less UTF-8).
 # Deliberately NOT guarded against a conflicting game: copying files touches the
 # disk, never the headset, so installing works while any game is running.
+# -DemoMap installs ONLY the developer test map (build\demo-map\VRTest.bsm, made by
+# tools\demo-map-build.ps1) into <game>\ContentBaked\pc\Maps and touches nothing else.
+# It is a dev tool: tools\package.ps1 never ships the map.
 param(
     [switch]$Release,
     [ValidateSet("bs1", "bs2", "bsi")][string]$Game = "bs1",
-    [string]$GamePath = ""
+    [string]$GamePath = "",
+    [switch]$DemoMap
 )
 
 $ErrorActionPreference = "Stop"
@@ -16,6 +20,17 @@ $outDir = Join-Path $repo "build\src\$config"
 
 . (Join-Path $PSScriptRoot "lib\resolve-game-path.ps1")
 $GamePath = Resolve-BvrGamePath -Game $Game -GamePath $GamePath
+
+if ($DemoMap) {
+    if ($Game -ne "bs1") { throw "-DemoMap is BS1 only" }
+    $map = Join-Path $repo "build\demo-map\VRTest.bsm"
+    if (-not (Test-Path $map)) { throw "$map missing - run tools\demo-map-build.ps1 first." }
+    $maps = Join-Path (Split-Path -Parent (Split-Path -Parent $GamePath)) "ContentBaked\pc\Maps"
+    if (-not (Test-Path $maps)) { throw "no ContentBaked\pc\Maps beside $GamePath" }
+    Copy-Item $map (Join-Path $maps "VRTest.bsm") -Force
+    Write-Host "Installed the dev test map to $maps\VRTest.bsm (remove: tools\uninstall.ps1 -DemoMap)"
+    return
+}
 
 $proxy = Join-Path $outDir "xinput1_3.dll"
 $mod = Join-Path $outDir "bioshockvr.dll"

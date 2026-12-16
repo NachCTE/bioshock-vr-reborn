@@ -46,6 +46,7 @@
 #include "game/bioshock1r/native_proof.h"
 #include "game/bioshock1r/second_hands.h"
 #include "game/bioshock1r/cheats.h"
+#include "game/bioshock1r/vrtest_kit.h"
 #include "game/bioshock1r/lens_water.h"
 #include "game/bioshock1r/research_camera.h"
 #include "game/shared/ue_math.h"
@@ -828,6 +829,10 @@ void apply_command(const char* cmd, const char* args) {
         else if (strncmp(args, "eve on", 6) == 0) cheats::set_infinite_eve(true);
         else if (strncmp(args, "eve off", 7) == 0) cheats::set_infinite_eve(false);
         else BVR_LOG("[cheats] usage: vrcheat plasmids | vrcheat eve on|off");
+#ifdef BVR_DEVTOOLS
+    } else if (strcmp(cmd, "vrtest") == 0) {
+        vrtest::handle_command(args); // developer builds only: the VRTest kit (vrtest_kit.h)
+#endif
     } else if (strcmp(cmd, "vraim") == 0) {
         aim::handle_command(args); // M6 decoupled aim; logs its own echoes
     } else if (strcmp(cmd, "vrcam") == 0) {
@@ -1577,6 +1582,11 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     assert_crosshair(now); // M8 part 2: flat crosshair hidden by default
     assert_lockon(now);    // session 22: pad aim magnetism off by default
     lens_water::tick(self);
+#ifdef BVR_DEVTOOLS
+    // Developer builds: the VRTest kit. Here, not with the hands' bones: those run only while the hands are
+    // drawn, and the kit is what gives the player something to draw.
+    if (void* h = hands::hands_actor()) vrtest::tick_hands(h);
+#endif
     if (g_logCamera.load(std::memory_order_relaxed)) {
         if (g_lastHeartbeatMs == 0) {
             g_lastHeartbeatMs = now;
@@ -1647,6 +1657,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // scripted cameras bypass CalcView entirely).
     bool strictGameplay = body::is_gameplay_view(viewActor ? *viewActor : nullptr);
     bvr::vr::publish_gameplay_view(strictGameplay);
+    // Lets the HUD verdict latch a small level's world pass that never reaches 32 draws (VRTest).
+    if (strictGameplay && !screens::panel_screen_up()) bvr::hud::note_gameplay_view();
     // Alternate-eye stereo (alt_eye.h): the eye THIS FRAME renders - the same for every
     // CalcView call of the frame (the hands node takes its camera from the calls before
     // the build's own), decided once per frame at the render view. Applies a pending

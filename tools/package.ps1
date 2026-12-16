@@ -30,6 +30,10 @@ $bin = "$repo\build\src\RelWithDebInfo"
 foreach ($n in @("bioshockvr.dll", "xinput1_3.dll", "bvr_steamvr32.dll")) {
     if (-not (Test-Path "$bin\$n")) { throw "missing build output: $bin\$n" }
 }
+# A developer build (BVR_DEVTOOLS, the VRTest kit) never ships; its log tag is the marker.
+if (Select-String -Path "$bin\bioshockvr.dll" -Pattern "[vrtest]" -SimpleMatch -Quiet) {
+    throw "$bin\bioshockvr.dll is a developer build (BVR_DEVTOOLS) - rebuild with tools\build.ps1 -Release"
+}
 
 # s62: Valve's 32-bit OpenVR loader ships beside the SteamVR shim. Verify the
 # committed binary against its recorded hash before it goes anywhere near a
