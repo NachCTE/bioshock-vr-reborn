@@ -3,6 +3,7 @@
 #include "mirror_math.h"
 #include "palette.h"
 #include "patterns.h"
+#include "core/hooks/d3d11_hook.h"
 #include "core/gfx/frame_inspector.h"
 #include "core/util/log.h"
 
@@ -54,7 +55,17 @@ ID3D11SamplerState* g_clamp = nullptr;
 ID3D11Texture2D* g_scene = nullptr;
 ID3D11ShaderResourceView* g_sceneSrv = nullptr;
 D3D11_TEXTURE2D_DESC g_sceneDesc{};
-bool g_sceneFresh = false;      // copied in this pass of the hands
+// The picture, our own texture, drawn once a frame from one eye (picture_eye).
+constexpr UINT kPicSize = 768;
+ID3D11Texture2D* g_pic = nullptr;
+ID3D11RenderTargetView* g_picRtv = nullptr;
+ID3D11ShaderResourceView* g_picSrv = nullptr;
+ID3D11VertexShader* g_picVs = nullptr;
+ID3D11PixelShader* g_picPs = nullptr;
+bool g_picValid = false;
+bool g_picPass = false; // this eye's copies are the picture's: drawn at each of its hands draws (the second hands'
+                        // draw is culled whole, so whichever draw is the main hands writes it)
+uint64_t g_picPresent = ~0ull;
 uint32_t g_drawSeq = 0, g_handsSeq = 0;
 // Each eye's pass starts with a depth + stencil clear and draws the hands' base pass first (2026-12-16 trace: two
 // hands draws right after the clear, then the world, then the hands' additive light passes). Dropping that base
@@ -69,6 +80,12 @@ uint32_t g_eyeClearSeq = 0;
 ID3D11Texture2D* g_depth = nullptr;
 ID3D11ShaderResourceView* g_depthSrv = nullptr;
 D3D11_TEXTURE2D_DESC g_depthDesc{};
+// The eye the picture comes from: the first eye pass in an even present interval (one eye a present: always the
+// same eye; both eyes a present: every other frame), at most once an interval.
+bool picture_eye() {
+    const uint64_t pc = bvr::d3d11_hook::present_count();
+    return (pc & 1) == 0 && pc != g_picPresent;
+}
 bool in_base_pass() { return g_sawEyeClear && g_drawSeq - g_eyeClearSeq <= 3; }
 bool screen_wanted() {
     std::lock_guard<std::mutex> lock(g_camMutex);
@@ -95,20 +112,16 @@ VO vs_main(float3 p : POSITION, float3 n : NORMAL, float2 uv : TEXCOORD0) {
     if (dot(e, e) > eye.w) o.pos = float4(0, 0, -1, 1);
     return o;
 }
-// The screen: a quad on the back face (+Y; the lens looks down -Y, X across, Z up; the mesh is centred), its
-// picture the scene copy seen from the camera's centre through the cone: each corner's ray, carried into the hands'
-// space, projected far out with the game's own rows (only the vertex shader has them at b0). The far point's clip
-// position is linear across the quad, so the pixel shader just divides.
-struct SO { float4 pos : SV_Position; float2 uv : TEXCOORD0; float4 ray : TEXCOORD1; };
-SO vs_screen(uint id : SV_VertexID) {
-    SO o;
-    float2 uv = float2((id & 1) ? 1 : -1, (id & 2) ? -1 : 1);
-    // the viewer behind the camera looks down -Y with Z up: their right is -X
-    float3 p = float3(scr.x - uv.x * scr.w, 14.3 + scr.z, scr.y + uv.y * scr.w);
-    float4 q = float4(dot(m0, float4(p, 1)), dot(m1, float4(p, 1)), dot(m2, float4(p, 1)), 1);
-    o.pos = float4(dot(q, c[10]), dot(q, c[11]), dot(q, c[12]), dot(q, c[13]));
-    o.uv = uv;
-    float3 d = float3(-uv.x * k.w, -1, uv.y * k.w) * 4000.0;
+// The screen's picture: drawn once a frame into our own texture, from one eye only, so both eyes show the same
+// picture as a real display would (each eye's own made the hands near the lens differ between the eyes). Its pixels
+// are the lens rays: each corner's ray, carried into the hands' space and projected far out with the game's own
+// rows (only the vertex shader has them at b0); the far point's clip position is linear across the quad.
+struct PO { float4 pos : SV_Position; float4 ray : TEXCOORD0; };
+PO vs_pic(uint id : SV_VertexID) {
+    PO o;
+    float2 uv = float2((id & 1) ? 1 : -1, (id & 2) ? -1 : 1); // x right, y up, as on the screen
+    o.pos = float4(uv, 0.5, 1);
+    float3 d = float3(-uv.x * k.w, -1, uv.y * k.w) * 4000.0; // the lens looks down -Y; the viewer's right is -X
     float4 P = float4(float3(m0.w, m1.w, m2.w) + float3(dot(m0.xyz, d), dot(m1.xyz, d), dot(m2.xyz, d)), 1);
     o.ray = float4(dot(P, c[10]), dot(P, c[11]), dot(P, c[12]), dot(P, c[13]));
     float3 e = c[14].xyz - eye.xyz;
@@ -119,29 +132,43 @@ Texture2D scene : register(t1);
 Texture2D<float> handDepth : register(t2); // the depth after the hands' base pass: the clear, or a hand
 SamplerState clampSmp : register(s1);
 bool is_hand(float2 t) { return handDepth.SampleLevel(clampSmp, t, 0) < 0.99999; }
+float4 ps_pic(PO i) : SV_Target {
+    const float4 cl = i.ray;
+    if (cl.w <= 0) return float4(0, 0, 0, 1);
+    float2 t = cl.xy / cl.w * float2(0.5, -0.5) + 0.5;
+    float3 col = scene.SampleLevel(clampSmp, t, 0).rgb;
+    if (scrN.y > 0.5 && is_hand(t)) { // the world around the hand, from eight directions
+        float3 sum = 0; float n = 0;
+        [unroll] for (int a = 0; a < 8; ++a) {
+            float2 dir; sincos(a * 0.785398, dir.y, dir.x);
+            [loop] for (int s = 1; s <= 14; ++s) {
+                float2 u = t + dir * (0.012 * s * s * 0.25 + 0.006 * s);
+                if (!is_hand(u)) { sum += scene.SampleLevel(clampSmp, u, 0).rgb; n += 1; break; }
+            }
+        }
+        col = n > 0 ? sum / n : float3(0, 0, 0);
+    }
+    return float4(col, 1);
+}
+// The screen: a quad on the back face (+Y; X across, Z up; the mesh is centred), showing the picture.
+struct SO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+SO vs_screen(uint id : SV_VertexID) {
+    SO o;
+    float2 uv = float2((id & 1) ? 1 : -1, (id & 2) ? -1 : 1);
+    float3 p = float3(scr.x - uv.x * scr.w, 14.3 + scr.z, scr.y + uv.y * scr.w);
+    float4 q = float4(dot(m0, float4(p, 1)), dot(m1, float4(p, 1)), dot(m2, float4(p, 1)), 1);
+    o.pos = float4(dot(q, c[10]), dot(q, c[11]), dot(q, c[12]), dot(q, c[13]));
+    o.uv = uv;
+    float3 e = c[14].xyz - eye.xyz;
+    if (dot(e, e) > eye.w) o.pos = float4(0, 0, -1, 1);
+    return o;
+}
+Texture2D pic : register(t3);
 float4 ps_screen(SO i) : SV_Target {
     float r = length(i.uv);
     float3 col = float3(0.012, 0.011, 0.01); // the bezel
     if (r < 0.86) {
-        const float4 cl = i.ray;
-        col = float3(0, 0, 0);
-        if (cl.w > 0) {
-            float2 t = cl.xy / cl.w * float2(0.5, -0.5) + 0.5;
-            col = scene.SampleLevel(clampSmp, t, 0).rgb;
-            if (scrN.y > 0.5) {
-                if (is_hand(t)) { // the world around the hand, from eight directions
-                    float3 sum = 0; float n = 0;
-                    [unroll] for (int a = 0; a < 8; ++a) {
-                        float2 dir; sincos(a * 0.785398, dir.y, dir.x);
-                        [loop] for (int s = 1; s <= 14; ++s) {
-                            float2 u = t + dir * (0.012 * s * s * 0.25 + 0.006 * s);
-                            if (!is_hand(u)) { sum += scene.SampleLevel(clampSmp, u, 0).rgb; n += 1; break; }
-                        }
-                    }
-                    col = n > 0 ? sum / n : float3(0, 0, 0);
-                }
-            }
-        }
+        col = pic.SampleLevel(clampSmp, i.uv * float2(0.5, -0.5) + 0.5, 0).rgb;
         float2 a = abs(i.uv);
         if ((a.x < 0.006 && a.y < 0.08) || (a.y < 0.006 && a.x < 0.08)) col = float3(0.6, 0.6, 0.55); // the cross
     } else if (r < 0.9) {
@@ -227,6 +254,26 @@ bool create(ID3D11Device* dev) {
         rel(svs);
         rel(sps);
         if (!sok) return false;
+        ID3DBlob *pvs = nullptr, *pps = nullptr;
+        const bool pok = compile(dev, "vs_pic", "vs_4_0", &pvs) && compile(dev, "ps_pic", "ps_4_0", &pps) &&
+                         SUCCEEDED(dev->CreateVertexShader(pvs->GetBufferPointer(), pvs->GetBufferSize(), nullptr,
+                                                           &g_picVs)) &&
+                         SUCCEEDED(dev->CreatePixelShader(pps->GetBufferPointer(), pps->GetBufferSize(), nullptr,
+                                                          &g_picPs));
+        rel(pvs);
+        rel(pps);
+        if (!pok) return false;
+        D3D11_TEXTURE2D_DESC pd{};
+        pd.Width = pd.Height = kPicSize;
+        pd.MipLevels = pd.ArraySize = 1;
+        pd.Format = DXGI_FORMAT_R11G11B10_FLOAT; // the scene's own format: the game's tone map still applies
+        pd.SampleDesc.Count = 1;
+        pd.Usage = D3D11_USAGE_DEFAULT;
+        pd.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(dev->CreateTexture2D(&pd, nullptr, &g_pic)) ||
+            FAILED(dev->CreateRenderTargetView(g_pic, nullptr, &g_picRtv)) ||
+            FAILED(dev->CreateShaderResourceView(g_pic, nullptr, &g_picSrv)))
+            return false;
     }
     ID3DBlob *vsb = nullptr, *psb = nullptr;
     bool ok = compile(dev, "vs_main", "vs_4_0", &vsb) && compile(dev, "ps_main", "ps_4_0", &psb);
@@ -324,6 +371,7 @@ struct Saved {
     ID3D11ShaderResourceView* srv1 = nullptr;
     ID3D11SamplerState* smp1 = nullptr;
     ID3D11ShaderResourceView* srv2 = nullptr;
+    ID3D11ShaderResourceView* srv3 = nullptr;
     explicit Saved(ID3D11DeviceContext* c) : ctx(c) {
         ctx->OMGetBlendState(&blend, blendFactor, &sampleMask);
         ctx->OMGetDepthStencilState(&ds, &stencilRef);
@@ -342,6 +390,7 @@ struct Saved {
         ctx->PSGetShaderResources(1, 1, &srv1);
         ctx->PSGetSamplers(1, 1, &smp1);
         ctx->PSGetShaderResources(2, 1, &srv2);
+        ctx->PSGetShaderResources(3, 1, &srv3);
     }
     ~Saved() {
         ctx->OMSetBlendState(blend, blendFactor, sampleMask);
@@ -361,7 +410,8 @@ struct Saved {
         ctx->PSSetShaderResources(1, 1, &srv1);
         ctx->PSSetSamplers(1, 1, &smp1);
         ctx->PSSetShaderResources(2, 1, &srv2);
-        rel(srv1); rel(smp1); rel(srv2);
+        ctx->PSSetShaderResources(3, 1, &srv3);
+        rel(srv1); rel(smp1); rel(srv2); rel(srv3);
         rel(blend); rel(ds); rel(rs); rel(il); rel(vb); rel(ib); rel(vs); rel(ps); rel(gs); rel(vcb); rel(pcb);
         rel(srv); rel(smp);
     }
@@ -398,6 +448,70 @@ D3D11_COMPARISON_FUNC base_pass_func(ID3D11DeviceContext* ctx) {
     return f;
 }
 
+// Our constants for this draw: mesh -> hands mesh space (the drawn hand, R_grip in it, the placement, the scale).
+bool fill_cb(ID3D11DeviceContext* ctx, const Camera& cam) {
+    mirror::Aff skin, mx;
+    if (!palette::hand_skin(cam.left, &skin, &mx)) return false;
+    const mirror::Aff hand = mirror::mul(skin, mirror::mul(mx, hand_bind())), grip = grip_in_hand();
+    mirror::Aff place = turn(cam.turnDeg);
+    memcpy(place.t, cam.offsetUu, sizeof place.t);
+    for (float& v : place.R) v *= cam.scale;
+    const mirror::Aff m = mirror::mul(hand, mirror::mul(grip, place));
+    float cb[28] = {m.R[0], m.R[1], m.R[2], m.t[0], m.R[3], m.R[4], m.R[5], m.t[1],
+                    m.R[6], m.R[7], m.R[8], m.t[2], 1.0f, 0.35f, cam.flash, cam.tanHalfCone,
+                    cam.eye[0], cam.eye[1], cam.eye[2], cam.eyeValid ? kEyeReachUu * kEyeReachUu : 0.0f,
+                    cam.screenAt[0], cam.screenAt[1], cam.screenAt[2], cam.screenHalf,
+                    0.0f, g_depthSrv ? 1.0f : 0.0f, 0.0f, 0.0f};
+    D3D11_MAPPED_SUBRESOURCE ms{};
+    if (FAILED(ctx->Map(g_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) return false;
+    memcpy(ms.pData, cb, sizeof cb);
+    ctx->Unmap(g_cb, 0);
+    return true;
+}
+
+Camera current() {
+    std::lock_guard<std::mutex> lock(g_camMutex);
+    return g_cam;
+}
+
+// The picture, from this eye's copies, with the game's hands constants still bound at VS b0.
+void draw_picture(ID3D11DeviceContext* ctx) {
+    const Camera cam = current();
+    if (!fill_cb(ctx, cam)) return;
+    bvr::frame_inspector::ScopedSuppress quiet;
+    Saved saved(ctx);
+    ID3D11RenderTargetView* rtv = nullptr;
+    ID3D11DepthStencilView* dsv = nullptr;
+    ctx->OMGetRenderTargets(1, &rtv, &dsv);
+    D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+    UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+    ctx->RSGetViewports(&nvp, vps);
+    const D3D11_VIEWPORT vp{0, 0, static_cast<float>(kPicSize), static_cast<float>(kPicSize), 0, 1};
+    ctx->OMSetRenderTargets(1, &g_picRtv, nullptr);
+    ctx->RSSetViewports(1, &vp);
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    ctx->IASetInputLayout(nullptr);
+    ctx->VSSetShader(g_picVs, nullptr, 0);
+    ctx->PSSetShader(g_picPs, nullptr, 0);
+    ctx->GSSetShader(nullptr, nullptr, 0);
+    ctx->VSSetConstantBuffers(1, 1, &g_cb);
+    ctx->PSSetConstantBuffers(1, 1, &g_cb);
+    ctx->PSSetShaderResources(1, 1, &g_sceneSrv);
+    ctx->PSSetShaderResources(2, 1, &g_depthSrv);
+    ctx->PSSetSamplers(1, 1, &g_clamp);
+    ctx->RSSetState(g_rs);
+    ctx->OMSetBlendState(g_blend, nullptr, 0xFFFFFFFF);
+    ctx->OMSetDepthStencilState(g_dss[D3D11_COMPARISON_ALWAYS], 0);
+    ctx->Draw(4, 0);
+    ID3D11ShaderResourceView* none[2] = {};
+    ctx->PSSetShaderResources(1, 2, none);
+    ctx->OMSetRenderTargets(1, &rtv, dsv);
+    ctx->RSSetViewports(nvp, vps);
+    rel(rtv);
+    rel(dsv);
+    g_picValid = true;
+}
+
 void draw(ID3D11DeviceContext* ctx) {
     Camera cam;
     {
@@ -414,26 +528,10 @@ void draw(ID3D11DeviceContext* ctx) {
         if (!g_ready) BVR_LOG("[camdraw] could not make the camera's D3D objects - no camera drawn");
     }
     if (!g_ready) return;
-    mirror::Aff skin, mx;
-    if (!palette::hand_skin(cam.left, &skin, &mx)) return;
-    const mirror::Aff hand = mirror::mul(skin, mirror::mul(mx, hand_bind())), grip = grip_in_hand();
     const D3D11_COMPARISON_FUNC func = base_pass_func(ctx);
     if (!func) return;
-
-    // mesh -> hands mesh space: the drawn hand, R_grip in it, the placement, the scale.
-    mirror::Aff place = turn(cam.turnDeg);
-    memcpy(place.t, cam.offsetUu, sizeof place.t);
-    for (float& v : place.R) v *= cam.scale;
-    const mirror::Aff m = mirror::mul(hand, mirror::mul(grip, place));
-    float cb[28] = {m.R[0], m.R[1], m.R[2], m.t[0], m.R[3], m.R[4], m.R[5], m.t[1],
-                    m.R[6], m.R[7], m.R[8], m.t[2], 1.0f, 0.35f, cam.flash, cam.tanHalfCone,
-                    cam.eye[0], cam.eye[1], cam.eye[2], cam.eyeValid ? kEyeReachUu * kEyeReachUu : 0.0f,
-                    cam.screenAt[0], cam.screenAt[1], cam.screenAt[2], cam.screenHalf,
-                    0.0f, g_depthSrv ? 1.0f : 0.0f, 0.0f, 0.0f};
-    D3D11_MAPPED_SUBRESOURCE ms{};
-    if (FAILED(ctx->Map(g_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) return;
-    memcpy(ms.pData, cb, sizeof cb);
-    ctx->Unmap(g_cb, 0);
+    if (g_picPass && cam.screenOn) draw_picture(ctx);
+    if (!fill_cb(ctx, cam)) return;
 
     bvr::frame_inspector::ScopedSuppress quiet;
     Saved saved(ctx);
@@ -453,13 +551,12 @@ void draw(ID3D11DeviceContext* ctx) {
     ctx->OMSetBlendState(g_blend, nullptr, 0xFFFFFFFF);
     ctx->OMSetDepthStencilState(g_dss[func], 0);
     ctx->DrawIndexed(static_cast<UINT>(g_model.indices.size()), 0, 0);
-    if (cam.screenOn && g_sceneSrv && g_sceneFresh) {
+    if (cam.screenOn && g_picValid) {
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
         ctx->IASetInputLayout(nullptr);
         ctx->VSSetShader(g_screenVs, nullptr, 0);
         ctx->PSSetShader(g_screenPs, nullptr, 0);
-        ctx->PSSetShaderResources(1, 1, &g_sceneSrv);
-        ctx->PSSetShaderResources(2, 1, &g_depthSrv);
+        ctx->PSSetShaderResources(3, 1, &g_picSrv);
         ctx->PSSetSamplers(1, 1, &g_clamp);
         ctx->Draw(4, 0);
     }
@@ -552,8 +649,8 @@ void before_draw(ID3D11DeviceContext* ctx, unsigned indexCount) {
     g_handsSeq = g_drawSeq;
     if (!newPass) return;
     g_eyeArmed = false;
-    g_sceneFresh = false;
-    if (!screen_wanted() || !g_ready) return;
+    g_picPass = false;
+    if (!screen_wanted() || !g_ready || !picture_eye()) return;
     ID3D11RenderTargetView* rtv = nullptr;
     ctx->OMGetRenderTargets(1, &rtv, nullptr);
     if (!rtv) return;
@@ -592,9 +689,12 @@ void before_draw(ID3D11DeviceContext* ctx, unsigned indexCount) {
         if (d.SampleDesc.Count > 1) ctx->ResolveSubresource(g_scene, 0, src, 0, d.Format);
         else if (d.MipLevels == 1 && d.ArraySize == 1) ctx->CopyResource(g_scene, src);
         else ctx->CopySubresourceRegion(g_scene, 0, 0, 0, 0, src, 0, nullptr);
-        g_sceneFresh = true;
     }
     rel(src);
+    if (g_sceneSrv) {
+        g_picPass = true;
+        g_picPresent = bvr::d3d11_hook::present_count();
+    }
 }
 
 void on_clear(ID3D11DepthStencilView*, unsigned flags) {
@@ -608,7 +708,7 @@ void after_draw(ID3D11DeviceContext* ctx, unsigned indexCount) {
     if (indexCount != patterns::kHandsIndexCount || !ctx) return;
     if (!in_base_pass()) {
         draw(ctx);
-    } else if (g_ready && screen_wanted()) { // the hands' mask, after each base-pass draw
+    } else if (g_ready && screen_wanted() && picture_eye()) { // the hands' mask, after each base-pass draw
         ID3D11DepthStencilView* dsv = nullptr;
         ctx->OMGetRenderTargets(0, nullptr, &dsv);
         copy_depth(ctx, dsv);

@@ -2,6 +2,20 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-16 (h) - BS1: one picture for both eyes; menus in the world by default
+
+### Current state
+
+- **The camera's screen shows one picture in both eyes**, drawn once a frame from one eye into the mod's texture.
+  The user saw the hands see-through on the screen in the headset with each eye's own picture. Simulator-checked:
+  both eyes show the same picture, the left arm in front of the lens masked out.
+- **Menus in the world by default:** pause, map, machines, and tutorials and messages (user's call after the
+  headset check). Saved F10 choices still win.
+
+### Next steps
+
+1. Headset (Release): the screen with a hand in front of the lens, in both eyes.
+
 ## Session 2026-12-16 (g) - BS1: no hands on the camera's screen; corners and tutorials in the world
 
 ### Current state

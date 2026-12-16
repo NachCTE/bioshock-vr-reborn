@@ -9139,3 +9139,8 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   the HUD swapchain image, one-pixel rows. The in-world menus and the grading card take F10's flat-screen corner
   rounding. Tutorials and messages (`PanelKind::Other`) can ride the HUD like the pause menu, map and machines
   (F10 HUD > Menus > Tutorials and messages).
+- **One picture for both eyes (2026-12-16 h).** Each eye sampling its own copy showed the masked hands differently
+  per eye (seen as see-through hands in the headset). The picture is now drawn into the mod's own 768x768 texture
+  (R11G11B10, so the tone map still applies) from one eye only: the first eye pass in an even `present_count`
+  interval (one present per eye: always the same eye). It is drawn at each of that eye's hands light-pass draws, as
+  the second hands' draw is culled whole by the eye test, and both eyes' screens sample it like a real display.
