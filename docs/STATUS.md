@@ -26,9 +26,9 @@
 
 ### Next steps
 
-1. Headset (Release): the camera's size and place in the hand, the screen's place on its back, a photo of a live
-   splicer; tune with `vrcam body|turn|scale|screen|size` and bake the values.
-2. Curl the fingers around the camera (`tools\blender\grip_solve.py` emits a grip for a part).
+1. Headset (Release): the user tunes F10 > Hands > Research camera; read the saved values from the F10 preferences
+   file and bake them as the defaults in `research_camera.cpp`.
+2. If the game's camera grip does not fit the mesh, solve one against it (`tools\blender\grip_solve.py`).
 3. Light the camera from the scene, not a fixed term, if it reads too dark or too flat in the headset.
 4. Everything under the 2026-12-15 (b) entry below.
 
