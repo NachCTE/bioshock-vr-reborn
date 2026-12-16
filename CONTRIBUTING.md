@@ -186,6 +186,19 @@ the tag lands on a reviewed commit.
 - End the session by updating `docs/STATUS.md` and pushing. A session that ends without
   pushing STATUS.md is a failed handoff.
 
+## Writing docs
+
+- **Write new prose one sentence per line.** A rewrapped paragraph then changes only the
+  sentences that changed, and two PRs editing neighbouring sentences do not conflict.
+  Existing paragraphs stay as they are until someone rewrites them.
+- **A new finding goes into a new place, not the end of a shared file.** Engine findings go
+  into the topic file under `docs/<game>/engine/` where they belong (BS1 today), a design
+  decision into its own `docs/decisions/YYYY-MM-DD-<slug>.md`, a port candidate into its own
+  `docs/port-candidates/<slug>.md`, and release notes into `docs/releases/vX.Y.Z.md`.
+- **Open work is an item in the [GitHub Project](https://github.com/users/NachCTE/projects/3),
+  not a checkbox in a file.** A session's summary goes into its PR description, or into the
+  merge commit's body when a branch is merged locally.
+
 ## Reporting a defect
 
 Open an issue rather than a PR if you do not have the fix. Include
