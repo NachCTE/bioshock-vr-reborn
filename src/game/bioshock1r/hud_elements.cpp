@@ -196,6 +196,10 @@ std::atomic<bool> g_plasmidInHand{false};
 // indexed by screens::PanelKind (Pause 1, Map 2, Machine 3).
 std::atomic<int> g_screenAnchor[4] = {};
 std::atomic<int> g_riding{0}; // the PanelKind riding the HUD now, 0 = none
+// 2026-12-16: the research photo's grading card is up (research_camera.cpp, from the HUD movie's own calls). It is
+// drawn into the HUD movie, so the whole capture goes into the world like a machine's screen while it is up.
+std::atomic<bool> g_photoCard{false};
+bool g_wasPhotoCard = false;
 
 // Render thread only (the provider).
 hudel::WorldPark g_park, g_screenPark;
@@ -428,9 +432,17 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
                                           : "closed - the pieces are back");
         g_wasRiding = riding;
     }
+    const bool photoCard = !riding && g_photoCard.load(std::memory_order_relaxed);
+    if (photoCard != g_wasPhotoCard) {
+        g_screenPark.valid = false; // parked where the head looks when it opens
+        BVR_LOG("[hudel] the photo's grading card %s", photoCard ? "is up - in the world" : "closed");
+        g_wasPhotoCard = photoCard;
+    }
     bool active = false;
     hudel::PlanStats st;
-    if (riding) {
+    if (photoCard) {
+        active = hudel::build_screen_plan(&g_screenPark, f, out);
+    } else if (riding) {
         active = g_screenAnchor[riding].load(std::memory_order_relaxed) == 2 &&
                  hudel::build_screen_plan(&g_screenPark, f, out);
     } else {
@@ -604,6 +616,7 @@ bool screen_rides(int panelKind) {
 }
 
 void set_riding_screen(int panelKind) { g_riding.store(panelKind, std::memory_order_relaxed); }
+void set_photo_card(bool up) { g_photoCard.store(up, std::memory_order_relaxed); }
 
 bool hide_backdrop() { return g_hideBackdrop.load(std::memory_order_relaxed); }
 

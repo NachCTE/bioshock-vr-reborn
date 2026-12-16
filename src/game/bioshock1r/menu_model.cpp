@@ -260,13 +260,14 @@ constexpr Spec kSpecs[] = {
     {S::CamYaw,"Camera.Yaw",T::Hands,"Research camera",L::Basic,"Camera turn 2",K::Slider,-180,180,"%.0f deg",nullptr,P::Global,C::Always,"Turns the camera about the grip socket's second axis."},
     {S::CamRoll,"Camera.Roll",T::Hands,"Research camera",L::Basic,"Camera turn 3",K::Slider,-180,180,"%.0f deg",nullptr,P::Global,C::Always,"Turns the camera about the grip socket's third axis."},
     {S::CamSize,"Camera.Size",T::Hands,"Research camera",L::Basic,"Camera size",K::Slider,.1f,1.5f,"%.2fx",nullptr,P::Global,C::Always,"The camera model's size against the game's world pickup."},
-    {S::CamScreenRight,"Camera.ScreenRight",T::Hands,"Research camera",L::Basic,"Screen right",K::Slider,-20,20,"%.1f cm",nullptr,P::Global,C::Always,"The camera's screen: right of the controller's pointing pose (mirrored in the left hand)."},
-    {S::CamScreenUp,"Camera.ScreenUp",T::Hands,"Research camera",L::Basic,"Screen up",K::Slider,-20,20,"%.1f cm",nullptr,P::Global,C::Always,"The screen: up from the pointing pose."},
-    {S::CamScreenBack,"Camera.ScreenBack",T::Hands,"Research camera",L::Basic,"Screen back",K::Slider,-20,30,"%.1f cm",nullptr,P::Global,C::Always,"The screen: back from the pointing pose, toward you."},
-    {S::CamScreenSize,"Camera.ScreenSize",T::Hands,"Research camera",L::Basic,"Screen size",K::Slider,2,25,"%.1f cm",nullptr,P::Global,C::Always,"The screen's side."},
+    {S::CamScreenRight,"Camera.BackScreenAcross",T::Hands,"Research camera",L::Basic,"Screen across",K::Slider,-20,20,"%.1f",nullptr,P::Global,C::Always,"The screen on the camera's back: moves it across the back (the model's units, before its size)."},
+    {S::CamScreenUp,"Camera.BackScreenUp",T::Hands,"Research camera",L::Basic,"Screen up",K::Slider,-20,20,"%.1f",nullptr,P::Global,C::Always,"Moves the screen up or down the camera's back."},
+    {S::CamScreenBack,"Camera.BackScreenOut",T::Hands,"Research camera",L::Basic,"Screen out",K::Slider,-5,10,"%.1f",nullptr,P::Global,C::Always,"Moves the screen out from the camera's back, toward you, or into it."},
+    {S::CamScreenSize,"Camera.BackScreenSize",T::Hands,"Research camera",L::Basic,"Screen size",K::Slider,5,40,"%.1f",nullptr,P::Global,C::Always,"The screen's side, in the model's units."},
     {S::CamAimPitch,"Camera.AimPitch",T::Hands,"Research camera",L::Basic,"Screen and photo tilt",K::Slider,-180,180,"%.0f deg",nullptr,P::Global,C::Always,"Tilts the screen and the direction the photo is taken in, up or down against the controller. Hold the camera up like a real one and tilt until the screen faces you and the cone points where the lens does."},
     {S::CamAimYaw,"Camera.AimYaw",T::Hands,"Research camera",L::Basic,"Screen and photo turn",K::Slider,-180,180,"%.0f deg",nullptr,P::Global,C::Always,"Turns the screen and the photo direction left or right. Mirrored in the left hand."},
     {S::CamAimRoll,"Camera.AimRoll",T::Hands,"Research camera",L::Basic,"Screen and photo roll",K::Slider,-180,180,"%.0f deg",nullptr,P::Global,C::Always,"Rolls the screen and the photo about the pointing direction. Mirrored in the left hand."},
+    {S::CamScreen,"Camera.Screen",T::Hands,"Research camera",L::Basic,"Screen on the camera",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"On: a screen on the camera's back shows what the photo will take, and the shutter flashes on it. Off: no screen; the game's shutter shows on the HUD."},
 };
 static_assert(std::size(kSpecs) == static_cast<std::size_t>(S::Count));
 // spec(id) indexes this table by the enum value, so a row out of the enum's order makes

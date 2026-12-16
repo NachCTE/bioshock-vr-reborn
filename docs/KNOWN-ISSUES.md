@@ -18,15 +18,15 @@ beam's start and the far wall its end. In the headset the beam showed in one eye
 Not understood yet: the simulator's stereo and pacing did not reproduce it. Start from the eye processor's camera
 match in SequentialReentry (`latest_camera` by image sign) before trying again.
 
-### Research camera screen is a crop of the eye image - OPEN
+### Research camera screen is the eye's scene re-projected - OPEN
 
-The camera's screen shows the left eye's image inside the cone, not a render from the camera. It has the eye's
-parallax, and held up to the face it can show the camera's own back. The shutter flash and the photo-grading screen
-still draw on the HUD panel. The model's texture is lit by a fixed term (no scene lights), and in the left hand it is
+The screen on the camera's back (since 2026-12-16 f) samples each eye's own scene, copied before the hands, along the
+lens rays. It is not a render from the camera: what the eye cannot see (behind a pillar, off the edge of the eye
+image) is missing or clamped, and each eye's screen differs slightly. The model's texture is lit by a fixed term (no scene lights), and in the left hand it is
 mirrored. The fingers take the game's own camera grip (its CameraFire still), not a grip solved against this mesh,
 so they may cut into the body or stand off it until the placement is tuned (F10 > Hands > Research camera). The
-screen sits on the controller's aim pose, not on the drawn camera, so it is placed by hand against the camera. The
-grading screen showed blocks missing in one simulator capture; not looked into.
+photo's cone sits on the controller's aim pose, turned by hand to match the drawn lens. The grading card is shown as
+the whole HUD capture, not cropped to the card; it showed blocks missing in one simulator capture, not looked into.
 
 ## BioShock 2
 

@@ -9105,3 +9105,26 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   user's headset tuning, baked as the default.
 - **Photos.** With the lens along the hand's pointing direction, a photo of the two corpses in the test save scored
   centering 26, size 50, two subjects, and the game's grading screen showed research progress (simulator).
+
+### The screen on the camera, the shutter and the grading card (2026-12-16 f)
+
+- **Screen in the hands' pass.** The screen is a quad on the mesh's back face (+Y; the lens looks down -Y, X across,
+  Z up, after centring on the bounds), drawn right after the camera with the same depth state, so the hand and the
+  camera hide it where they are in front. Its picture: at the first hands draw of each eye's pass (no hands draw in
+  the last three draws) the mod copies the bound render target, which then holds that eye's scene without hands
+  (R11G11B10, the size of the eye image). The screen samples that copy where each pixel's lens ray lands: the vertex
+  shader carries the far point of each corner's ray into the hands' space and projects it with c10-c13; that clip
+  position is linear across the quad, so the pixel shader only divides. Writing into the same HDR target means the
+  game's own tone map applies to the picture.
+- **Trap: the pixel shader's b0 is not the hands' `$Globals`.** The game binds its vertex and pixel constants
+  separately; reading c10-c13 in our pixel shader read the game's pixel constants and the picture came out black.
+- **The shutter is a HUD call, the photo a console command.** Firing the camera calls the HUD movie's
+  `ActivateShutter`; about 120 ms later the movie sends `RunConsoleCommand` with `TakePhoto`, a plain (not exec)
+  function on the player controller that starts the camera's damage. With the screen on, the mod drops
+  `ActivateShutter`, flashes the screen, and calls `TakePhoto` by name on the controller itself 120 ms later. The
+  photo is graded as before.
+- **The grading card is inside the HUD movie.** After `TakePhoto` the HUD gets `ClearPhotoInfo`, `DisplayPhotoInfo`,
+  `AddPhotoInfo`, `AttachTrackIcon`, the photo bar calls and `DisplayPhotoInfo` again; the game pauses. A closes it:
+  `ClearPhotoInfo`, `ShowAll`, `ShowCameraOverlay`, then the new-level message (`Warning.swf`, a panel). A shot with
+  no subject sends `HUDMessage` instead. The mod shows the whole HUD capture as a parked world screen from
+  `DisplayPhotoInfo` to `ShowAll`.

@@ -117,7 +117,7 @@ enum class Setting {
     AimStyle, AimStyleR, // 2026-12-15/16: each hand's aid - reticle, laser beam (+ reticle), laser dots or none
     // 2026-12-16: the research camera in the hand, and its screen (research_camera.cpp; the order of its tuning()).
     CamForward, CamRight, CamUp, CamPitch, CamYaw, CamRoll, CamSize, CamScreenRight, CamScreenUp, CamScreenBack,
-    CamScreenSize, CamAimPitch, CamAimYaw, CamAimRoll,
+    CamScreenSize, CamAimPitch, CamAimYaw, CamAimRoll, CamScreen,
     Count
 };
 struct Spec {

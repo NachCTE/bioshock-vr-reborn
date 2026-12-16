@@ -17,6 +17,14 @@ struct Camera {
     float offsetUu[3] = {0, 0, 0}; // in R_grip's frame
     float turnDeg[3] = {0, 0, 0};  // about R_grip's x, then y, then z
     float scale = 1.0f;
+    // The screen on the camera's back (2026-12-16): drawn in the hands' pass, so the hand and the camera hide it as
+    // they should. Its picture is this eye's own scene, as it was right before the hands were drawn, seen from the
+    // lens through the cone. In the model's units before its size: across (x), up (z), out from the back face.
+    bool screenOn = false;
+    float screenAt[3] = {0, 0, 0};
+    float screenHalf = 11.0f;
+    float tanHalfCone = 0.4663f; // tan(25 deg)
+    float flash = 0.0f;          // 0..1, the shutter
     bool eyeValid = false;
     float eye[3] = {0, 0, 0}; // the head in the game's hands' mesh space: a hands draw whose own eye (its localEyePos)
                               // is far from it is another hands mesh's (the second hands), and gets no camera
@@ -25,7 +33,8 @@ struct Camera {
 void init(const bvr::pattern_scan::ProcessImage& image);
 // Game thread, every frame: draw the camera this way, or not at all.
 void set_camera(const Camera& c);
-// Render thread, after each game DrawIndexed (temporal's draw tap).
+// Render thread, before / after each game DrawIndexed (temporal's draw tap).
+void before_draw(ID3D11DeviceContext* ctx, unsigned indexCount);
 void after_draw(ID3D11DeviceContext* ctx, unsigned indexCount);
 
 } // namespace bvr::b1r::camera_render

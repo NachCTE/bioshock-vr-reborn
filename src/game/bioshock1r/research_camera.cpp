@@ -1,6 +1,7 @@
 #include "research_camera.h"
 #include "aim.h"
 #include "camera_render.h"
+#include "hud_elements.h"
 #include "palette.h"
 #include "hands.h"
 #include "patterns.h"
@@ -52,9 +53,17 @@ float g_bodyUu[3] = {6.5f, -6.6f, 0.9f};
 float g_bodyDeg[3] = {82.0f, 0.0f, 90.0f};
 // The screen and the photo's cone turned against the aim pose (degrees about its x, y, z: pitch, yaw, roll), since a
 // camera held up does not point where a gun would. Yaw and roll mirror in the left hand.
-float g_aimDeg[3] = {0.0f, 0.0f, 0.0f};
-float g_screenM[3] = {-0.015f, -0.015f, 0.075f};
-float g_screenSizeM = 0.10f;
+float g_aimDeg[3] = {-86.0f, 111.0f, -108.0f}; // the user's headset tuning, 2026-12-16
+// The screen on the camera's back, drawn by camera_render in the model's units (before its size): across, up, out
+// from the back face, and its side. Off: no screen, and the game's own shutter on the HUD.
+std::atomic<bool> g_screenOn{true};
+float g_screenAt[3] = {0.0f, 2.0f, 0.3f};
+float g_screenSide = 22.0f;
+// The shutter on the screen: the game's HUD shutter call is dropped, the screen flashes, and the photo the HUD
+// movie would have asked for when its shutter closed (TakePhoto, about 120 ms in) is asked for here.
+std::atomic<uint64_t> g_shutterMs{0};
+std::atomic<bool> g_takePending{false};
+constexpr uint64_t kShutterCloseMs = 120, kFlashMs = 300;
 float g_meshScale = 0.4f;
 
 // The camera this frame (game thread).
@@ -206,6 +215,13 @@ void on_calcview(const FrameContext& ctx) {
         BVR_LOG("[cam] the research camera is in the %s hand", left ? "left" : "right");
     }
     set_dof_skip(true);
+    const uint64_t now = GetTickCount64(), shot = g_shutterMs.load(std::memory_order_relaxed);
+    if (g_takePending.load(std::memory_order_relaxed) && now - shot >= kShutterCloseMs) {
+        g_takePending.store(false, std::memory_order_relaxed);
+        uint8_t none[16] = {};
+        const bool ok = script::call(ctx.pc, "TakePhoto", none);
+        BVR_LOG("[cam] the shutter closed on the screen: TakePhoto %s", ok ? "asked" : "NOT FOUND");
+    }
 
     camera_render::Camera cam;
     cam.on = true;
@@ -216,17 +232,12 @@ void on_calcview(const FrameContext& ctx) {
     const float head[3] = {ctx.camX, ctx.camY, ctx.camZ};
     cam.eyeValid = palette::world_to_hands(head, cam.eye);
     palette::hold_camera_grip();
+    cam.screenOn = g_screenOn.load(std::memory_order_relaxed);
+    memcpy(cam.screenAt, g_screenAt, sizeof cam.screenAt);
+    cam.screenHalf = g_screenSide * 0.5f;
+    cam.tanHalfCone = tanf(g_coneDeg.load(std::memory_order_relaxed) * 0.5f * 3.14159265f / 180.0f);
+    cam.flash = shot && now - shot < kFlashMs ? 1.0f - static_cast<float>(now - shot) / kFlashMs : 0.0f;
     camera_render::set_camera(cam);
-
-    bvr::vr::HandScreen s;
-    s.on = true;
-    s.hand = hand;
-    memcpy(s.offset, g_screenM, sizeof s.offset);
-    if (left) s.offset[0] = -s.offset[0]; // the camera is mirrored in the left hand
-    s.sizeM = g_screenSizeM;
-    s.halfFovDeg = g_coneDeg.load(std::memory_order_relaxed) * 0.5f;
-    memcpy(s.turn, turn, sizeof s.turn);
-    bvr::vr::set_hand_screen(s);
 }
 
 bool photo_view(FVector* loc, FRotator* rot) {
@@ -237,7 +248,19 @@ bool photo_view(FVector* loc, FRotator* rot) {
 }
 
 bool drop_hud_call(const char* method) {
-    return g_held && g_enabled.load(std::memory_order_relaxed) && method && !strcmp(method, "ShowCameraOverlay");
+    if (!method) return false;
+    // The grading card is drawn into the HUD movie from DisplayPhotoInfo until ShowAll puts the HUD back (the HUD
+    // movie's calls, 2026-12-16): in the world while it is up.
+    if (!strcmp(method, "DisplayPhotoInfo")) hud_elements::set_photo_card(true);
+    else if (!strcmp(method, "ShowAll")) hud_elements::set_photo_card(false);
+    if (!g_held || !g_enabled.load(std::memory_order_relaxed)) return false;
+    if (!strcmp(method, "ShowCameraOverlay")) return true;
+    if (!strcmp(method, "ActivateShutter") && g_screenOn.load(std::memory_order_relaxed)) {
+        g_shutterMs.store(GetTickCount64(), std::memory_order_relaxed);
+        g_takePending.store(true, std::memory_order_relaxed);
+        return true;
+    }
+    return false;
 }
 
 void set_enabled(bool on) {
@@ -254,8 +277,9 @@ float tuning(int i) {
     if (i >= 0 && i < 3) return g_bodyUu[i];
     if (i >= 3 && i < 6) return g_bodyDeg[i - 3];
     if (i == 6) return g_meshScale;
-    if (i >= 7 && i < 10) return g_screenM[i - 7] * 100.0f;
-    if (i == 10) return g_screenSizeM * 100.0f;
+    if (i >= 7 && i < 10) return g_screenAt[i - 7];
+    if (i == 10) return g_screenSide;
+    if (i == 14) return g_screenOn.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
     if (i >= 11 && i < 14) return g_aimDeg[i - 11];
     return 0.0f;
 }
@@ -263,8 +287,9 @@ void set_tuning(int i, float v) { // ponytail: plain floats across threads, as t
     if (i >= 0 && i < 3) g_bodyUu[i] = v;
     else if (i >= 3 && i < 6) g_bodyDeg[i - 3] = v;
     else if (i == 6) g_meshScale = v;
-    else if (i >= 7 && i < 10) g_screenM[i - 7] = v / 100.0f;
-    else if (i == 10) g_screenSizeM = v / 100.0f;
+    else if (i >= 7 && i < 10) g_screenAt[i - 7] = v;
+    else if (i == 10) g_screenSide = v;
+    else if (i == 14) g_screenOn.store(v != 0.0f, std::memory_order_relaxed);
     else if (i >= 11 && i < 14) g_aimDeg[i - 11] = v;
 }
 
@@ -274,20 +299,22 @@ void handle_command(const char* args) {
     else if (!strncmp(args, "off", 3)) set_enabled(false);
     else if (sscanf_s(args, "body %f %f %f", &a, &b, &c) == 3) { g_bodyUu[0] = a; g_bodyUu[1] = b; g_bodyUu[2] = c; }
     else if (sscanf_s(args, "turn %f %f %f", &a, &b, &c) == 3) { g_bodyDeg[0] = a; g_bodyDeg[1] = b; g_bodyDeg[2] = c; }
-    else if (sscanf_s(args, "screen %f %f %f", &a, &b, &c) == 3) { g_screenM[0] = a; g_screenM[1] = b; g_screenM[2] = c; }
-    else if (sscanf_s(args, "size %f", &a) == 1) g_screenSizeM = a;
+    else if (sscanf_s(args, "screen %f %f %f", &a, &b, &c) == 3) { g_screenAt[0] = a; g_screenAt[1] = b; g_screenAt[2] = c; }
+    else if (sscanf_s(args, "size %f", &a) == 1) g_screenSide = a;
+    else if (!strncmp(args, "noscreen", 8)) g_screenOn.store(false);
+    else if (!strncmp(args, "withscreen", 10)) g_screenOn.store(true);
     else if (sscanf_s(args, "scale %f", &a) == 1) g_meshScale = a;
     else if (sscanf_s(args, "aim %f %f %f", &a, &b, &c) == 3) { g_aimDeg[0] = a; g_aimDeg[1] = b; g_aimDeg[2] = c; }
     else if (sscanf_s(args, "fov %f", &a) == 1) set_cone_deg(a);
     else if (strncmp(args, "status", 6) != 0) {
-        BVR_LOG("[cam] usage: vrcam on|off|status|body x y z|turn x y z|screen x y z|size m|scale k|fov deg|aim p y r");
+        BVR_LOG("[cam] usage: vrcam on|off|status|body x y z|turn x y z|screen x y z|size s|noscreen|withscreen|scale k|fov deg|aim p y r");
         return;
     }
-    BVR_LOG("[cam] %s, held %d, body %.1f %.1f %.1f uu turned %.0f %.0f %.0f x%.2f, screen %.3f %.3f %.3f m "
-            "%.3f m, cone %.0f deg, views %u",
+    BVR_LOG("[cam] %s, held %d, body %.1f %.1f %.1f uu turned %.0f %.0f %.0f x%.2f, screen %s at %.1f %.1f %.1f "
+            "side %.1f, aim %.0f %.0f %.0f, cone %.0f deg, views %u",
             g_enabled.load() ? "on" : "off", g_held, g_bodyUu[0], g_bodyUu[1], g_bodyUu[2], g_bodyDeg[0],
-            g_bodyDeg[1], g_bodyDeg[2], g_meshScale, g_screenM[0], g_screenM[1], g_screenM[2], g_screenSizeM, g_coneDeg.load(),
-            g_photos.load());
+            g_bodyDeg[1], g_bodyDeg[2], g_meshScale, g_screenOn.load() ? "on" : "off", g_screenAt[0], g_screenAt[1],
+            g_screenAt[2], g_screenSide, g_aimDeg[0], g_aimDeg[1], g_aimDeg[2], g_coneDeg.load(), g_photos.load());
 }
 
 } // namespace bvr::b1r::research_camera
