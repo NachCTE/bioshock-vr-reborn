@@ -21,15 +21,18 @@
 - **Not merged, still open:** #4 (camera blur and lens over the whole view) and #32 (release-please and nightly
   builds: its workflows create and move `v*` tags, which the "Protect release tags" ruleset forbids to
   `GITHUB_TOKEN`). VRTest (#44-#46) is untested here: the BioShock SDK is not on this machine.
-- The PRs merged here are not marked merged on GitHub unless their head commits landed unchanged; #43 was rebased.
+- **Nightly builds on GitHub Actions** (from #32, without release-please): `nightly.yml` publishes a prerelease
+  tagged `nightly-<yyyymmdd>` at 18:00 UTC when main changed; releases stay hand-cut (`docs/RELEASING.md`). Workflow
+  permissions set to read and write. First run published `nightly-20261216`. It found that `build.ps1` failed on a
+  clone with no CMake cache (from #45); fixed.
+- PRs: #4 closed (superseded by the research camera in the hand), #19 rejected, #32 closed (partly taken), #43
+  closed by hand (merged rebased). None of the fork's PRs is open.
 
 ### Next steps
 
-1. Close or comment on the merged PRs that GitHub does not mark merged (#43, and any other still open after push).
-2. #32: decide how releases get tagged under the ruleset (a bypass for the workflow, or tags by hand), then rework.
-3. #4: review and test on its own.
-4. Off-hand position: a per-weapon slider (forward, side, up) with zero defaults, if someone takes up #19's follow-up.
-5. VRTest: run it on a machine with the SDK.
+1. Off-hand position: a per-weapon slider (forward, side, up) with zero defaults, if someone takes up #19's follow-up.
+2. VRTest: build the map on a machine with the 2007 game and the Unofficial BioShock SDK, or get the built
+   `VRTest.bsm` from its author (never committed).
 
 ## Session 2026-12-16 (i) - BS1: hands over world screens; the camera screen's shape
 
