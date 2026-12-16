@@ -113,6 +113,67 @@ std::mutex g_handMutex;
 mirror::Aff g_handSkin[2];
 uint64_t g_handSkinMs = 0;
 std::atomic<uint32_t> g_mirrored{0};
+// 2026-12-16: every bone's bind (bind space = the hands' mesh space at rest), kept once measure_mirror has it.
+mirror::Aff g_bindAll[patterns::kHandsRigBoneCount];
+std::atomic<bool> g_bindAllValid{false};
+
+// The research camera's grip (2026-12-16): the right hand's finger joints against their parents in the game's own
+// camera clip (Default__CameraFire, a two-frame still; tools\bsmesh), Havok axes, x y z w, parents first. The game
+// plays it only while the shutter fires or the film loads; held, its idle is a flat hand.
+struct FingerRow {
+    int bone, parent;
+    float q[4];
+};
+constexpr FingerRow kCameraGrip[] = {
+    {28, 27, {0.685989f, -0.457702f, 0.066669f, 0.561678f}},  // kBone_R_Thumb1
+    {29, 28, {0.000000f, 0.000000f, -0.200007f, 0.979794f}},  // kBone_R_Thumb2
+    {30, 29, {0.000000f, 0.000000f, 0.465647f, -0.884970f}},  // kBone_R_Thumb3
+    {31, 27, {0.054924f, -0.084632f, -0.097067f, 0.990151f}}, // kBone_R_Index1
+    {32, 31, {0.000000f, 0.000000f, -0.380325f, 0.924853f}},  // kBone_R_Index2
+    {33, 32, {0.000000f, 0.000000f, -0.356490f, 0.934299f}},  // kBone_R_Index3
+    {34, 27, {0.002073f, -0.011054f, -0.241805f, 0.970260f}}, // kBone_R_Middle1
+    {35, 34, {0.000000f, 0.000000f, -0.323328f, 0.946287f}},  // kBone_R_Middle2
+    {36, 35, {0.000000f, 0.000000f, -0.335763f, 0.941946f}},  // kBone_R_Middle3
+    {37, 27, {-0.007945f, 0.040761f, -0.236623f, 0.970714f}}, // kBone_R_Ring1
+    {38, 37, {0.000000f, 0.000000f, -0.403469f, 0.914993f}},  // kBone_R_Ring2
+    {39, 38, {0.000000f, 0.000000f, 0.340945f, -0.940083f}},  // kBone_R_Ring3
+    {40, 27, {-0.030053f, 0.099485f, -0.317455f, 0.942561f}}, // kBone_R_Pinky1
+    {41, 40, {0.000000f, 0.000000f, -0.462193f, 0.886779f}},  // kBone_R_Pinky2
+    {42, 41, {0.000000f, 0.000000f, 0.336454f, -0.941700f}},  // kBone_R_Pinky3
+};
+std::atomic<uint64_t> g_cameraGripMs{0};
+
+mirror::Aff quat_aff(const float* q) {
+    const float x = q[0], y = q[1], z = q[2], w = q[3];
+    mirror::Aff a;
+    const float R[9] = {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+                        2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+                        2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)};
+    memcpy(a.R, R, sizeof R);
+    return a;
+}
+
+// The right hand's fingers in `pal` (skin matrices) re-posed by the camera grip: each joint keeps its offset from
+// its parent as drawn and takes the grip's turn against it.
+void apply_camera_grip(float* pal) {
+    if (!g_bindAllValid.load(std::memory_order_acquire) ||
+        GetTickCount64() - g_cameraGripMs.load(std::memory_order_relaxed) > 250)
+        return;
+    mirror::Aff was[patterns::kHandsRigBoneCount], now[patterns::kHandsRigBoneCount];
+    was[27] = now[27] = mirror::mul(mirror::from_palette(pal + 27 * 16), g_bindAll[27]);
+    for (const FingerRow& r : kCameraGrip) {
+        was[r.bone] = mirror::mul(mirror::from_palette(pal + r.bone * 16), g_bindAll[r.bone]);
+        mirror::Aff inv;
+        if (!mirror::inverse(was[r.parent], &inv)) return;
+        mirror::Aff local = mirror::mul(inv, was[r.bone]); // keeps its offset
+        const mirror::Aff turn = quat_aff(r.q);
+        memcpy(local.R, turn.R, sizeof local.R);
+        now[r.bone] = mirror::mul(now[r.parent], local);
+        mirror::Aff bi;
+        if (!mirror::inverse(g_bindAll[r.bone], &bi)) return;
+        mirror::to_palette(mirror::mul(now[r.bone], bi), pal + r.bone * 16);
+    }
+}
 
 void measure_mirror(const float* engine, int count) {
     if (g_mirrorState.load(std::memory_order_relaxed) != 0 || count != patterns::kHandsRigBoneCount) return;
@@ -133,6 +194,8 @@ void measure_mirror(const float* engine, int count) {
     // gathers before calling the rig asymmetric.
     if (!ok && ++g_mirrorTries < 60) return;
     g_basis = b;
+    memcpy(g_bindAll, bind, sizeof g_bindAll);
+    g_bindAllValid.store(true, std::memory_order_release);
     g_mirrorState.store(ok ? 1 : -1, std::memory_order_release);
     BVR_LOG("[palette] mirror basis %s: plane normal %.3f %.3f %.3f through %.2f %.2f %.2f | the twins' rest "
             "positions mirror to %.3f (%.1f%% of the hand's size), worst Mb determinant %.3f%s",
@@ -814,7 +877,13 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
     measure_mirror(engine, count); // once; nothing after it is measured
     // The gun in the left hand: each hand's skin matrices become the other's, mirrored, BEFORE
     // the placement below - which the drive computed from the mirrored pose, so the two agree.
-    if (p.mirror && g_mirrorState.load(std::memory_order_acquire) == 1) mirror_skins(engine, g_copy, count);
+    if (p.mirror && g_mirrorState.load(std::memory_order_acquire) == 1) {
+        // The camera grip on the engine's right hand first: the mirror carries it to the left.
+        static float s_src[patterns::kHandsRigBoneCount * 16];
+        memcpy(s_src, engine, sizeof s_src);
+        apply_camera_grip(s_src);
+        mirror_skins(s_src, g_copy, count);
+    }
     else if (p.copyLeft && g_mirrorState.load(std::memory_order_acquire) == 1) copy_left_skins(engine, g_copy, count);
     // 2026-10-25: only the casting hand plays the fire animation - the free right hand keeps its skins from before.
     if (!p.mirror && !p.copyLeft && count == patterns::kHandsRigBoneCount) {
@@ -827,6 +896,7 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
             g_rightHeldValid = true;
         }
     }
+    if (!p.mirror && !p.copyLeft) apply_camera_grip(g_copy);
     for (int h = 0; h < 2; ++h) finish_hand(p, h, g_copy, count, true);
     // 2026-10-25: the second hands draw the right arm (above, in their own draw): this mesh's right arm folds away -
     // only while they are in fact drawing it.
@@ -1172,6 +1242,8 @@ bool world_to_hands(const float w[3], float out[3]) {
     for (int c = 0; c < 3; ++c) out[c] = (d[0] * B[c * 3] + d[1] * B[c * 3 + 1] + d[2] * B[c * 3 + 2]) / k;
     return true;
 }
+
+void hold_camera_grip() { g_cameraGripMs.store(GetTickCount64(), std::memory_order_relaxed); }
 
 bool hand_skin(bool left, mirror::Aff* skin, mirror::Aff* mx) {
     if (left && g_mirrorState.load(std::memory_order_acquire) != 1) return false;

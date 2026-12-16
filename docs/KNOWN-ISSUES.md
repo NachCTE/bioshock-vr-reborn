@@ -23,8 +23,10 @@ match in SequentialReentry (`latest_camera` by image sign) before trying again.
 The camera's screen shows the left eye's image inside the cone, not a render from the camera. It has the eye's
 parallax, and held up to the face it can show the camera's own back. The shutter flash and the photo-grading screen
 still draw on the HUD panel. The model's texture is lit by a fixed term (no scene lights), and in the left hand it is
-mirrored. The fingers keep their idle pose and are not curled around the body. The grading screen showed blocks
-missing in one simulator capture; not looked into.
+mirrored. The fingers take the game's own camera grip (its CameraFire still), not a grip solved against this mesh,
+so they may cut into the body or stand off it until the placement is tuned (F10 > Hands > Research camera). The
+screen sits on the controller's aim pose, not on the drawn camera, so it is placed by hand against the camera. The
+grading screen showed blocks missing in one simulator capture; not looked into.
 
 ## BioShock 2
 

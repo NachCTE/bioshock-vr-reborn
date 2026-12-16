@@ -15,6 +15,9 @@
   placement mirrored. The second hands of gun + plasmid get no copy: their draw's eye (c14) is far from the head
   put in the game's hands' space. The first headset build matched by draw order and the camera floated between the
   hands, moving with both arms; fixed, simulator-checked with the hands apart.
+- **The grip and the tuning (2026-12-16 d):** the holding hand's fingers close in the game's own camera grip
+  (CameraFire). F10 > Hands > Research camera has the camera's place, turn and size and the screen's place and
+  size, saved with the other F10 choices; the user tunes them in the headset and the values become the defaults.
 - **Fixed:** the camera and its screen followed slot 0 after a hand-over (the pose slots are roles, not sides).
 - **Simulator-checked** in the user's 2-Fisheries save (Debug): camera in the right hand and in the left after a
   hand-over; screen on its back; a photo of the two corpses graded with research progress (centering 26, size 50);

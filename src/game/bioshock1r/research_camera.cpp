@@ -192,6 +192,7 @@ void on_calcview(const FrameContext& ctx) {
     cam.scale = g_meshScale;
     const float head[3] = {ctx.camX, ctx.camY, ctx.camZ};
     cam.eyeValid = palette::world_to_hands(head, cam.eye);
+    palette::hold_camera_grip();
     camera_render::set_camera(cam);
 
     bvr::vr::HandScreen s;
@@ -224,6 +225,22 @@ void set_enabled(bool on) {
 bool enabled() { return g_enabled.load(std::memory_order_relaxed); }
 void set_cone_deg(float fullAngle) { g_coneDeg.store(fullAngle < 10.0f ? 10.0f : fullAngle > 90.0f ? 90.0f : fullAngle); }
 float cone_deg() { return g_coneDeg.load(std::memory_order_relaxed); }
+
+float tuning(int i) {
+    if (i >= 0 && i < 3) return g_bodyUu[i];
+    if (i >= 3 && i < 6) return g_bodyDeg[i - 3];
+    if (i == 6) return g_meshScale;
+    if (i >= 7 && i < 10) return g_screenM[i - 7] * 100.0f;
+    if (i == 10) return g_screenSizeM * 100.0f;
+    return 0.0f;
+}
+void set_tuning(int i, float v) { // ponytail: plain floats across threads, as the vrcam command already writes them
+    if (i >= 0 && i < 3) g_bodyUu[i] = v;
+    else if (i >= 3 && i < 6) g_bodyDeg[i - 3] = v;
+    else if (i == 6) g_meshScale = v;
+    else if (i >= 7 && i < 10) g_screenM[i - 7] = v / 100.0f;
+    else if (i == 10) g_screenSizeM = v / 100.0f;
+}
 
 void handle_command(const char* args) {
     float a = 0, b = 0, c = 0;
