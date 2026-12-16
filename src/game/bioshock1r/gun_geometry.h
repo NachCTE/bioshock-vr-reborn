@@ -61,6 +61,13 @@ struct Gun {
     // (gun_flip.cpp). For a gun that is not symmetric: the thrower's side handle stayed on the tank's right, the
     // mirrored left hand on the bare tank (the 20:22 captures).
     bool trueMirror = false;
+    // 2026-12-14: A HANDLE THE FIST CLOSES ROUND. The idle clip holds the Tommy Gun's front grip with the fist about
+    // 4 rig units behind it, so the drawn hand closed on the gap between the grip and the drum. `handle` is the
+    // grip's own centre, off the gun's mesh, in the units and frame of foreGrip; `fistFromHandle` is foreGrip against
+    // the middle of the curled fingers in that clip, and 2.5 cm (3.15 rig units) forward along the barrel, judged in the
+    // headset - the hand's own, so the gun's size does not scale it. Zero: none.
+    Vec handle{};
+    Vec fistFromHandle{};
 };
 
 // Measured 2026-10-21 (the fist centre, left hand, against R_grip; clip times 0..3 s):
@@ -72,7 +79,8 @@ struct Gun {
 // The shotgun's pump travel (2026-10-22, the same fist in Shotgun__FireShotgun): 54.05 14.75 14.32 at 0.75 s,
 // 38.54 8.38 7.85 at 0.85 s, back at 1.15 s.
 inline constexpr Gun kGuns[] = {
-    {L"MachineGun", true, {45.0f, 5.5f, 3.0f}, 1, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, false},
+    {L"MachineGun", true, {45.0f, 5.5f, 3.0f}, 1, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, false, false,
+     {44.0f, 11.4f, 5.3f}, {8.21f, -3.49f, -2.27f}},
     {L"Shotgun", true, {54.05f, 14.7f, 14.3f}, 1, {-15.51f, -6.37f, -6.47f}, {0.0f, 0.0f, -1.0f}, false},
     {L"GrenadeLauncher", true, {51.4f, 20.6f, 15.2f}, 1, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, false},
     {L"ChemicalThrower", true, {12.5f, -10.8f, 22.5f}, 1, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, false, true},
@@ -157,6 +165,17 @@ inline void box_corners(const Bounds& b, const float origin[3], const float axes
 // the same point reflected about that plane: p - 2 (p.u - plane) u. A direction has no plane.
 inline Vec mirror_point(Vec p, Vec u, float plane) { return p - u * (2.0f * (arm_ik::dot(p, u) - plane)); }
 inline Vec mirror_dir(Vec d, Vec u) { return d - u * (2.0f * arm_ik::dot(d, u)); }
+inline bool has_handle(const Gun& g) { return arm_ik::length(g.handle) > 0.0f; }
+// The fore-grip point against bone 43 on the gun as drawn, `ratio` of its authored size (two_hand_math.h gun_ratio).
+// `mirrorU`: the gun's sideways axis when the other hand takes the gripped side, else null.
+inline Vec drawn_grip(const Gun& g, float pumpBack, float ratio, const Vec* mirrorU, float plane) {
+    Vec at = has_handle(g) ? g.handle : grip_point(g, pumpBack), hand = g.fistFromHandle;
+    if (mirrorU) {
+        at = mirror_point(at, *mirrorU, plane);
+        hand = mirror_dir(hand, *mirrorU);
+    }
+    return at * ratio + hand;
+}
 
 // The sideways axis as a unit vector in the grip's frame from the socket record (floats 3-11 are the
 // socket's X, Y, Z axes in the bone's frame) - or the bone's own axis when there is no record.

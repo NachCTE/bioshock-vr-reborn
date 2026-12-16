@@ -1666,7 +1666,7 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
 
     // The mapping this pad was composed with travels with it, so a reader of the pad
     // (BS1's grab) never pairs these bits with a switch made after this sync.
-    bvr::input::publish_xr_state(pad, true, lh, grips);
+    bvr::input::publish_xr_state(pad, true, lh, grips, gl);
 }
 
 void pulse_hand(int physicalHand, float amplitude, int durationMs) {
