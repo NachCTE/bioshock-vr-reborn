@@ -24,7 +24,8 @@ if (-not $cmake) { throw "VS-bundled CMake not found - install the 'C++ CMake to
 Push-Location $repo
 try {
     $devTools = if ($Dev) { "ON" } else { "OFF" }
-    if (-not (Select-String -Path "build\CMakeCache.txt" -Pattern "^BIOSHOCKVR_DEVTOOLS:BOOL=$devTools$" -Quiet -ErrorAction SilentlyContinue)) {
+    $cache = "build\CMakeCache.txt"
+    if (-not ((Test-Path $cache) -and (Select-String -Path $cache -Pattern "^BIOSHOCKVR_DEVTOOLS:BOOL=$devTools$" -Quiet))) {
         & $cmake --preset win32 "-DBIOSHOCKVR_DEVTOOLS=$devTools"
         if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
     }
