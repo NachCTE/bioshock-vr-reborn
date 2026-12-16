@@ -320,6 +320,20 @@ void draw(Backend& backend,ViewState& state,const ViewOptions& options) {
                 ImGui::EndDisabled();
                 if(changed||commit) backend.edit(Setting::Height,-1,height,commit);
                 theme::note("Adjust your viewpoint height without changing world scale.");
+                // 2026-12-15: the recenter mode sits here, next to Recenter (also Comfort > Viewpoint).
+                ImGui::Dummy(ImVec2(0,theme::unit(4)));
+                ImGui::TextUnformatted("Recenter mode");
+                const int standing=backend.read(Setting::RecenterMode,-1)!=0?1:0;
+                ImGui::BeginDisabled(!context.engineReady);
+                for(int i=0;i<2;++i) {
+                    const char* name=i==0?"Seated":"Standing";
+                    if(ImGui::Selectable(name,standing==i,ImGuiSelectableFlags_NoAutoClosePopups))
+                        backend.edit(Setting::RecenterMode,-1,static_cast<float>(i),true);
+                    record((std::string("recenter:")+name).c_str());
+                }
+                ImGui::EndDisabled();
+                theme::note(standing?"Recenter keeps your height. Stand up and press Recenter once after choosing Standing.":
+                                     "Recenter also sets your height from the posture you press it in.");
                 ImGui::EndPopup();
             }
             ImGui::TableSetColumnIndex(2);

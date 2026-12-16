@@ -270,6 +270,7 @@ constexpr Spec kSpecs[] = {
     {S::CamScreen,"Camera.Screen",T::Hands,"Research camera",L::Basic,"Screen on the camera",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"On: a screen on the camera's back shows what the photo will take, and the shutter flashes on it. Off: no screen; the game's shutter shows on the HUD."},
     {S::HudScreenOther,"HudScreen.Other",T::HUD,"Menus",L::Basic,"Tutorials and messages",K::Choice,0,2,nullptr,kHudScreens,P::Global,C::Always,"The game's other paused screens: tutorials, messages, the new research level. The same choices as the pause menu."},
     {S::CamScreenShape,"Camera.ScreenShape",T::Hands,"Research camera",L::Basic,"Screen shape",K::Choice,0,1,nullptr,"Round\0Square\0",P::Global,C::Always,"The screen on the camera's back: round or square, with a frame of the same shape."},
+    {S::RecenterMode,"RecenterMode",T::Comfort,"Viewpoint",L::Basic,"Recenter mode",K::Choice,0,1,nullptr,"Seated\0Standing\0",P::Global,C::Always,"Seated: Recenter puts your eyes at the game's eye height from wherever your head is. Standing: Recenter only turns and moves you level, and keeps the height it set first, so ducking or kneeling in the room lowers your view. After choosing Standing, stand up and press Recenter once to set your height."},
 };
 static_assert(std::size(kSpecs) == static_cast<std::size_t>(S::Count));
 // spec(id) indexes this table by the enum value, so a row out of the enum's order makes

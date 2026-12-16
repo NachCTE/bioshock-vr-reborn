@@ -265,6 +265,12 @@ uint64_t g_lockOnAssertMs = 0;
 // value this banner already admitted was underived.
 
 std::atomic<bool>  g_recenterRequested{true};  // auto-recenter on first drive
+// 2026-12-15, F10 Recenter mode: 0 seated - a recenter zeroes yaw and the whole head position, so the posture it was
+// pressed in becomes the game's eye height; 1 standing - a recenter zeroes yaw and the level position only and keeps
+// the height reference, so the player's real ducking moves the view 1:1. The first recenter after choosing standing
+// (and the very first one) still sets the height.
+std::atomic<int>   g_recenterStanding{0};
+std::atomic<bool>  g_standingHeightPending{false};
 std::atomic<bool>  g_vrDriving{false};         // telemetry for the UI
 std::atomic<bool>  g_forceHeadsetFov{false};   // session 4: now writes the REAL control (the
                                                // UShockUserSettings HorizontalFOV int that the
@@ -1710,11 +1716,17 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // so raw is both correct and the only version that cannot self-cancel.
         headYawRelRad = a.yawRad;
         if (g_recenterRequested.exchange(false, std::memory_order_relaxed) || !g_haveRecenter) {
+            const bool standing = g_recenterStanding.load(std::memory_order_relaxed) != 0;
+            const bool heightPending = standing && g_standingHeightPending.exchange(false, std::memory_order_relaxed);
+            const bool setHeight = !g_haveRecenter || !standing || heightPending;
+            const float keptHeight = g_recenterPose.py; // XR +Y is up
             g_recenterPose = hp;
+            if (!setHeight) g_recenterPose.py = keptHeight;
             g_recenterYawUnits = static_cast<int32_t>(lroundf(a.yawRad * kRotUnitsPerRadian));
             g_haveRecenter = true;
             body::on_reset("recentered");
-            BVR_LOG("[b1r] vr camera recentered (yaw %.1f deg)", a.yawRad * 57.29578f);
+            BVR_LOG("[b1r] vr camera recentered (yaw %.1f deg, %s: height %s, head %+.2f m from it)", a.yawRad * 57.29578f,
+                    standing ? "standing" : "seated", setHeight ? "set" : "kept", hp.py - g_recenterPose.py);
         }
 
         // Session 29 authored+look: the head adds a rotation DELTA on top of
@@ -2795,6 +2807,7 @@ float menu_read(menu::Setting id) {
         case S::Height: return g_headOffUpUu.load(std::memory_order_relaxed)*100.f/g_worldScale.load(std::memory_order_relaxed);
         case S::ViewForward: return g_headOffFwdUu.load(std::memory_order_relaxed)*100.f/g_worldScale.load(std::memory_order_relaxed);
         case S::CustomFov: return g_gameFovWrite.load(std::memory_order_relaxed) && !g_forceHeadsetFov.load(std::memory_order_relaxed);
+        case S::RecenterMode: return static_cast<float>(g_recenterStanding.load(std::memory_order_relaxed));
         default: return std::numeric_limits<float>::quiet_NaN();
     }
 }
@@ -2819,6 +2832,13 @@ bool menu_write(menu::Setting id, float value) {
         case S::CustomFov:
             g_forceHeadsetFov.store(false,std::memory_order_relaxed);
             g_gameFovWrite.store(value!=0,std::memory_order_relaxed); return true;
+        case S::RecenterMode: {
+            const int standing = value != 0 ? 1 : 0;
+            // Seated -> standing: the next recenter takes the height once, standing up.
+            if (g_recenterStanding.exchange(standing, std::memory_order_relaxed) != standing && standing)
+                g_standingHeightPending.store(true, std::memory_order_relaxed);
+            return true;
+        }
         default: return false;
     }
 }
