@@ -9093,5 +9093,11 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   hands. c44-c46 (`localToWorld`) is not filled for these draws (zeros or another pass's values): do not use it.
 - **The pose slots are roles.** `get_hand_pose(1)` is the weapon hand on whichever controller holds it (see
   `left_handed`); the camera always reads slot 1 and only the drawn side follows the hand-over.
+- **The grip.** The hands' animation package has `Default__CameraFire` and `Default__CameraLoad`: two-frame stills
+  with the right fingers closed (about 105 to 130 degrees summed over each finger's three joints, against about 20
+  at rest). The game plays them only for the shutter and the film; its idle for the camera is none, a flat hand.
+  While the camera is held, `palette.cpp` re-poses the weapon hand's fingers with CameraFire's joint rotations
+  (parents first, each joint keeping its drawn offset): on the copy before the mirror for the left hand, before
+  the hands are placed for the right.
 - **Photos.** With the lens along the hand's pointing direction, a photo of the two corpses in the test save scored
   centering 26, size 50, two subjects, and the game's grading screen showed research progress (simulator).
