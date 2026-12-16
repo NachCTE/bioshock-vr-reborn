@@ -178,13 +178,14 @@ the tag lands on a reviewed commit.
 - **Do not push someone else's branch,** including one an agent created in a previous
   session, unless you are explicitly continuing that work.
 - **Do not force-push a branch that has an open PR** with review comments on it.
-- Read `docs/STATUS.md` and the relevant `docs/<game>/ENGINE_NOTES.md` before touching
-  engine internals. The session protocol in `CLAUDE.md` is not optional.
+- Look at the open items in the [GitHub Project](https://github.com/users/NachCTE/projects/3), and read the relevant
+  `docs/<game>/ENGINE_NOTES.md` before touching engine internals. The session protocol in `CLAUDE.md` is not optional.
 - **Validate in the simulator before asking a human for a headset session**
   (`tools/xrsim-*.ps1`, catalog in `docs/VERIFICATION.md`). Headset time is the scarcest
   resource on this project.
-- End the session by updating `docs/STATUS.md` and pushing. A session that ends without
-  pushing STATUS.md is a failed handoff.
+- End the session by pushing, with its summary in the PR description and its open work as
+  items in the Project. A session that leaves its open work only in its own head is a failed
+  handoff.
 
 ## Writing docs
 

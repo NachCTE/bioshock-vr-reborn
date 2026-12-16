@@ -30,8 +30,8 @@ session. No game files are modified and no game assets are distributed.
 > pause menu) on a readable floating panel in VR, VR-standard controller bindings with
 > ammo-select on the right stick, a single-eye desktop mirror, and in-headset tuning sliders
 > that persist. The shipped defaults ARE a full calibration (aim trims, per-weapon profiles,
-> body follow) tuned in-headset on a Quest 3. See [docs/STATUS.md](docs/STATUS.md) for the
-> current state and [docs/ROADMAP.md](docs/ROADMAP.md) for what is next.
+> body follow) tuned in-headset on a Quest 3. See [docs/ROADMAP.md](docs/ROADMAP.md) for where
+> each milestone stands and the [GitHub Project](https://github.com/users/NachCTE/projects/3) for what is next.
 
 ## Requirements
 
