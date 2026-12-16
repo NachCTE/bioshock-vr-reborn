@@ -764,9 +764,10 @@ struct HudElementPlan {
 using HudElementsProviderFn = bool (*)(const HudElementFrame& frame, int maxQuads,
                                        HudElementPlan* out);
 void set_hud_elements_provider(HudElementsProviderFn fn);
-// 2026-12-16 (BS1): render thread, right after each eye image is captured (projection mode). Write the image's
-// alpha (1 = the game's foreground: the hands, the weapon) and return true; false = no mask for this image. The
-// first projection layer ignores alpha; a plan's foregroundOver layer blends by it.
+// 2026-12-16 (BS1): render thread, right after each eye image is captured (projection mode), while a plan asks for
+// foregroundOver. `image` is a COPY of that eye image in the foreground swapchain: write its alpha (1 = the game's
+// foreground: the hands, the weapon) and return true; false = no mask for this image. The eye images keep their own
+// alpha (a runtime may blend even the first projection layer by it).
 using EyeAlphaFn = bool (*)(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, int format, uint32_t w, uint32_t h);
 void set_eye_alpha_writer(EyeAlphaFn fn);
 

@@ -6,9 +6,11 @@
 
 ### Current state
 
-- **The hands draw over menus and the grading card in the world.** Each eye image's alpha takes the foreground
-  mask (hands, weapon, camera), and a second projection layer with the same images goes over the screen's quad,
-  blended by it (core: `set_eye_alpha_writer`, `HudElementPlan.foregroundOver`, both additive; ENGINE_NOTES).
+- **The hands draw over menus and the grading card in the world.** Each eye image is copied into a foreground
+  swapchain pair with the foreground mask (hands, weapon, camera) in its alpha, and a second projection layer with
+  those copies goes over the screen's quad, blended by it (core: `set_eye_alpha_writer`,
+  `HudElementPlan.foregroundOver`, both additive; ENGINE_NOTES). The first build masked the eye images themselves
+  and the headset (VDXR) showed the world black behind the menu; fixed, the eye images are untouched.
   Simulator-checked with the pause menu (the simulator's compositor now blends projection layers by their flags).
   Not checked: VDXR and SteamVR with two projection layers, the edge of the hands against the menu in the headset.
 - **F10 > Hands > Research camera > Screen shape:** round (default) or square, each with a bevelled frame of the
