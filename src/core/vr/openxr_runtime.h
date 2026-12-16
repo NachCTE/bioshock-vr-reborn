@@ -84,6 +84,9 @@ struct HandScreen {
     float offset[3] = {0.0f, 0.0f, 0.0f};
     float sizeM = 0.08f;
     float halfFovDeg = 25.0f;
+    // 2026-12-16 (additive, identity by default): the screen and its cone turned against the aim pose, a quaternion
+    // x y z w in the aim pose's own axes - a camera held up like a real one, not pointed like a gun.
+    float turn[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 };
 void set_hand_screen(const HandScreen& s);
 

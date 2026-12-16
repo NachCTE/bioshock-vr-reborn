@@ -45,11 +45,14 @@ std::atomic<bool> g_enabled{true};
 std::atomic<float> g_coneDeg{50.0f};
 // Where the camera sits in the hand: the body in R_grip's frame (uu, then degrees about its x, y, z), drawn by
 // camera_render; the screen in the hand's aim pose (meters, XR axes: x right, y up, z back) and its side.
-// The mesh is centred on its bounds (34 x 28.5 x 37.5 uu: X across, its lens along Y, Z up). Turned so the lens runs
-// along the hand's pointing direction and its back faces the eye, at 0.4 size, beside the palm so the fingers close on
-// its right side (the simulator, 2026-12-16).
-float g_bodyUu[3] = {0.0f, -7.8f, 0.0f};
-float g_bodyDeg[3] = {-45.0f, 0.0f, 90.0f};
+// The mesh is centred on its bounds (34 x 28.5 x 37.5 uu: X across, its lens along Y, Z up). The body's place was
+// tuned by the user in the headset (F10 > Hands > Research camera, 2026-12-16): held up like a real camera, the
+// fingers closed on it.
+float g_bodyUu[3] = {6.5f, -6.6f, 0.9f};
+float g_bodyDeg[3] = {82.0f, 0.0f, 90.0f};
+// The screen and the photo's cone turned against the aim pose (degrees about its x, y, z: pitch, yaw, roll), since a
+// camera held up does not point where a gun would. Yaw and roll mirror in the left hand.
+float g_aimDeg[3] = {0.0f, 0.0f, 0.0f};
 float g_screenM[3] = {-0.015f, -0.015f, 0.075f};
 float g_screenSizeM = 0.10f;
 float g_meshScale = 0.4f;
@@ -87,6 +90,22 @@ void set_dof_skip(bool skip) {
     if (skip == g_dofSkipped) return;
     g_dofSkipped = skip;
     bvr::hud::set_depth_of_field(skip ? bvr::hud::DepthOfField::Skip : bvr::hud::DepthOfField::Panel);
+}
+
+void quat_mul(const float a[4], const float b[4], float out[4]) { // a then b in a's frame
+    out[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+    out[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+    out[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+    out[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+}
+// g_aimDeg as a quaternion in the aim pose's axes: yaw (y), then pitch (x), then roll (z).
+void aim_turn(bool left, float out[4]) {
+    const float s = left ? -1.0f : 1.0f, k = 3.14159265f / 360.0f;
+    const float p = g_aimDeg[0] * k, y = s * g_aimDeg[1] * k, r = s * g_aimDeg[2] * k;
+    const float qy[4] = {0, sinf(y), 0, cosf(y)}, qx[4] = {sinf(p), 0, 0, cosf(p)}, qz[4] = {0, 0, sinf(r), cosf(r)};
+    float t[4];
+    quat_mul(qy, qx, t);
+    quat_mul(t, qz, out);
 }
 
 void put_away() {
@@ -171,7 +190,11 @@ void on_calcview(const FrameContext& ctx) {
         g_lensValid = false;
         return;
     }
-    const float pos[3] = {hp.px, hp.py, hp.pz}, quat[4] = {hp.qx, hp.qy, hp.qz, hp.qw};
+    float turn[4];
+    aim_turn(left, turn);
+    const float pos[3] = {hp.px, hp.py, hp.pz}, raw[4] = {hp.qx, hp.qy, hp.qz, hp.qw};
+    float quat[4];
+    quat_mul(raw, turn, quat);
     const GamePose gp = xr_pose_to_game(ctx, pos, quat);
     const bool first = !g_lensValid;
     g_lensLoc = gp.loc;
@@ -202,6 +225,7 @@ void on_calcview(const FrameContext& ctx) {
     if (left) s.offset[0] = -s.offset[0]; // the camera is mirrored in the left hand
     s.sizeM = g_screenSizeM;
     s.halfFovDeg = g_coneDeg.load(std::memory_order_relaxed) * 0.5f;
+    memcpy(s.turn, turn, sizeof s.turn);
     bvr::vr::set_hand_screen(s);
 }
 
@@ -232,6 +256,7 @@ float tuning(int i) {
     if (i == 6) return g_meshScale;
     if (i >= 7 && i < 10) return g_screenM[i - 7] * 100.0f;
     if (i == 10) return g_screenSizeM * 100.0f;
+    if (i >= 11 && i < 14) return g_aimDeg[i - 11];
     return 0.0f;
 }
 void set_tuning(int i, float v) { // ponytail: plain floats across threads, as the vrcam command already writes them
@@ -240,6 +265,7 @@ void set_tuning(int i, float v) { // ponytail: plain floats across threads, as t
     else if (i == 6) g_meshScale = v;
     else if (i >= 7 && i < 10) g_screenM[i - 7] = v / 100.0f;
     else if (i == 10) g_screenSizeM = v / 100.0f;
+    else if (i >= 11 && i < 14) g_aimDeg[i - 11] = v;
 }
 
 void handle_command(const char* args) {
@@ -251,9 +277,10 @@ void handle_command(const char* args) {
     else if (sscanf_s(args, "screen %f %f %f", &a, &b, &c) == 3) { g_screenM[0] = a; g_screenM[1] = b; g_screenM[2] = c; }
     else if (sscanf_s(args, "size %f", &a) == 1) g_screenSizeM = a;
     else if (sscanf_s(args, "scale %f", &a) == 1) g_meshScale = a;
+    else if (sscanf_s(args, "aim %f %f %f", &a, &b, &c) == 3) { g_aimDeg[0] = a; g_aimDeg[1] = b; g_aimDeg[2] = c; }
     else if (sscanf_s(args, "fov %f", &a) == 1) set_cone_deg(a);
     else if (strncmp(args, "status", 6) != 0) {
-        BVR_LOG("[cam] usage: vrcam on|off|status|body x y z|turn x y z|screen x y z|size m|scale k|fov deg");
+        BVR_LOG("[cam] usage: vrcam on|off|status|body x y z|turn x y z|screen x y z|size m|scale k|fov deg|aim p y r");
         return;
     }
     BVR_LOG("[cam] %s, held %d, body %.1f %.1f %.1f uu turned %.0f %.0f %.0f x%.2f, screen %.3f %.3f %.3f m "

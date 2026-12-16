@@ -18,6 +18,9 @@
 - **The grip and the tuning (2026-12-16 d):** the holding hand's fingers close in the game's own camera grip
   (CameraFire). F10 > Hands > Research camera has the camera's place, turn and size and the screen's place and
   size, saved with the other F10 choices; the user tunes them in the headset and the values become the defaults.
+- **Held up like a camera (2026-12-16 e):** the body's place from the user's headset tuning is the default now. The
+  screen and the photo's cone turn together against the aim pose (F10 tilt/turn/roll), so they can follow a camera
+  held up rather than pointed. The user tunes them next; then they become the defaults too.
 - **Fixed:** the camera and its screen followed slot 0 after a hand-over (the pose slots are roles, not sides).
 - **Simulator-checked** in the user's 2-Fisheries save (Debug): camera in the right hand and in the left after a
   hand-over; screen on its back; a photo of the two corpses graded with research progress (centering 26, size 50);

@@ -264,6 +264,9 @@ constexpr Spec kSpecs[] = {
     {S::CamScreenUp,"Camera.ScreenUp",T::Hands,"Research camera",L::Basic,"Screen up",K::Slider,-20,20,"%.1f cm",nullptr,P::Global,C::Always,"The screen: up from the pointing pose."},
     {S::CamScreenBack,"Camera.ScreenBack",T::Hands,"Research camera",L::Basic,"Screen back",K::Slider,-20,30,"%.1f cm",nullptr,P::Global,C::Always,"The screen: back from the pointing pose, toward you."},
     {S::CamScreenSize,"Camera.ScreenSize",T::Hands,"Research camera",L::Basic,"Screen size",K::Slider,2,25,"%.1f cm",nullptr,P::Global,C::Always,"The screen's side."},
+    {S::CamAimPitch,"Camera.AimPitch",T::Hands,"Research camera",L::Basic,"Screen and photo tilt",K::Slider,-180,180,"%.0f deg",nullptr,P::Global,C::Always,"Tilts the screen and the direction the photo is taken in, up or down against the controller. Hold the camera up like a real one and tilt until the screen faces you and the cone points where the lens does."},
+    {S::CamAimYaw,"Camera.AimYaw",T::Hands,"Research camera",L::Basic,"Screen and photo turn",K::Slider,-180,180,"%.0f deg",nullptr,P::Global,C::Always,"Turns the screen and the photo direction left or right. Mirrored in the left hand."},
+    {S::CamAimRoll,"Camera.AimRoll",T::Hands,"Research camera",L::Basic,"Screen and photo roll",K::Slider,-180,180,"%.0f deg",nullptr,P::Global,C::Always,"Rolls the screen and the photo about the pointing direction. Mirrored in the left hand."},
 };
 static_assert(std::size(kSpecs) == static_cast<std::size_t>(S::Count));
 // spec(id) indexes this table by the enum value, so a row out of the enum's order makes

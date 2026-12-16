@@ -4348,6 +4348,13 @@ static HandScreen hand_screen_now() {
     return g_hs;
 }
 
+static void quat_mul_into(const float a[4], const float b[4], float out[4]) { // a then b in a's frame
+    const float r[4] = {a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+                        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+                        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+                        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]};
+    memcpy(out, r, sizeof r);
+}
 static void quat_rotate(const float q[4], const float v[3], float out[3]) {
     // v' = v + 2w(q x v) + 2 q x (q x v)
     const float tx = 2.0f * (q[1] * v[2] - q[2] * v[1]);
@@ -4443,6 +4450,7 @@ static void hand_screen_cut(ID3D11Texture2D* eyeImage, const XrQuaternionf& eyeQ
     if (!hs.on || !eyeImage || tanH <= 0.0f || tanV <= 0.0f || !ensure_hand_screen()) return;
     float hp[3], hq[4];
     if (!input_get_hand_pose(hs.hand, /*aimPose=*/true, hp, hq)) return;
+    quat_mul_into(hq, hs.turn, hq);
     const float fwd[3] = {0.0f, 0.0f, -1.0f};
     float d[3], v[3];
     quat_rotate(hq, fwd, d);
@@ -4489,6 +4497,7 @@ static uint32_t build_hand_screen(XrCompositionLayerQuad* picture, XrComposition
     if (!hs.on || g_hsFrameSwap == XR_NULL_HANDLE || bvr::overlay::visible()) return 0;
     float hp[3], hq[4];
     if (!input_get_hand_pose(hs.hand, /*aimPose=*/true, hp, hq)) return 0;
+    quat_mul_into(hq, hs.turn, hq);
     float off[3];
     quat_rotate(hq, hs.offset, off);
     XrPosef pose;
