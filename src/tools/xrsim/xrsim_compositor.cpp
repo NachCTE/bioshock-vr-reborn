@@ -88,16 +88,16 @@ float4 PSProjection(VSOut i) : SV_TARGET {
     float tanY = lerp(eyeTan.z, eyeTan.w, i.uv.y);
     float3 dEye = normalize(float3(tanX, tanY, -1.0));
     float3 dLay = rotate_by(qRel, dEye);
-    if (dLay.z >= -0.0001) return float4(0, 0, 0, 1);   // behind the layer plane
+    if (dLay.z >= -0.0001) return float4(0, 0, 0, 0);   // behind the layer plane (alpha 0: a blended layer adds nothing)
 
     float2 t = dLay.xy / -dLay.z;
     float2 lay = float2((t.x - layTan.x) / (layTan.y - layTan.x),
                         (t.y - layTan.z) / (layTan.w - layTan.z));
     if (lay.x < 0.0 || lay.x > 1.0 || lay.y < 0.0 || lay.y > 1.0)
-        return float4(0, 0, 0, 1);                       // outside what was submitted
+        return float4(0, 0, 0, 0);                       // outside what was submitted
 
     float2 uv = lerp(rectMin.xy, rectMax.xy, lay);
-    return float4(srcTex.Sample(srcSmp, uv).rgb, 1.0);
+    return srcTex.Sample(srcSmp, uv); // alpha used only when the layer blends
 }
 
 float4 PSQuad(VSOut i) : SV_TARGET {
@@ -618,7 +618,11 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
             c.quadParams[0] = 0.0f;
             set_constants(c);
 
-            g_ctx->OMSetBlendState(g_blendOff, bf, 0xFFFFFFFF);
+            // A projection layer blends by its alpha when it says so (OpenXR: any layer, not only quads).
+            ID3D11BlendState* projBlend = g_blendOff;
+            if (L.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT)
+                projBlend = (L.flags & XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT) ? g_blendAlpha : g_blendPremul;
+            g_ctx->OMSetBlendState(projBlend, bf, 0xFFFFFFFF);
             g_ctx->PSSetShader(g_psProj, nullptr, 0);
             g_ctx->PSSetShaderResources(0, 1, &srv);
             g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
