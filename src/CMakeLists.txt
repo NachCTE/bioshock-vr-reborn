@@ -24,6 +24,8 @@ add_library(bioshockvr SHARED
     core/gfx/anim_shots.cpp
     core/gfx/anim_shots.h
     core/gfx/cube_snapshot.cpp
+    core/gfx/glb.cpp
+    core/gfx/glb.h
     core/gfx/room_codec.cpp
     core/gfx/room_codec.h
     core/gfx/cube_snapshot.h
@@ -59,6 +61,8 @@ add_library(bioshockvr SHARED
     core/ui/overlay.h
     core/vr/apilayer_guard.cpp
     core/vr/apilayer_guard.h
+    core/vr/controller_models.cpp
+    core/vr/controller_models.h
     core/vr/openxr_input.cpp
     core/vr/openxr_input.h
     core/vr/openxr_runtime.cpp
@@ -83,6 +87,12 @@ add_library(bioshockvr SHARED
     game/bioshock1r/menu_view.cpp
     game/bioshock1r/menu_backend.cpp
     game/bioshock1r/screens.cpp
+    game/bioshock1r/menu_logo.cpp
+    game/bioshock1r/menu_logo.h
+    game/bioshock1r/menu_scene.cpp
+    game/bioshock1r/menu_scene.h
+    game/bioshock1r/menu_pointer.cpp
+    game/bioshock1r/menu_pointer.h
     game/bioshock1r/room_capture.cpp
     game/bioshock1r/room_capture.h
     game/bioshock1r/probe_bob.cpp
@@ -160,8 +170,12 @@ add_library(bioshockvr SHARED
     game/bioshock1r/scripted.h
     game/bioshock1r/quick_boot.cpp
     game/bioshock1r/quick_boot.h
+    game/bioshock1r/vrtest_kit.cpp
+    game/bioshock1r/vrtest_kit.h
     game/bioshock1r/startup_windows.cpp
     game/bioshock1r/startup_windows.h
+    game/bioshock1r/stream_limit.cpp
+    game/bioshock1r/stream_limit.h
     game/bioshock1r/afw_gpu.cpp
     game/bioshock1r/afw_gpu.h
     game/bioshock1r/alt_eye.cpp
@@ -258,6 +272,12 @@ add_library(bioshockvr SHARED
     game/bioshockinf/scenedraw.h
     game/bioshockinf/xhair.cpp
     game/bioshockinf/xhair.h
+    game/bioshock2r/menu_backdrop.cpp
+    game/bioshock2r/menu_backdrop.h
+    game/bioshock2r/menu_pause.cpp
+    game/bioshock2r/menu_pause.h
+    game/bioshock2r/startup_windows.cpp
+    game/bioshock2r/startup_windows.h
     game/shared/ue_math.h
 )
 set_target_properties(bioshockvr PROPERTIES PREFIX "")
@@ -311,6 +331,12 @@ target_link_libraries(bioshockvr PRIVATE
     d3dcompiler
     dbghelp
 )
+# Developer-only test tools (BVR_DEVTOOLS: the VRTest kit): every Debug build, and a Release build
+# configured with -DBIOSHOCKVR_DEVTOOLS=ON (tools\build.ps1 -Release -Dev). tools\package.ps1 builds
+# without it and refuses a DLL that has it.
+option(BIOSHOCKVR_DEVTOOLS "Compile the developer-only test tools into the mod" OFF)
+target_compile_definitions(bioshockvr PRIVATE
+    $<$<OR:$<CONFIG:Debug>,$<BOOL:${BIOSHOCKVR_DEVTOOLS}>>:BVR_DEVTOOLS>)
 if(BIOSHOCKVR_WITH_OPENXR)
     # Static loader linked straight into the mod DLL (no extra DLL shipped).
     target_link_libraries(bioshockvr PRIVATE openxr_loader)
@@ -353,6 +379,7 @@ if(BIOSHOCKVR_WITH_OPENXR AND BIOSHOCKVR_WITH_XRSIM)
         tools/xrsim/xrsim_math.h
         tools/xrsim/xrsim_log.cpp
         tools/xrsim/xrsim_instance.cpp
+        tools/xrsim/xrsim_models.cpp
         tools/xrsim/xrsim_session.cpp
         tools/xrsim/xrsim_frame.cpp
         tools/xrsim/xrsim_actions.cpp

@@ -1026,7 +1026,8 @@ void compositor_note_layers(const SimSubmission& sub) {
     g_lastEndPhaseNs.store(now_xr_time() - sub.displayTime);
     for (uint32_t i = 0; i < sub.layerCount; ++i) {
         const SimLayer& L = sub.layers[i];
-        if (L.type == XR_TYPE_COMPOSITION_LAYER_PROJECTION) {
+        const bool overlay = (L.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) != 0; // not the game's eyes
+        if (L.type == XR_TYPE_COMPOSITION_LAYER_PROJECTION && !overlay) {
             projViews = L.viewCount;
             if (L.viewCount == 2) {
                 // The per-eye release age (see the globals).

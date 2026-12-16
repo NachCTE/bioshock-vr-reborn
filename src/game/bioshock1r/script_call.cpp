@@ -59,7 +59,8 @@ void* find_field_guarded(void* cls, const wchar_t* name) {
 
 bool process_guarded(void* obj, void* fn, void* parms) {
     __try {
-        g_process(obj, fn, parms, nullptr);
+        // The object's own ProcessEvent: g_process is the Actor one, which drops calls on anything else.
+        (*static_cast<ProcessEventFn**>(obj))[patterns::kProcessEventVtableSlot](obj, fn, parms, nullptr);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;

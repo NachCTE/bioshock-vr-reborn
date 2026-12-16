@@ -217,9 +217,9 @@ accepted probe reads 100, and the claimed hfov is 100.
   the string "HorizontalFOV" appears NOWHERE in the exe image (property names live in script
   packages/heap); the options MENU keeps its own transient copies that die on screen close
   (freed-heap fill 0xFEFEFEFE observed mid-scan).
-- **Menu attract scene (2026-07-24)**: the main-menu backdrop is the live lighthouse level with
-  a flying camera whose loc IS CalcView-driven (our offset command visibly moved it) but whose
-  fov ignores the field. `bHasSaves` in the ini is stale/unreliable (read False while a
+- **Main menu (2026-12-13, corrects the 2026-07-24 note)**: the stock menu runs on the near-empty map
+  `Entry` over a looping Bink movie of the lighthouse; no level is live behind it. The mod loads the real
+  level (section "The main menu over the live lighthouse"). `bHasSaves` in the ini is stale/unreliable (read False while a
   loadable save existed). Save-spawn is deterministic - loading the same save reproduces the
   same viewpoint, good for A/B screenshot comparisons.
 - User config path **confirmed** (2026-07-23, generated on first launch):
@@ -9155,3 +9155,211 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   menu. The eye images' alpha is never touched now. The simulator's compositor now honours a projection
   layer's blend flags as it did a quad's.
 
+  back. `vrcam on|off|status|probe|body|turn|screen|size|scale|fov|mesh` tunes it live.
+
+## 2026-12-14 - The menus' mouse
+
+`menu_pointer.cpp` points at the game's menus with a VR controller by feeding the game its own mouse. All of it was
+derived in Ghidra and checked in the running game in the simulator.
+
+- **The GUI controller** (the one `screens.cpp` resolves) holds the array of playing movies at `+0x158`, its count at
+  `+0x15C`. The last one is the top movie.
+- **`+0x432230`, `void __thiscall (UFlashMovie*, float dt, BOOL mouse)`** runs once a frame for the top movie. With
+  `mouse` it passes `(x * scaleX, y * scaleY, button)` to the movie library's interface (`movie+0x114`, vtable `+0x50`),
+  then advances it (vtable `+0x10`). The fields: `+0xF8` / `+0xFC` the position in frame pixels, `+0x100` / `+0x104` the
+  scale to the movie's stage, `+0x108` bit 0 the left button.
+- **Two things switch the mouse off while the pad is in use.** The engine passes `mouse` = 0 (it reads "the mouse is the
+  active device" at `0x1686614`), and the byte `0x1867003` makes the interface's advance (`+0x7D7B20`) skip the mouse.
+  The viewport's device switch (`+0x841EF0`, the state at viewport `+0xDC`) sets that byte at the first pad input, so a
+  pointer that only passes `mouse` = 1 works in the main menu and is dead in the pause menu.
+- **The device itself is left alone.** Switching it would fire the movies' `NotifyControllerChange` and turn every button
+  prompt into a keyboard key. The mod clears the byte for the one step and puts it back.
+- **The pad's movies have the mouse's buttons too** (`Maps.swf`, `hacking.swf`, `craftingStation.swf`, `PlasmiNow.swf`,
+  `Bathysphere.swf`, ...): nearly the same count as in their `...PC.swf` twins.
+- A row keeps its highlight while the pointer is between rows. That is the movies' own behaviour.
+
+## 2026-12-13 - Streaming 4096 textures
+
+**Only textures embedded in the map file count** toward the 4095 MB of address space. The HD `1-Welcome` embeds 43
+textures at 4096 with no mips stripped for streaming (the original: 2048, top five stripped). In a local experiment on
+a private copy of that map, with its top mip cut, the peak was about 380 MB lower. Streamed textures cost next to no address space: with the limit lowered from 1500 to 400 MB the live ones fell from 1204 to
+396 MB and the peak stayed at 3503 MB. Where those numbers live: streamed bytes at RVA `0x1867104`; the limits manager
+pointer at `0x1888EF0` (constructor `0x4B69A0`, reader `0x4B6B90`, section `DefaultLimits` of the engine's
+`ResourceLimits.ini`), total memory 3000 MB; the texture limit is read by `0x596A00`. `TextureStreamingMemoryLimit` and
+`TextureStreamingDistanceLimit`, often suggested for `Bioshock.ini`, are not names this exe contains.
+
+**A streamed texture cannot exceed 5,882,264 bytes (`0x59C198`) with its mips**: the size of the one read buffer
+(pointer at `0x1888F0C`, allocated once, when null, by the operands at `0x4E0085` or `0x7132C9`). The streaming thread
+(`0x597410`) checks it at `0x597503`, the reader at `0x73BC84`, and the merging of neighbouring reads at `0x73BED4`.
+`stream_limit.cpp` raises all five to 22 MB at start-up, before the buffer exists. It was tested on a private local
+copy of the HD `1-Welcome` whose 4096 textures were marked as streamed, made only for this measurement: the HD pack
+itself was not changed, and nothing of it is redistributed. With the raised limit that copy is sharp, streams 1488 MB
+and peaks at 3475 MB, the same after four minutes of walking.
+
+Without it, a 2048 DXT5 texture fits (5,592,405), a 4096 one does not (11.2 MB as DXT1). The same test copy then
+loads at a 3399-3411 MB peak, but streaming stops at 144 MB, against about 1200 MB, and the level stays blurry. Probably
+because a pass takes only the five most wanted textures (`0x5C7760`) and the refused ones keep those places.
+
+## 2026-12-13 - The main menu over the live lighthouse
+
+`menu_scene.cpp`. The stock menu is `PausePC.swf` on the map `Entry`, put up by the GUI controller's
+`ShowSplashScreen`, which also starts the movie named by its `SplashScreenBackgroundBinkMovie` property. The BIOSHOCK
+plate is part of that movie and in no other file. The scene is a player setting, off by default (F10 Display > Main
+menu, `vrmenuscene on|off`, `MenuScene` in `menu-settings.ini`), because of its memory cost (below). While it is off,
+none of the steps below runs: the pause hook passes every call through, and the menu keeps its movie. When it is on
+and that menu is up, the mod:
+
+1. sets the class default `Script.enabled` off (console `set`), then `open 0-lighthouse` (11-14 s);
+2. waits for `LevelInfo.bGameStarted` and for the HUD to be the top movie (15 s at most): the level's start puts the HUD
+   over anything shown, and in some SteamVR sessions only 10 s after the flag;
+3. restores the default and switches off this level's own 57 `Script`/`TrainingScript` actors, so the plane-crash intro
+   never starts (New Game loads the map again with its scripts on, and the intro plays). The plane's luggage
+   (`dyn_debris_luggage*`) is hidden: `luggageB` floats at the waterline 240 units from the camera, and the waves keep
+   covering it;
+4. moves the player to the camera, flying and without world collision. The player starts under water, and the water's
+   fog, and the mod's camera limits, follow the player and not the camera;
+5. calls `StopMovie` on the HUD, waits until the view has left the loading board's flat screen (0.2-0.5 s), then calls
+   `ShowSplashScreen` with the movie's name emptied. Shown at once, the menu was seen on the flat screen, went, and came
+   back in the world. The flat screen itself is hidden from the HUD's arrival on (`hide_screen`): the level's first 0.3-0.5 s
+   were on it, larger than the loading board, and then gone. If the HUD is the top movie later, while the scene is up, this
+   step is repeated;
+6. cuts the plate out of the movie's first frame (`menu_logo.cpp`): the player's own file, decoded by the game's
+   `bink2w32.dll`. The plate does not move in the movie; its outline, in the 1920x1080 picture, runs from (464, 191) to
+   (1459, 535). It is a quad of its own behind the menu's. The plate and the menu's 1.8x size are for the main list only:
+   the other pages fill the picture. The menu's first three frames (empty, then without CONTINUE) are drawn but not shown.
+
+**Which page the menu shows.** Each page is a frame of the movie's main timeline. The movie interface (`movie+0x114`) has
+`get_current_frame` in vtable slot 1 (RVA `0x7D7A00`, `mov ecx,[ecx+0Ch] / mov eax,[ecx] / jmp [eax+4]`). It was found from
+slot 4, the advance that `0x432230` calls, and confirmed live: counted from 0, the main list is 28, Load Game 18, Options 5,
+and 21 for one frame at the start. It is read after each advance, so it changes with the picture. The GUI controller's
+`bIsInMainMenu` does not: the movie turns it off when any entry is pressed, also Exit, whose question stands over the list
+and whose refusal sends nothing, and turns it on up to two frames away from the list's return. It is used once, to learn
+which frame is the list, from a page drawn twice in a row: switched on at a stock menu that was already up, the flag is
+still on when the movie's first frame, 21, is drawn.
+
+On SteamVR the list still flashed at a wrong size as Load Game closed, although each submitted frame had the picture and the
+size that belong together. The likely cause is that SteamVR can apply a quad's new picture and new size on different frames;
+this was not measured. A change of size goes through three empty frames at the old size and three at the new one, and the
+plate's quad stays, empty, on the pages, so that the quads after it keep their places. That ended the flash on closing.
+
+The first opening of Load Game still blinked. The movie draws that page without its list first, and its next step (24 a
+second) takes 80-110 ms in the simulator with 60 saves. The empty frames fell into it and the menu was gone for 180 ms. The
+old picture is now held for 70 ms, past that step, before the empty frames.
+
+**Looking down at this water.** The HUD is found through the target the scene is drawn into, the one with the most draws.
+The sea's reflection is drawn first into a half-size target with 313-315 draws; the view itself takes 398 looking ahead
+but 232 looking down. The reflection then won, the HUD was not found, and the menu was drawn into the eye image. A target
+of half the frame's width or less no longer counts while the scene is up (`bvr::hud::set_half_size_not_world`).
+
+The scene ends when the player controller or the `LevelInfo` is another object, or the level's clock goes back. The clock
+alone is not enough: a save made in `0-Lighthouse` loads the same map with a clock that can be ahead of the menu's.
+
+**What pauses the world under a menu.** `LevelInfo.Pauser` is null under this menu. `ULevel::IsPaused` (RVA `0x54FF40`,
+reached from the level's vtable) has a second test: the GUI controller has any active movie other than the HUD and the
+harvest one (RVA `0x446620`, the native `IsPausedInterfaceActive`). The hook returns 0 while the scene is up. The script
+natives `PauseGame`/`UnPauseGame` (RVAs `0x455820`/`0x4558C0`) only toggle `Pauser`, so they cannot resume this.
+Natives are found through the UTF-16 `int<Class>exec<Name>` strings: their table holds no pointers in the file, the
+static initialiser at RVA `0x3CE00..0x3D300` writes them.
+
+**Two limits on calling script functions by name** (`script_call.cpp`):
+
+- `0x380350` is the *Actor* `ProcessEvent`: it reads a level at `+0xF8` and returns without calling when that has not
+  begun play. On an object that is not an actor (the GUI controller) that field is something else, so a call could be
+  dropped without a fault. Calls now go through the object's own vtable slot 3.
+- The base `ProcessEvent` (`0x725EF0`) returns without calling when `UFunction::iNative` is set. Numbered natives
+  (`GotoState` 113, `SetCollision` 262, `SetLocation` 267, `Spawn` 278, `SetPhysics` 3970) therefore do nothing when
+  called by name, and `script::call` still returns true. Call a script function that calls them: `ClientGotoState`,
+  `ClientSetLocation`. This is why `Spawn` in `dropped_part.cpp` always came back empty.
+
+**Map geography** (UE units): lighthouse about (-2050, -4620), plane tail (-2995, -896), sea level about 0-124, the moon
+at yaw about -103 degrees. Burning wreckage around (-700..-300, 600..900) sets a player standing there on fire.
+`vrmenuscene cam <x> <y> <z> <pitch> <yaw>` moves the camera live.
+
+**Memory: a level change holds two maps.** `UGameEngine::LoadMap` is RVA `0x4D7FB0` (engine vtable slot `+0x174`; the
+wrapper `Browse` calls is `0x4DA970`, slot `+0x178`). It drops the old level and collects garbage (`0x6F0D30`) before it
+loads the new one, but almost none of the old map's address space comes back by then. With the HD texture pack (`0-Lighthouse` 681 MB,
+`1-Welcome` 769 MB on disk) the peaks, out of 4095 MB of address space, were:
+
+| Load | Peak |
+|---|---|
+| Stock menu, Continue into `1-Welcome` | 3496-3530 MB |
+| `0-Lighthouse` to `1-Welcome`, no menu scene | 3742 MB |
+| The same with the original 196 MB `0-Lighthouse` | 3772 MB |
+| Menu scene, Continue into `1-Welcome` | 3859-3892 MB, and one crash in eleven loads |
+| The same with the original 196 MB `0-Lighthouse` | 3864-3892 MB (four of those) |
+| Menu scene, Continue into a private test copy of the HD `1-Welcome`, its 43 embedded 4096 textures cut to 2048 | 3483-3506 MB, four loads |
+
+The crash is a buffer creation returning `E_OUTOFMEMORY`; the game then maps the null buffer. The save is
+sound: it loaded in the other runs. On the Steam Frame the HD map crashed in both tries (Continue from the menu, and
+leaving the lighthouse after a new game).
+
+Without any HD texture pack (the game's own maps: `0-Lighthouse` 196 MB, `1-Welcome` 227 MB on disk), loading the same
+`1-Welcome` save from the menu's Load Game page, four loads each, the peak read 30 s after the level is up:
+
+| Load, no HD pack | Peak |
+|---|---|
+| Stock menu into `1-Welcome` | 3261-3292 MB |
+| Menu scene into `1-Welcome` | 3388-3410 MB, no crash |
+
+The scene costs about 125 MB there, against about 360 MB with the HD maps, and leaves about 685 MB of the address space free.
+
+Only embedded textures matter here: see "Streaming 4096 textures" above. In a local experiment, the main menu over a
+private copy of the HD `0-Lighthouse` with its textures converted to streamed ones peaks at 3082 MB, with 846 MB
+streamed. Those test copies were made on one machine to find where the address space goes; the HD pack itself was not
+changed, and nothing of it is redistributed.
+
+What did not lower the peak: the smaller `0-Lighthouse`, a D3D11 `Flush`, `IDXGIDevice3::Trim` (8 MB) or a heap
+compaction after the collection, a stop on `Entry` between the maps, and loading the scene with the client's
+`TextureDetail*` one step lower. The console's `flush` hangs the game in stereo.
+
+## 2026-12-15 - God mode and frozen AI for the VRTest kit
+
+The developer-only VRTest kit (`vrtest_kit.cpp`, `BVR_DEVTOOLS`) sets god mode through a script property and
+freezes the AI through the creatures' own native functions, both by name. The one engine number it adds is the
+offset of a jump inside ProcessEvent, below:
+
+- **God mode is `Controller.bGodMode`.** `CheatManager.God` toggles it on the player controller, and the scripting
+  action `ActionSetPlayerInvincibility` sets the same flag on `Level.GetLocalPlayerController()`, so the game's own
+  damage path honours it. The kit reaches the controller through the player pawn's `Controller` property.
+- **The frozen AI is `ShockAI.DisableAI()` / `EnableAI()`**, two native functions on the creature class (corpus:
+  declared native in `ShockAI.uc`, no script caller). Their bodies, found through the native table (the wide string
+  `intAShockAIexecDisableAI` sits in the name table; the table's function slot is filled by a static initializer,
+  `mov [slot], <fn>`): DisableAI (RVA `0x2DA350`) sets a state byte in the creature to 0 and pauses its skeleton
+  instance; EnableAI (RVA `0x2DA300`) sets the byte to 4, runs one more internal step and resumes the skeleton.
+  The kit calls both by name through ProcessEvent on every level actor; actors without the function refuse the
+  call, so no class test is needed. Checked in the simulator on VRTest: the splicer stands still over 20 s
+  (identical captures but for the player's own gun idle), the pistol, shotgun and machine gun come into the hand,
+  and after `EnableAI` the splicer walks up and attacks.
+- **`LevelInfo.bPlayersOnly` does not do for this.** `CheatManager.PlayersOnly` toggles it, and it does stop the
+  AI, but it also stops the player's hands: a weapon change stays at "asked", and the hands' state machine stays in
+  its plasmid-equip animation until the flag clears. Setting `Actor.bAlwaysTick` (a native property; the corpus
+  sets it only in sound classes' defaults) on the hands and on every actor the player owns or instigates did not
+  free them. `ShockCheatManager` also has `DisableVision` (AI stop seeing the player) and `MakeAIsGod`, but neither
+  stops an AI that already moves.
+- **A map can hold its creatures back: `SpawningManager.bDontSpawnAIs`.** The level's spawning manager runs
+  `SpawnInitialAIs` once from `Initialize`. Its native body (RVA `0x341F70`, found through the native table as
+  above) spawns from the aggressor, protector, camera, turret and bot spawner lists only while neither
+  `bInitialAIsSpawned` nor `bDontSpawnAIs` is set, then sets `bInitialAIsSpawned`. So a map baked with
+  `bDontSpawnAIs` starts empty, and clearing the flag and calling `SpawnInitialAIs` later brings the creatures in
+  once (`vrtest spawn`). VRTest is baked that way (`demo-map-build.ps1`). The simulator confirmed it: the property
+  lookup puts `bDontSpawnAIs` at `+0x8C` mask 1, as the native reads it, and the splicer appears at its spawner.
+- **A script call on a plain object needs the inner ProcessEvent.** The ProcessEvent the mod calls by name
+  (`kNativeConstantAnchorRva`) is the actor's outer: it reads `[this+0xF8]` (`AActor::Level`) and returns at once
+  unless that level has begun play. On a SpawningManager, a UObject, that field is not a level, so the call
+  returned without running (the simulator showed `bInitialAIsSpawned` still clear after it). The outer ends
+  `pop ebp; jmp rel32` at `+0x28` into the base ProcessEvent. `script::call` now dispatches through the object's
+  own vtable slot (`kProcessEventVtableSlot`, the menu-scene note above), which reaches the actor override on an
+  actor and the base on a plain object, so the kit calls `SpawnInitialAIs` with plain `script::call` (2026-12-16,
+  replacing a separate `call_object` that decoded the jump).
+- **What looked like a stalled load was the flat view in a small level.** Without a creature moving, VRTest's
+  view stayed on the flat screen quad and the kit never ran; the same happened when either freeze started on the
+  level's first frame. The fix that keeps stereo in a level with few draws (`hud_capture`) ended it with no
+  creature in the level; the first-frame freezes were not tried again, as the held-back splicer makes them
+  unnecessary. The kit also
+  ticks from the camera path now, not from the hands' bones, which run only while the hands are drawn. Without
+  the held-back splicer, the creatures that spawn with the level meet the player before the kit runs, and where
+  both stand differs from run to run.
+- **The cheat function itself is not called**: the cheat manager exists only with cheats enabled, and `God`
+  refuses in the censored build. `bGodMode` is a packed bool, set with `script::set_bool` (`script_call.h`).
+- The weapons and plasmids are the F10 cheats' (`cheats.cpp`), given straight to the pawn the hands actor names
+  (`PawnOwner`): on `VRTest` the player starts with no weapon in hand, which the menu's request waits for.

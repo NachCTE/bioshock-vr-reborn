@@ -19,6 +19,8 @@
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/dial_input.h"
 #include "game/bioshock1r/menu_blur.h"
+#include "game/bioshock1r/menu_pointer.h"
+#include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/wheel_state.h"
 #include "game/bioshock1r/research_camera.h"
 #include "game/bioshock1r/camera_render.h"
@@ -41,6 +43,7 @@
 #include "game/bioshock1r/probe_bob.h"
 #include "game/bioshock1r/screens.h"
 #include "game/bioshock1r/startup_windows.h"
+#include "game/bioshock1r/stream_limit.h"
 #include "game/bioshock1r/button_icons.h"
 #include "core/gfx/cube_snapshot.h"
 
@@ -60,6 +63,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     if (!patterns::resolve(image, symbols)) return false; // resolve() logged why
     startup_windows::install(image); // first: the game creates its splash while we are still hooking
     if (!camera::install(symbols.eventPlayerCalcView)) return false;
+    stream_limit::install(image);
     scenedraw::init(image); // stashes the image only - hooks are command-gated
     aim::init(image, symbols); // same: M6 seam hooks are command-gated
     hands::init(image);        // M7 viewmodel; the actor is located lazily
@@ -224,6 +228,8 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     wheel_state::install(image); // the HUD movie's own calls: which wheel is up, how many slots
     research_camera::init(image); // 2026-12-15: the research camera in the hand (its photo's view)
     camera_render::init(image);   // 2026-12-16: the research camera drawn by the mod
+    menu_pointer::install(image); // the controllers as the menus' mouse
+    menu_scene::install(image);  // the level keeps running behind the main menu
     menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)
     dial_input::init();       // pick from those wheels with the hand (F10 > Controls; on by default)
     // 2026-12-12 (the headset: menus cut to a see-through circle were hard to read): BS1's flat screen is solid with

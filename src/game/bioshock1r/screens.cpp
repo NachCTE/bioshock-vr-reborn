@@ -501,6 +501,11 @@ void on_calcview(void* pc, void* viewActor) {
     fill_menu_backdrop(pc, panel_kind() == PanelKind::Pause && !wcscmp(g_map, L"Entry"));
 }
 
+void rescan(void* pc, void* viewActor) {
+    g_lastScanMs = 0;
+    on_calcview(pc, viewActor);
+}
+
 static void on_calcview_impl(void* pc, void* viewActor) {
     if (!pc || !viewActor) return;
 
@@ -597,6 +602,7 @@ PanelKind panel_kind() {
     return panel_screen_up() ? static_cast<PanelKind>(g_kind.load(std::memory_order_relaxed)) : PanelKind::None;
 }
 void* level() { return g_level; }
+void* gui_controller() { return looks_like_object(g_ctrl) ? g_ctrl : nullptr; }
 
 void handle_command(const char* args) {
     if (strncmp(args, "list", 4) == 0) {

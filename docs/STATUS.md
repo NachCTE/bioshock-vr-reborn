@@ -2,6 +2,35 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-16 (j) - PR batch from the fork: integrated, headset-tested, merged
+
+### Current state
+
+- **Merged into main from the fork's open PRs:** #35 (standing recenter keeps the height), #26 with #23/#24/#25 (menu
+  pointer, controllers drawn over menus, 4096 textures, the live lighthouse behind the main menu), #46 with #44,
+  #43 (rebased) and #45 (the VRTest map, kit and regression run), #34 (BS2 small window, headset-sized render, menu
+  behaviours). Headset-checked by the owner on Release; everything passed.
+- **Integration changes on top of the PRs:** #34's BS1 behaviours were copied into `src/game/bioshock2r/`
+  (namespace `bvr::b2r`) instead of being moved into `src/game/shared/`, so BS1's files are unchanged. #26 and #45
+  each brought their own ProcessEvent call; #26's vtable dispatch is kept and the VRTest kit calls through
+  `script::call`. The aim laser now yields to the menu pointer (the pointer never showed with the default aim style).
+  `tool-paths.ps1` no longer fails when no UnrealEd is found.
+- **#19 (Tommy Gun front grip, plus the light-squeeze grab) rejected and closed:** the off hand still read off the
+  grip in the headset, and moving the handle anchor did not fix it. The comment proposes a per-weapon slider for the
+  off hand that leaves today's defaults alone.
+- **Not merged, still open:** #4 (camera blur and lens over the whole view) and #32 (release-please and nightly
+  builds: its workflows create and move `v*` tags, which the "Protect release tags" ruleset forbids to
+  `GITHUB_TOKEN`). VRTest (#44-#46) is untested here: the BioShock SDK is not on this machine.
+- The PRs merged here are not marked merged on GitHub unless their head commits landed unchanged; #43 was rebased.
+
+### Next steps
+
+1. Close or comment on the merged PRs that GitHub does not mark merged (#43, and any other still open after push).
+2. #32: decide how releases get tagged under the ruleset (a bypass for the workflow, or tags by hand), then rework.
+3. #4: review and test on its own.
+4. Off-hand position: a per-weapon slider (forward, side, up) with zero defaults, if someone takes up #19's follow-up.
+5. VRTest: run it on a machine with the SDK.
+
 ## Session 2026-12-16 (i) - BS1: hands over world screens; the camera screen's shape
 
 ### Current state

@@ -453,6 +453,8 @@ void set_screen_width_m(float m);
 // Width / height of the screen the game draws its full-screen pictures for, when it stretches them over a narrower frame:
 // the flat screen is shown in that shape. 0 (the default) = the shape of the frame.
 void set_screen_aspect(float aspect);
+// No flat screen for the next `ms`: the picture on it is not to be seen. It comes back by itself.
+void hide_screen(uint32_t ms);
 
 // --- Session 29: what the VR rig does while a cinematic holds ----------------
 // `vrcine drive off|authored|authored+look` (default authored). The verb is
@@ -660,6 +662,14 @@ struct LaserConfig {
 // builds the layers from it at submit time.
 void set_laser(const LaserConfig& cfg);
 
+// --- The menu pointer (BS1) --------------------------------------------------
+// A beam from a controller to the picture a menu is on: the flat screen, or the HUD's quad while a menu rides the HUD.
+// The adapter asks for it on every frame the menu is up (hand 0 left, 1 right); it goes 250 ms after the last call. The
+// aim laser's suppression does not apply to it. Nothing happens in a game that never calls this.
+void request_menu_pointer(int hand);
+// Where the beam met the picture at the last submitted frame: 0..1 from its top left corner. False = it missed.
+bool menu_pointer_hit(float* u, float* v);
+
 // --- Session 29: the aim dot -----------------------------------------------
 // One quad on the ray the BULLET uses, not on a reconstruction of it.
 //
@@ -724,6 +734,7 @@ constexpr int kMaxHudElementOps = 256;
 constexpr int kMaxHudElementQuads = 8;
 struct HudElementFrame {          // what the provider sees, once per present
     uint32_t texW = 0, texH = 0;  // the HUD capture
+    bool bgra = false;            // the swapchain image's channel order, for `picture`
     bool headValid = false;
     float head[3] = {}, headQ[4] = {0, 0, 0, 1};       // XR LOCAL, centre eye
     bool handValid[2] = {};
@@ -758,6 +769,11 @@ struct HudElementPlan {
     // 2026-12-16: put the eye images' foreground back over these quads (a second projection layer with the eye
     // images, blended by their alpha). Only when an EyeAlphaFn wrote both eyes' alpha.
     bool foregroundOver = false;
+    bool hold = false;            // the quads show the image of the last present again, not this capture
+    bool hide = false;            // make the image, show none of the quads (a menu whose first frames are not complete)
+    // The provider's own picture, written into the strip last (premultiplied, 4 bytes a pixel, no gaps). Null = none.
+    const uint32_t* picture = nullptr;
+    uint32_t pictureW = 0, pictureH = 0, pictureY = 0;
 };
 // Render thread, per present. Pure arithmetic: no allocation, no lock, no
 // engine query. Return false to fall back to the single quad this present.

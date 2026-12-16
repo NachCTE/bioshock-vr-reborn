@@ -3,8 +3,11 @@
 # NOTE: keep this file pure ASCII (PowerShell 5.1 misreads BOM-less UTF-8).
 # Deliberately NOT guarded against a conflicting game: building touches the disk,
 # never the headset, so it works while BioShock 2 (or any game) is running.
+# -Dev compiles the developer-only test tools (BVR_DEVTOOLS, the VRTest kit) into a Release build;
+# Debug builds always have them. A build without -Dev switches them off again.
 param(
     [switch]$Release,
+    [switch]$Dev,
     [switch]$Install,
     [ValidateSet("bs1", "bs2", "bsi")][string]$Game = "bs1"
 )
@@ -20,8 +23,9 @@ if (-not $cmake) { throw "VS-bundled CMake not found - install the 'C++ CMake to
 # cmake presets are resolved relative to the current directory
 Push-Location $repo
 try {
-    if (-not (Test-Path "build\CMakeCache.txt")) {
-        & $cmake --preset win32
+    $devTools = if ($Dev) { "ON" } else { "OFF" }
+    if (-not (Select-String -Path "build\CMakeCache.txt" -Pattern "^BIOSHOCKVR_DEVTOOLS:BOOL=$devTools$" -Quiet -ErrorAction SilentlyContinue)) {
+        & $cmake --preset win32 "-DBIOSHOCKVR_DEVTOOLS=$devTools"
         if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
     }
 

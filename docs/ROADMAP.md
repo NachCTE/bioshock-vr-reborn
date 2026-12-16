@@ -988,7 +988,9 @@ kill. Both prerequisites below are now MET.):**
   inverse-scale minefield and flips triangle winding; re-attaching to the left hand
   has no grip art). The input/pose swap is what handedness is actually for and is
   roughly a session of work incl. testing.
-- **Seated / standing recenter modes** (user's ask 2026-07-29, session 23 - deferred to the
+- **Seated / standing recenter modes** - DONE 2026-12-15 for BS1 with design (a), the user's pick: F10 Comfort >
+  Viewpoint > Recenter mode, also in the Height popup next to Recenter (`camera.cpp`, `g_recenterStanding`).
+  The original entry: (user's ask 2026-07-29, session 23 - deferred to the
   next release): the mod menu has ONE recenter. It zeroes yaw AND full head position, so
   whatever posture you recenter in becomes the character's eye height - correct for that
   posture, wrong the moment you change it. Standing players want a second mode. Three

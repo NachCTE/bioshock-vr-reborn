@@ -41,10 +41,12 @@
 #include "game/bioshock1r/scenedraw.h"
 #include "game/bioshock1r/temporal.h"
 #include "game/bioshock1r/menu_blur.h"
+#include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/wheel_state.h"
 #include "game/bioshock1r/native_proof.h"
 #include "game/bioshock1r/second_hands.h"
 #include "game/bioshock1r/cheats.h"
+#include "game/bioshock1r/vrtest_kit.h"
 #include "game/bioshock1r/lens_water.h"
 #include "game/bioshock1r/research_camera.h"
 #include "game/shared/ue_math.h"
@@ -265,6 +267,12 @@ uint64_t g_lockOnAssertMs = 0;
 // value this banner already admitted was underived.
 
 std::atomic<bool>  g_recenterRequested{true};  // auto-recenter on first drive
+// 2026-12-15, F10 Recenter mode: 0 seated - a recenter zeroes yaw and the whole head position, so the posture it was
+// pressed in becomes the game's eye height; 1 standing - a recenter zeroes yaw and the level position only and keeps
+// the height reference, so the player's real ducking moves the view 1:1. The first recenter after choosing standing
+// (and the very first one) still sets the height.
+std::atomic<int>   g_recenterStanding{0};
+std::atomic<bool>  g_standingHeightPending{false};
 std::atomic<bool>  g_vrDriving{false};         // telemetry for the UI
 std::atomic<bool>  g_forceHeadsetFov{false};   // session 4: now writes the REAL control (the
                                                // UShockUserSettings HorizontalFOV int that the
@@ -821,6 +829,10 @@ void apply_command(const char* cmd, const char* args) {
         else if (strncmp(args, "eve on", 6) == 0) cheats::set_infinite_eve(true);
         else if (strncmp(args, "eve off", 7) == 0) cheats::set_infinite_eve(false);
         else BVR_LOG("[cheats] usage: vrcheat plasmids | vrcheat eve on|off");
+#ifdef BVR_DEVTOOLS
+    } else if (strcmp(cmd, "vrtest") == 0) {
+        vrtest::handle_command(args); // developer builds only: the VRTest kit (vrtest_kit.h)
+#endif
     } else if (strcmp(cmd, "vraim") == 0) {
         aim::handle_command(args); // M6 decoupled aim; logs its own echoes
     } else if (strcmp(cmd, "vrcam") == 0) {
@@ -871,6 +883,8 @@ void apply_command(const char* cmd, const char* args) {
         bvr::vr::handle_room_snapshot_command(args); // the room around the flat screen (2026-10-22)
     } else if (strcmp(cmd, "vrroom") == 0) {
         room_capture::handle_command(args); // per-level rooms and the capture sweep (2026-10-23)
+    } else if (strcmp(cmd, "vrmenuscene") == 0) {
+        menu_scene::handle_command(args); // the lighthouse behind the main menu (2026-12-13)
     } else if (strcmp(cmd, "vroverlay") == 0) {
         bool on = strncmp(args, "on", 2) == 0;
         bvr::overlay::set_visible(on);
@@ -1500,6 +1514,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         return;
     }
     g_original(self, edx, viewActor, loc, rot);
+    menu_scene::override_camera(loc, rot);
     scenedraw::note_calcview();
     int aerSignApplied = 0; // the AlternateEye offset this build renders with (temporal guides)
     FVector aerEyeTranslation{}; // render-only offset; never move the head/shoulders with it
@@ -1567,6 +1582,11 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     assert_crosshair(now); // M8 part 2: flat crosshair hidden by default
     assert_lockon(now);    // session 22: pad aim magnetism off by default
     lens_water::tick(self);
+#ifdef BVR_DEVTOOLS
+    // Developer builds: the VRTest kit. Here, not with the hands' bones: those run only while the hands are
+    // drawn, and the kit is what gives the player something to draw.
+    if (void* h = hands::hands_actor()) vrtest::tick_hands(h);
+#endif
     if (g_logCamera.load(std::memory_order_relaxed)) {
         if (g_lastHeartbeatMs == 0) {
             g_lastHeartbeatMs = now;
@@ -1627,7 +1647,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         if (xrActive) turnStickX = static_cast<float>(xr.rx) / 32767.0f;
     }
     scripted::observe(self, gameYawUnitsRaw, turnStickX);
-    if (rot) rot->yaw += scripted::yaw_adjust_units();
+    if (rot && !menu_scene::active()) rot->yaw += scripted::yaw_adjust_units(); // the scene's camera is fixed
 
     // Session 22: the strict gameplay-view verdict (body.cpp predicate, no
     // menu-attract escape hatch) now gates the live head drive, the FOV
@@ -1637,6 +1657,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // scripted cameras bypass CalcView entirely).
     bool strictGameplay = body::is_gameplay_view(viewActor ? *viewActor : nullptr);
     bvr::vr::publish_gameplay_view(strictGameplay);
+    // Lets the HUD verdict latch a small level's world pass that never reaches 32 draws (VRTest).
+    if (strictGameplay && !screens::panel_screen_up()) bvr::hud::note_gameplay_view();
     // Alternate-eye stereo (alt_eye.h): the eye THIS FRAME renders - the same for every
     // CalcView call of the frame (the hands node takes its camera from the calls before
     // the build's own), decided once per frame at the render view. Applies a pending
@@ -1710,11 +1732,17 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // so raw is both correct and the only version that cannot self-cancel.
         headYawRelRad = a.yawRad;
         if (g_recenterRequested.exchange(false, std::memory_order_relaxed) || !g_haveRecenter) {
+            const bool standing = g_recenterStanding.load(std::memory_order_relaxed) != 0;
+            const bool heightPending = standing && g_standingHeightPending.exchange(false, std::memory_order_relaxed);
+            const bool setHeight = !g_haveRecenter || !standing || heightPending;
+            const float keptHeight = g_recenterPose.py; // XR +Y is up
             g_recenterPose = hp;
+            if (!setHeight) g_recenterPose.py = keptHeight;
             g_recenterYawUnits = static_cast<int32_t>(lroundf(a.yawRad * kRotUnitsPerRadian));
             g_haveRecenter = true;
             body::on_reset("recentered");
-            BVR_LOG("[b1r] vr camera recentered (yaw %.1f deg)", a.yawRad * 57.29578f);
+            BVR_LOG("[b1r] vr camera recentered (yaw %.1f deg, %s: height %s, head %+.2f m from it)", a.yawRad * 57.29578f,
+                    standing ? "standing" : "seated", setHeight ? "set" : "kept", hp.py - g_recenterPose.py);
         }
 
         // Session 29 authored+look: the head adds a rotation DELTA on top of
@@ -2431,7 +2459,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // flows draw over a live world, so no render-side signal can see them; the
     // engine's own movie stack names them exactly.
     screens::on_calcview(self, viewActor ? *viewActor : nullptr);
-    quick_boot::on_calcview();
+    if (!quick_boot::on_calcview()) menu_scene::on_calcview(self, viewActor ? *viewActor : nullptr);
     menu_pause(self, viewActor ? *viewActor : nullptr, strictGameplay);
     room_capture::on_calcview(strictGameplay); // the per-level room and the capture sweep
     // 2026-10-23 the animation snapshots' label (core/gfx/anim_shots): what is playing now, empty when nothing is -
@@ -2536,9 +2564,11 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // gameswf draws into the HUD capture over the live world, goes where that
     // row says. Off (the default) is exactly the line before this change.
     const bool uiPause = panelUp && (!sceneOwnsPanel || g_playerOpenedPanel);
-    const bool rides = uiPause && hud_elements::screen_rides(static_cast<int>(screens::panel_kind()));
+    const bool rides = uiPause && (menu_scene::active() ||
+                                  hud_elements::screen_rides(static_cast<int>(screens::panel_kind())));
     hud_elements::set_riding_screen(rides ? static_cast<int>(screens::panel_kind()) : 0);
-    bvr::vr::publish_ui_pause(uiPause && !rides);
+    // The credits, opened from the main menu's scene, are a movie: the flat screen, not the HUD panel.
+    bvr::vr::publish_ui_pause((uiPause && !rides) || (menu_scene::menu_up() && !panelUp));
     // The paused game's blurred backdrop (F10 HUD > Menus): skipped while a menu
     // the player opened or a weapon/plasmid wheel is up, so the world shows behind.
     menu_blur::set_suppressed(hud_elements::hide_backdrop() && (uiPause || wheel_state::open_kind() >= 0));
@@ -2795,6 +2825,7 @@ float menu_read(menu::Setting id) {
         case S::Height: return g_headOffUpUu.load(std::memory_order_relaxed)*100.f/g_worldScale.load(std::memory_order_relaxed);
         case S::ViewForward: return g_headOffFwdUu.load(std::memory_order_relaxed)*100.f/g_worldScale.load(std::memory_order_relaxed);
         case S::CustomFov: return g_gameFovWrite.load(std::memory_order_relaxed) && !g_forceHeadsetFov.load(std::memory_order_relaxed);
+        case S::RecenterMode: return static_cast<float>(g_recenterStanding.load(std::memory_order_relaxed));
         default: return std::numeric_limits<float>::quiet_NaN();
     }
 }
@@ -2819,6 +2850,13 @@ bool menu_write(menu::Setting id, float value) {
         case S::CustomFov:
             g_forceHeadsetFov.store(false,std::memory_order_relaxed);
             g_gameFovWrite.store(value!=0,std::memory_order_relaxed); return true;
+        case S::RecenterMode: {
+            const int standing = value != 0 ? 1 : 0;
+            // Seated -> standing: the next recenter takes the height once, standing up.
+            if (g_recenterStanding.exchange(standing, std::memory_order_relaxed) != standing && standing)
+                g_standingHeightPending.store(true, std::memory_order_relaxed);
+            return true;
+        }
         default: return false;
     }
 }

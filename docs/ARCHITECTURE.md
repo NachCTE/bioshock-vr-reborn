@@ -3217,6 +3217,17 @@ follows a forearm axis from a two-bone arm estimated off the head in the planner
 which lives in game space on the game thread. That is close enough that bending the wrist does not move the watch.
 It shows only from its own side. Each hand has its own placement: three moves and three turns in the panel's frame.
 
+### 2026-12-14: the controllers in the menus come from the runtime, in quads of their own
+
+While a menu is up, `controller_models.cpp` draws the held controllers from `XR_EXT_interaction_render_model`: the
+runtime knows the device, and the repository ships no assets. Each goes into a quad per eye
+(`eyeVisibility`) through the controller's middle, drawn from that eye, so it has its own sharp picture and real depth,
+and the game's frame, the temporal pipeline and the menu's quad are untouched. A projection layer does not work here:
+SteamVR shows quad layers as overlays, over every projection layer, and the menu covered the controllers.
+A runtime without the extension shows the beam alone. The glTF reader is our own (`glb.cpp`): the loader's jsoncpp is
+built without exceptions and aborts the process on a file it does not expect. Rejected: drawing into the eye images
+(the models would pass through frame generation and sit under the menu).
+
 ### 2026-12-15: the BS1 research camera judges photos from the hand, and shows them on a cropped screen
 
 The photo's view is changed inside `CalculatePhoto` only: its body takes the view from `eventPlayerCalcView` and the
@@ -3251,3 +3262,19 @@ over drawing the menu into the scene (it would take the game's tone map, blur an
 layer extension (not on VDXR). Rejected for now: keying the menu out of the first layer and putting the quad under it
 (needs each eye's view of the quad's own alpha).
 
+### 2026-12-15: BS1 standing recenter keeps the height reference, not a floor
+
+A standing recenter (F10 Recenter mode, Standing) zeroes the head's yaw and level position and keeps the height of the recenter pose.
+The player's real ducking and kneeling then move the view 1:1, and turning back to the room's front never re-zeroes the height.
+The mod still uses only the LOCAL reference space, so the aim, body and hand calibration that sits on that pose pipeline is unchanged.
+A floor-referenced space (`LOCAL_FLOOR` or `STAGE`) would know the player's real height, but it would touch every consumer of the head pose.
+The height is set by the first recenter of a session and by the first recenter after Standing is chosen, so the player stands up and presses Recenter once.
+Seated stays the default and keeps the old behaviour: every recenter also sets the height.
+### 2026-12-15: BS1 latches a small level's world pass from the gameplay view
+
+A level with fewer than 32 depth-tested draws never reaches a confident interval, so the identity latch has nothing to remember.
+The one-room test map `VRTest`, entered with `-loadmap`, drew 25 and stayed on the flat screen until a splicer came into view.
+The BS1 camera now reports each gameplay CalcView with no menu up, and while that report is fresh and nothing is latched, the end-of-interval verdict latches the busiest target as the world.
+A lower threshold was rejected: as the s65 note says, any number has a wall behind it somewhere.
+A load or a menu stops the reports (no CalcView, or a panel up), so a loading screen still goes to the flat screen.
+In a retail level the 32-draw rule is met first and nothing is seeded.

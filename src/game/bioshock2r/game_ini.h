@@ -90,6 +90,10 @@ Viewport read_viewport();
 // launch - see the header note on why there is no live path.
 bool write_viewport(uint32_t w, uint32_t h);
 
+// The Legacy Edition's borderless mode (WindowDisplayMode 2) keeps the window at the desktop's size, so the small window
+// needs the windowed mode (0) instead. Before the engine reads the ini.
+void make_windowed();
+
 // One log line: both files' geometry and whether the governing pair agrees
 // with the live backbuffer. A disagreement after a relaunch is the signal that
 // something else is winning - which is precisely how the WinDrv keys were

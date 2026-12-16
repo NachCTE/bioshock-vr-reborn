@@ -24,6 +24,9 @@
 #include "game/bioshock2r/hands.h"
 #include "game/bioshock2r/input_drive.h"
 #include "game/bioshock2r/scenedraw.h"
+#include "game/bioshock2r/menu_backdrop.h"
+#include "game/bioshock2r/menu_pause.h"
+#include "game/bioshock2r/startup_windows.h"
 #include "game/shared/ue_math.h"
 
 #include <windows.h>
@@ -584,6 +587,12 @@ HWND game_window() {
 // so the F10 overlay stays on the visible desktop while any excess hangs off
 // the bottom. Saves the original style/rect once for `vrres restore`.
 bool enforce_client_size(uint32_t w, uint32_t h) {
+    if (bvr::b2r::StartupWindows::decoupled()) {
+        // The small window: the render changes size, the window on the desktop does not.
+        bvr::b2r::StartupWindows::render_at(static_cast<int>(w), static_cast<int>(h));
+        BVR_LOG("[b2r] resolution: rendering at %ux%u in the small window", w, h);
+        return true;
+    }
     HWND wnd = game_window();
     if (!wnd) {
         BVR_LOG("[b2r] resolution: game window not found - cannot resize");
@@ -1708,6 +1717,87 @@ void assert_reticle(uint64_t now) {
                 wantHidden ? "DisableReticle" : "EnableReticle");
 }
 
+int seh_set_pause(void* pc, uint32_t nameIdx, bool on, bool* accepted) {
+    __try {
+        void* fn = g_originalFF(pc, nullptr, nameIdx, 0, 0);
+        if (!fn) return 2;
+        int32_t parms[4] = {on, 0}; // bPause, the return value
+        g_originalPE(pc, nullptr, fn, parms, nullptr);
+        *accepted = parms[1] != 0;
+        return 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 1;
+    }
+}
+
+int seh_read_pauser(void* pc, void** pauser) {
+    __try {
+        void* level = *reinterpret_cast<void**>(static_cast<uint8_t*>(pc) + patterns::kActorLevelOffset);
+        if (!level || *static_cast<uintptr_t*>(level) != g_imageBase + patterns::kLevelInfoVtableRva) return 2;
+        *pauser = *reinterpret_cast<void**>(static_cast<uint8_t*>(level) + patterns::kLevelPauserOffset);
+        return 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 1;
+    }
+}
+
+// Ticked from the maintenance lane, outside hooked calls. A silent CalcView means the controller may already be freed.
+class MenuPause final : public bvr::b2r::MenuPause {
+private:
+    State state() override {
+        pc_ = g_playerController.load(std::memory_order_relaxed);
+        if (!pc_ || failed_ || calcview_silent(200)) return State::Unknown;
+        void* pauser = nullptr;
+        if (seh_read_pauser(pc_, &pauser) != 0) return State::Unknown;
+        return pauser ? State::Paused : State::Running;
+    }
+    bool set_paused(bool on) override {
+        if (!named_ && !(named_ = patterns::fname_find("SetPause", &name_))) failed_ = true;
+        bool accepted = false;
+        if (failed_ || seh_set_pause(pc_, name_, on, &accepted) == 1) {
+            failed_ = true;
+            BVR_LOG("[b2r] menu pause: the call failed - off for this run");
+        }
+        return accepted;
+    }
+
+    void* pc_ = nullptr;
+    uint32_t name_ = 0;
+    bool named_ = false;
+    bool failed_ = false;
+};
+MenuPause g_menuPause;
+
+uint8_t* seh_gui_controller(void* viewport, bool* mainMenu) {
+    __try {
+        auto* gui = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(viewport) + patterns::kViewportGuiControllerOffset);
+        if (!gui || *reinterpret_cast<uintptr_t*>(gui) != g_imageBase + patterns::kGuiControllerVtableRva) return nullptr;
+        *mainMenu = (*reinterpret_cast<uint32_t*>(gui + patterns::kGuiMenuFlagsOffset) & patterns::kGuiInMainMenuBit) != 0;
+        return gui;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+class MenuBackdrop final : public bvr::b2r::MenuBackdrop {
+public:
+    void refresh() {
+        void *client = nullptr, *viewport = nullptr;
+        bool mainMenu = false;
+        gui_ = input_drive::resolve_engine_objects(&client, &viewport) ? seh_gui_controller(viewport, &mainMenu) : nullptr;
+        if (gui_) tick(mainMenu);
+    }
+
+private:
+    bool find(int32_t* (&field)[kFields]) override {
+        for (int i = 0; i < kFields; ++i)
+            field[i] = reinterpret_cast<int32_t*>(gui_ + patterns::kGuiBinkOverridesOffset) + i;
+        return true;
+    }
+    uint8_t* gui_ = nullptr;
+};
+MenuBackdrop g_menuBackdrop;
+
 void poll_command_file(uint64_t now) {
     if (now - g_lastCmdPollMs < 1000) return;
     g_lastCmdPollMs = now;
@@ -1755,6 +1845,8 @@ void calcview_tail(void* self, CalcViewParams* p) {
     g_lastRoll.store(rot->roll, std::memory_order_relaxed);
 
     if (!g_loggedFirstFire.exchange(true)) {
+        // Only now: the start-up logos are movies and keep their own shape.
+        bvr::vr::set_screen_aspect(patterns::kUiAspect);
         BVR_LOG("[b2r] calcview first fire: pc=%p viewactor=%p loc=(%.1f %.1f %.1f) "
                 "rot=(%d %d %d)",
                 self, p->viewActor, loc->x, loc->y, loc->z, rot->pitch, rot->yaw, rot->roll);
@@ -2398,6 +2490,7 @@ void __fastcall ProcessEventDetour(void* self, void* edx, void* fn, void* parms,
                 restore_game_fov_if_stale(400);
                 aim::poll_tick(GetTickCount64()); // 1 Hz probe summary while armed
                 assert_reticle(GetTickCount64()); // session 42: crosshair state
+                tick_menus();
                 // Overlay-posted vrstereo request: hook installs must never
                 // run mid-Draw or from the render thread; this lane is the
                 // game thread outside hooked calls. Also the MENU-arming
@@ -2413,6 +2506,24 @@ void __fastcall ProcessEventDetour(void* self, void* edx, void* fn, void* parms,
                 if (uint64_t req = g_resWritePending.exchange(0, std::memory_order_relaxed))
                     apply_resolution(static_cast<uint32_t>(req >> 32),
                                      static_cast<uint32_t>(req & 0xFFFFFFFFu));
+                // The small window frees the render size from the desktop. A render at the monitor's size (what the
+                // Legacy Edition's borderless mode leaves in the ini) becomes the headset's size, once per launch;
+                // a size picked in F10 is left alone.
+                static bool s_autoRes = false;
+                if (!s_autoRes && bvr::b2r::StartupWindows::decoupled()) {
+                    uint32_t rw = 0, rh = 0;
+                    unsigned bw = 0, bh = 0;
+                    if (bvr::vr::recommended_eye_size(&rw, &rh) && rw && rh &&
+                        bvr::hud::backbuffer_dims(&bw, &bh) && bw && bh) {
+                        s_autoRes = true;
+                        if (bw == static_cast<unsigned>(GetSystemMetrics(SM_CXSCREEN)) &&
+                            bh == static_cast<unsigned>(GetSystemMetrics(SM_CYSCREEN)) && (bw != rw || bh != rh)) {
+                            BVR_LOG("[b2r] resolution: the render is the monitor's %ux%u, switching to the headset's %ux%u",
+                                    bw, bh, rw, rh);
+                            apply_resolution(rw, rh);
+                        }
+                    }
+                }
                 // F10 "APPLY PRESET" (session 40 round 2): full arming on the
                 // game thread outside hooked calls, same lane as vrstereo.
                 if (g_vrPresetPending.exchange(0, std::memory_order_relaxed))
@@ -2458,7 +2569,7 @@ void __fastcall ProcessEventDetour(void* self, void* edx, void* fn, void* parms,
                     unsigned bw = 0, bh = 0;
                     RECT c{};
                     HWND wnd = game_window();
-                    if (s_healFullscreen == 0 && wnd &&
+                    if (s_healFullscreen == 0 && wnd && !bvr::b2r::StartupWindows::decoupled() &&
                         bvr::hud::backbuffer_dims(&bw, &bh) && bw && bh &&
                         GetClientRect(wnd, &c) && c.right > 0 && c.bottom > 0 &&
                         (static_cast<unsigned>(c.right) < bw ||
@@ -2588,6 +2699,11 @@ void set_fov_override(float hfovDeg) {
     } else {
         g_gameFovWrite.store(false, std::memory_order_relaxed);
     }
+}
+
+void tick_menus() {
+    g_menuPause.tick(is_gameplay_view_rva(g_lastVtblRva.load(std::memory_order_relaxed)));
+    g_menuBackdrop.refresh();
 }
 
 bool calcview_silent(uint64_t maxAgeMs) {
