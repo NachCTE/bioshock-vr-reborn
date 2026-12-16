@@ -728,6 +728,7 @@ void squeeze_window() {
 
 void tap_clear(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv, unsigned flags) {
     gun_flip::on_boundary(ctx);
+    camera_render::on_clear(dsv, flags);
     if (!active() || !g_dev || !(flags & D3D11_CLEAR_DEPTH)) return;
     new_interval_if_presented();
     ID3D11Texture2D* t = texture_of(dsv);

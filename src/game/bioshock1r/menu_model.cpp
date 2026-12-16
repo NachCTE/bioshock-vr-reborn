@@ -268,6 +268,7 @@ constexpr Spec kSpecs[] = {
     {S::CamAimYaw,"Camera.AimYaw",T::Hands,"Research camera",L::Basic,"Screen and photo turn",K::Slider,-180,180,"%.0f deg",nullptr,P::Global,C::Always,"Turns the screen and the photo direction left or right. Mirrored in the left hand."},
     {S::CamAimRoll,"Camera.AimRoll",T::Hands,"Research camera",L::Basic,"Screen and photo roll",K::Slider,-180,180,"%.0f deg",nullptr,P::Global,C::Always,"Rolls the screen and the photo about the pointing direction. Mirrored in the left hand."},
     {S::CamScreen,"Camera.Screen",T::Hands,"Research camera",L::Basic,"Screen on the camera",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"On: a screen on the camera's back shows what the photo will take, and the shutter flashes on it. Off: no screen; the game's shutter shows on the HUD."},
+    {S::HudScreenOther,"HudScreen.Other",T::HUD,"Menus",L::Basic,"Tutorials and messages",K::Choice,0,2,nullptr,kHudScreens,P::Global,C::Always,"The game's other paused screens: tutorials, messages, the new research level. The same choices as the pause menu."},
 };
 static_assert(std::size(kSpecs) == static_cast<std::size_t>(S::Count));
 // spec(id) indexes this table by the enum value, so a row out of the enum's order makes

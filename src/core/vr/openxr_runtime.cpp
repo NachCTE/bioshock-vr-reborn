@@ -4573,6 +4573,8 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
     if (plan.copies > kMaxHudElementOps) plan.copies = kMaxHudElementOps;
     if (plan.clears > kMaxHudElementOps) plan.clears = kMaxHudElementOps;
     if (plan.postClears > kMaxHudElementOps) plan.postClears = kMaxHudElementOps;
+    bool corners = false;
+    for (int i = 0; i < plan.quads && i < maxQuads; ++i) corners |= plan.quad[i].cornerFrac > 0;
 
     // GROW-ONLY: the strip changes height whenever a piece starts or stops moving (a wheel
     // opening adds its rows), and recreating the swapchain each time stalled the frame the
@@ -4582,7 +4584,7 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
         create_hud_swapchain(hd.Width, (needH + 63u) & ~63u);
     const uint32_t imgH = g_hudSwapH;
     if (g_hudSwapchain == XR_NULL_HANDLE) return false;
-    if ((plan.clears || plan.postClears) && g_hudImageRtvs.size() != g_hudImages.size()) {
+    if ((plan.clears || plan.postClears || corners) && g_hudImageRtvs.size() != g_hudImages.size()) {
         g_hudImageRtvs.assign(g_hudImages.size(), nullptr);
         for (size_t i = 0; i < g_hudImages.size(); ++i) {
             D3D11_RENDER_TARGET_VIEW_DESC rd{};
@@ -4609,7 +4611,7 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
             g_context->CopySubresourceRegion(img, 0, 0, 0, 0, hudTex, 0, nullptr);
         ID3D11RenderTargetView* rtv = idx < g_hudImageRtvs.size() ? g_hudImageRtvs[idx] : nullptr;
         ID3D11DeviceContext1* ctx1 = nullptr;
-        if ((plan.clears || plan.postClears) &&
+        if ((plan.clears || plan.postClears || corners) &&
             (!rtv || FAILED(g_context->QueryInterface(__uuidof(ID3D11DeviceContext1),
                                                       reinterpret_cast<void**>(&ctx1))))) {
             ctx1 = nullptr;
@@ -4643,6 +4645,30 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
         }
         // AFTER the copies: carve out of a piece what another piece owns.
         clear_rects(plan.postClear, plan.postClears);
+        // Rounded corners: each corner's rows outside the circle, cleared to transparent (one-pixel steps).
+        for (int i = 0; ctx1 && i < plan.quads; ++i) {
+            const HudElementQuad& e = plan.quad[i];
+            if (e.cornerFrac <= 0 || e.rect[2] <= e.rect[0] || e.rect[3] <= e.rect[1]) continue;
+            const LONG w = static_cast<LONG>(e.rect[2] - e.rect[0]), h = static_cast<LONG>(e.rect[3] - e.rect[1]);
+            LONG r = static_cast<LONG>(e.cornerFrac * h);
+            if (r > (std::min)(w, h) / 2) r = (std::min)(w, h) / 2;
+            if (r > 256) r = 256;
+            static D3D11_RECT rows[256 * 4];
+            UINT n = 0;
+            for (LONG y = 0; y < r; ++y) {
+                const float dy = static_cast<float>(r - y) - 0.5f;
+                const LONG cut = r - static_cast<LONG>(sqrtf(static_cast<float>(r * r) - dy * dy) + 0.5f);
+                if (cut <= 0) continue;
+                const LONG x0 = static_cast<LONG>(e.rect[0]), x1 = static_cast<LONG>(e.rect[2]);
+                const LONG top = static_cast<LONG>(e.rect[1]) + y, bot = static_cast<LONG>(e.rect[3]) - 1 - y;
+                rows[n++] = {x0, top, x0 + cut, top + 1};
+                rows[n++] = {x1 - cut, top, x1, top + 1};
+                rows[n++] = {x0, bot, x0 + cut, bot + 1};
+                rows[n++] = {x1 - cut, bot, x1, bot + 1};
+            }
+            const float zero[4] = {0, 0, 0, 0};
+            if (n) ctx1->ClearView(rtv, zero, rows, n);
+        }
         if (ctx1) ctx1->Release();
     }
     XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};

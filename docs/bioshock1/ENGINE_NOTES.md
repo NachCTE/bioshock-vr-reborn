@@ -9128,3 +9128,14 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   `ClearPhotoInfo`, `ShowAll`, `ShowCameraOverlay`, then the new-level message (`Warning.swf`, a panel). A shot with
   no subject sends `HUDMessage` instead. The mod shows the whole HUD capture as a parked world screen from
   `DisplayPhotoInfo` to `ShowAll`.
+- **Each eye's pass, as the draw stream shows it (2026-12-16 g).** A depth + stencil clear of the eye's depth, then
+  the hands' base pass (two hands draws), then shadow maps and the world, then the hands' additive light passes (six
+  draws). The hands draw with viewport depth 0..0.01 (`hand_contact` may move them into the world's range). The world
+  is never drawn behind the hands; dropping the base pass leaves the hands see-through (tried). So the screen's
+  picture copy, taken at the first light pass, holds the hands' unlit base, and the depth copied right after the
+  base pass holds only the hands over the clear: that is the hands' mask, and the screen fills masked pixels from
+  the world around them. The camera is drawn with the light passes only, so it is never in the copy.
+- **Corners on world quads.** `HudElementQuad.cornerFrac` (core, additive) clears a quad's corners to transparent in
+  the HUD swapchain image, one-pixel rows. The in-world menus and the grading card take F10's flat-screen corner
+  rounding. Tutorials and messages (`PanelKind::Other`) can ride the HUD like the pause menu, map and machines
+  (F10 HUD > Menus > Tutorials and messages).

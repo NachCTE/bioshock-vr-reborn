@@ -741,6 +741,9 @@ struct HudElementQuad {
     bool local = false;           // false = VIEW space (head-locked), true = LOCAL
     float pos[3] = {}, quat[4] = {0, 0, 0, 1};
     float widthM = 0, heightM = 0;
+    // 2026-12-16: round the rect's corners (radius as a fraction of its height; 0 = square), carved out of the
+    // swapchain image as transparent rows.
+    float cornerFrac = 0;
 };
 // Run in this order: the capture copied in, `clear` (vacated places and the
 // strip), `copy` (pieces into the strip, and pixels a piece left behind that

@@ -3,6 +3,7 @@
 #include "menu_theme.h"
 #include "dial_input.h"
 #include "wheel_state.h"
+#include "core/gfx/cube_snapshot.h"
 #include "core/input/xinput_bridge.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
@@ -194,7 +195,7 @@ std::atomic<bool> g_hideBackdrop{true}; // camera.cpp gates core's backdrop skip
 std::atomic<bool> g_plasmidInHand{false};
 // The Menus rows: 0 flat screen (as before), 1 the HUD panel, 2 the world;
 // indexed by screens::PanelKind (Pause 1, Map 2, Machine 3).
-std::atomic<int> g_screenAnchor[4] = {};
+std::atomic<int> g_screenAnchor[5] = {}; // by PanelKind: 1 pause, 2 map, 3 machines, 4 other (tutorials, messages)
 std::atomic<int> g_riding{0}; // the PanelKind riding the HUD now, 0 = none
 // 2026-12-16: the research photo's grading card is up (research_camera.cpp, from the HUD movie's own calls). It is
 // drawn into the HUD movie, so the whole capture goes into the world like a machine's screen while it is up.
@@ -440,11 +441,11 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
     }
     bool active = false;
     hudel::PlanStats st;
-    if (photoCard) {
-        active = hudel::build_screen_plan(&g_screenPark, f, out);
-    } else if (riding) {
-        active = g_screenAnchor[riding].load(std::memory_order_relaxed) == 2 &&
+    if (photoCard || riding) {
+        // In the world, as the flat screen's corners are rounded (F10 Display > Screen corner rounding).
+        active = (photoCard || g_screenAnchor[riding].load(std::memory_order_relaxed) == 2) &&
                  hudel::build_screen_plan(&g_screenPark, f, out);
+        if (active) out->quad[0].cornerFrac = bvr::cube_snapshot::screen_corner();
     } else {
         // The wheel on screen. From the game's own HUD calls when they are arriving
         // (wheel_state): open from OpenWeaponMenu/OpenAbilityMenu to RBReleased/LBReleased,
@@ -612,7 +613,7 @@ void init() {
 void set_plasmid_in_hand(bool plasmid) { g_plasmidInHand.store(plasmid, std::memory_order_relaxed); }
 
 bool screen_rides(int panelKind) {
-    return panelKind >= 1 && panelKind <= 3 && g_screenAnchor[panelKind].load(std::memory_order_relaxed) != 0;
+    return panelKind >= 1 && panelKind <= 4 && g_screenAnchor[panelKind].load(std::memory_order_relaxed) != 0;
 }
 
 void set_riding_screen(int panelKind) { g_riding.store(panelKind, std::memory_order_relaxed); }
@@ -642,6 +643,7 @@ float menu_read(menu::Setting id, int hand) {
         case S::HudScreenPause: return static_cast<float>(g_screenAnchor[1].load(std::memory_order_relaxed));
         case S::HudScreenMap: return static_cast<float>(g_screenAnchor[2].load(std::memory_order_relaxed));
         case S::HudScreenMachines: return static_cast<float>(g_screenAnchor[3].load(std::memory_order_relaxed));
+        case S::HudScreenOther: return static_cast<float>(g_screenAnchor[4].load(std::memory_order_relaxed));
         case S::HudHideBackdrop: return g_hideBackdrop.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         default: return std::numeric_limits<float>::quiet_NaN();
     }
@@ -673,7 +675,7 @@ bool menu_write(menu::Setting id, int hand, float value) {
     auto screen = [&](int kind) {
         const int was = g_screenAnchor[kind].exchange(static_cast<int>(value), std::memory_order_relaxed);
         if (was != static_cast<int>(value))
-            BVR_LOG("[hudel] menus: %s -> %s", kind == 1 ? "pause menu" : kind == 2 ? "map" : "machines",
+            BVR_LOG("[hudel] menus: %s -> %s", kind == 1 ? "pause menu" : kind == 2 ? "map" : kind == 3 ? "machines" : "other panels",
                     value == 0 ? "flat screen" : value == 1 ? "HUD panel" : "world");
         return true;
     };
@@ -687,6 +689,7 @@ bool menu_write(menu::Setting id, int hand, float value) {
         case S::HudScreenPause: return screen(1);
         case S::HudScreenMap: return screen(2);
         case S::HudScreenMachines: return screen(3);
+        case S::HudScreenOther: return screen(4);
         case S::HudHideBackdrop:
             if (g_hideBackdrop.exchange(value != 0, std::memory_order_relaxed) != (value != 0))
                 BVR_LOG("[hudel] menus: the blurred backdrop %s", value != 0 ? "hidden" : "drawn (as the game does)");
