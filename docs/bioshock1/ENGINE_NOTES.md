@@ -9311,6 +9311,7 @@ changed, and nothing of it is redistributed.
 What did not lower the peak: the smaller `0-Lighthouse`, a D3D11 `Flush`, `IDXGIDevice3::Trim` (8 MB) or a heap
 compaction after the collection, a stop on `Entry` between the maps, and loading the scene with the client's
 `TextureDetail*` one step lower. The console's `flush` hangs the game in stereo.
+
 ## 2026-12-15 - God mode and frozen AI for the VRTest kit
 
 The developer-only VRTest kit (`vrtest_kit.cpp`, `BVR_DEVTOOLS`) sets god mode through a script property and
