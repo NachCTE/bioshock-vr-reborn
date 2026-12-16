@@ -5718,9 +5718,13 @@ void on_present_end(IDXGISwapChain* swapchain) {
         // Slot 0 first, then the session-40 second beam within whatever is
         // LEFT of the shared dot budget - the layer arrays never grow, so a
         // dual-wield game cannot push the total past what slot 0 alone could.
-        uint32_t dots = build_laser_from(snapshot_laser_slot(0), laserQuads, kMaxLaserDots);
-        uint32_t dots2 = build_laser_from(snapshot_laser_slot(1), laserQuads + dots,
-                                          kMaxLaserDots - static_cast<int>(dots));
+        // While a menu asks for the pointer, the aim laser yields: the pointer's beam takes the dot quads.
+        const bool menuPointer =
+            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs;
+        uint32_t dots = menuPointer ? 0 : build_laser_from(snapshot_laser_slot(0), laserQuads, kMaxLaserDots);
+        uint32_t dots2 = menuPointer ? 0
+                                     : build_laser_from(snapshot_laser_slot(1), laserQuads + dots,
+                                                        kMaxLaserDots - static_cast<int>(dots));
         uint32_t aimDot = build_aim_dot_slot(&dotQuad, 0);
         uint32_t aimDot2 = build_aim_dot_slot(&dot2Quad, 1);
         uint32_t handRef = build_hand_ref_quad(&handQuad);
