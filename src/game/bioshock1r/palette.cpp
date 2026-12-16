@@ -107,6 +107,27 @@ float g_headAt[3] = {}; // the head bone in the rig's space (the measured pose):
 mirror::Basis g_basis;
 std::atomic<int> g_mirrorState{0};
 int g_mirrorTries = 0;
+// 2026-12-16, the research camera drawn by the mod (camera_render.cpp): the wrists' last drawn skin matrices (the
+// composed palette the skinner was given), right then left.
+std::mutex g_handMutex;
+mirror::Aff g_handSkin[2];
+uint64_t g_handSkinMs = 0;
+// Which of the hands-sized meshes the hands were among the skinned (the game's hands, the second hands), per pass:
+// the gathers of a pass run before its draws, which come in the same order (camera_render tells the draws apart).
+std::atomic<uint32_t> g_handsPass{0};
+std::atomic<int> g_handsOrdinal{0};
+int g_passSeen = 0, g_passCount = 0; // gather thread
+
+void note_hands_gather(int kind) { // 1 the game's hands, 2 the second hands
+    if (g_passSeen & kind) {
+        g_passSeen = 0;
+        g_passCount = 0;
+        g_handsPass.fetch_add(1, std::memory_order_relaxed);
+    }
+    g_passSeen |= kind;
+    if (kind == 1) g_handsOrdinal.store(g_passCount, std::memory_order_relaxed);
+    ++g_passCount;
+}
 std::atomic<uint32_t> g_mirrored{0};
 
 void measure_mirror(const float* engine, int count) {
@@ -596,6 +617,7 @@ bool second_left_now(const Published& p) {
 
 int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, void* out, int a5) {
     g_calls.fetch_add(1, std::memory_order_relaxed);
+
     Published p;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -652,6 +674,7 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
             patterns::kHandsRigBoneCount)
         second_hands::note_stray(owner);
     if (owner && inst && (liveSecond || second_hands::is_leftover(owner))) {
+        note_hands_gather(2);
         uint8_t* b = static_cast<uint8_t*>(inst);
         if (readable(b + patterns::kMeshInstPaletteOffset, 8)) {
             float** sslot = reinterpret_cast<float**>(b + patterns::kMeshInstPaletteOffset);
@@ -838,6 +861,13 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
     void* vengine = nullptr;
     void* vcopy = nullptr;
     rigid_wrist_slot(base, lod, true, &vslot, &vengine, &vcopy);
+    {
+        std::lock_guard<std::mutex> hl(g_handMutex);
+        g_handSkin[0] = mirror::from_palette(g_copy + patterns::kBoneRWrist * 16);
+        g_handSkin[1] = mirror::from_palette(g_copy + patterns::kBoneLWrist * 16);
+        g_handSkinMs = GetTickCount64();
+    }
+    note_hands_gather(1);
     // The skinner reads the array through the instance for the length of this one call; it
     // gets the copy, and the engine's pointer is back before anything else can look.
     const int r = call_with_copy(self, inst, lod, out, a5, slot, engine, vslot, vengine, vcopy);
@@ -1148,6 +1178,19 @@ void set_second_draws_right(bool on) {
                                                                      : "off - the game's hands draw both");
 }
 bool second_draws_right() { return g_secondRight.load(std::memory_order_relaxed); }
+uint32_t hands_pass(int* ordinal) {
+    *ordinal = g_handsOrdinal.load(std::memory_order_relaxed);
+    return g_handsPass.load(std::memory_order_relaxed);
+}
+
+bool hand_skin(bool left, mirror::Aff* skin, mirror::Aff* mx) {
+    if (left && g_mirrorState.load(std::memory_order_acquire) != 1) return false;
+    std::lock_guard<std::mutex> hl(g_handMutex);
+    if (GetTickCount64() - g_handSkinMs > 250) return false;
+    *skin = g_handSkin[left ? 1 : 0];
+    *mx = left ? g_basis.mx : mirror::Aff{};
+    return true;
+}
 void set_second_gun_right(bool on) { g_secondGunRightMs.store(on ? GetTickCount64() : 0, std::memory_order_relaxed); }
 void set_second_draws_left(bool on) {
     // Off is at once: the game's left arm must be back the same frame (headset 2026-12-11: a 250 ms lapse here left

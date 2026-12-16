@@ -2,6 +2,31 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-16 (b) - BS1: the research camera drawn by the mod
+
+### Current state
+
+- **The research camera is drawn by the mod** (`camera_model.cpp`, `camera_render.cpp`; ENGINE_NOTES "The research
+  camera drawn by the mod, from the game's files"). Its mesh and texture are read from the user's install at start
+  (2-Fisheries.bsm and the bulk texture catalog, about 30 ms) and drawn after each draw of the hands, in their space
+  and depth. The spawned actor is gone, so nothing collides, and it shows in every map.
+- **On the hand:** on the wrist's drawn skin and `R_grip`, the lens along the pointing direction and the back with
+  the screen toward the eye, 0.4 size, beside the palm. In the left hand (after a hand-over) it is the right-hand
+  placement mirrored. The second hands of gun + plasmid are told apart by draw order, so they get no copy.
+- **Fixed:** the camera and its screen followed slot 0 after a hand-over (the pose slots are roles, not sides).
+- **Simulator-checked** in the user's 2-Fisheries save (Debug): camera in the right hand and in the left after a
+  hand-over; screen on its back; a photo of the two corpses graded with research progress (centering 26, size 50);
+  telekinesis cast from the free hand while the camera is held.
+- Not checked: Release, the headset, maps other than 2-Fisheries, the fingers' grip (they keep their idle pose).
+
+### Next steps
+
+1. Headset (Release): the camera's size and place in the hand, the screen's place on its back, a photo of a live
+   splicer; tune with `vrcam body|turn|scale|screen|size` and bake the values.
+2. Curl the fingers around the camera (`tools\blender\grip_solve.py` emits a grip for a part).
+3. Light the camera from the scene, not a fixed term, if it reads too dark or too flat in the headset.
+4. Everything under the 2026-12-15 (b) entry below.
+
 ## Session 2026-12-15 (c) - BS1: the research camera in the hand
 
 ### Current state
@@ -12623,6 +12648,15 @@ and it resumes.
   (install.ps1 backs theirs up automatically).
 
 ## Session log (newest first)
+
+### 2026-12-16 (b) - the research camera drawn by the mod
+
+The headset test of the first camera found four faults: the player collided with the camera, the fingers went through
+it, no subject could be researched, and it did not change hands like a weapon. The engine will not load the mesh
+outside its four maps (the seek-free gate, a hardlinked package: both dead ends). So the mod now reads the mesh and
+texture from the game's files and draws them in the hands' pass, on the wrist's skin and R_grip. That removes the
+actor, so nothing collides. Research works once the lens points where the cone does. The hand-over works after the
+pose slot became the weapon role. In the simulator, a photo of the save's corpses gave research progress.
 
 ### 2026-10-23/24 - the crossbow's lever by hand, the room in stereo and per level, animation snapshots
 

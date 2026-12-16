@@ -5,6 +5,7 @@
 #include "game/bioshock1r/native_repair.h"
 #include "game/bioshock1r/bones.h"
 #include "game/bioshock1r/gun_flip.h"
+#include "game/bioshock1r/camera_render.h"
 
 #include "core/gfx/blit.h"
 #include "core/gfx/dlss_client.h"
@@ -750,12 +751,20 @@ void tap_clear(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv, unsigned f
 }
 
 // 2026-10-25: a reflected gun's draws cull the other face (gun_flip.cpp needs each draw's index count).
+unsigned g_tapIndexCount = 0; // the draw tap_after follows (render thread)
 void tap_draw_args(ID3D11DeviceContext* ctx, unsigned indexCount, unsigned /*startIndex*/, int /*baseVertex*/) {
+    g_tapIndexCount = indexCount;
     gun_flip::on_draw(ctx, indexCount);
     hand_contact::before_draw(ctx);   // 2026-12-14: after gun_flip, which keys on the squeezed range
 }
 
-const bvr::frame_inspector::DrawTap kTap = {tap_setrt, tap_draw, tap_clear, tap_draw_args, hand_contact::after_draw};
+// 2026-12-16: the research camera is drawn after a hands draw, with the hands' state still bound.
+void tap_after(ID3D11DeviceContext* ctx) {
+    camera_render::after_draw(ctx, g_tapIndexCount);
+    hand_contact::after_draw(ctx);
+}
+
+const bvr::frame_inspector::DrawTap kTap = {tap_setrt, tap_draw, tap_clear, tap_draw_args, tap_after};
 
 // ---- the eye store ------------------------------------------------------------------------
 bool ensure_tex(ID3D11Texture2D** t, ID3D11ShaderResourceView** s, uint32_t w, uint32_t h, DXGI_FORMAT f) {

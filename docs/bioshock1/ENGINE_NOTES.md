@@ -9039,12 +9039,54 @@ over the whole view. `research_camera.cpp` replaces them with the camera in the 
   its base (z 0..37), lenses toward -Y. Elsewhere `DynamicLoadObject("2-Fisheries.WP_Camera.Pickup")` and
   `StaticLoadObject` (`+0x6EC3A0`, called from execDynamicLoadObject `+0x724810` with flags 0x2002) with the .bsm path
   given as the file all return null in under a millisecond (tried 2026-12-15 in 4-Recreation and 3-Market): the
-  engine will not open a map file as a package. There the screen shows without the camera.
-- **Holding it** is the spare-magazine method (`dropped_part.cpp`): a `PhysicalReactiveActor` from
-  `Hands.ApplyScriptedHandAttachment`, taken off `ScriptedAttachment`, physics and collision off, the mesh set, scale
-  0.5, placed each frame relative to `R_Wrist` (`bones::attach_relative`): 2 cm back, 8 cm down, turned 90 degrees
-  in yaw. Its LifeSpan is set to 1 s every frame, so a copy left by a save or a level change goes on its own.
+  engine will not open a map file as a package. There the screen shows without the camera. (Superseded 2026-12-16,
+  below: the mod reads the model itself.)
+- **Holding it** was, on 2026-12-15, the spare-magazine method (`dropped_part.cpp`), a `PhysicalReactiveActor` placed
+  on the wrist. It collided with the player and the fingers went through it. Replaced 2026-12-16, below.
 - **The screen** is core (`vr::set_hand_screen`): two quad layers on the hand's aim pose. The picture is the part of
   the left eye's image inside the cone, cut with CopySubresourceRegion into its own swapchain; a frame with a ring and
   a cross goes over it. It is 10 cm, 1.5 cm left and 1.5 cm down of the aim pose and 7.5 cm back, on the camera's
-  back. `vrcam on|off|status|probe|body|turn|screen|size|scale|fov|mesh` tunes it live.
+  back. `vrcam on|off|status|body|turn|screen|size|scale|fov` tunes it live.
+
+## 2026-12-16 - The research camera drawn by the mod, from the game's files
+
+The engine cannot give us the camera's mesh outside the four maps that hold it (above), and a spawned actor collides.
+So `camera_model.cpp` reads the mesh and its texture straight out of the installed game, and `camera_render.cpp`
+draws them in the hands' own pass. It works in every map, in either hand, and touches no actor.
+
+- **Seek-free gate.** `StaticLoadObject` (`+0x6EC3A0`) fails at `+0x6EC422` because the global at `exe+0x1888628` is 1
+  (set at `+0x6DB83E`: the cooked build is seek-free). Clearing it lets the load go on, and it then faults inside the
+  loader 78 ms later. `DynamicLoadObject` also refuses a hardlinked copy of `2-Fisheries.bsm` named as a script package
+  (`Build\Final\BVRCam.u`, `BakedScripts\pc\BVRCam.U`). The engine path is closed; the file path is not.
+- **The mesh** is the export `Pickup` (StaticMesh, outer the Package export `WP_Camera`) in
+  `ContentBaked\pc\Maps\2-Fisheries.bsm`, found through the package's name, import and export tables
+  (`tools\bsmesh\vpackage.py` reads the same layout). In its serialized blob the streams follow a `u8 1, cidx N`
+  near offset 133: N vertices of 48 bytes (position as 3 floats in Unreal axes, then a 3x3 basis whose first row is
+  the normal), then `u8 1, cidx N` and N (u, v) float pairs, then `u32 0, cidx M` and M u16 indices. 2115 vertices,
+  2085 triangles. The reader scans the first 4 KB for that shape and checks the counts rather than trusting one
+  offset.
+- **The texture** (`Camera_Diffuse`) is not in the map: cooked textures live in
+  `ContentBaked\pc\BulkContent\BulkChunk{0,1,2}_N.blk`, indexed by `Catalog.bdc`. The catalog is, per chunk file:
+  an 8-byte header, a cidx-length UTF-16 file name, a cidx count, then per entry a cidx-length UTF-16 texture name, a
+  cidx-length UTF-16 package name, a u32, then u32 offset, u32 size, u32 size, u32. Camera_Diffuse is DXT1 2048 with
+  5 mips (2048 to 128) in `BulkChunk0_7.blk`. Checked against UModel's export of the same texture (mean error 5.9 of
+  255).
+- **The hands' pass.** The hands are skinned on the CPU (the gather writes skinned vertices); their vertex shader has
+  one cbuffer, `$Globals` (768 bytes): `worldViewProj` at byte 160 (rows c10-c13, clip = dot(position, row)),
+  `localEyePos` at 224 (c14), `vertexClipPlane` at 240 (c15, SV_ClipDistance) and `localToWorld` at 704 (c44-c46).
+  Their draw (index count `kHandsIndexCount`) repeats about three times per eye, all depth LESS_EQUAL into an
+  R11G11B10 target. After each one, with the game's c0 still bound, the camera draws: its own vertex shader takes the
+  mesh to the hands' mesh space with a matrix in b1, then to clip with the game's rows. It shares the hands' depth,
+  so the fingers sort against it.
+- **On the hand.** The hands' bind space is their Havok skeleton's reference pose (the vertices weighted to
+  `Bip01_R_Hand` sit about it). The camera's matrix is: the wrist's skin from the composed palette (`palette.cpp`
+  keeps the last one of each wrist), the wrist's reference pose, `R_grip` in the wrist's frame (both constants in
+  `camera_render.cpp`, from `tools\bsmesh`), then the placement (`vrcam body|turn|scale`). In the left hand the
+  drawn wrist is the right's mirrored (`mirror_skins`), so the rig's mirror `mx` goes between the skin and the bind.
+- **The second hands** (gun + plasmid) draw with the same index count, in their own space. The gathers of a pass run
+  before its draws, and the draws come in the same order, one vertex range each, so the camera draws only on the
+  vertex range at the game's hands' place among the hands-sized meshes skinned that pass (`palette::hands_pass`).
+- **The pose slots are roles.** `get_hand_pose(1)` is the weapon hand on whichever controller holds it (see
+  `left_handed`); the camera always reads slot 1 and only the drawn side follows the hand-over.
+- **Photos.** With the lens along the hand's pointing direction, a photo of the two corpses in the test save scored
+  centering 26, size 50, two subjects, and the game's grading screen showed research progress (simulator).

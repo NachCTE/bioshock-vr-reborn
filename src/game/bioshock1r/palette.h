@@ -151,5 +151,13 @@ void set_second_draws_left(bool on);
 // 2026-12-15, gun + plasmid with the gun handed to the left hand: the second hands draw the RIGHT hand (their left arm
 // mirrored, as with dual plasmids) while the hands are mirrored for the gun. Set every frame; off at once.
 void set_second_gun_right(bool on);
+// 2026-12-16: a wrist's skin matrix as the hands mesh was last skinned (the composed palette: bind space to the drawn
+// mesh space), and what carries the right hand's bind space onto the left's: the rig's mirror for the left (whose
+// drawn pose is the right's mirrored), identity for the right. False when the hands were not skinned in the last
+// 250 ms, or for the left before the mirror is measured. Any thread.
+bool hand_skin(bool left, mirror::Aff* skin, mirror::Aff* mx);
+// The skinning pass the hands were last in, and their place among the hands-sized meshes skinned in it (0 first): the
+// draws follow in that order, one vertex range each. Render thread.
+uint32_t hands_pass(int* ordinal);
 
 } // namespace bvr::b1r::palette
