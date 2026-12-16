@@ -242,6 +242,10 @@ bool pad(bvr::input::PadOverride* pad, int gunPhys, bool busy, bool* changed, bo
 }
 
 bool held() { return g_held.load(std::memory_order_relaxed); }
+// 2026-12-16: the hand on the Tommy Gun read ahead of and under its front grip in the headset at 0 0 0; the simulator
+// put the fist on the grip at about 8 cm back and 4-5 cm up. cm along the gun's grip bone: x forward, y side, z up.
+std::atomic<float> g_gripOff[3] = {-8.0f, 0.0f, 4.0f};
+void grip_offset_cm(float out[3]) { for (int i = 0; i < 3; ++i) out[i] = g_gripOff[i].load(std::memory_order_relaxed); }
 void take_held_grip() { g_takeHeld.store(true, std::memory_order_relaxed); }
 
 float menu_read(menu::Setting id) {
@@ -250,6 +254,9 @@ float menu_read(menu::Setting id) {
         case S::TwoHandDistance: return g_grabCm.load();
         case S::ShotHaptics: return g_shots.load() ? 1.0f : 0.0f;
         case S::ShotHapticStrength: return g_shotAmp.load();
+        case S::TwoHandGripFwd: return g_gripOff[0].load();
+        case S::TwoHandGripSide: return g_gripOff[1].load();
+        case S::TwoHandGripUp: return g_gripOff[2].load();
         default: return manual_reload::menu_read(id);
     }
 }
@@ -266,6 +273,9 @@ bool menu_write(menu::Setting id, float value) {
                 BVR_LOG("[twohand] gunshot haptics %s", value != 0 ? "ON" : "off");
             return true;
         case S::ShotHapticStrength: g_shotAmp.store(value); return true;
+        case S::TwoHandGripFwd: g_gripOff[0].store(value); return true;
+        case S::TwoHandGripSide: g_gripOff[1].store(value); return true;
+        case S::TwoHandGripUp: g_gripOff[2].store(value); return true;
         default: return manual_reload::menu_write(id, value);
     }
 }
