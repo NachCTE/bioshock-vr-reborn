@@ -9004,7 +9004,7 @@ the sides went through. Now the gun's box is traced as well (F10 Hands > "Whole 
   knuckles with a 1 uu box, after the chain. A corner in geometry moves the hand out along the surface's normal (the
   check result's `Normal`) by its depth: moved back along the trace, as a link is, a side or the stock against a wall
   pushed the gun backwards (headset, 2026-12-15).
-- **Not covered:** the wrench (a static mesh, still a line), the Tommy Gun's drum (a separate model on a socket), the
+- **Not covered:** the wrench (a static mesh, still a line), the Tommy Gun's drum (a separate model on a socket), theper
   upgrades, and the reflection of a gun drawn in the left hand (the box is read off the engine's bones, which are not
   reflected; the boxes are nearly symmetric across the barrel except the chemical thrower's tank).
 
@@ -9147,9 +9147,11 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
 - **The foreground over world screens (2026-12-16 i).** The eye's foreground base pass is the first draws after the
   eye's depth + stencil clear with viewport depth 0..0.01 (the hands, a weapon, the camera drawn with them); the
   first draw with MaxDepth > 0.5 on the same depth surface is past it, and the depth copied there is the foreground
-  mask. While a menu or the grading card is a screen in the world, core calls the adapter right after each eye
-  image is captured (`set_eye_alpha_writer`) and the mask becomes the image's alpha; the plan's `foregroundOver`
-  adds a second projection layer with the same images, alpha-blended, after the screen's quad. The first layer
-  ignores alpha (no blend flag), so nothing else changes. The simulator's compositor now honours a projection
+  mask. While a menu or the grading card is a screen in the world, core copies each captured eye image into its
+  own foreground swapchain pair and the adapter writes the mask into that copy's alpha (`set_eye_alpha_writer`);
+  the plan's `foregroundOver` adds a second projection layer with those copies, alpha-blended, after the screen's
+  quad. **Trap (headset, 2026-12-16):** the first build wrote the mask into the eye images themselves; VDXR
+  blended the first projection layer by that alpha despite no blend flag, and the world went black behind the
+  menu. The eye images' alpha is never touched now. The simulator's compositor now honours a projection
   layer's blend flags as it did a quad's.
 

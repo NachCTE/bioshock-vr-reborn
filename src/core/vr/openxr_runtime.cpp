@@ -309,8 +309,15 @@ std::atomic<HudTextureProviderFn> g_hudTexProvider{nullptr};
 // swapchain image for ClearView (made once with the swapchain, never per frame).
 std::atomic<HudElementsProviderFn> g_hudElementsProvider{nullptr};
 std::atomic<EyeAlphaFn> g_eyeAlphaWriter{nullptr};
-bool g_eyeAlphaOk[2] = {}; // render thread: the eye's latest image carries a foreground alpha
+// The foreground layer has its own swapchain pair: each eye image copied in, its alpha the adapter's mask. The eye
+// images themselves keep their alpha: VDXR blends even the first projection layer by it (the world went black).
+bool g_eyeAlphaOk[2] = {}; // render thread: the eye's latest foreground image carries a mask
+bool g_fgWanted = false;   // the last HUD plan put the foreground over a world screen
+XrSwapchain g_fgSwapchains[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
+std::vector<XrSwapchainImageD3D11KHR> g_fgImages[2];
 XrCompositionLayerProjection g_foregroundProj{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; // lives to xrEndFrame
+XrCompositionLayerProjectionView g_foregroundViews[2] = {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW},
+                                                          {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
 std::vector<ID3D11RenderTargetView*> g_hudImageRtvs;
 bool g_loggedHudElements = false, g_loggedHudClearFail = false;
 
@@ -2496,6 +2503,61 @@ void create_overlay_swapchain(uint32_t w,uint32_t h) {
     BVR_LOG("xr: overlay quad live (%ux%u, native canvas at HUD depth)",w,h);
 }
 
+void destroy_foreground_swapchains() {
+    for (int i = 0; i < 2; ++i) {
+        if (g_fgSwapchains[i] != XR_NULL_HANDLE) xrDestroySwapchain(g_fgSwapchains[i]);
+        g_fgSwapchains[i] = XR_NULL_HANDLE;
+        g_fgImages[i].clear();
+        g_eyeAlphaOk[i] = false;
+    }
+}
+
+// The pair, made the first time the foreground goes over a world screen: the eye swapchains' size and format.
+bool ensure_foreground_swapchains() {
+    if (g_fgSwapchains[0] != XR_NULL_HANDLE && g_fgSwapchains[1] != XR_NULL_HANDLE) return true;
+    if (!g_swapFormat || !g_swapW || !g_swapH) return false;
+    XrSwapchainCreateInfo sci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+    sci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+    sci.format = g_swapFormat;
+    sci.sampleCount = 1;
+    sci.width = g_swapW;
+    sci.height = g_swapH;
+    sci.faceCount = sci.arraySize = sci.mipCount = 1;
+    for (int i = 0; i < 2; ++i) {
+        uint32_t n = 0;
+        if (XR_FAILED(xrCreateSwapchain(g_session, &sci, &g_fgSwapchains[i])) ||
+            XR_FAILED(xrEnumerateSwapchainImages(g_fgSwapchains[i], 0, &n, nullptr))) {
+            BVR_LOG("xr: the foreground swapchains could not be made - world screens stay over the hands");
+            destroy_foreground_swapchains();
+            return false;
+        }
+        g_fgImages[i].assign(n, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
+        xrEnumerateSwapchainImages(g_fgSwapchains[i], n, &n,
+                                   reinterpret_cast<XrSwapchainImageBaseHeader*>(g_fgImages[i].data()));
+    }
+    BVR_LOG("xr: foreground swapchain pair %ux%u (the hands over world screens)", g_swapW, g_swapH);
+    return true;
+}
+
+// Render thread, after an eye image is captured: that image into its foreground swapchain, the mask in its alpha.
+void capture_foreground(int eye, ID3D11Texture2D* eyeImage) {
+    g_eyeAlphaOk[eye] = false;
+    EyeAlphaFn alpha = g_eyeAlphaWriter.load(std::memory_order_relaxed);
+    if (!alpha || !g_fgWanted || !ensure_foreground_swapchains()) return;
+    uint32_t idx = 0;
+    XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (XR_FAILED(xrAcquireSwapchainImage(g_fgSwapchains[eye], &ai, &idx))) return;
+    XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    if (XR_SUCCEEDED(xrWaitSwapchainImage(g_fgSwapchains[eye], &wi)) && idx < g_fgImages[eye].size()) {
+        ID3D11Texture2D* img = g_fgImages[eye][idx].texture;
+        g_context->CopyResource(img, eyeImage);
+        g_eyeAlphaOk[eye] = alpha(g_context, img, static_cast<int>(g_swapFormat), g_swapW, g_swapH);
+    }
+    XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    xrReleaseSwapchainImage(g_fgSwapchains[eye], &ri);
+}
+
 void destroy_swapchains() {
     // Session 54: the feed snapshot references these swapchains - drop it
     // BEFORE they die so a feed cycle can never submit a dead handle. (Feed
@@ -2512,6 +2574,7 @@ void destroy_swapchains() {
         }
         g_images[i].clear();
     }
+    destroy_foreground_swapchains();
     destroy_laser();
     destroy_veil();
     destroy_hand_screen();
@@ -4696,8 +4759,15 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
         layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
     }
     // 2026-12-16: the game's foreground (its eye images' alpha) back over the quads.
-    if (plan.foregroundOver && frameProj && g_eyeAlphaOk[0] && g_eyeAlphaOk[1] && plan.quads < room) {
+    g_fgWanted = plan.foregroundOver;
+    if (plan.foregroundOver && frameProj && frameProj->viewCount == 2 && g_eyeAlphaOk[0] && g_eyeAlphaOk[1] &&
+        plan.quads < room) {
         g_foregroundProj = *frameProj;
+        for (int e = 0; e < 2; ++e) {
+            g_foregroundViews[e] = frameProj->views[e];
+            g_foregroundViews[e].subImage.swapchain = g_fgSwapchains[e];
+        }
+        g_foregroundProj.views = g_foregroundViews;
         g_foregroundProj.layerFlags =
             XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT | XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
         layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_foregroundProj);
@@ -5145,11 +5215,8 @@ void on_present_end(IDXGISwapChain* swapchain) {
                         processed = proc(g_context, ef);
                     }
                     if (!processed) capture_frame(g_images[target][index].texture, backbuffer);
-                    if (projectionMode && target >= 0 && target < 2) {
-                        EyeAlphaFn alpha = g_eyeAlphaWriter.load(std::memory_order_relaxed);
-                        g_eyeAlphaOk[target] = alpha && alpha(g_context, g_images[target][index].texture,
-                                                              static_cast<int>(g_swapFormat), g_swapW, g_swapH);
-                    }
+                    if (projectionMode && target >= 0 && target < 2)
+                        capture_foreground(target, g_images[target][index].texture);
                     phase_record(kPhCapture, tCap);
                     // 2026-12-15: the hand screen's picture, from the left eye's image as captured.
                     if (projectionMode && target == 0)
@@ -5611,6 +5678,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
     // capture - or, s52, from a game-registered provider (Infinite's GFx
     // lane). Submitted only in projection mode with fresh HUD content and
     // a live view space.
+    g_fgWanted = false; // the plan below says again, if it still wants it
     if (layerCount && projectionMode && g_viewSpace != XR_NULL_HANDLE && !bvr::overlay::hides_hud()) {
         HudTextureProviderFn prov = g_hudTexProvider.load(std::memory_order_relaxed);
         ID3D11Texture2D* hudTex =
