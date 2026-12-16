@@ -18,6 +18,21 @@ beam's start and the far wall its end. In the headset the beam showed in one eye
 Not understood yet: the simulator's stereo and pacing did not reproduce it. Start from the eye processor's camera
 match in SequentialReentry (`latest_camera` by image sign) before trying again.
 
+### Start menu background changes shape on a choice - OPEN (#48)
+
+Choosing an option on the start menu changes the aspect of the background behind the menu in the headset. Reported
+2026-12-16; not looked into.
+
+### A square frame between loading and the game - OPEN (#49)
+
+When a save finishes loading, the view turns 1:1 for a moment between the loading screen's last frames and the game's
+first. Reported 2026-12-16; not looked into.
+
+### Reticle flash as the grading card opens - OPEN
+
+Taking a photo can show the camera's reticle in the middle of the HUD for a few ms. Patching the reticle's rect for
+the card's first 200 ms did not help in the headset and was reverted; the flash may come from elsewhere.
+
 ### Research camera screen is the eye's scene re-projected - OPEN
 
 The screen on the camera's back (since 2026-12-16 f) samples each eye's own scene, copied before the hands, along the
