@@ -17,6 +17,9 @@ struct Camera {
     float offsetUu[3] = {0, 0, 0}; // in R_grip's frame
     float turnDeg[3] = {0, 0, 0};  // about R_grip's x, then y, then z
     float scale = 1.0f;
+    bool eyeValid = false;
+    float eye[3] = {0, 0, 0}; // the head in the game's hands' mesh space: a hands draw whose own eye (its localEyePos)
+                              // is far from it is another hands mesh's (the second hands), and gets no camera
 };
 
 void init(const bvr::pattern_scan::ProcessImage& image);

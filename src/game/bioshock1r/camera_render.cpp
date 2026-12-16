@@ -24,6 +24,10 @@ void rel(T*& p) {
     p = nullptr;
 }
 
+// How far a hands draw's eye may be from the head the game thread put in their space (mesh uu): the eyes sit about
+// 4 off the head's centre; the second hands' space is moved tens of uu (the simulator: 33).
+constexpr float kEyeReachUu = 12.0f;
+
 std::mutex g_camMutex;
 Camera g_cam;
 
@@ -48,7 +52,7 @@ std::atomic<uint32_t> g_draws{0};
 // mesh's space in c14 (the hands' vertex shader, dumped 2026-12-16). Ours at b1: the mesh-to-hands rows, and light.
 const char* kHlsl = R"(
 cbuffer Game : register(b0) { float4 c[15]; };
-cbuffer Cam : register(b1) { float4 m0; float4 m1; float4 m2; float4 k; };
+cbuffer Cam : register(b1) { float4 m0; float4 m1; float4 m2; float4 k; float4 eye; };
 struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; float3 n : TEXCOORD1; float3 toEye : TEXCOORD2; };
 VO vs_main(float3 p : POSITION, float3 n : NORMAL, float2 uv : TEXCOORD0) {
     VO o;
@@ -57,6 +61,10 @@ VO vs_main(float3 p : POSITION, float3 n : NORMAL, float2 uv : TEXCOORD0) {
     o.uv = uv;
     o.n = float3(dot(m0.xyz, n), dot(m1.xyz, n), dot(m2.xyz, n));
     o.toEye = c[14].xyz - q.xyz;
+    // The second hands (gun + plasmid) draw with the same index count in their own space, where the eye sits
+    // elsewhere: that draw's every vertex goes behind the near plane.
+    float3 e = c[14].xyz - eye.xyz;
+    if (dot(e, e) > eye.w) o.pos = float4(0, 0, -1, 1);
     return o;
 }
 Texture2D tex : register(t0);
@@ -94,7 +102,7 @@ bool create(ID3D11Device* dev) {
     bd.Usage = D3D11_USAGE_DYNAMIC;
     bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-    bd.ByteWidth = 64;
+    bd.ByteWidth = 80;
     if (FAILED(dev->CreateBuffer(&bd, nullptr, &g_cb))) return false;
 
     D3D11_TEXTURE2D_DESC td{};
@@ -303,29 +311,6 @@ void draw(ID3D11DeviceContext* ctx) {
     mirror::Aff skin, mx;
     if (!palette::hand_skin(cam.left, &skin, &mx)) return;
     const mirror::Aff hand = mirror::mul(skin, mirror::mul(mx, hand_bind())), grip = grip_in_hand();
-    // The second hands (gun + plasmid) draw with the same index count, in their own space: only the game's hands' draws
-    // get the camera - the draws of one vertex range are one mesh, in the order the pass skinned them.
-    {
-        static uint32_t s_pass = ~0u;
-        static int s_group = -1;
-        static UINT s_offset = ~0u;
-        int ordinal = 0;
-        const uint32_t pass = palette::hands_pass(&ordinal);
-        ID3D11Buffer* vb = nullptr;
-        UINT stride = 0, offset = 0;
-        ctx->IAGetVertexBuffers(0, 1, &vb, &stride, &offset);
-        rel(vb);
-        if (pass != s_pass) {
-            s_pass = pass;
-            s_group = -1;
-            s_offset = ~0u;
-        }
-        if (offset != s_offset) {
-            s_offset = offset;
-            ++s_group;
-        }
-        if (s_group != ordinal) return;
-    }
     const D3D11_COMPARISON_FUNC func = base_pass_func(ctx);
     if (!func) return;
 
@@ -334,8 +319,9 @@ void draw(ID3D11DeviceContext* ctx) {
     memcpy(place.t, cam.offsetUu, sizeof place.t);
     for (float& v : place.R) v *= cam.scale;
     const mirror::Aff m = mirror::mul(hand, mirror::mul(grip, place));
-    float cb[16] = {m.R[0], m.R[1], m.R[2], m.t[0], m.R[3], m.R[4], m.R[5], m.t[1],
-                    m.R[6], m.R[7], m.R[8], m.t[2], 1.0f, 0.35f, 0.0f, 0.0f};
+    float cb[20] = {m.R[0], m.R[1], m.R[2], m.t[0], m.R[3], m.R[4], m.R[5], m.t[1],
+                    m.R[6], m.R[7], m.R[8], m.t[2], 1.0f, 0.35f, 0.0f, 0.0f,
+                    cam.eye[0], cam.eye[1], cam.eye[2], cam.eyeValid ? kEyeReachUu * kEyeReachUu : 0.0f};
     D3D11_MAPPED_SUBRESOURCE ms{};
     if (FAILED(ctx->Map(g_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) return;
     memcpy(ms.pData, cb, sizeof cb);

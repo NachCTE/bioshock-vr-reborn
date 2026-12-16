@@ -112,22 +112,6 @@ int g_mirrorTries = 0;
 std::mutex g_handMutex;
 mirror::Aff g_handSkin[2];
 uint64_t g_handSkinMs = 0;
-// Which of the hands-sized meshes the hands were among the skinned (the game's hands, the second hands), per pass:
-// the gathers of a pass run before its draws, which come in the same order (camera_render tells the draws apart).
-std::atomic<uint32_t> g_handsPass{0};
-std::atomic<int> g_handsOrdinal{0};
-int g_passSeen = 0, g_passCount = 0; // gather thread
-
-void note_hands_gather(int kind) { // 1 the game's hands, 2 the second hands
-    if (g_passSeen & kind) {
-        g_passSeen = 0;
-        g_passCount = 0;
-        g_handsPass.fetch_add(1, std::memory_order_relaxed);
-    }
-    g_passSeen |= kind;
-    if (kind == 1) g_handsOrdinal.store(g_passCount, std::memory_order_relaxed);
-    ++g_passCount;
-}
 std::atomic<uint32_t> g_mirrored{0};
 
 void measure_mirror(const float* engine, int count) {
@@ -674,7 +658,6 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
             patterns::kHandsRigBoneCount)
         second_hands::note_stray(owner);
     if (owner && inst && (liveSecond || second_hands::is_leftover(owner))) {
-        note_hands_gather(2);
         uint8_t* b = static_cast<uint8_t*>(inst);
         if (readable(b + patterns::kMeshInstPaletteOffset, 8)) {
             float** sslot = reinterpret_cast<float**>(b + patterns::kMeshInstPaletteOffset);
@@ -867,7 +850,6 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
         g_handSkin[1] = mirror::from_palette(g_copy + patterns::kBoneLWrist * 16);
         g_handSkinMs = GetTickCount64();
     }
-    note_hands_gather(1);
     // The skinner reads the array through the instance for the length of this one call; it
     // gets the copy, and the engine's pointer is back before anything else can look.
     const int r = call_with_copy(self, inst, lod, out, a5, slot, engine, vslot, vengine, vcopy);
@@ -1178,9 +1160,17 @@ void set_second_draws_right(bool on) {
                                                                      : "off - the game's hands draw both");
 }
 bool second_draws_right() { return g_secondRight.load(std::memory_order_relaxed); }
-uint32_t hands_pass(int* ordinal) {
-    *ordinal = g_handsOrdinal.load(std::memory_order_relaxed);
-    return g_handsPass.load(std::memory_order_relaxed);
+bool world_to_hands(const float w[3], float out[3]) {
+    void* a = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        a = g_pub.instance;
+    }
+    float L[3], B[9], k = 1.0f;
+    if (!a || !actor_frame(a, L, B, &k)) return false;
+    const float d[3] = {w[0] - L[0], w[1] - L[1], w[2] - L[2]};
+    for (int c = 0; c < 3; ++c) out[c] = (d[0] * B[c * 3] + d[1] * B[c * 3 + 1] + d[2] * B[c * 3 + 2]) / k;
+    return true;
 }
 
 bool hand_skin(bool left, mirror::Aff* skin, mirror::Aff* mx) {
