@@ -39,7 +39,8 @@ void set_cone_deg(float fullAngle); // the cone's full angle: the photo's FOV an
 float cone_deg();
 // 2026-12-16, F10 > Hands > Research camera: 0-2 the body in R_grip (uu), 3-5 its turn (deg), 6 its size, 7-9 the
 // screen on the aim pose (cm: right, up, back), 10 the screen's side (cm), 11-13 the screen and the photo's cone
-// turned against the aim pose (deg: pitch, yaw, roll), 14 the screen on (1) or off (0). 7-10 are the screen on the
+// turned against the aim pose (deg: pitch, yaw, roll), 14 the screen on (1) or off (0), 16 its shape (0 round,
+// 1 square). 7-10 are the screen on the
 // camera's back in the model's units (across, up, out; side). Any thread.
 float tuning(int i);
 void set_tuning(int i, float v);

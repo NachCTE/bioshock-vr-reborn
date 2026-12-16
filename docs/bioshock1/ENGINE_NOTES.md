@@ -9144,3 +9144,12 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   (R11G11B10, so the tone map still applies) from one eye only: the first eye pass in an even `present_count`
   interval (one present per eye: always the same eye). It is drawn at each of that eye's hands light-pass draws, as
   the second hands' draw is culled whole by the eye test, and both eyes' screens sample it like a real display.
+- **The foreground over world screens (2026-12-16 i).** The eye's foreground base pass is the first draws after the
+  eye's depth + stencil clear with viewport depth 0..0.01 (the hands, a weapon, the camera drawn with them); the
+  first draw with MaxDepth > 0.5 on the same depth surface is past it, and the depth copied there is the foreground
+  mask. While a menu or the grading card is a screen in the world, core calls the adapter right after each eye
+  image is captured (`set_eye_alpha_writer`) and the mask becomes the image's alpha; the plan's `foregroundOver`
+  adds a second projection layer with the same images, alpha-blended, after the screen's quad. The first layer
+  ignores alpha (no blend flag), so nothing else changes. The simulator's compositor now honours a projection
+  layer's blend flags as it did a quad's.
+

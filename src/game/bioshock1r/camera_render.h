@@ -26,6 +26,7 @@ struct Camera {
     float screenHalf = 11.0f;
     float tanHalfCone = 0.4663f; // tan(25 deg)
     float flash = 0.0f;          // 0..1, the shutter
+    bool screenSquare = false;   // the screen's shape: round or square, its frame the same shape
     bool eyeValid = false;
     float eye[3] = {0, 0, 0}; // the head in the game's hands' mesh space: a hands draw whose own eye (its localEyePos)
                               // is far from it is another hands mesh's (the second hands), and gets no camera

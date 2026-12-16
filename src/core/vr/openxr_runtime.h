@@ -755,12 +755,20 @@ struct HudElementPlan {
     int clears = 0; uint32_t clear[kMaxHudElementOps][4];
     int postClears = 0; uint32_t postClear[kMaxHudElementOps][4];
     int quads = 0; HudElementQuad quad[kMaxHudElementQuads];
+    // 2026-12-16: put the eye images' foreground back over these quads (a second projection layer with the eye
+    // images, blended by their alpha). Only when an EyeAlphaFn wrote both eyes' alpha.
+    bool foregroundOver = false;
 };
 // Render thread, per present. Pure arithmetic: no allocation, no lock, no
 // engine query. Return false to fall back to the single quad this present.
 using HudElementsProviderFn = bool (*)(const HudElementFrame& frame, int maxQuads,
                                        HudElementPlan* out);
 void set_hud_elements_provider(HudElementsProviderFn fn);
+// 2026-12-16 (BS1): render thread, right after each eye image is captured (projection mode). Write the image's
+// alpha (1 = the game's foreground: the hands, the weapon) and return true; false = no mask for this image. The
+// first projection layer ignores alpha; a plan's foregroundOver layer blends by it.
+using EyeAlphaFn = bool (*)(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, int format, uint32_t w, uint32_t h);
+void set_eye_alpha_writer(EyeAlphaFn fn);
 
 // Session 33: the session's state as a short string ("FOCUSED", "SYNCHRONIZED",
 // "none"...) and whether it has EVER been FOCUSED. Cheap, for a heartbeat.

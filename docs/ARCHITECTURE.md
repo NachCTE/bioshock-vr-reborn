@@ -3243,3 +3243,11 @@ screen sat on the controller and drew over the hand and the camera. The screen i
 the hands' pass, depth-tested like them, and its picture re-projects the eye's scene (copied just before the hands)
 along the lens rays. Rejected: a second scene render from the lens (a full extra pass per eye); the core's crop of the
 final eye image (wrong tone map, and it already holds the hands, which would show on the screen).
+
+- **2026-12-16 - BS1: the game's foreground over world screens with a second projection layer.** A screen in the
+world is an XR quad, composited over the whole eye image, hands included. The eye images now carry the foreground
+mask in alpha, and the same images go in again as a second, alpha-blended projection layer after the quad. Chosen
+over drawing the menu into the scene (it would take the game's tone map, blur and pause tint) and over a depth-tested
+layer extension (not on VDXR). Rejected for now: keying the menu out of the first layer and putting the quad under it
+(needs each eye's view of the quad's own alpha).
+

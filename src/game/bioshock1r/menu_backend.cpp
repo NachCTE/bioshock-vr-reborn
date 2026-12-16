@@ -103,7 +103,7 @@ float raw_read(Setting id,int hand) {
         case S::ItemResize: return item_scale::enabled() ? 1.0f : 0.0f;
         case S::ItemSize: return item_scale::get();
         case S::CamForward: case S::CamRight: case S::CamUp: case S::CamPitch: case S::CamYaw: case S::CamRoll:
-        case S::CamSize: case S::CamScreenRight: case S::CamScreenUp: case S::CamScreenBack: case S::CamScreenSize: case S::CamAimPitch: case S::CamAimYaw: case S::CamAimRoll: case S::CamScreen:
+        case S::CamSize: case S::CamScreenRight: case S::CamScreenUp: case S::CamScreenBack: case S::CamScreenSize: case S::CamAimPitch: case S::CamAimYaw: case S::CamAimRoll: case S::CamScreen: case S::CamScreenShape:
             return research_camera::tuning(static_cast<int>(id) - static_cast<int>(S::CamForward));
         case S::PlaceForward: case S::PlaceRight: case S::PlaceUp:
             hands::view_offset_cm(hand,&a,&b,&c);return id==S::PlaceForward?a:id==S::PlaceRight?b:c;
@@ -228,7 +228,7 @@ bool raw_write(Setting id,int hand,float value) {
         case S::ItemResize: item_scale::set_enabled(value!=0);break;
         case S::ItemSize: item_scale::set(value);break;
         case S::CamForward: case S::CamRight: case S::CamUp: case S::CamPitch: case S::CamYaw: case S::CamRoll:
-        case S::CamSize: case S::CamScreenRight: case S::CamScreenUp: case S::CamScreenBack: case S::CamScreenSize: case S::CamAimPitch: case S::CamAimYaw: case S::CamAimRoll: case S::CamScreen:
+        case S::CamSize: case S::CamScreenRight: case S::CamScreenUp: case S::CamScreenBack: case S::CamScreenSize: case S::CamAimPitch: case S::CamAimYaw: case S::CamAimRoll: case S::CamScreen: case S::CamScreenShape:
             research_camera::set_tuning(static_cast<int>(id) - static_cast<int>(S::CamForward), value);break;
         case S::PlaceForward: case S::PlaceRight: case S::PlaceUp:
             hands::view_offset_cm(hand,&a,&b,&c);

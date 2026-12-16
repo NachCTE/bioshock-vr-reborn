@@ -3,9 +3,11 @@
 #include "mirror_math.h"
 #include "palette.h"
 #include "patterns.h"
+#include "hud_elements.h"
 #include "core/hooks/d3d11_hook.h"
 #include "core/gfx/frame_inspector.h"
 #include "core/util/log.h"
+#include "core/vr/openxr_runtime.h"
 
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -70,12 +72,17 @@ uint32_t g_drawSeq = 0, g_handsSeq = 0;
 // Each eye's pass starts with a depth + stencil clear and draws the hands' base pass first (2026-12-16 trace: two
 // hands draws right after the clear, then the world, then the hands' additive light passes). Dropping that base
 // pass leaves the hands see-through, so it stays: the world is never drawn behind the hands, and the screen's
-// copy, taken once per eye at the first light pass, has the hands' unlit base there. The depth right after the base
-// pass holds only the hands over the clear: copied then, it is the hands' mask, and the screen fills those pixels
-// from the world around them. (Not a distance test: the hands draw into their own depth range, 0..0.01, and
-// hand_contact may move them into the world's.) The camera is not drawn with the base pass, so it is never in the
-// copy.
+// copy, taken once per eye at the first light pass, has the hands' unlit base there (and the camera, drawn with
+// every hands draw). The depth right after the base pass holds only the foreground over the clear: copied then, it
+// is the foreground's mask, and the screen fills those pixels from the world around them. (Not a distance test:
+// the hands draw into their own depth range, 0..0.01, and hand_contact may move them into the world's.)
 bool g_eyeArmed = false, g_sawEyeClear = false;
+// The foreground mask: the eye's depth right after the foreground's base pass (the first draws after the eye's
+// clear, in viewport depth 0..0.01: the hands, a weapon, the camera), copied at the first draw past it on the same
+// depth surface. Wanted for the camera screen's picture eye and, while a screen is in the world, every eye: the
+// eye image's alpha takes it so the hands draw over that screen (eye_alpha).
+bool g_maskPending = false, g_maskFresh = false;
+void* g_eyeDepthRes = nullptr; // compared only, never dereferenced
 uint32_t g_eyeClearSeq = 0;
 ID3D11Texture2D* g_depth = nullptr;
 ID3D11ShaderResourceView* g_depthSrv = nullptr;
@@ -86,7 +93,6 @@ bool picture_eye() {
     const uint64_t pc = bvr::d3d11_hook::present_count();
     return (pc & 1) == 0 && pc != g_picPresent;
 }
-bool in_base_pass() { return g_sawEyeClear && g_drawSeq - g_eyeClearSeq <= 3; }
 bool screen_wanted() {
     std::lock_guard<std::mutex> lock(g_camMutex);
     return g_cam.on && g_cam.screenOn;
@@ -163,16 +169,39 @@ SO vs_screen(uint id : SV_VertexID) {
     if (dot(e, e) > eye.w) o.pos = float4(0, 0, -1, 1);
     return o;
 }
+// The eye image's alpha: 1 on the foreground (the mask), 0 elsewhere (eye_alpha).
+float4 vs_full(uint id : SV_VertexID) : SV_Position {
+    return float4((id & 1) ? 3 : -1, (id & 2) ? -3 : 1, 0, 1);
+}
+float4 ps_alpha(float4 p : SV_Position) : SV_Target {
+    float2 t = p.xy * eye.xy; // eye.xy: 1 / the image's size, for this pass only
+    return float4(0, 0, 0, is_hand(t) ? 1 : 0);
+}
 Texture2D pic : register(t3);
+// Round (scrN.z 0) or square (1), with a bevelled brass frame of the same shape; outside it, nothing (the camera's
+// body shows). d: the distance out from the centre in the shape's own measure (1 = the frame's outer edge).
 float4 ps_screen(SO i) : SV_Target {
-    float r = length(i.uv);
-    float3 col = float3(0.012, 0.011, 0.01); // the bezel
-    if (r < 0.86) {
+    float2 a = abs(i.uv);
+    float d;
+    if (scrN.z > 0.5) { // a square with slightly rounded corners
+        float2 q = a - 0.86;
+        d = 0.86 + length(max(q, 0)) + min(max(q.x, q.y), 0);
+    } else {
+        d = length(i.uv);
+    }
+    clip(1.0 - d);
+    float3 col;
+    if (d < 0.88) {
         col = pic.SampleLevel(clampSmp, i.uv * float2(0.5, -0.5) + 0.5, 0).rgb;
-        float2 a = abs(i.uv);
         if ((a.x < 0.006 && a.y < 0.08) || (a.y < 0.006 && a.x < 0.08)) col = float3(0.6, 0.6, 0.55); // the cross
-    } else if (r < 0.9) {
-        col = float3(0.5, 0.48, 0.42); // the ring
+        col *= 1 - 0.35 * smoothstep(0.7, 0.88, d); // a little vignette into the frame
+    } else {
+        // the frame: lit from the upper left on its outer slope, shadowed on its inner one
+        float2 n = normalize(i.uv + 1e-4);
+        float lit = dot(n, normalize(float2(-0.6, 0.8)));
+        float slope = d < 0.93 ? -lit : lit;
+        col = float3(0.42, 0.33, 0.2) * (0.55 + 0.45 * slope);
+        col = lerp(col, float3(0.05, 0.045, 0.04), smoothstep(0.985, 1.0, d)); // the dark outer lip
     }
     return float4(lerp(col, float3(4, 4, 4), k.z), 1);
 }
@@ -461,7 +490,7 @@ bool fill_cb(ID3D11DeviceContext* ctx, const Camera& cam) {
                     m.R[6], m.R[7], m.R[8], m.t[2], 1.0f, 0.35f, cam.flash, cam.tanHalfCone,
                     cam.eye[0], cam.eye[1], cam.eye[2], cam.eyeValid ? kEyeReachUu * kEyeReachUu : 0.0f,
                     cam.screenAt[0], cam.screenAt[1], cam.screenAt[2], cam.screenHalf,
-                    0.0f, g_depthSrv ? 1.0f : 0.0f, 0.0f, 0.0f};
+                    0.0f, g_depthSrv ? 1.0f : 0.0f, cam.screenSquare ? 1.0f : 0.0f, 0.0f};
     D3D11_MAPPED_SUBRESOURCE ms{};
     if (FAILED(ctx->Map(g_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) return false;
     memcpy(ms.pData, cb, sizeof cb);
@@ -565,7 +594,9 @@ void draw(ID3D11DeviceContext* ctx) {
 
 } // namespace
 
+void register_eye_alpha();
 void init(const bvr::pattern_scan::ProcessImage&) {
+    register_eye_alpha();
     CreateThread(
         nullptr, 0,
         [](void*) -> DWORD {
@@ -644,6 +675,24 @@ void copy_depth(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv) {
 // The hands' first light pass of each eye (after the eye's depth + stencil clear and its base pass; without that
 // clear seen, the first hands draw after a gap): this eye's scene and depth, copied for the screen's picture.
 void before_draw(ID3D11DeviceContext* ctx, unsigned indexCount) {
+    if (g_maskPending && ctx) {
+        D3D11_VIEWPORT vp{};
+        UINT nv = 1;
+        ctx->RSGetViewports(&nv, &vp);
+        if (nv && vp.MaxDepth > 0.5f) { // past the foreground's base pass
+            g_maskPending = false;
+            ID3D11DepthStencilView* dsv = nullptr;
+            ctx->OMGetRenderTargets(0, nullptr, &dsv);
+            ID3D11Resource* res = nullptr;
+            if (dsv) dsv->GetResource(&res);
+            if (res && res == g_eyeDepthRes) {
+                copy_depth(ctx, dsv);
+                g_maskFresh = g_depthSrv != nullptr;
+            }
+            rel(res);
+            rel(dsv);
+        }
+    }
     if (indexCount != patterns::kHandsIndexCount || !ctx) return;
     const bool newPass = g_sawEyeClear ? g_eyeArmed && g_drawSeq - g_eyeClearSeq > 3 : g_drawSeq - g_handsSeq > 3;
     g_handsSeq = g_drawSeq;
@@ -697,23 +746,122 @@ void before_draw(ID3D11DeviceContext* ctx, unsigned indexCount) {
     }
 }
 
-void on_clear(ID3D11DepthStencilView*, unsigned flags) {
-    if ((flags & 3) != 3) return; // the eye's main depth + stencil; the shadow maps clear depth only
+void on_clear(ID3D11DepthStencilView* dsv, unsigned flags) {
+    if ((flags & 3) != 3 || !dsv) return; // the eye's main depth + stencil; the shadow maps clear depth only
     g_sawEyeClear = g_eyeArmed = true;
     g_eyeClearSeq = g_drawSeq;
+    ID3D11Resource* res = nullptr;
+    dsv->GetResource(&res);
+    g_eyeDepthRes = res;
+    rel(res);
+    g_maskPending = hud_elements::world_screen_up() || (screen_wanted() && picture_eye());
 }
 
 void after_draw(ID3D11DeviceContext* ctx, unsigned indexCount) {
     ++g_drawSeq;
-    if (indexCount != patterns::kHandsIndexCount || !ctx) return;
-    if (!in_base_pass()) {
-        draw(ctx);
-    } else if (g_ready && screen_wanted() && picture_eye()) { // the hands' mask, after each base-pass draw
-        ID3D11DepthStencilView* dsv = nullptr;
-        ctx->OMGetRenderTargets(0, nullptr, &dsv);
-        copy_depth(ctx, dsv);
-        rel(dsv);
-    }
+    if (indexCount == patterns::kHandsIndexCount && ctx) draw(ctx);
 }
+
+namespace {
+ID3D11VertexShader* g_fullVs = nullptr;
+ID3D11PixelShader* g_alphaPs = nullptr;
+ID3D11BlendState* g_alphaOnly = nullptr;
+ID3D11Buffer* g_alphaCb = nullptr;
+ID3D11SamplerState* g_alphaSmp = nullptr;
+bool g_alphaTried = false, g_alphaReady = false;
+struct ImageRtv { ID3D11Texture2D* tex; ID3D11RenderTargetView* rtv; };
+ImageRtv g_imageRtvs[8] = {}; // the eye swapchains' images (a few each), views made once
+
+bool alpha_create(ID3D11Device* dev) {
+    ID3DBlob *vs = nullptr, *ps = nullptr;
+    bool ok = compile(dev, "vs_full", "vs_4_0", &vs) && compile(dev, "ps_alpha", "ps_4_0", &ps) &&
+              SUCCEEDED(dev->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &g_fullVs)) &&
+              SUCCEEDED(dev->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &g_alphaPs));
+    rel(vs);
+    rel(ps);
+    D3D11_BLEND_DESC bd{};
+    bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALPHA;
+    D3D11_BUFFER_DESC cd{};
+    cd.Usage = D3D11_USAGE_DYNAMIC;
+    cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    cd.ByteWidth = 112;
+    D3D11_SAMPLER_DESC sd{};
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    return ok && SUCCEEDED(dev->CreateBlendState(&bd, &g_alphaOnly)) && SUCCEEDED(dev->CreateBuffer(&cd, nullptr, &g_alphaCb)) &&
+           SUCCEEDED(dev->CreateSamplerState(&sd, &g_alphaSmp));
+}
+
+ID3D11RenderTargetView* image_rtv(ID3D11Device* dev, ID3D11Texture2D* tex, int format) {
+    for (auto& e : g_imageRtvs)
+        if (e.tex == tex) return e.rtv;
+    for (auto& e : g_imageRtvs)
+        if (!e.tex) {
+            D3D11_RENDER_TARGET_VIEW_DESC rd{};
+            rd.Format = static_cast<DXGI_FORMAT>(format);
+            rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+            if (FAILED(dev->CreateRenderTargetView(tex, &rd, &e.rtv))) return nullptr;
+            e.tex = tex;
+            return e.rtv;
+        }
+    return nullptr; // ponytail: 8 images (two swapchains of 3); a runtime with more gets no mask past them
+}
+
+// The eye image's alpha from the foreground mask of the eye just rendered (core calls this right after the image
+// is captured, the eye's own pass having just ended). Only while a screen is in the world.
+bool eye_alpha(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, int format, uint32_t w, uint32_t h) {
+    if (!ctx || !image || !w || !h || !hud_elements::world_screen_up() || !g_maskFresh || !g_depthSrv) return false;
+    g_maskFresh = false;
+    ID3D11Device* dev = nullptr;
+    ctx->GetDevice(&dev);
+    if (!g_alphaTried) {
+        g_alphaTried = true;
+        g_alphaReady = dev && alpha_create(dev);
+        BVR_LOG("[camdraw] the foreground's alpha for world screens %s", g_alphaReady ? "ready" : "could NOT be made");
+    }
+    ID3D11RenderTargetView* rtv = g_alphaReady && dev ? image_rtv(dev, image, format) : nullptr;
+    rel(dev);
+    if (!rtv) return false;
+    const float cb[28] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h), 0, 0};
+    D3D11_MAPPED_SUBRESOURCE ms{};
+    if (FAILED(ctx->Map(g_alphaCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) return false;
+    memcpy(ms.pData, cb, sizeof cb);
+    ctx->Unmap(g_alphaCb, 0);
+
+    bvr::frame_inspector::ScopedSuppress quiet;
+    Saved saved(ctx);
+    ID3D11RenderTargetView* oldRtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+    ID3D11DepthStencilView* oldDsv = nullptr;
+    ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, &oldDsv);
+    D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+    UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+    ctx->RSGetViewports(&nvp, vps);
+    const D3D11_VIEWPORT vp{0, 0, static_cast<float>(w), static_cast<float>(h), 0, 1};
+    ctx->OMSetRenderTargets(1, &rtv, nullptr);
+    ctx->RSSetViewports(1, &vp);
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ctx->IASetInputLayout(nullptr);
+    ctx->VSSetShader(g_fullVs, nullptr, 0);
+    ctx->PSSetShader(g_alphaPs, nullptr, 0);
+    ctx->GSSetShader(nullptr, nullptr, 0);
+    ctx->VSSetConstantBuffers(1, 1, &g_alphaCb);
+    ctx->PSSetConstantBuffers(1, 1, &g_alphaCb);
+    ctx->PSSetShaderResources(2, 1, &g_depthSrv);
+    ctx->PSSetSamplers(1, 1, &g_alphaSmp);
+    ctx->RSSetState(nullptr);
+    ctx->OMSetBlendState(g_alphaOnly, nullptr, 0xFFFFFFFF);
+    ctx->OMSetDepthStencilState(nullptr, 0);
+    ctx->Draw(3, 0);
+    ctx->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, oldDsv);
+    ctx->RSSetViewports(nvp, vps);
+    for (auto* r : oldRtv) rel(r);
+    rel(oldDsv);
+    return true;
+}
+} // namespace
+
+void register_eye_alpha() { bvr::vr::set_eye_alpha_writer(&eye_alpha); }
 
 } // namespace bvr::b1r::camera_render

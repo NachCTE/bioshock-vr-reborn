@@ -446,7 +446,10 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         // In the world, as the flat screen's corners are rounded (F10 Display > Screen corner rounding).
         active = (photoCard || g_screenAnchor[riding].load(std::memory_order_relaxed) == 2) &&
                  hudel::build_screen_plan(&g_screenPark, f, out);
-        if (active) out->quad[0].cornerFrac = bvr::cube_snapshot::screen_corner();
+        if (active) {
+            out->quad[0].cornerFrac = bvr::cube_snapshot::screen_corner();
+            out->foregroundOver = true; // the hands in front of the screen, as they are in front of the world
+        }
     } else {
         // The wheel on screen. From the game's own HUD calls when they are arriving
         // (wheel_state): open from OpenWeaponMenu/OpenAbilityMenu to RBReleased/LBReleased,
@@ -619,6 +622,12 @@ bool screen_rides(int panelKind) {
 
 void set_riding_screen(int panelKind) { g_riding.store(panelKind, std::memory_order_relaxed); }
 void set_photo_card(bool up) { g_photoCard.store(up, std::memory_order_relaxed); }
+
+bool world_screen_up() {
+    const int riding = g_riding.load(std::memory_order_relaxed);
+    return g_photoCard.load(std::memory_order_relaxed) ||
+           (riding >= 1 && riding <= 4 && g_screenAnchor[riding].load(std::memory_order_relaxed) == 2);
+}
 
 bool hide_backdrop() { return g_hideBackdrop.load(std::memory_order_relaxed); }
 
