@@ -12,7 +12,9 @@
   and depth. The spawned actor is gone, so nothing collides, and it shows in every map.
 - **On the hand:** on the wrist's drawn skin and `R_grip`, the lens along the pointing direction and the back with
   the screen toward the eye, 0.4 size, beside the palm. In the left hand (after a hand-over) it is the right-hand
-  placement mirrored. The second hands of gun + plasmid are told apart by draw order, so they get no copy.
+  placement mirrored. The second hands of gun + plasmid get no copy: their draw's eye (c14) is far from the head
+  put in the game's hands' space. The first headset build matched by draw order and the camera floated between the
+  hands, moving with both arms; fixed, simulator-checked with the hands apart.
 - **Fixed:** the camera and its screen followed slot 0 after a hand-over (the pose slots are roles, not sides).
 - **Simulator-checked** in the user's 2-Fisheries save (Debug): camera in the right hand and in the left after a
   hand-over; screen on its back; a photo of the two corpses graded with research progress (centering 26, size 50);
@@ -12648,6 +12650,12 @@ and it resumes.
   (install.ps1 backs theirs up automatically).
 
 ## Session log (newest first)
+
+### 2026-12-16 (c) - the camera only on the holding hand
+
+Headset: photos work, but the camera floated between the hands and moved with both arms. The second hands (gun +
+plasmid) draw with the hands' index count, and the draw-order match failed there. Each draw's localEyePos now picks the
+game's hands: the head, put in their space on the game thread, must sit within 12 uu of it.
 
 ### 2026-12-16 (b) - the research camera drawn by the mod
 

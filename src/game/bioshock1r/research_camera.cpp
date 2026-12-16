@@ -1,6 +1,7 @@
 #include "research_camera.h"
 #include "aim.h"
 #include "camera_render.h"
+#include "palette.h"
 #include "hands.h"
 #include "patterns.h"
 #include "script_call.h"
@@ -189,6 +190,8 @@ void on_calcview(const FrameContext& ctx) {
     memcpy(cam.offsetUu, g_bodyUu, sizeof cam.offsetUu);
     memcpy(cam.turnDeg, g_bodyDeg, sizeof cam.turnDeg);
     cam.scale = g_meshScale;
+    const float head[3] = {ctx.camX, ctx.camY, ctx.camZ};
+    cam.eyeValid = palette::world_to_hands(head, cam.eye);
     camera_render::set_camera(cam);
 
     bvr::vr::HandScreen s;

@@ -9083,9 +9083,14 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   keeps the last one of each wrist), the wrist's reference pose, `R_grip` in the wrist's frame (both constants in
   `camera_render.cpp`, from `tools\bsmesh`), then the placement (`vrcam body|turn|scale`). In the left hand the
   drawn wrist is the right's mirrored (`mirror_skins`), so the rig's mirror `mx` goes between the skin and the bind.
-- **The second hands** (gun + plasmid) draw with the same index count, in their own space. The gathers of a pass run
-  before its draws, and the draws come in the same order, one vertex range each, so the camera draws only on the
-  vertex range at the game's hands' place among the hands-sized meshes skinned that pass (`palette::hands_pass`).
+- **The second hands** (gun + plasmid) draw with the same index count, in their own space, moved with the other
+  hand. Every skinned mesh is gathered before any is drawn, so the gather cannot mark the draw. The draw's own
+  `localEyePos` (c14) tells them apart: the game thread puts the head in the game's hands' space (their actor's
+  frame and DrawScale, `palette::world_to_hands`), and a draw whose c14 is more than 12 uu from it gets no camera (the
+  vertex shader puts it behind the near plane). In the simulator the game's hands read c14 (-1.2, +-3.0, 8.6)
+  against a computed (-1.2, 0.0, 8.6); the second hands read (28.8, 11.0, -4.5). Matching by draw order (the
+  vertex ranges in gather order) held in the simulator and failed in the headset: the camera floated between the
+  hands. c44-c46 (`localToWorld`) is not filled for these draws (zeros or another pass's values): do not use it.
 - **The pose slots are roles.** `get_hand_pose(1)` is the weapon hand on whichever controller holds it (see
   `left_handed`); the camera always reads slot 1 and only the drawn side follows the hand-over.
 - **Photos.** With the lens along the hand's pointing direction, a photo of the two corpses in the test save scored

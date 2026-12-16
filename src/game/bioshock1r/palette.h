@@ -156,8 +156,8 @@ void set_second_gun_right(bool on);
 // drawn pose is the right's mirrored), identity for the right. False when the hands were not skinned in the last
 // 250 ms, or for the left before the mirror is measured. Any thread.
 bool hand_skin(bool left, mirror::Aff* skin, mirror::Aff* mx);
-// The skinning pass the hands were last in, and their place among the hands-sized meshes skinned in it (0 first): the
-// draws follow in that order, one vertex range each. Render thread.
-uint32_t hands_pass(int* ordinal);
+// A world point (uu) in the game's hands' mesh space: their actor's frame and DrawScale, as the second hands' space
+// map reads it. False with no hands published. Game thread.
+bool world_to_hands(const float w[3], float out[3]);
 
 } // namespace bvr::b1r::palette
