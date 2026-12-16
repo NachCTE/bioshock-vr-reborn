@@ -195,7 +195,8 @@ std::atomic<bool> g_hideBackdrop{true}; // camera.cpp gates core's backdrop skip
 std::atomic<bool> g_plasmidInHand{false};
 // The Menus rows: 0 flat screen (as before), 1 the HUD panel, 2 the world;
 // indexed by screens::PanelKind (Pause 1, Map 2, Machine 3).
-std::atomic<int> g_screenAnchor[5] = {}; // by PanelKind: 1 pause, 2 map, 3 machines, 4 other (tutorials, messages)
+std::atomic<int> g_screenAnchor[5] = {0, 2, 2, 2, 2}; // by PanelKind: 1 pause, 2 map, 3 machines, 4 other
+                                                         // (tutorials, messages); in the world by default (2026-12-16)
 std::atomic<int> g_riding{0}; // the PanelKind riding the HUD now, 0 = none
 // 2026-12-16: the research photo's grading card is up (research_camera.cpp, from the HUD movie's own calls). It is
 // drawn into the HUD movie, so the whole capture goes into the world like a machine's screen while it is up.
