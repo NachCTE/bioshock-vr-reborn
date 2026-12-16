@@ -308,6 +308,9 @@ std::atomic<HudTextureProviderFn> g_hudTexProvider{nullptr};
 // HUD elements (BS1, 2026-10-15): the plan provider, and one RTV per HUD
 // swapchain image for ClearView (made once with the swapchain, never per frame).
 std::atomic<HudElementsProviderFn> g_hudElementsProvider{nullptr};
+std::atomic<EyeAlphaFn> g_eyeAlphaWriter{nullptr};
+bool g_eyeAlphaOk[2] = {}; // render thread: the eye's latest image carries a foreground alpha
+XrCompositionLayerProjection g_foregroundProj{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; // lives to xrEndFrame
 std::vector<ID3D11RenderTargetView*> g_hudImageRtvs;
 bool g_loggedHudElements = false, g_loggedHudClearFail = false;
 
@@ -4543,7 +4546,8 @@ float hud_height_m(const D3D11_TEXTURE2D_DESC& hd) {
 bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex,
                          const D3D11_TEXTURE2D_DESC& hd, int room,
                          XrCompositionLayerQuad* quads,
-                         const XrCompositionLayerBaseHeader** layers, uint32_t* layerCount) {
+                         const XrCompositionLayerBaseHeader** layers, uint32_t* layerCount,
+                         const XrCompositionLayerProjection* frameProj) {
     if (room < 1 || !g_viewsValid) return false;
     HudElementFrame f;
     f.texW = hd.Width;
@@ -4690,6 +4694,18 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
         q.pose.orientation = {e.quat[0], e.quat[1], e.quat[2], e.quat[3]};
         q.size = {e.widthM, e.heightM};
         layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
+    }
+    // 2026-12-16: the game's foreground (its eye images' alpha) back over the quads.
+    if (plan.foregroundOver && frameProj && g_eyeAlphaOk[0] && g_eyeAlphaOk[1] && plan.quads < room) {
+        g_foregroundProj = *frameProj;
+        g_foregroundProj.layerFlags =
+            XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT | XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+        layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_foregroundProj);
+        static bool s_logged = false;
+        if (!s_logged) {
+            s_logged = true;
+            BVR_LOG("xr: the game's foreground over a world screen (a second projection layer, alpha-blended)");
+        }
     }
     g_hudFramesSubmitted.fetch_add(1, std::memory_order_relaxed);
     if (!g_loggedHudElements) {
@@ -5129,6 +5145,11 @@ void on_present_end(IDXGISwapChain* swapchain) {
                         processed = proc(g_context, ef);
                     }
                     if (!processed) capture_frame(g_images[target][index].texture, backbuffer);
+                    if (projectionMode && target >= 0 && target < 2) {
+                        EyeAlphaFn alpha = g_eyeAlphaWriter.load(std::memory_order_relaxed);
+                        g_eyeAlphaOk[target] = alpha && alpha(g_context, g_images[target][index].texture,
+                                                              static_cast<int>(g_swapFormat), g_swapW, g_swapH);
+                    }
                     phase_record(kPhCapture, tCap);
                     // 2026-12-15: the hand screen's picture, from the left eye's image as captured.
                     if (projectionMode && target == 0)
@@ -5601,7 +5622,9 @@ void on_present_end(IDXGISwapChain* swapchain) {
             hudTex->GetDesc(&hd);
             const int room = 16 - 1 /*the F10 overlay*/ - static_cast<int>(layerCount);
             if (submit_hud_elements(elements, hudTex, hd, room, hudElementQuads, layers,
-                                    &layerCount))
+                                    &layerCount,
+                                    layers[0] == reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj)
+                                        ? &proj : nullptr))
                 hudTex = nullptr; // submitted as pieces: skip the single quad
         }
         if (hudTex) {
@@ -7027,6 +7050,8 @@ void set_hud_elements_provider(HudElementsProviderFn fn) {
     g_hudElementsProvider.store(fn, std::memory_order_relaxed);
 }
 
+void set_eye_alpha_writer(EyeAlphaFn fn) { g_eyeAlphaWriter.store(fn, std::memory_order_relaxed); }
+
 void sr_push_eye(int eyeSign) {
     uint32_t head = g_srHead.load(std::memory_order_relaxed);
     uint32_t tail = g_srTail.load(std::memory_order_acquire);
@@ -7214,6 +7239,7 @@ void get_hud_quad(float* d, float* w, float* u) {
 }
 void set_hud_texture_provider(HudTextureProviderFn) {}
 void set_hud_elements_provider(HudElementsProviderFn) {}
+void set_eye_alpha_writer(EyeAlphaFn) {}
 void pulse_hand(int, float, int) {}
 
 } // namespace bvr::vr

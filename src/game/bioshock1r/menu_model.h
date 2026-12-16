@@ -118,7 +118,7 @@ enum class Setting {
     // 2026-12-16: the research camera in the hand, and its screen (research_camera.cpp; the order of its tuning()).
     CamForward, CamRight, CamUp, CamPitch, CamYaw, CamRoll, CamSize, CamScreenRight, CamScreenUp, CamScreenBack,
     CamScreenSize, CamAimPitch, CamAimYaw, CamAimRoll, CamScreen,
-    HudScreenOther,
+    HudScreenOther, CamScreenShape,
     Count
 };
 struct Spec {

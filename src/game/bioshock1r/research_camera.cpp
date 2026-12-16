@@ -57,6 +57,7 @@ float g_aimDeg[3] = {-86.0f, 111.0f, -108.0f}; // the user's headset tuning, 202
 // The screen on the camera's back, drawn by camera_render in the model's units (before its size): across, up, out
 // from the back face, and its side. Off: no screen, and the game's own shutter on the HUD.
 std::atomic<bool> g_screenOn{true};
+std::atomic<bool> g_screenSquare{false}; // the screen round (the default) or square
 float g_screenAt[3] = {0.0f, 2.0f, 0.3f};
 float g_screenSide = 22.0f;
 // The shutter on the screen: the game's HUD shutter call is dropped, the screen flashes, and the photo the HUD
@@ -233,6 +234,7 @@ void on_calcview(const FrameContext& ctx) {
     cam.eyeValid = palette::world_to_hands(head, cam.eye);
     palette::hold_camera_grip();
     cam.screenOn = g_screenOn.load(std::memory_order_relaxed);
+    cam.screenSquare = g_screenSquare.load(std::memory_order_relaxed);
     memcpy(cam.screenAt, g_screenAt, sizeof cam.screenAt);
     cam.screenHalf = g_screenSide * 0.5f;
     cam.tanHalfCone = tanf(g_coneDeg.load(std::memory_order_relaxed) * 0.5f * 3.14159265f / 180.0f);
@@ -280,6 +282,7 @@ float tuning(int i) {
     if (i >= 7 && i < 10) return g_screenAt[i - 7];
     if (i == 10) return g_screenSide;
     if (i == 14) return g_screenOn.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+    if (i == 16) return g_screenSquare.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
     if (i >= 11 && i < 14) return g_aimDeg[i - 11];
     return 0.0f;
 }
@@ -290,6 +293,7 @@ void set_tuning(int i, float v) { // ponytail: plain floats across threads, as t
     else if (i >= 7 && i < 10) g_screenAt[i - 7] = v;
     else if (i == 10) g_screenSide = v;
     else if (i == 14) g_screenOn.store(v != 0.0f, std::memory_order_relaxed);
+    else if (i == 16) g_screenSquare.store(v != 0.0f, std::memory_order_relaxed);
     else if (i >= 11 && i < 14) g_aimDeg[i - 11] = v;
 }
 

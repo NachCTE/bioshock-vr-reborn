@@ -2,6 +2,24 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-16 (i) - BS1: hands over world screens; the camera screen's shape
+
+### Current state
+
+- **The hands draw over menus and the grading card in the world.** Each eye image's alpha takes the foreground
+  mask (hands, weapon, camera), and a second projection layer with the same images goes over the screen's quad,
+  blended by it (core: `set_eye_alpha_writer`, `HudElementPlan.foregroundOver`, both additive; ENGINE_NOTES).
+  Simulator-checked with the pause menu (the simulator's compositor now blends projection layers by their flags).
+  Not checked: VDXR and SteamVR with two projection layers, the edge of the hands against the menu in the headset.
+- **F10 > Hands > Research camera > Screen shape:** round (default) or square, each with a bevelled frame of the
+  same shape; outside it the camera's body shows. Simulator-checked, both shapes.
+
+### Next steps
+
+1. Headset (Release): a menu in the world with the hands in front; the screen's two shapes.
+2. If the runtime refuses or mis-blends the second projection layer, fall back to drawing the menu quad first and
+   keying the eye image instead.
+
 ## Session 2026-12-16 (h) - BS1: one picture for both eyes; menus in the world by default
 
 ### Current state
