@@ -38,6 +38,11 @@ adds a core default that only one game opts into, it adds the row too.
 
 ## Core switches BS1 opts into (BS2 / Infinite keep the old default)
 
+**BS2 opts into these since 2026-12-15:** the native F10 quad, the F10 panel driven by the controller, the HUD panel in
+the UI's shape, the fourth flick direction, modifier + menu as context help, the both-sticks tap, the start-up logo skip,
+the flick threshold 0.5 and the scene leader latch. What each does there is in `docs/bioshock2/ENGINE_NOTES.md`,
+"BS1 behaviours on BS2". The rows stay for Infinite.
+
 | Behaviour | Opt-in line | Core default | Why it might not transfer |
 |---|---|---|---|
 | **Native F10 quad** (2026-10-11) | `bvr::overlay::set_separate_layer(true)` | panel drawn into backbuffer, as before | BS1 opts in; offline canvas/XR tests pass, headset acceptance pending. Independent native canvas and post-capture desktop pass, at HUD depth; finite-depth controller ray math. Other adapters should adopt only after their own UI/input check. |

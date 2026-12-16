@@ -1085,6 +1085,7 @@ void __fastcall DrawDetour(void* ecx, void* edx, void* a1, void* a2, void* a3, v
     g_lastDrawTid.store(tid, std::memory_order_relaxed);
     note_caller(callerRva);
     g_drawEntries.fetch_add(1, std::memory_order_relaxed);
+    if (g_activeDepth.load(std::memory_order_relaxed) == 0) camera::tick_menus();
     int depth = g_activeDepth.fetch_add(1, std::memory_order_relaxed);
     uint32_t presentLowAtEntry = static_cast<uint32_t>(bvr::d3d11_hook::present_count());
     if (depth == 0) {

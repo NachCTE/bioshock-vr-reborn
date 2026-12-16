@@ -31,6 +31,10 @@ bool hook_live();
 // value (strict gameplay only, save/restore-gated), <= 0 disarms it.
 void set_fov_override(float hfovDeg);
 
+// The pause under the F10 menu and the main menu's backdrop. Called from the ProcessEvent lane, and once per Draw: while
+// the game is paused every ProcessEvent comes from inside Draw, where that lane does not run. Game thread only.
+void tick_menus();
+
 // True when no normal-pass PlayerCalcView dispatch landed within maxAgeMs -
 // the scripted-camera signal (scenedraw's second-draw skip + the FOV
 // stale-restore both key on it). Game thread only.

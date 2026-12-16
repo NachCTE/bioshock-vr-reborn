@@ -1,14 +1,18 @@
 #include "game/bioshock2r/bioshock2r_adapter.h"
 
 #include "core/gfx/hud_capture.h"
+#include "core/input/xinput_bridge.h"
+#include "core/ui/overlay.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock2r/aim.h"
 #include "game/bioshock2r/body.h"
 #include "game/bioshock2r/camera.h"
+#include "game/bioshock2r/game_ini.h"
 #include "game/bioshock2r/hands.h"
 #include "game/bioshock2r/patterns.h"
 #include "game/bioshock2r/scenedraw.h"
+#include "game/bioshock2r/startup_windows.h"
 
 namespace bvr::b2r {
 
@@ -34,6 +38,9 @@ bool Bioshock2RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     patterns::Symbols symbols{};
     if (!patterns::resolve(image, symbols)) return false; // resolve() logged why
     camera::init_image(image); // vtable-RVA identity checks need the bounds
+    game_ini::make_windowed(); // before the engine reads its window mode
+    static bvr::b2r::StartupWindows s_windows(patterns::kSplashDialogId, patterns::kGameWindowClass);
+    s_windows.install(image);
     scenedraw::init(image);    // RVA math for the discovery instruments
     body::init(image);         // session 42 r2: M7.5 transfer (image base only)
     // BS2's cb0 ray block sits at float 16, not BS1's 12 (session 32; the
@@ -83,6 +90,18 @@ bool Bioshock2RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     // real fix (keepalives that carry layers) is queued in STATUS. Core
     // still ships the lever OFF, so BS1 is untouched either way.
     bvr::vr::set_pace_detach(false);
+
+    // The shared controls, menu and flat-screen behaviours BS1 opts into; checked on BS2 one by one, see
+    // docs/bioshock2/ENGINE_NOTES.md "BS1 behaviours on BS2".
+    bvr::input::set_flick_fourth_direction(true);     // right flick = DPAD_RIGHT, the med kit here
+    bvr::input::set_menu_modifier_context_help(true); // modifier + menu -> BACK
+    bvr::input::set_chord_tap_opens_panel(true);
+    bvr::input::set_flick_press_threshold(0.5f);
+    bvr::input::set_intro_skip_enter(true);
+    bvr::overlay::set_separate_layer(true);
+    bvr::overlay::set_pad_drive(true);
+    bvr::hud::set_scene_leader_latch(true);
+    bvr::vr::set_hud_aspect(patterns::kUiAspect);
     if (!camera::install(symbols)) return false;
     // Session 39: the fire-chain dispatch probe (fail-soft per name; the seam
     // itself lands after the probe's live verdict). Needs the installed
