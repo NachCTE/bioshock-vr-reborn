@@ -2,6 +2,26 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-16 (g) - BS1: no hands on the camera's screen; corners and tutorials in the world
+
+### Current state
+
+- **No hands or camera on the camera's screen.** The copy each eye's screen samples held the hands' base pass
+  (and the camera drawn with it); it now masks the hands by the depth right after their base pass and fills those
+  pixels from the world around them. The camera is drawn with the hands' light passes only. Simulator-checked
+  with the left arm in front of the lens.
+- **World screens take the corner rounding** (F10 Display > Screen corner rounding): the grading card and any menu
+  set to In the world. Core: `HudElementQuad.cornerFrac`, additive.
+- **F10 HUD > Menus > Tutorials and messages:** the game's other paused panels (tutorials, messages, the new
+  research level) can ride the HUD or sit in the world, keeping the live world and the arms. Default: flat screen.
+  The pause menu, map and machines already had this choice. Simulator-checked with the new-research-level panel.
+
+### Next steps
+
+1. Headset (Release): the screen with a hand in front of the lens; set the Menus rows to In the world and check
+   tutorials, messages and machines there.
+2. If the In-the-world choice holds up for every panel, consider it the default for the Menus rows.
+
 ## Session 2026-12-16 (f) - BS1: the camera's screen in the world, shutter and grading card
 
 ### Current state

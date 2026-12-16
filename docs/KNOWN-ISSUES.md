@@ -22,7 +22,9 @@ match in SequentialReentry (`latest_camera` by image sign) before trying again.
 
 The screen on the camera's back (since 2026-12-16 f) samples each eye's own scene, copied before the hands, along the
 lens rays. It is not a render from the camera: what the eye cannot see (behind a pillar, off the edge of the eye
-image) is missing or clamped, and each eye's screen differs slightly. The model's texture is lit by a fixed term (no scene lights), and in the left hand it is
+image) is missing or clamped, and each eye's screen differs slightly. Where the hands cover the eye's view the
+screen fills in from the world around them (a smear when a hand covers much of the lens). The hands' mask costs two
+full depth copies per eye while the screen is on. The model's texture is lit by a fixed term (no scene lights), and in the left hand it is
 mirrored. The fingers take the game's own camera grip (its CameraFire still), not a grip solved against this mesh,
 so they may cut into the body or stand off it until the placement is tuned (F10 > Hands > Research camera). The
 photo's cone sits on the controller's aim pose, turned by hand to match the drawn lens. The grading card is shown as

@@ -8,6 +8,7 @@
 #include "core/hooks/pattern_scan.h"
 #include <cstdint>
 struct ID3D11DeviceContext;
+struct ID3D11DepthStencilView;
 
 namespace bvr::b1r::camera_render {
 
@@ -35,6 +36,7 @@ void init(const bvr::pattern_scan::ProcessImage& image);
 void set_camera(const Camera& c);
 // Render thread, before / after each game DrawIndexed (temporal's draw tap).
 void before_draw(ID3D11DeviceContext* ctx, unsigned indexCount);
+void on_clear(ID3D11DepthStencilView* dsv, unsigned flags); // a depth-stencil clear
 void after_draw(ID3D11DeviceContext* ctx, unsigned indexCount);
 
 } // namespace bvr::b1r::camera_render
