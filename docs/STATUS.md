@@ -13,8 +13,6 @@
   and the headset (VDXR) showed the world black behind the menu; fixed, the eye images are untouched.
   Simulator-checked with the pause menu (the simulator's compositor now blends projection layers by their flags).
   Not checked: VDXR and SteamVR with two projection layers, the edge of the hands against the menu in the headset.
-- **No reticle flash when the grading card opens** (2026-12-16 j): its first 200 ms patch the reticle's rect with
-  the parchment beside it. Simulator-checked (a 5 s window, then back to 200 ms).
 - **F10 > Hands > Research camera > Screen shape:** round (default) or square, each with a bevelled frame of the
   same shape; outside it the camera's body shows. Simulator-checked, both shapes.
 

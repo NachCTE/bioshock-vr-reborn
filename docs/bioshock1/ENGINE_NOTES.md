@@ -9154,8 +9154,4 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   blended the first projection layer by that alpha despite no blend flag, and the world went black behind the
   menu. The eye images' alpha is never touched now. The simulator's compositor now honours a projection
   layer's blend flags as it did a quad's.
-- **The grading card's first frames (2026-12-16 j).** `DisplayPhotoInfo` turns the card on before the HUD capture
-  holds it: the first frames are the HUD before it, blank parchment drawing in, with the camera's reticle at the
-  middle (the Reticle row, centerBox.ReticleHolder). The whole capture in the world showed it for a few ms in the
-  headset. For the card's first 200 ms the plan copies the patch left of the reticle over it.
 
