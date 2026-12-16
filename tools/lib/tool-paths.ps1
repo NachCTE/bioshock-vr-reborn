@@ -118,7 +118,7 @@ function Get-BvrToolCatalog {
         game_bsi        = @{ kind='dir';  group='Game';    what='folder holding BioShockInfinite.exe'
                              find={ Find-BvrGameDir bsi } }
         bs_sdk          = @{ kind='dir';  group='Content'; what='Unofficial BioShock SDK 0.2.0 root (Legacy\System\UnrealEd.exe + edctl.exe; tools\demo-map-build.ps1)'
-                             find={ Find-BvrGlob @("C:\BioShockSDK\Legacy\System\UnrealEd.exe","D:\BioShockSDK\Legacy\System\UnrealEd.exe") | ForEach-Object { Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $_)) } } }
+                             find={ Find-BvrGlob @("C:\BioShockSDK\Legacy\System\UnrealEd.exe","D:\BioShockSDK\Legacy\System\UnrealEd.exe") | Where-Object { $_ } | ForEach-Object { Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $_)) } } }
         content_bs1     = @{ kind='dir';  group='Game';    what='BS1 ContentBaked\pc (the packages UModel reads)'
                              find={ Find-BvrContentDir bs1 } }
         content_bs2     = @{ kind='dir';  group='Game';    what='BS2 ContentBaked\pc'
