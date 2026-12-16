@@ -1,0 +1,398 @@
+#include "camera_render.h"
+#include "camera_model.h"
+#include "mirror_math.h"
+#include "palette.h"
+#include "patterns.h"
+#include "core/gfx/frame_inspector.h"
+#include "core/util/log.h"
+
+#include <d3d11.h>
+#include <d3dcompiler.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <mutex>
+
+namespace bvr::b1r::camera_render {
+namespace {
+
+template <class T>
+void rel(T*& p) {
+    if (p) p->Release();
+    p = nullptr;
+}
+
+std::mutex g_camMutex;
+Camera g_cam;
+
+// The model, read on a worker thread at init.
+camera_model::Model g_model;
+std::atomic<int> g_modelState{0}; // 0 loading, 1 ready, -1 failed
+
+// D3D objects, render thread.
+bool g_tried = false, g_ready = false;
+ID3D11Buffer *g_vb = nullptr, *g_ib = nullptr, *g_cb = nullptr;
+ID3D11ShaderResourceView* g_srv = nullptr;
+ID3D11SamplerState* g_sampler = nullptr;
+ID3D11VertexShader* g_vs = nullptr;
+ID3D11PixelShader* g_ps = nullptr;
+ID3D11InputLayout* g_il = nullptr;
+ID3D11RasterizerState* g_rs = nullptr;
+ID3D11BlendState* g_blend = nullptr;
+ID3D11DepthStencilState* g_dss[9] = {}; // by D3D11_COMPARISON_FUNC
+std::atomic<uint32_t> g_draws{0};
+
+// The game's constants stay bound at b0: worldViewProj in c10-c13 (rows, dotted with the position), the eye in the
+// mesh's space in c14 (the hands' vertex shader, dumped 2026-12-16). Ours at b1: the mesh-to-hands rows, and light.
+const char* kHlsl = R"(
+cbuffer Game : register(b0) { float4 c[15]; };
+cbuffer Cam : register(b1) { float4 m0; float4 m1; float4 m2; float4 k; };
+struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; float3 n : TEXCOORD1; float3 toEye : TEXCOORD2; };
+VO vs_main(float3 p : POSITION, float3 n : NORMAL, float2 uv : TEXCOORD0) {
+    VO o;
+    float4 q = float4(dot(m0, float4(p, 1)), dot(m1, float4(p, 1)), dot(m2, float4(p, 1)), 1);
+    o.pos = float4(dot(q, c[10]), dot(q, c[11]), dot(q, c[12]), dot(q, c[13]));
+    o.uv = uv;
+    o.n = float3(dot(m0.xyz, n), dot(m1.xyz, n), dot(m2.xyz, n));
+    o.toEye = c[14].xyz - q.xyz;
+    return o;
+}
+Texture2D tex : register(t0);
+SamplerState smp : register(s0);
+float4 ps_main(VO i) : SV_Target {
+    float3 albedo = tex.Sample(smp, i.uv).rgb;
+    float lit = abs(dot(normalize(i.n), normalize(i.toEye)));
+    return float4(albedo * (k.y + k.x * lit), 1);
+}
+)";
+
+bool compile(ID3D11Device* dev, const char* entry, const char* target, ID3DBlob** out) {
+    ID3DBlob* err = nullptr;
+    const HRESULT hr = D3DCompile(kHlsl, strlen(kHlsl), "camera_render", nullptr, nullptr, entry, target,
+                                  D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, out, &err);
+    if (FAILED(hr)) BVR_LOG("[camdraw] %s did not compile: %s", entry, err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
+    rel(err);
+    return SUCCEEDED(hr);
+}
+
+bool create(ID3D11Device* dev) {
+    const camera_model::Model& m = g_model;
+    D3D11_BUFFER_DESC bd{};
+    D3D11_SUBRESOURCE_DATA sd{};
+    bd.Usage = D3D11_USAGE_IMMUTABLE;
+    bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    bd.ByteWidth = static_cast<UINT>(m.vertices.size() * sizeof(camera_model::Vertex));
+    sd.pSysMem = m.vertices.data();
+    if (FAILED(dev->CreateBuffer(&bd, &sd, &g_vb))) return false;
+    bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+    bd.ByteWidth = static_cast<UINT>(m.indices.size() * 2);
+    sd.pSysMem = m.indices.data();
+    if (FAILED(dev->CreateBuffer(&bd, &sd, &g_ib))) return false;
+    bd = {};
+    bd.Usage = D3D11_USAGE_DYNAMIC;
+    bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    bd.ByteWidth = 64;
+    if (FAILED(dev->CreateBuffer(&bd, nullptr, &g_cb))) return false;
+
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = td.Height = m.texSize;
+    td.MipLevels = m.mipCount;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_BC1_UNORM_SRGB;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_IMMUTABLE;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA mips[16]{};
+    size_t off = 0;
+    for (uint32_t i = 0, s = m.texSize; i < m.mipCount && i < 16; ++i, s >>= 1) {
+        mips[i].pSysMem = m.dxt1.data() + off;
+        mips[i].SysMemPitch = (s / 4) * 8;
+        off += static_cast<size_t>(s / 4) * (s / 4) * 8;
+    }
+    ID3D11Texture2D* tex = nullptr;
+    if (FAILED(dev->CreateTexture2D(&td, mips, &tex))) return false;
+    const HRESULT hr = dev->CreateShaderResourceView(tex, nullptr, &g_srv);
+    rel(tex);
+    if (FAILED(hr)) return false;
+    D3D11_SAMPLER_DESC smp{};
+    smp.Filter = D3D11_FILTER_ANISOTROPIC;
+    smp.MaxAnisotropy = 8;
+    smp.AddressU = smp.AddressV = smp.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+    smp.MaxLOD = D3D11_FLOAT32_MAX;
+    if (FAILED(dev->CreateSamplerState(&smp, &g_sampler))) return false;
+
+    ID3DBlob *vsb = nullptr, *psb = nullptr;
+    bool ok = compile(dev, "vs_main", "vs_4_0", &vsb) && compile(dev, "ps_main", "ps_4_0", &psb);
+    ok = ok && SUCCEEDED(dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(), nullptr, &g_vs)) &&
+         SUCCEEDED(dev->CreatePixelShader(psb->GetBufferPointer(), psb->GetBufferSize(), nullptr, &g_ps));
+    const D3D11_INPUT_ELEMENT_DESC il[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0}};
+    ok = ok && SUCCEEDED(dev->CreateInputLayout(il, 3, vsb->GetBufferPointer(), vsb->GetBufferSize(), &g_il));
+    rel(vsb);
+    rel(psb);
+    if (!ok) return false;
+    D3D11_RASTERIZER_DESC rd{};
+    rd.FillMode = D3D11_FILL_SOLID;
+    rd.CullMode = D3D11_CULL_NONE; // the hands may be mirrored: no winding to trust
+    rd.DepthClipEnable = TRUE;
+    if (FAILED(dev->CreateRasterizerState(&rd, &g_rs))) return false;
+    D3D11_BLEND_DESC bl{};
+    bl.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    if (FAILED(dev->CreateBlendState(&bl, &g_blend))) return false;
+    for (int f = D3D11_COMPARISON_LESS; f <= D3D11_COMPARISON_ALWAYS; ++f) {
+        D3D11_DEPTH_STENCIL_DESC dd{};
+        dd.DepthEnable = TRUE;
+        dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+        dd.DepthFunc = static_cast<D3D11_COMPARISON_FUNC>(f);
+        if (FAILED(dev->CreateDepthStencilState(&dd, &g_dss[f]))) return false;
+    }
+    BVR_LOG("[camdraw] ready: %zu vertices, %zu triangles, texture %u (%u mips)", m.vertices.size(),
+            m.indices.size() / 3, m.texSize, m.mipCount);
+    return true;
+}
+
+// The hands' bind space is their Havok skeleton's reference pose (NEWPlayerHands: the vertices weighted to Bip01_R_Hand
+// sit about it, tools\bsmesh, 2026-12-16). Bip01_R_Hand there, and R_grip in Bip01_R_Hand's frame - the frame weapons
+// hang on, centred in the palm. Rotations row-major, column vectors.
+mirror::Aff hand_bind() {
+    mirror::Aff a;
+    const float R[9] = {0.03814f, 0.00177f, 0.99927f, -0.03517f, 0.99938f, -0.00043f, -0.99865f, -0.03513f, 0.03818f};
+    memcpy(a.R, R, sizeof R);
+    a.t[0] = -2.96351f;
+    a.t[1] = 25.94583f;
+    a.t[2] = -72.50496f;
+    return a;
+}
+mirror::Aff grip_in_hand() {
+    mirror::Aff a;
+    const float R[9] = {0.99865f, -0.03517f, 0.03814f, 0.03513f, 0.99938f, 0.00177f, -0.03818f, -0.00043f, 0.99927f};
+    memcpy(a.R, R, sizeof R);
+    a.t[0] = 3.96901f;
+    a.t[1] = -2.02186f;
+    a.t[2] = -0.14792f;
+    return a;
+}
+
+// Rotation about x, then y, then z (degrees), as an Aff.
+mirror::Aff turn(const float deg[3]) {
+    mirror::Aff r;
+    for (int a = 0; a < 3; ++a) {
+        const float t = deg[a] * 3.14159265f / 180.0f, c = cosf(t), s = sinf(t);
+        mirror::Aff q;
+        const int i = (a + 1) % 3, j = (a + 2) % 3;
+        q.R[i * 3 + i] = c;
+        q.R[i * 3 + j] = -s;
+        q.R[j * 3 + i] = s;
+        q.R[j * 3 + j] = c;
+        r = mirror::mul(q, r);
+    }
+    return r;
+}
+
+// Saves and puts back everything the draw touches.
+struct Saved {
+    ID3D11DeviceContext* ctx;
+    ID3D11BlendState* blend = nullptr;
+    float blendFactor[4] = {};
+    UINT sampleMask = 0;
+    ID3D11DepthStencilState* ds = nullptr;
+    UINT stencilRef = 0;
+    ID3D11RasterizerState* rs = nullptr;
+    D3D11_PRIMITIVE_TOPOLOGY topo = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
+    ID3D11InputLayout* il = nullptr;
+    ID3D11Buffer* vb = nullptr;
+    UINT vbStride = 0, vbOffset = 0;
+    ID3D11Buffer* ib = nullptr;
+    DXGI_FORMAT ibFormat = DXGI_FORMAT_UNKNOWN;
+    UINT ibOffset = 0;
+    ID3D11VertexShader* vs = nullptr;
+    ID3D11PixelShader* ps = nullptr;
+    ID3D11GeometryShader* gs = nullptr;
+    ID3D11Buffer* vcb = nullptr;
+    ID3D11Buffer* pcb = nullptr;
+    ID3D11ShaderResourceView* srv = nullptr;
+    ID3D11SamplerState* smp = nullptr;
+    explicit Saved(ID3D11DeviceContext* c) : ctx(c) {
+        ctx->OMGetBlendState(&blend, blendFactor, &sampleMask);
+        ctx->OMGetDepthStencilState(&ds, &stencilRef);
+        ctx->RSGetState(&rs);
+        ctx->IAGetPrimitiveTopology(&topo);
+        ctx->IAGetInputLayout(&il);
+        ctx->IAGetVertexBuffers(0, 1, &vb, &vbStride, &vbOffset);
+        ctx->IAGetIndexBuffer(&ib, &ibFormat, &ibOffset);
+        ctx->VSGetShader(&vs, nullptr, nullptr);
+        ctx->PSGetShader(&ps, nullptr, nullptr);
+        ctx->GSGetShader(&gs, nullptr, nullptr);
+        ctx->VSGetConstantBuffers(1, 1, &vcb);
+        ctx->PSGetConstantBuffers(1, 1, &pcb);
+        ctx->PSGetShaderResources(0, 1, &srv);
+        ctx->PSGetSamplers(0, 1, &smp);
+    }
+    ~Saved() {
+        ctx->OMSetBlendState(blend, blendFactor, sampleMask);
+        ctx->OMSetDepthStencilState(ds, stencilRef);
+        ctx->RSSetState(rs);
+        ctx->IASetPrimitiveTopology(topo);
+        ctx->IASetInputLayout(il);
+        ctx->IASetVertexBuffers(0, 1, &vb, &vbStride, &vbOffset);
+        ctx->IASetIndexBuffer(ib, ibFormat, ibOffset);
+        ctx->VSSetShader(vs, nullptr, 0);
+        ctx->PSSetShader(ps, nullptr, 0);
+        ctx->GSSetShader(gs, nullptr, 0);
+        ctx->VSSetConstantBuffers(1, 1, &vcb);
+        ctx->PSSetConstantBuffers(1, 1, &pcb);
+        ctx->PSSetShaderResources(0, 1, &srv);
+        ctx->PSSetSamplers(0, 1, &smp);
+        rel(blend); rel(ds); rel(rs); rel(il); rel(vb); rel(ib); rel(vs); rel(ps); rel(gs); rel(vcb); rel(pcb);
+        rel(srv); rel(smp);
+    }
+};
+
+// The hands' base pass: an HDR target and a depth test that is not EQUAL (their light passes re-draw them EQUAL,
+// additively; drawing the camera there would add it again). The function to use, or 0 to skip this draw.
+D3D11_COMPARISON_FUNC base_pass_func(ID3D11DeviceContext* ctx) {
+    ID3D11RenderTargetView* rtv = nullptr;
+    ID3D11DepthStencilView* dsv = nullptr;
+    ctx->OMGetRenderTargets(1, &rtv, &dsv);
+    D3D11_COMPARISON_FUNC f = static_cast<D3D11_COMPARISON_FUNC>(0);
+    if (rtv && dsv) {
+        D3D11_RENDER_TARGET_VIEW_DESC rd{};
+        rtv->GetDesc(&rd);
+        ID3D11DepthStencilState* ds = nullptr;
+        UINT ref = 0;
+        ctx->OMGetDepthStencilState(&ds, &ref);
+        D3D11_DEPTH_STENCIL_DESC dd{};
+        if (ds) ds->GetDesc(&dd);
+        if (rd.Format == DXGI_FORMAT_R11G11B10_FLOAT && ds && dd.DepthEnable && dd.DepthFunc != D3D11_COMPARISON_EQUAL &&
+            dd.DepthFunc != D3D11_COMPARISON_NEVER)
+            f = dd.DepthFunc;
+        static D3D11_COMPARISON_FUNC s_logged = static_cast<D3D11_COMPARISON_FUNC>(-1);
+        if (dd.DepthFunc != s_logged) {
+            s_logged = dd.DepthFunc;
+            BVR_LOG("[camdraw] a hands draw: target format %d, depth %s func %d write %d", rd.Format,
+                    dd.DepthEnable ? "on" : "off", dd.DepthFunc, dd.DepthWriteMask);
+        }
+        rel(ds);
+    }
+    rel(rtv);
+    rel(dsv);
+    return f;
+}
+
+void draw(ID3D11DeviceContext* ctx) {
+    Camera cam;
+    {
+        std::lock_guard<std::mutex> lock(g_camMutex);
+        cam = g_cam;
+    }
+    if (!cam.on || g_modelState.load(std::memory_order_acquire) != 1) return;
+    if (!g_tried) {
+        g_tried = true;
+        ID3D11Device* dev = nullptr;
+        ctx->GetDevice(&dev);
+        g_ready = dev && create(dev);
+        rel(dev);
+        if (!g_ready) BVR_LOG("[camdraw] could not make the camera's D3D objects - no camera drawn");
+    }
+    if (!g_ready) return;
+    mirror::Aff skin, mx;
+    if (!palette::hand_skin(cam.left, &skin, &mx)) return;
+    const mirror::Aff hand = mirror::mul(skin, mirror::mul(mx, hand_bind())), grip = grip_in_hand();
+    // The second hands (gun + plasmid) draw with the same index count, in their own space: only the game's hands' draws
+    // get the camera - the draws of one vertex range are one mesh, in the order the pass skinned them.
+    {
+        static uint32_t s_pass = ~0u;
+        static int s_group = -1;
+        static UINT s_offset = ~0u;
+        int ordinal = 0;
+        const uint32_t pass = palette::hands_pass(&ordinal);
+        ID3D11Buffer* vb = nullptr;
+        UINT stride = 0, offset = 0;
+        ctx->IAGetVertexBuffers(0, 1, &vb, &stride, &offset);
+        rel(vb);
+        if (pass != s_pass) {
+            s_pass = pass;
+            s_group = -1;
+            s_offset = ~0u;
+        }
+        if (offset != s_offset) {
+            s_offset = offset;
+            ++s_group;
+        }
+        if (s_group != ordinal) return;
+    }
+    const D3D11_COMPARISON_FUNC func = base_pass_func(ctx);
+    if (!func) return;
+
+    // mesh -> hands mesh space: the drawn hand, R_grip in it, the placement, the scale.
+    mirror::Aff place = turn(cam.turnDeg);
+    memcpy(place.t, cam.offsetUu, sizeof place.t);
+    for (float& v : place.R) v *= cam.scale;
+    const mirror::Aff m = mirror::mul(hand, mirror::mul(grip, place));
+    float cb[16] = {m.R[0], m.R[1], m.R[2], m.t[0], m.R[3], m.R[4], m.R[5], m.t[1],
+                    m.R[6], m.R[7], m.R[8], m.t[2], 1.0f, 0.35f, 0.0f, 0.0f};
+    D3D11_MAPPED_SUBRESOURCE ms{};
+    if (FAILED(ctx->Map(g_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) return;
+    memcpy(ms.pData, cb, sizeof cb);
+    ctx->Unmap(g_cb, 0);
+
+    bvr::frame_inspector::ScopedSuppress quiet;
+    Saved saved(ctx);
+    const UINT stride = sizeof(camera_model::Vertex), offset = 0;
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ctx->IASetInputLayout(g_il);
+    ctx->IASetVertexBuffers(0, 1, &g_vb, &stride, &offset);
+    ctx->IASetIndexBuffer(g_ib, DXGI_FORMAT_R16_UINT, 0);
+    ctx->VSSetShader(g_vs, nullptr, 0);
+    ctx->PSSetShader(g_ps, nullptr, 0);
+    ctx->GSSetShader(nullptr, nullptr, 0);
+    ctx->VSSetConstantBuffers(1, 1, &g_cb);
+    ctx->PSSetConstantBuffers(1, 1, &g_cb);
+    ctx->PSSetShaderResources(0, 1, &g_srv);
+    ctx->PSSetSamplers(0, 1, &g_sampler);
+    ctx->RSSetState(g_rs);
+    ctx->OMSetBlendState(g_blend, nullptr, 0xFFFFFFFF);
+    ctx->OMSetDepthStencilState(g_dss[func], 0);
+    ctx->DrawIndexed(static_cast<UINT>(g_model.indices.size()), 0, 0);
+    if (g_draws.fetch_add(1, std::memory_order_relaxed) == 0) BVR_LOG("[camdraw] the camera drawn with the hands");
+}
+
+} // namespace
+
+void init(const bvr::pattern_scan::ProcessImage&) {
+    CreateThread(
+        nullptr, 0,
+        [](void*) -> DWORD {
+            const bool ok = camera_model::load(g_model);
+            if (ok) { // centred on its bounds, so the placement turns it about its middle
+                float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+                for (const auto& v : g_model.vertices)
+                    for (int a = 0; a < 3; ++a) {
+                        lo[a] = (std::min)(lo[a], v.pos[a]);
+                        hi[a] = (std::max)(hi[a], v.pos[a]);
+                    }
+                for (auto& v : g_model.vertices)
+                    for (int a = 0; a < 3; ++a) v.pos[a] -= 0.5f * (lo[a] + hi[a]);
+                BVR_LOG("[camdraw] the mesh's bounds: %.1f x %.1f x %.1f uu", hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+            }
+            g_modelState.store(ok ? 1 : -1, std::memory_order_release);
+            return 0;
+        },
+        nullptr, 0, nullptr);
+}
+
+void set_camera(const Camera& c) {
+    std::lock_guard<std::mutex> lock(g_camMutex);
+    g_cam = c;
+}
+
+void after_draw(ID3D11DeviceContext* ctx, unsigned indexCount) {
+    if (indexCount == patterns::kHandsIndexCount && ctx) draw(ctx);
+}
+
+} // namespace bvr::b1r::camera_render

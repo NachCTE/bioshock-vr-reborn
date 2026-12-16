@@ -22,9 +22,9 @@ match in SequentialReentry (`latest_camera` by image sign) before trying again.
 
 The camera's screen shows the left eye's image inside the cone, not a render from the camera. It has the eye's
 parallax, and held up to the face it can show the camera's own back. The shutter flash and the photo-grading screen
-still draw on the HUD panel. Outside 2-Fisheries, 3-Arcadia, 6-Resi and 6-Slums the camera model is not loaded, so
-the screen floats in the hand alone. A photo of a real subject has not been taken in the simulator yet (no subject near
-the test save).
+still draw on the HUD panel. The model's texture is lit by a fixed term (no scene lights), and in the left hand it is
+mirrored. The fingers keep their idle pose and are not curled around the body. The grading screen showed blocks
+missing in one simulator capture; not looked into.
 
 ## BioShock 2
 

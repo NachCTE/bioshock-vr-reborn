@@ -3225,3 +3225,15 @@ subject in a cone in front of the hand. The rest of the frame keeps the head's v
 eye's image, not a second render: BS1 has no render-to-texture the mod can call, and a second scene render would cost
 a whole eye. Rejected: a laser like the other weapons (the photo is graded on centring and size, which a ray cannot
 show); keeping the HUD lens (a flat sheet over the whole view in VR).
+
+### 2026-12-16 - BS1: the research camera drawn by the mod, not spawned
+
+The camera in the hand was a spawned `PhysicalReactiveActor` with the pickup's mesh. It collided with the player, the
+fingers went through it, and the engine has the mesh only in four maps. Now the mod reads the mesh and its texture out
+of the installed game's files at start (`camera_model.cpp`) and draws them itself right after each draw of the hands,
+reusing the hands' own constants (`camera_render.cpp`). It needs no actor, so nothing collides. It works in every
+map, sorts against the fingers by the hands' depth, and follows the drawn hand through mirroring and hand-overs.
+Rejected: lifting the seek-free gate to load the package (the loader faults); a Blender-made asset shipped with the
+mod (it would be game-derived content in the repo or the release); a hardlinked package copy (the engine refuses it).
+Nothing from the game's files is written to disk or shipped: the read is in memory, at run time, from the user's own
+install.
