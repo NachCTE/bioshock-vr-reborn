@@ -86,8 +86,6 @@ enum class Setting {
     GrabEnabled, GrabDistance, GrabMirror, GrabMirrorGun,
     // The two-handed grip and the gunshot kick (two_hand.cpp).
     TwoHandEnabled, TwoHandDistance, ShotHaptics, ShotHapticStrength,
-    // 2026-12-16: where the free hand sits on a front grip it closes round (the Tommy Gun), calibrated in the headset.
-    TwoHandGripFwd, TwoHandGripSide, TwoHandGripUp,
     // The manual reload (manual_reload.cpp).
     ManualReload, ReloadAbort,
     // The room around the flat screen (core/gfx/cube_snapshot).

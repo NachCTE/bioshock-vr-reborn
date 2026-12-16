@@ -54,8 +54,6 @@ bool pad(bvr::input::PadOverride* pad, int gunPhys, bool busy, bool* changed, bo
 // reach), 0 while holding, -1 no grab point.
 float reach(bool busy);
 bool held();
-// The menu's front-grip offset, cm along the grip bone (x forward, y side, z up).
-void grip_offset_cm(float out[3]);
 // Any thread: the gun in hand is a two-handed one (the last class applicable() saw) - the arbiter's tie rule.
 bool two_handed();
 // The grip arbiter hands this squeeze on (a reload ended under it): the next pad() takes the grip

@@ -9705,11 +9705,6 @@ void m4_compose(bool late) {
                                                                            g_m4.mirror && !row->gripSameSpot ? &mirU : nullptr,
                                                                            g_mirPlane));
                         onHandle = gun_geometry::has_handle(*row);
-                        if (onHandle) { // the menu's calibration of the hand on the grip (two_hand.cpp)
-                            float off[3];
-                            two_hand::grip_offset_cm(off);
-                            anc = anc + ik::rotate(aq, ik::Vec{off[0], off[1], off[2]} * (1.0f / toCmClip));
-                        }
                         handleAt = anc;
                     }
                     g_dbgAnchor = anc;
