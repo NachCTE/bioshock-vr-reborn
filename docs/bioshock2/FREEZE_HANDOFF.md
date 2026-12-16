@@ -3,7 +3,7 @@
 Session 34 localised it, session 35 derived the root cause, session 36 measured the trigger
 question, ported the fix, and soaked it. This file is now the historical record and the repro
 recipe; the engine knowledge lives in `ENGINE_NOTES.md` ("The render flush point"), and the
-session-by-session narrative in `docs/STATUS.md`.
+session-by-session narrative in `docs/archive/STATUS.md`.
 
 ## What it was
 
