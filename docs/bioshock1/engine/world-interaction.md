@@ -1,0 +1,119 @@
+# BS1 engine notes - World interaction
+
+Part of the BS1 reverse-engineering knowledge base; [`../ENGINE_NOTES.md`](../ENGINE_NOTES.md) is the index.
+Sections keep the order they had in `ENGINE_NOTES.md`; RVAs in sections older than the Legacy Edition port are 2022 RVAs (see [`build-and-port.md`](build-and-port.md)).
+A new finding goes into the section it belongs to, or a new section in the file that fits.
+
+## 2026-12-14 - Hands in the world: true depth, line checks, Havok pushes
+
+What `hand_contact.cpp` depends on. The tuning values are in its constants.
+
+**Viewmodel depth.** The arms and weapon draw into viewport depth [0, 0.010] (measured 2026-10-10), so they cover
+everything. `before_draw` widens each such DrawIndexed to [0, 1], and `after_draw` puts the game's viewport back;
+the second callback is core `DrawTap::after_draw_indexed`, a purely additive change. Two consequences:
+- `gun_flip::is_gun_draw` keys on the squeezed range, so the widening has to run after it in `tap_draw_args`.
+- The squeezed range no longer reaches the depth buffer. `temporal.cpp` stops re-expanding it, so the DLSS/AFW
+  hands mask, which keyed on that range, is empty while the widening is on.
+
+**Script traces by name write nothing.** `Actor.Trace` and `FastTrace` called through ProcessEvent return success
+but leave the parameter block untouched, even for a ray that must hit the floor. Both are native
+(`intAActorexecTrace`/`FastTrace` exist), and `Spawn` and `SetLocation` work through the same path; the cause is
+unknown. Call the C++ instead.
+
+**Loading a saved game by name** (`quick_boot.cpp`): `UGameEngine::Exec` takes `LOADGAME <file name without .bsb>` and
+only stores the name; the engine loads it on a later tick. It works from the map Entry, before the menu is used.
+`LOADGAMEFROMINDEX <n>` indexes the Load Game screen's list and faulted from the main menu, with that list not yet filled.
+`open <map>` starts a level. `-NOINTRO` on the command line is read where the engine plays `IntroMoviesList`.
+
+**ULevel::SingleLineCheck** (`patterns.h`; derived with objdump from the Legacy exe):
+- **How execTrace was found.** Its native table entry `intAActorexecTrace` holds no code pointer in the file; a
+  static initializer writes the exec thunk (+0x55A440) into it.
+- **What execTrace does.** The thunk reads its nine parameters by `Step`. Missing optionals fall back as follows:
+  TraceStart to Location, bTraceActors to a bool of the actor at +0x304. It then calls XLevel (actor +0xFC) through
+  vtable +0x168, the slot 0x34 after DestroyActor's, which holds +0x5461B0 (`ret 0x1C`).
+- **The call.** thiscall(FCheckResult&, AActor* Source, const FVector& End, const FVector& Start, DWORD flags,
+  const FVector& Extent, int 0).
+- **FCheckResult:** +0x4 Actor, +0x8 Location (the box centre where it stops), +0x14 Normal, +0x20 Primitive,
+  +0x24 Time (init 1.0), +0x28 Item (init -1), +0x2C Material.
+- **Flags execTrace uses:** 0x86 for the world, 0xBF with bTraceActors, | 0x1000 for material, | 0x80000 always.
+  Havok props (`PhysicalReactiveActor`, Physics = PHYS_Havok 1) are hit only with the actor flags. World flags pass
+  through them, so a prop never blocks a hand.
+- **Guard.** The slot must hold that RVA or nothing is called, as with `second_hands.cpp`'s DestroyActor.
+
+**Pushing props** uses Actor's Havok script API through `script::call`: `HavokActivate`, `HavokGetLinearVelocity`,
+`HavokSetLinearVelocity` and `HavokImpartImpulse` (impulse, position). In the sim, a swept hand moved a prop off the
+spot a ray had just hit.
+
+**Solid hands.** Each hand is a chain traced against the world: head to wrist, wrist to knuckles, knuckles to the
+weapon's tip. A link that hits geometry moves the whole hand back by what went in.
+- **Getting the correction to every consumer.** The correction is turned into an XR offset through the linear part
+  of `xr_pose_to_game`, read from three probe steps. Core then adds that offset to every hand-pose consumer
+  (`set_hand_offset`), so the drawn arm, the aim ray and the laser all follow; `get_hand_pose_raw` reads the
+  controller without it.
+- **Order.** `hand_contact::on_calcview` must run before `aim::on_calcview`.
+- **Tip length.** A gun's tip is its drawn muzzle, taken from `aim::barrel_offset_cm`, plus the F10 "Weapon reach".
+  The wrench has no muzzle socket, so it uses a fixed length.
+- **Latch the gun's length.** The muzzle is read off the drawn gun, which sits where the correction put it. A live
+  value therefore feeds back into the correction and the gun shakes along its barrel at a wall. The length is
+  measured only while the hand is free and held while it touches.
+
+**Head in walls.** CalcView traces from `baseLoc` (the body's eye, inside the pawn's collision) to the head, after
+the HMD and anchor offsets and before the eye shift. The result either stops the head at the trace's end, or drives
+core's comfort veil: a head-locked 32 x 32 quad whose opacity follows the depth. Testing note: a sideways lean in
+the sim barely reaches a wall, because the body follows the head and the pawn's collision stops it first. Test with
+the floor (`head pos 0 0.1 0`).
+
+**Measure frame rate on Release only.** The Debug DLL ran the sim at about 80 fps against Release's 90 cap.
+Against that cap, these features cost nothing visible. `[contact]` logs its own game-thread cost every 5 s.
+
+## 2026-12-14 - Pickup size: which actors, which size, what saves keep
+
+`item_scale.cpp` resizes the pickups in the world (F10 Hands > "Resize pickups", on by default, and
+"Pickup size", default 0.76). It sweeps the level's actor list every 250 ms from the hands tick.
+
+- **Which actors.** The class name decides: a name ending in `Pickup` (every placed or dropped subclass
+  of ShockGame's Pickup), `Smoking_Pipe`, or a name starting with `NarrativeCollectibleItem` (the
+  collectibles). The list comes from `attach_census::level_actors`, read through the live hands actor;
+  with no hands (the main menu, a load) the sweep waits and tries again.
+- **Which size.** The target is the class default DrawScale times the setting times the hands' size
+  over 0.78: `class_defaults(cls)` + `kActorDrawScaleOffset` (Actor +0x2AC, the field derived in
+  "DrawScale, finally"), x setting x `bones::m4_arm_size()` / 0.78. So the pickups follow "Hands and
+  arms size" as the weapons do. A class default outside 0.01-20 is not trusted and the class is left
+  alone. The write goes through `bones::write_draw_scale`, the same dirty protocol as the weapons.
+- **Never from the live value.** The game saves an actor's DrawScale, so a save made with resizing on
+  holds the written size. Scaling the actor's own value would shrink the item again on every load;
+  scaling the class default gives the same target every time. Shortcut: a pickup a mapper gave its
+  own size gets the class size instead. Keep a per-actor record of the authored value if one of
+  those looks wrong.
+- **Turning it off.** From then on the sweep writes nothing. Once, it puts back the class default on
+  each pickup in the loaded level whose DrawScale still equals what the sweep last wrote. A pickup
+  at any other size is left alone. Levels not loaded now are not touched: a save made with it on
+  keeps the written size there, also when the level is visited later with resizing off.
+- **Checking it.** `vrhands iscale <f>` sets the size and logs every pickup with its DrawScale now and
+  its class default (TESTING "Visible hands + weapon").
+
+## 2026-12-15 - The whole gun against walls
+
+`hand_contact.cpp` stopped a gun at walls by one line, from the knuckles to the muzzle. The stock, the magazine and
+the sides went through. Now the gun's box is traced as well (F10 Hands > "Whole gun collides", on by default;
+`vrcontact gun box|line`).
+
+- **The box** holds every LOD-0 vertex of the gun's skeletal mesh at its reference pose (`gun_geometry.h` `kBounds`,
+  measured by `tools\bsmesh\gun_bounds.py` from `BakedScripts\pc\ShockGame.U`). Its frame is a bone the engine's
+  GetBoneCoords gives on the drawn gun (`muzzle::bone_coords`): the bone the `muzzle` socket hangs on, or `R_grip` on
+  the crossbow, which has no muzzle socket. `R_grip` itself is no good as the frame of the others: its rest rotation is
+  15-25 degrees off the barrel, so a box in it is far wider than the gun.
+- **The size** is the drawn distance between the frame's origin and a second point over the authored one: `R_grip`;
+  the muzzle socket on the shotgun, whose root is the frame and whose other bones (the pump, the shell) move; the limb
+  bone `X_Larm` on the crossbow. The same distance checks the frame: the second point predicted from the table must land
+  within 15% of the drawn one, or the gun keeps the line alone. The first frame of each gun logs
+  `[contact] <class> box: drawn at <scale>x the mesh, frame check <err> uu off`.
+- **Held like the muzzle's reach:** the eight corners are taken into the aim pose's frame while the hand is free and
+  held while it is against a wall, since the drawn gun is where the correction put it. Each corner is traced from the
+  knuckles with a 1 uu box, after the chain. A corner in geometry moves the hand out along the surface's normal (the
+  check result's `Normal`) by its depth: moved back along the trace, as a link is, a side or the stock against a wall
+  pushed the gun backwards (headset, 2026-12-15).
+- **Not covered:** the wrench (a static mesh, still a line), the Tommy Gun's drum (a separate model on a socket), theper
+  upgrades, and the reflection of a gun drawn in the left hand (the box is read off the engine's bones, which are not
+  reflected; the boxes are nearly symmetric across the barrel except the chemical thrower's tank).
+
