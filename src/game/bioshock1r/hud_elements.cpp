@@ -202,6 +202,7 @@ std::atomic<int> g_riding{0}; // the PanelKind riding the HUD now, 0 = none
 // drawn into the HUD movie, so the whole capture goes into the world like a machine's screen while it is up.
 std::atomic<bool> g_photoCard{false};
 bool g_wasPhotoCard = false;
+ULONGLONG g_photoCardSince = 0;
 
 // Render thread only (the provider).
 hudel::WorldPark g_park, g_screenPark;
@@ -439,6 +440,7 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         g_screenPark.valid = false; // parked where the head looks when it opens
         BVR_LOG("[hudel] the photo's grading card %s", photoCard ? "is up - in the world" : "closed");
         g_wasPhotoCard = photoCard;
+        g_photoCardSince = nowMs;
     }
     bool active = false;
     hudel::PlanStats st;
@@ -446,6 +448,21 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         // In the world, as the flat screen's corners are rounded (F10 Display > Screen corner rounding).
         active = (photoCard || g_screenAnchor[riding].load(std::memory_order_relaxed) == 2) &&
                  hudel::build_screen_plan(&g_screenPark, f, out);
+        // The card's first frames are still the HUD before it, with the camera's reticle in the middle (the
+        // headset showed it for a few ms): while the card draws in, the patch to its left goes over it (blank
+        // parchment then; a hole would show as a dark box).
+        if (active && photoCard && nowMs - g_photoCardSince < 200 && out->copies < vr::kMaxHudElementOps &&
+            !strcmp(kRows[2].key, "Reticle")) {
+            const float* r = kRows[2].rect;
+            const uint32_t x0 = static_cast<uint32_t>(r[0] * f.texW), y0 = static_cast<uint32_t>(r[1] * f.texH);
+            const uint32_t x1 = static_cast<uint32_t>(r[2] * f.texW + 1), y1 = static_cast<uint32_t>(r[3] * f.texH + 1);
+            const uint32_t w = x1 - x0;
+            if (x0 >= w) {
+                vr::HudElementCopy& c = out->copy[out->copies++];
+                c.src[0] = x0 - w; c.src[1] = y0; c.src[2] = x0; c.src[3] = y1;
+                c.dstX = x0; c.dstY = y0;
+            }
+        }
         if (active) {
             out->quad[0].cornerFrac = bvr::cube_snapshot::screen_corner();
             out->foregroundOver = true; // the hands in front of the screen, as they are in front of the world
