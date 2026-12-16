@@ -2,8 +2,6 @@
 // grip and the gunshot kick. Run `.\tools\host-test.ps1 two-hand`.
 //
 // What has to hold:
-//   squeeze - the grab's grip is down from a 0.35 squeeze (0.5 included, under the bumper's 0.70) and up
-//           below 0.25; the bumper bit is a grip too (no squeeze value, an injected press)
 //   grip  - only a RISING grip inside the grab radius takes hold; a grip already down when the
 //           hand arrives does not; the grip coming up lets go; held, sliding along the gun past
 //           the release radius lets go, inside it does not; not applicable (-1) lets go;
@@ -33,26 +31,6 @@ static float dist(Vec a, Vec b) { return arm_ik::length(a - b); }
 
 int main() {
     const two_hand::GripConfig c;
-    // ---- squeeze ----
-    {
-        two_hand::SqueezeLatch q;
-        check(!q.update(0.2f, false), "0.2 is no grip");
-        check(!q.update(0.34f, false), "0.34 is no grip yet");
-        check(q.update(0.5f, false), "0.5 is a grip, with the bumper still up");
-        check(q.update(0.3f, false), "held: 0.3 stays down");
-        check(q.update(0.25f, false), "held: 0.25 stays down");
-        check(!q.update(0.24f, false), "under 0.25 lets go");
-        check(!q.update(0.3f, false), "up: 0.3 does not press again");
-        check(q.update(0.35f, false), "0.35 presses");
-        check(!q.update(-1.0f, false), "no squeeze value: the bumper's up");
-        check(q.update(-1.0f, true), "no squeeze value: the bumper's down");
-        check(q.update(0.0f, true), "an injected bumper press with the grip open");
-        // a 0.5 squeeze at the fore-end grabs
-        two_hand::Grip g;
-        g.update({5.0f, -1.0f, q.update(0.0f, false)}, c);
-        const two_hand::GripOutput o = g.update({5.0f, -1.0f, q.update(0.5f, false)}, c);
-        check(o.held && o.grabbed, "a 0.5 squeeze at the fore-end grabs");
-    }
     // ---- grip ----
     {
         two_hand::Grip g;

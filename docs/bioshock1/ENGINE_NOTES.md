@@ -9311,35 +9311,6 @@ changed, and nothing of it is redistributed.
 What did not lower the peak: the smaller `0-Lighthouse`, a D3D11 `Flush`, `IDXGIDevice3::Trim` (8 MB) or a heap
 compaction after the collection, a stop on `Entry` between the maps, and loading the scene with the client's
 `TextureDetail*` one step lower. The console's `flush` hangs the game in stereo.
-## 2026-12-14 - The Tommy Gun's front grip, off its mesh
-
-Read offline: `TommyGunMESH` out of `ShockGame.U` (`tools\bsmesh\skelmesh.py`) against a pose recording of a
-two-handed hold. In the mesh's units (the weapon actor's own DrawScale is 1, the hands' is 0.8) the front grip spans
-x 32..40, y -5.1..-1.9, z -5.5..3, its middle near 36 -3.5. The idle clip's fingers cross at x 35.6, through the
-middle of the grip instead of round its front: the fist stands 4.3 rig units behind the handle at every size. The
-grip's centre against bone 43, in rig units, is 44.0 11.4 5.3 (`gun_geometry.h Gun::handle`). With the curled fingers
-centred on it the hand still looked too far back in the headset, so it stands 2.5 cm (3.15 rig units) further along the
-barrel, whose direction in that frame is 0.94 0.34 0.
-
-**How the handle point is measured, for the next gun.** (1) The grip's own box comes off the gun's mesh:
-`tools\bsmesh\skelmesh.py` reads the skeletal mesh out of its package, and the grip's vertices give its extent and
-centre in mesh units. (2) A pose recording of a two-handed hold (`dumps\poserec-<date>\`, rebuilt with
-`tools\blender\pose_capture.py --record`) holds bone 43 and the gun's bones as drawn. It carries that centre into bone
-43's frame in rig units (`Gun::handle`) and gives the idle clip's free fist in the same frame (`Gun::fistFromHandle`,
-from the middle of the curled fingers). (3) The simulator shows the result in profile. The gun hand goes to
-`0.30 1.35 -0.45`, yaw 90, pitch 40, so the gun crosses the view with its left side to the eye. The free hand goes
-onto the grab point (the `[twohand] off hand` probe reads near 0), `vrinput test press LB 6000` holds, and
-`xrsim-shot` captures while it holds. At the default sizes (hands and arms 0.85, weapon 0.88), with the gun in the
-right hand, the curled fingers close on the back half of the grip and not ahead of it (2026-12-15).
-**The fist centre of `hand_grip.h` is on the back of the hand.** `hand_pivot.py` measured it in Blender's right-handed
-axes, with z = x cross y. The mod rebuilds that frame in Unreal's left-handed axes, where the same cross product points
-the other way, so the point sits at z -3.65 while both hands' fingers curl toward +z (tips at +5 to +7). The middle of
-the curled fingers is z +3.65. The constant is left as it is: the hands' placement on the controllers was tuned with
-it, and a change moves both hands by 7 rig units.
-
-## 2026-12-15 - The two-handed grip reads the squeeze, not the bumper
-
-The free hand's grip reaches the game as LB through the bumper latch of `openxr_input.cpp` (`kGripPress` 0.70, `kGripRelease` 0.55). A light hold of a Touch grip at the fore-grip stays under 0.70, so the two-handed grip, which read that LB bit, never took hold of the gun there. The composer now hands the plasmid role's raw `squeeze/value` on with the pad (`publish_xr_state`'s `plasmidGrip`, `PadOverride::plasmidGrip`; -1 with no session or on a replayed pad), and the two-handed grip latches it with thresholds of its own: down at 0.35, up below 0.25 (`two_hand_math.h SqueezeLatch`). The LB the game gets keeps its 0.70, so the plasmid wheel and every other grab still need the full squeeze; on the Steam Frame the bumpers stay apart from the grips as before. The LB bit still counts as a squeeze, so an injected press (`vrinput test press LB`) and a replayed pad grab as before. The `[twohand] off hand` probe prints the raw squeeze.
 ## 2026-12-15 - God mode and frozen AI for the VRTest kit
 
 The developer-only VRTest kit (`vrtest_kit.cpp`, `BVR_DEVTOOLS`) sets god mode through a script property and

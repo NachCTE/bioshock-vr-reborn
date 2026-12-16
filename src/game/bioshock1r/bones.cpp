@@ -7139,7 +7139,7 @@ bool hands_clip_is(const wchar_t* prefix) {
 }
 
 float g_dbgAimTw = 0.0f, g_dbgAimTurnDeg = 0.0f, g_dbgAimDistCm = -1.0f, g_dbgGunMotion = 0.0f;
-arm_ik::Vec g_dbgAnchor{}; // the two-handed anchor on the drawn gun, as last placed (component space)
+arm_ik::Vec g_dbgAnchor{}; // the two-handed anchor as last placed (component space), for the mirrored-hold measure
 bool g_dbgAnchorValid = false;
 // The hand pose engine's "on the part" weight this compose (hand_pose.h): how much the free hand is placed where
 // the clip's own hand grips the part it works (the Tommy Gun's bolt). Game thread.
@@ -9503,8 +9503,6 @@ void m4_compose(bool late) {
     bool mrGun = false;
     void* twoGun = nullptr;
     const bool twoGunOk = hands::current_holdable(&twoGun) && two_hand::applicable(twoGun);
-    bool onHandle = false; // the gun has a handle of its own for the free fist (gun_geometry.h), drawn at handleAt
-    ik::Vec handleAt{};
     // 2026-10-20: THE GUN AS DRAWN, NOT AS THE CLIP ASSUMES IT. The game's clip puts the other hand
     // where the gun's grip is at its authored size against the game's hand (rig DrawScale k). The
     // drawn gun is scaled about its grip socket (43) by what the skeleton lane wrote, and the hands
@@ -9694,22 +9692,19 @@ void m4_compose(bool late) {
                     // seen, re-taken every idle frame while held - and the frames it took were an equip's end, a
                     // post-pump return, an ability idle, or the substituted pose itself (the 21:1x run's grabs 9 cm
                     // back along the gun, then 10 grab radii off). A gun the table does not know keeps the clip's hand.
-                    ik::Vec anc = on_gun(anchor_of(1 - h)); // on the drawn gun
+                    ik::Vec anc = anchor_of(1 - h);
                     if (const gun_geometry::Gun* row = gun_row(twoGun); row && row->twoHanded && patterns::kBoneWeaponAttach < n) {
                         const ik::Quat aq = ik::normalized(ik::quat(A[patterns::kBoneWeaponAttach].q));
                         const ik::Vec ap = ik::vec(A[patterns::kBoneWeaponAttach].p);
                         // 2026-10-22: on the pump as it is worked (the fist's measured travel to the rear stop).
+                        ik::Vec rel = gun_geometry::grip_point(*row, manual_reload::pump_back());
                         // (A gun both hands grip at one spot - the crossbow's stock - keeps that spot, 2026-10-22.)
-                        const ik::Vec mirU = ik::vec(g_mirU);
-                        anc = ap + ik::rotate(aq, gun_geometry::drawn_grip(*row, manual_reload::pump_back(), gunRatio,
-                                                                           g_m4.mirror && !row->gripSameSpot ? &mirU : nullptr,
-                                                                           g_mirPlane));
-                        onHandle = gun_geometry::has_handle(*row);
-                        handleAt = anc;
+                        if (g_m4.mirror && !row->gripSameSpot) rel = gun_geometry::mirror_point(rel, ik::vec(g_mirU), g_mirPlane);
+                        anc = ap + ik::rotate(aq, rel);
                     }
                     g_dbgAnchor = anc;
                     g_dbgAnchorValid = true;
-                    const ik::Vec authored = hc::place(pinned, palmComp, anc);
+                    const ik::Vec authored = hc::place(pinned, palmComp, on_gun(anc));
                     // A shot's recoil is not a pause: the kick plays on this hand and the front
                     // hand rides it (handback::clip_owns, 2026-10-20).
                     const bool paused = handback::clip_owns(hb(h), now) || handback::clip_owns(hb(1 - h), now);
@@ -9850,12 +9845,7 @@ void m4_compose(bool late) {
                 }
                 // Two hands on the gun: this hand rides it where the game's clip has it (the same
                 // carry, at the hold's weight).
-                if (twoHold > 0.0f) {
-                    hc::Placement held = carried_on_gun();
-                    if (onHandle)
-                        held.at = hc::place({ik::normalized(ik::quat(G.q)), ik::vec(G.t), G.s}, ik::vec(G.pivot), handleAt);
-                    own = hc::toward(own, held, twoHold);
-                }
+                if (twoHold > 0.0f) own = hc::toward(own, carried_on_gun(), twoHold);
                 // 2026-10-20: the manual reload's bolt held - this hand drawn ON it, where the clip's own
                 // hand grips it (fingers and all), riding it back as the bolt follows the real hand.
                 // Its weight is the hand pose engine's (hand_pose.h, Wrist::OnPart, eased 100 / 200 ms).

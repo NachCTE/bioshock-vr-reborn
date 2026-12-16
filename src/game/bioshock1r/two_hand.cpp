@@ -58,7 +58,6 @@ Snap get_snap() {
 
 // XInput thread.
 Grip g_grip;
-SqueezeLatch g_squeeze;
 bool g_suppressUntilUp = false;
 uint64_t g_lastBuzzMs = 0, g_lastProbeMs = 0;
 std::atomic<bool> g_held{false};
@@ -170,8 +169,7 @@ float reach(bool busy) {
 bool pad(bvr::input::PadOverride* pad, int gunPhys, bool busy, bool* changed, bool locked) {
     constexpr uint16_t kLB = 0x0100; // the hand without the gun is always the plasmid role: LB
     // A squeeze another grab owns reads as up: nothing is grabbed, and it is not stripped here.
-    const bool squeezed = g_squeeze.update(pad->plasmidGrip, (pad->buttons & kLB) != 0);
-    const bool grip = !locked && squeezed;
+    const bool grip = !locked && (pad->buttons & kLB) != 0;
     const uint64_t now = GetTickCount64();
     const Snap s = get_snap();
     const bool fresh = s.ms && now - s.ms < kStaleMs && !busy;
@@ -231,9 +229,8 @@ bool pad(bvr::input::PadOverride* pad, int gunPhys, bool busy, bool* changed, bo
     if (fresh && !s.paused && s.distCm >= 0.0f && s.distCm < 25.0f && now - g_lastProbeMs >= 500) {
         g_lastProbeMs = now;
         BVR_LOG("[twohand] off hand %.1f cm from where the game has it on the gun (fwd %+.1f right %+.1f up %+.1f) "
-                "(grab %.0f) squeeze %.2f %s%s",
-                s.distCm, s.toward[0], s.toward[1], s.toward[2], c.grabCm, pad->plasmidGrip,
-                o.eligible ? "ELIGIBLE" : "far",
+                "(grab %.0f) %s%s",
+                s.distCm, s.toward[0], s.toward[1], s.toward[2], c.grabCm, o.eligible ? "ELIGIBLE" : "far",
                 o.held ? " - HOLDING" : "");
         if (o.held)
             BVR_LOG("[twohand]   holding: slid %.1f cm along the gun (lets go past %.0f)", s.slideCm, c.releaseCm);

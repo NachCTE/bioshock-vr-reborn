@@ -78,25 +78,6 @@ private:
     bool gripWas_ = false;
 };
 
-// 2026-12-15: the grab reads the free hand's own squeeze, with thresholds of its own. The bumper the
-// game gets latches at 0.70 (released at 0.55), and a light hold of a Touch grip at the fore-grip stays
-// under 0.70, so the hand there never took hold. The game's bumper keeps its 0.70. The bumper bit
-// still counts as a squeeze: with no squeeze value (below zero: a replayed pad) or a press the test
-// commands inject, the grab reads it as before.
-constexpr float kSqueezePress = 0.35f;
-constexpr float kSqueezeRelease = 0.25f;
-
-class SqueezeLatch {
-public:
-    bool update(float squeeze, bool bumper) {
-        down_ = squeeze >= (down_ ? kSqueezeRelease : kSqueezePress);
-        return down_ || bumper;
-    }
-
-private:
-    bool down_ = false;
-};
-
 // The shortest rotation taking direction `from` onto `to`. Identity for a degenerate input.
 inline Quat align(Vec from, Vec to) {
     const float lf = arm_ik::length(from), lt = arm_ik::length(to);
