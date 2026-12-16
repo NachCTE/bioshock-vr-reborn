@@ -2,6 +2,31 @@
 
 > Handoff file. Rewrite "Current state" and "Next steps" every session; append to the session log.
 
+## Session 2026-12-16 (f) - BS1: the camera's screen in the world, shutter and grading card
+
+### Current state
+
+- **The screen is on the drawn camera** (`camera_render.cpp`): a quad on the mesh's back, drawn in the hands' pass, so
+  the hand and the camera cover it as they should. Its picture is each eye's scene copied before the hands, sampled
+  along the lens rays (ENGINE_NOTES "The screen on the camera, the shutter and the grading card"). The XR quad screen
+  is no longer used by BS1.
+- **F10 > Hands > Research camera > Screen on the camera** turns it off; then the game's own shutter shows on the HUD.
+  The screen sliders now place it on the camera's back in the model's units (new keys `Camera.BackScreen*`).
+- **Shutter on the screen:** `ActivateShutter` is dropped, the screen flashes white 300 ms, and the mod calls the
+  controller's `TakePhoto` 120 ms after the shot, as the HUD movie would.
+- **Grading card in the world:** from `DisplayPhotoInfo` to `ShowAll` the HUD capture is a parked world screen, like
+  the machines' screens.
+- **Defaults:** the aim turn from the user's headset tuning (-86, 111, -108).
+- **Simulator-checked** (Debug, 2-Fisheries save): screen shows the corpse in the cone with the thumb over it; a shot
+  graded Leadhead Splicer research progress through the mod's `TakePhoto`; the card showed in the world and closed
+  on A, then the game's new-level panel. Not seen in a capture: the flash itself (300 ms).
+
+### Next steps
+
+1. Headset (Release): screen place and size on the camera's back (F10), the flash, the card's place and size.
+2. Crop the grading card to its rectangle if the whole HUD capture reads too big.
+3. Everything under the 2026-12-16 (b) entry below.
+
 ## Session 2026-12-16 (b) - BS1: the research camera drawn by the mod
 
 ### Current state

@@ -3237,3 +3237,9 @@ Rejected: lifting the seek-free gate to load the package (the loader faults); a 
 mod (it would be game-derived content in the repo or the release); a hardlinked package copy (the engine refuses it).
 Nothing from the game's files is written to disk or shipped: the read is in memory, at run time, from the user's own
 install.
+
+- **2026-12-16 - BS1: the research camera's screen drawn on the camera, from the eye's own scene.** The XR quad
+screen sat on the controller and drew over the hand and the camera. The screen is now a quad on the drawn camera in
+the hands' pass, depth-tested like them, and its picture re-projects the eye's scene (copied just before the hands)
+along the lens rays. Rejected: a second scene render from the lens (a full extra pass per eye); the core's crop of the
+final eye image (wrong tone map, and it already holds the hands, which would show on the screen).

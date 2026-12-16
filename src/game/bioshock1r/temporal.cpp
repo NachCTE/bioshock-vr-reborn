@@ -753,6 +753,7 @@ void tap_clear(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv, unsigned f
 // 2026-10-25: a reflected gun's draws cull the other face (gun_flip.cpp needs each draw's index count).
 unsigned g_tapIndexCount = 0; // the draw tap_after follows (render thread)
 void tap_draw_args(ID3D11DeviceContext* ctx, unsigned indexCount, unsigned /*startIndex*/, int /*baseVertex*/) {
+    camera_render::before_draw(ctx, indexCount);
     g_tapIndexCount = indexCount;
     gun_flip::on_draw(ctx, indexCount);
     hand_contact::before_draw(ctx);   // 2026-12-14: after gun_flip, which keys on the squeezed range
