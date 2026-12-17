@@ -29,7 +29,10 @@ std::atomic<bool> g_useAimPose{true}; // aim pose default: the barrel agrees wit
 std::atomic<float> g_trimPitch[2] = {{0.0f}, {12.50f}};
 std::atomic<float> g_trimYaw[2] = {{0.0f}, {-7.50f}};
 std::atomic<float> g_trimRoll[2] = {{0.0f}, {3.25f}};
-std::atomic<float> g_offFwdCm[2] = {{0.0f}, {0.0f}};
+// 2026-12-17: the left anchor is the WRIST (bone 7), so the wrist sits 7 cm behind
+// the grip and the palm lands on the handle; the right anchor is already the palm
+// pivot (63). At 0 the tester felt the left hand float ahead of the controller.
+std::atomic<float> g_offFwdCm[2] = {{-7.0f}, {0.0f}};
 std::atomic<float> g_offRightCm[2] = {{0.0f}, {0.0f}};
 std::atomic<float> g_offUpCm[2] = {{0.0f}, {0.0f}};
 // Telemetry.
@@ -77,6 +80,16 @@ void on_calcview(const FrameContext& ctx, bool strictGameplay) {
             continue;
         }
         float pos[3] = {hp.px, hp.py, hp.pz};
+        // 2026-12-17, BS1's BRVR split: the ROTATION from the aim pose (barrel and
+        // ray stay parallel), the POSITION from the grip pose - the handle, where
+        // the hand is. The aim pose's origin sits several cm ahead of the handle,
+        // and the tester felt the hands float in front of the controllers.
+        bvr::vr::HeadPose grip{};
+        if (useAim && bvr::vr::get_hand_pose(h, false, grip)) {
+            pos[0] = grip.px;
+            pos[1] = grip.py;
+            pos[2] = grip.pz;
+        }
         float quat[4] = {hp.qx, hp.qy, hp.qz, hp.qw};
         GamePose gp = model_pose_from_xr(ctx, pos, quat,
                                          g_trimPitch[h].load(std::memory_order_relaxed),
