@@ -88,7 +88,7 @@ keep (not checked).
 
 - **M0**: log contains the init banner + D3D device/swapchain info lines; F10 toggles the
   ImGui overlay in-game; game plays normally with the mod installed; no crash on exit.
-- **M1**: each DR row in ROADMAP.md has a written answer in ENGINE_NOTES.md/STATUS.md.
+- **M1**: each DR row in `docs/archive/ROADMAP.md` has a written answer in the engine notes or `docs/archive/STATUS.md`.
   DR-4 check: camera visibly wobbles when the test toggle is on.
 - **M2**: in-headset "big screen" with head tracking; desktop mirror still works.
   Procedure: connect the Quest 3 in Virtual Desktop (before or after launching the game - the
