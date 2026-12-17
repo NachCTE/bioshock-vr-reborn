@@ -15,7 +15,6 @@
 #include <MinHook.h>
 
 #include <atomic>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -30,7 +29,6 @@ constexpr uint64_t kWorldWaitMs = 2000;
 constexpr uint64_t kListWaitMs = 2000;
 constexpr uint32_t kScreenHideMs = 500; // longer than the level's longest first frame
 constexpr int kListFrames = 3; // the menu's first frame is empty, and its second has no CONTINUE yet
-constexpr uint64_t kFadeMs = 600; // ponytail: by eye, not the movie's own length; tune if the cut to the board shows
 
 enum class State { Idle, Loading, Active, Failed };
 std::atomic<bool> g_enabled{false};      // the player's setting: off, the stock menu and movie
@@ -183,13 +181,6 @@ bool enabled() { return g_enabled; }
 bool active() { return g_state == State::Active; }
 bool main_list() { return active() && g_mainList; }
 bool menu_up() { return active() && g_menuUp; }
-bool fading_out() { return menu_up() && strstr(screens::top_movie(), "Fadeout"); }
-float fade_level() {
-    static ULONGLONG s_fadeMs = 0;
-    if (!fading_out()) return static_cast<float>(s_fadeMs = 0);
-    if (!s_fadeMs) s_fadeMs = GetTickCount64();
-    return std::fmin(1.0f, static_cast<float>(GetTickCount64() - s_fadeMs) / static_cast<float>(kFadeMs));
-}
 bool menu_complete() { return g_listFrames >= kListFrames || GetTickCount64() - g_menuMs > kListWaitMs; }
 
 void on_movie_advanced(void* movie) {
@@ -213,8 +204,6 @@ void on_calcview(void* pc, void* viewActor) {
     if (!pc || !viewActor || !script::ready() || !script::properties_ready(pc)) return;
     const wchar_t* map = screens::map_name();
     const bool entry = !wcscmp(map, L"Entry");
-    // hand_contact sets the veil too, every frame, and takes the larger of the two.
-    if (const float fade = fade_level()) bvr::vr::set_comfort_veil(fade);
     // With the loading board gone, the level's first frames are on the flat screen, for half a second. The same view then
     // opens around the player: the screen would be a blink before the menu.
     if ((g_state == State::Loading || (g_state == State::Active && !g_menuUp)) && !wcscmp(map, kMap) &&

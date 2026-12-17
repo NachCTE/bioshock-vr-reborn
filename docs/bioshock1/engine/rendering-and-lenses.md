@@ -1472,13 +1472,6 @@ and that menu is up, the mod:
    (1459, 535). It is a quad of its own behind the menu's. The plate and the menu's 1.8x size are for the main list only:
    the other pages fill the picture. The menu's first three frames (empty, then without CONTINUE) are drawn but not shown.
 
-**Leaving the menu.** Continue puts `Fadeout.swf` over the menu before the loading board.
-It is no panel, so the rule that sends the scene's other movies (the credits) to the flat screen took it too: the whole
-frame, menu and fade included, showed as a screen in the middle over the menu still in the world, a double menu.
-Since 2026-12-17 the fade stays in the world, and the comfort veil closes over the whole view in 0.6 s
-(`menu_scene::fade_level`, `camera.cpp`'s ui pause).
-In the simulator the view is black 0.45 s after the press, then the loading board comes up over the room as on any load.
-
 **Which page the menu shows.** Each page is a frame of the movie's main timeline. The movie interface (`movie+0x114`) has
 `get_current_frame` in vtable slot 1 (RVA `0x7D7A00`, `mov ecx,[ecx+0Ch] / mov eax,[ecx] / jmp [eax+4]`). It was found from
 slot 4, the advance that `0x432230` calls, and confirmed live: counted from 0, the main list is 28, Load Game 18, Options 5,
