@@ -1519,6 +1519,18 @@ static initialiser at RVA `0x3CE00..0x3D300` writes them.
 at yaw about -103 degrees. Burning wreckage around (-700..-300, 600..900) sets a player standing there on fire.
 `vrmenuscene cam <x> <y> <z> <pitch> <yaw>` moves the camera live.
 
+**Only the frame is drawn** (2026-12-17).
+The camera is fixed, so the rest of the level is never needed under the menu.
+1.5 s after the menu is shown, every shown actor that draws something (sprite, mesh, static mesh, particle draw types) and whose `LastRenderTime` is older than the level's clock at the menu's arrival is hidden with `SetHidden`.
+The engine stamps `LastRenderTime` whenever it draws an actor, also into the sea's reflection, so the test uses the engine's own culling and needs no actor bounds.
+The player, the controller and what they own are skipped; brushes and anti-portals are not touched.
+In the simulator (Mac, CrossOver, head forward) 131 actors were kept and 1072 hidden: 795 `StaticMeshActor`, 26 `Marker`, 24 `Emitter`, fish schools, bubbles, foam, cubemap probes, the plane's tail.
+The forward view did not change; facing back, the burning plane, its tail and the fire on the water were gone, only the smoke (drawn in the sea's reflection) stayed, and the frame rate rose from about 12 to about 30.
+The hidden actors are saved by name and instance number (`menu-scene-hidden.txt` in the data dir, first line the camera) and hidden at the scene's start from the next load on, before its first frame.
+On the second load 1062 of 1065 saved names were found; the timed pass then hid 11 more, actors the level spawns after its start, whose names differ per load.
+The timed pass counts as in the frame whatever was drawn in those 1.5 s, wherever the head looked.
+`vrmenuscene cull off|on|reset` shows the hidden actors again, looks again, or also deletes the file.
+
 **Memory: a level change holds two maps.** `UGameEngine::LoadMap` is RVA `0x4D7FB0` (engine vtable slot `+0x174`; the
 wrapper `Browse` calls is `0x4DA970`, slot `+0x178`). It drops the old level and collects garbage (`0x6F0D30`) before it
 loads the new one, but almost none of the old map's address space comes back by then. With the HD texture pack (`0-Lighthouse` 681 MB,
