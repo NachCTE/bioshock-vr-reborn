@@ -40,7 +40,7 @@ Name it `<slug>.md` after the behaviour, start it with `# <behaviour> (<date>)` 
 
 **BS2 opts into these since 2026-12-15:** the native F10 quad, the F10 panel driven by the controller, the HUD panel in
 the UI's shape, the fourth flick direction, modifier + menu as context help, the both-sticks tap, the start-up logo skip,
-the flick threshold 0.5 and the scene leader latch. What each does there is in `docs/bioshock2/ENGINE_NOTES.md`,
+the flick threshold 0.5 and the scene leader latch; since 2026-12-17 also the anchored cinema screens. What each does there is in `docs/bioshock2/ENGINE_NOTES.md`,
 "BS1 behaviours on BS2". The files stay for Infinite.
 
 One file per entry in this folder, with the line `Kind: a core switch BS1 opts into`; `grep -l "^Kind: a core switch" docs/port-candidates/*.md` lists them.

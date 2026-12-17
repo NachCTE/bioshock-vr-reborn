@@ -134,6 +134,9 @@ The mod letterboxes the loading movie into a centred 16:9 band of the frame's wi
 The render keeps its size.
 The global is null once the level is in, so other movies are untouched.
 
+**Where the flat screen sits** (2026-12-17). BS2 now places the flat screen in front of the head when it opens (`set_screen_place_mode(0)`, the anchored placement BS1 uses).
+The recenter-origin default put it at the height of the tracking origin, so a pause menu opened mid-game sat low with its bottom cut off in the headset.
+
 **The pad.** The stock bindings give the fourth flick direction and the help gesture something to do: `XENON_DPAD_RIGHT`
 is the med kit (`OnPressedUseMedKit`, with a hold and a release), and `XENON_BACK` is `ShowHelp`.
 
