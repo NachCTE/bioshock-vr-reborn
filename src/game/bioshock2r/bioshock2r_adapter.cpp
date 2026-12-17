@@ -17,7 +17,28 @@
 #include "game/bioshock2r/scenedraw.h"
 #include "game/bioshock2r/startup_windows.h"
 
+#include <windows.h>
+#include <MinHook.h>
+
 namespace bvr::b2r {
+namespace {
+// 2026-12-17: the game applies its Brightness option as the DESKTOP's gamma ramp
+// (gdi32 SetDeviceGammaRamp - the game runs windowed under the mod), so every other
+// window brightened while it ran, and a killed game left it that way. The ramp
+// reaches the monitor only, never the headset's swapchain, so the call is dropped.
+BOOL WINAPI SetDeviceGammaRampDetour(HDC, LPVOID) { return TRUE; }
+void block_desktop_gamma() {
+    void* target = nullptr;
+    void* original = nullptr;
+    if (MH_CreateHookApiEx(L"gdi32.dll", "SetDeviceGammaRamp", reinterpret_cast<void*>(&SetDeviceGammaRampDetour),
+                           &original, &target) != MH_OK ||
+        MH_EnableHook(target) != MH_OK) {
+        BVR_LOG("[b2r] desktop gamma: hook failed - the game's brightness still reaches the desktop");
+        return;
+    }
+    BVR_LOG("[b2r] desktop gamma: the game's SetDeviceGammaRamp is dropped (desktop untouched)");
+}
+} // namespace
 
 uint32_t Bioshock2RAdapter::capabilities() const {
     // CAP_FOV_WRITE since session 25: the UShockUserSettings HorizontalFOV
@@ -42,6 +63,7 @@ bool Bioshock2RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     if (!patterns::resolve(image, symbols)) return false; // resolve() logged why
     camera::init_image(image); // vtable-RVA identity checks need the bounds
     game_ini::make_windowed(); // before the engine reads its window mode
+    block_desktop_gamma();     // before the engine creates its device
     static bvr::b2r::StartupWindows s_windows(patterns::kSplashDialogId, patterns::kGameWindowClass);
     s_windows.install(image);
     scenedraw::init(image);    // RVA math for the discovery instruments
