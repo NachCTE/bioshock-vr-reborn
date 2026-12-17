@@ -1381,7 +1381,7 @@ log-only), then the s48 levers; if the symptom survives, it predates s49.
 ## In-headset checklists
 
 Every session that changes headset-visible behaviour ends with a numbered checklist in
-[../STATUS.md](../STATUS.md), in the established structure:
+its PR description, in the established structure:
 
 1. **Non-regression sweep, 60 s, do FIRST**
 2. The headline feature of the session

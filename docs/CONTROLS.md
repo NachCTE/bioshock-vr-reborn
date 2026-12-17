@@ -101,7 +101,7 @@ an F10 control.
 | `GameStickDeadzone` | 0.0–0.90 | `0.225` | The band `StickPrecomp` is undoing. Read off BS1's own `User.ini` `XENON_LTHUMB_*AXIS DeadZone`. **Not edited there on purpose:** those lines carry several bindings each, the file has multiple binding sections, and the game rewrites it at exit |
 
 Core defaults for all three are the no-op values (`1.0` / `1.0` / off); BioShock 1
-opts in with the rest of the BRVR control defaults. See `docs/PORT-CANDIDATES.md`.
+opts in with the rest of the BRVR control defaults. See `docs/port-candidates/brvr-control-defaults.md`.
 
 ### Planned — present in BRVR, not yet here
 

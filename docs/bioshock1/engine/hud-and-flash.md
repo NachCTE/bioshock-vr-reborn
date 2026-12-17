@@ -1,0 +1,743 @@
+# BS1 engine notes - HUD and Flash
+
+Part of the BS1 reverse-engineering knowledge base; [`../ENGINE_NOTES.md`](../ENGINE_NOTES.md) is the index.
+Sections keep the order they had in `ENGINE_NOTES.md`; RVAs in sections older than the Legacy Edition port are 2022 RVAs (see [`build-and-port.md`](build-and-port.md)).
+A new finding goes into the section it belongs to, or a new section in the file that fits.
+
+## Session 19 - the gameswf HUD pipeline, the pad layout, and hide-inactive constraints
+
+### The in-game HUD fingerprint, corrected (supersedes the session-6 note)
+
+Frame-dump ground truth (stereo gameplay, lite+full dumps, 2026-07-28): the whole
+gameswf HUD is drawn EVERY present interval (both eye passes) as a contiguous run
+of ~119 NON-INDEXED `Draw` calls on the TONEMAP TARGET (backbuffer-sized RGBA8,
+RTV|SRV) **with the scene DSV still bound** (depth-testing off in state) - the
+session-6 "no DSV bound" detail was inverted for gameplay. The tonemap itself is
+the interval's only no-DSV draw on that target and samples the HDR scene RT
+(R11G11B10F). The world renders exclusively via `DrawIndexed`. Every HUD draw's
+stack carries the gameswf batch-flush at exe RVA **0x7B8EB5** (above the shared
+draw helper 0x765C1C), with the recursive movie-clip walk 0x7ED6A1 deeper in.
+DrawAuto/Dispatch/ExecuteCommandList are never used (census hooks added, all 0) -
+no deferred contexts anywhere.
+
+Classifier shipped in `core/gfx/hud_capture.cpp` (per present interval): the
+scene RT is the resource hosting the most DSV-bound DrawIndexed calls (vote, >=32
+wins); the first non-indexed draw on an LDR-1080 target sampling the vote leader
+is the tonemap and marks that target; every later non-indexed draw on it is HUD
+and gets our RTV substituted at draw time (through the ORIGINAL OMSetRenderTargets
+so the classifier's own binding state stays honest). Flat: ~119 hudDraws per
+interval, leaks=0 (nothing DrawIndexes the target post-tonemap), menus never arm
+(no scene votes), the pause menu redirects too (world keeps rendering under it -
+in-headset it lands on the readable quad).
+
+### gameswf destination alpha is garbage - repair before blending
+
+The capture RT (cleared to 0,0,0,0) receives gameswf output whose RGB is
+premultiplied BY CONSTRUCTION (SrcAlpha*src + InvSrcAlpha*black), but the alpha
+channel ends up unusable - a SOURCE_ALPHA consumer draws nothing. Shipped repair
+(`core/gfx/blit.cpp` ps_process): alpha = max(stored, saturate(luminance*2.5)),
+rgb untouched, blend OFF, into a second RT; every consumer (window composite,
+XR quad) reads the processed copy with PREMULTIPLIED blending (ONE/INV_SRC_ALPHA;
+quad submits WITHOUT the UNPREMULTIPLIED flag). Cosmetic cost: semi-transparent
+HUD glass reads slightly more vivid.
+
+### Frame dumps and the stereo pair phase
+
+A dump armed from the command seam (game thread, CalcView poll) always opens on
+the SAME phase of the stereo pair - single-window dumps can never see what the
+other half draws (this hid the HUD for half a session). `dumpframe [full] [n]`
+now records n consecutive present windows (files suffixed `_qN`).
+
+### The gamepad action layout (User.ini XENON_*, flat-verified)
+
+A=Use, B=UseHypoOfType MedHypo (heal), X=Hack|Reload|InjectBioAmmo (contextual),
+Y=Jump, LB/RB hold=ability/weapon radial (sticks feed xRadial* while held),
+LT/RT=SwitchAndFireAbility/Weapon, LS=Duck, RS=ZoomCycle, START=Pause,
+BACK=ShowContextHelp, DPAD_RIGHT=hints. **DPAD_UP and DPAD_DOWN cycle the
+equipped weapon's AMMO TYPE** (CallHudFunction DPadUp/DownPressed - flat-proven:
+00 Buck -> Electric Buck -> Exploding Buck on the shotgun). The VR bindings
+re-route the face buttons XR-side (openxr_input.cpp): Touch A->XInput Y (jump),
+B->A (use), Y->B (heal), X->X.
+
+**The d-pad lane (revised 2026-08-22).** Held modifier + the selecting stick,
+dominant axis past 0.5 pre-deadzone, suppressed while a grip is held (the
+radials read the stick). Emission is **per direction**, because the two kinds of
+binding sit on the same d-pad:
+
+| Direction | Binding | Emission |
+|---|---|---|
+| UP / DOWN | ammo type, and it **CYCLES** | **PULSED** - re-arm inside 0.30, 300 ms cooldown. A held cycle does not settle, it spins |
+| LEFT | nothing verified | pulsed |
+| RIGHT | **hints** - and holding it ~0.5 s is how the **MAP** opens | **HELD** |
+
+`PadMap::flickHoldBits` is the switch. See "The d-pad must be HELD" below for
+why the map was unreachable before this, and for BRVR's independent finding of
+the same thing.
+
+### Hide-inactive: the attach bone must never be scaled
+
+`vrhands hideinactive` collapses the inactive hand's cluster+sleeve by zero
+scale (positions pinned at the driven target), EXCEPT the weapon-attach bone 43:
+the engine's attach path inverse-decomposes chain scale (session 16 - any wrist
+chain scale blows the weapon up near-plane; zero would be 1/0), so the equipped
+weapon hides by TRANSLATING bone 43 to (0,0,-5000) component space instead
+(frustum-culled, scale untouched). Restore comes from g_ref BEFORE the incoming
+hand is driven on a switch - the rigid write sets p/q but never .s, so a stale
+zero scale would leave the hand invisible. An engine re-evaluation rewrites the
+whole array scales included, so g_ref can never hold our zeros.
+
+### The strict gameplay-view signal
+
+`body::is_gameplay_view` (ShockPlayer vtable on the view actor, no viewActor==pc
+escape hatch) is now computed every CalcView and published to the input bridge as
+the stick-pitch-kill gate, and logged on transition as
+`[b1r] view state: GAMEPLAY (ShockPlayer view)` / `menu/cutscene` - the harness's
+generic "save is loaded" detector (tools/boot.ps1). The intro and main menu read
+menu/cutscene (viewActor==pc there); the transition to GAMEPLAY fires exactly at
+save load, any save, any level.
+
+## Session 29: the cinematic bars are a gameswf DRAW - session 22's reading retracted
+
+### 1. THE HEADLINE: `WidescreenBars` is a flash sprite painted OVER a full-frame image
+
+Session 22 round 2 recorded that the engine "CLEARS the final target to opaque black and draws
+the tonemap as a vertically SHRUNKEN quad", making the bars *unpainted clear* and the band
+content *anamorphically squeezed*. **That is wrong.** The bars are a normal gameswf draw on top
+of a full-frame tonemap, and nothing is squeezed. Two independent measurements, neither needing
+a headset:
+
+**(a) The Nexus mod is a one-byte SWF edit, and the byte says what the bars are.** The
+"Fullscreen Cutscenes" mod ships a `HUDPC.swf` exactly **one byte larger** than stock
+(12,322,709 vs 12,322,708). Byte-diffed against the stock file: the SWF header length field +1,
+and a single edited tag at file offset ~0x0B750DE - a **`PlaceObject2` (tag code 26, body
+length 25 -> 26)** that places **character id 292 at depth 256 under the name
+`WidescreenBars`**. Stock MATRIX is translate-only (`HasScale=0, HasRotate=0`, 5 bytes); the
+mod's is 6 bytes with **`HasScale=1` and `NScaleBits=0`, i.e. ScaleX = ScaleY = 0**, translate
+preserved. It scales the sprite to nothing. A sprite is a draw.
+
+Corroborating strings, all read-only from the shipped files: `HUDPC.swf` contains
+`WidescreenBars` (4 hits) plus `ShowWidescreenBars` / `HideWidescreenBars`, and **both function
+names are also in `ShockGame.U`'s name table**, adjacent to `UpdateRadialAxis` /
+`CheckForRightRadialChange` - i.e. they are HUD-class UnrealScript functions driving the movie.
+(Reaching those directly would need a ProcessEvent seam, which BS1 does not have - that is BS2's
+design. Recorded as the alternative route, not taken.)
+
+**(b) A framedump taken inside the letterbox shows the full-frame tonemap and the bar draw
+after it.** `dumpframe full 2` fired automatically on the `[hud] letterbox ON` transition
+during the Gatherer's Garden Electro Bolt sequence at 2048x2048 (bars measured 313 px top /
+350 px bottom). Both captured intervals are identical in structure. On the final target `T0`:
+
+```
+00262 ClearRTV  rtv0=T0  color=(0.000 0.000 0.000 1.000)   <- opaque black clear
+00263 Draw      a=6   rtv0=T0  vp=2048x2048  srv0=T2       <- tonemap, FULL viewport
+00267 Draw      a=29  rtv0=T0  vp=2048x2048  srv0=T-1      <- textureless: the BARS
+00268 Draw      a=5   rtv0=T0  vp=2048x2048  srv0=T44      <- textured flash quads
+```
+
+Events 267+ all carry the gameswf batch-flush RVA `0x7B8EB5` in their stack, so they are the
+flash layer, issued AFTER the tonemap. Exactly one of them is textureless.
+
+**Why session 22 got it wrong, and the lesson:** the frame dump captures no vertex buffers, so
+"shrunken GEOMETRY" was never a measurement - it was an inference from seeing a black clear and
+black bars with no draw identified in between. The tonemap's `cb0` is `[1.0, 0, 0, ...]` and
+carries no vertical scale term at all, so cb0 could not have supported it either. Round 3's
+"texture-less fills = bars" fingerprint, retracted in round 4, was **right about what the bars
+are**; round 4's regression came from re-rendering those fills with raw flash blend states,
+which is a different operation from not issuing them.
+
+### 2. What this retires
+
+- **`blit::stretch_band` / `vrcine unsqueeze` is DELETED, not defaulted off.** It stretched a
+  measured band across the full image to undo a squeeze that does not exist, so on real content
+  it could only ever have cropped picture and distorted the aspect. Three in-headset rounds
+  failed to remove the bars with it, and the premise is why.
+- The two confounds that made those rounds uninformative are worth recording, because both
+  would have repeated: (i) all three ran at **1920x1080**, where the layer claim is
+  `halfV = atan(tan(halfH)*9/16)` - at the measured 104 deg horizontal that is a **71.6 deg
+  vertical claim inside a ~96 deg Quest 3 eye, i.e. ~12 deg of permanent black band top and
+  bottom whether or not a cutscene is playing**. That is the same ambient banding the user was
+  raising FOV to chase in session 28, and "bars stayed" may have been measuring it.
+  (ii) The only evidence the stretch ever ran was `xr: letterbox unsqueeze live`, a
+  **process-lifetime one-shot**; the boot attract also letterboxes (222/285 px, session 22), so
+  that line could fire at boot and prove nothing about the cutscene. **Rule: a one-shot log can
+  establish that a path ran once, never that it covered an episode.**
+
+### 3. What replaced it
+
+`hud::on_draw`'s verdict widened from `RTV* | nullptr` to `PassThrough | Redirect | Skip`, and
+`DrawDetour` (frame_inspector.cpp) gained the only early-return in the mod that drops a draw.
+Skipping is safe where redirecting is not: it changes no device state, so the gameswf batch's
+own state machine is untouched and the next draw behaves exactly as it would have.
+
+Discriminator, while a cinematic holds: **a gameswf draw on the HUD target with no texture bound
+(`srv0` unresolvable)**. Every other flash element - subtitles, HUD art - samples a UI atlas.
+Measured vertex count is 29, reported by `vrcine status` rather than hardcoded, since a
+tessellated shape's count is not guaranteed stable across shots.
+
+**The circularity this creates, and the fix.** Keying the cinematic gate on black pixels stops
+working the moment suppression does: no bars painted -> `letterbox_sample` sees nothing -> the
+branch is not entered -> the bars are painted again, flapping every other interval. So the
+**bar draw itself is now the primary cinematic signal** (`hud::bar_draw_active()`), and
+`hud::cinematic_hold()` = that OR the pixel watch. The pixel watch BOOTSTRAPS the hold (it needs
+~6 presents of real bars: async staging map + 5-sample hysteresis), the draw signal SUSTAINS it,
+and both go quiet one interval after the draw stops. The two are kept as **independent**
+sources and reported separately by `vrcine status` - one reads draw calls, the other reads back
+the backbuffer, so their agreement is evidence. With bars hidden, `barDraw=1 pixelWatch=0` is
+the expected steady state, not a fault.
+
+Every consumer that must hold for a whole cutscene now calls `hud::cinematic_hold()`, never
+`hud::letterbox()` - with the bars suppressed there are no black pixels left to detect.
+
+### 4. `bones::release()` - stopping the drive is not handing the skeleton back
+
+Three pieces of drive state outlive the last `drive()` call, and all three were suspected in the
+session-22 round-5 report ("the controllable rig hands instead of the authored cinematic ones"):
+
+- `reapply()` keeps repainting the cached pose for up to 100 ms **and calls `set_dirty(0)` while
+  doing it**, so it actively suppresses the engine re-evaluation that would restore the authored
+  animation - roughly 6 frames into the cutscene.
+- `restore_hidden()` is called from exactly one place, inside `drive()`. Stop calling `drive()`
+  and the collapsed inactive hand stays collapsed, with the weapon-attach bone parked at
+  `{0,0,-5000}`.
+- The sleeve-collapse latch was a **function-static inside `drive()`** - a latch only `drive()`
+  could see was a latch only `drive()` could clear, which is the shape of the bug itself. Hoisted
+  to file scope.
+
+`release()` restores both, clears the reapply cache, calls `set_dirty(1)` to hand the skeleton
+back actively, and drops `g_refValid` so the next drive re-adopts a FRESH engine pose (the same
+reasoning as `set_sway_kill(false)`) - otherwise the first post-cutscene frame rebuilds the rig,
+and the barrel axis the laser and aim dot ride, from a pre-cutscene pose. **Order matters:** both
+restores read `g_ref`, so `g_refValid` must be cleared last or `restore_hidden()` silently
+becomes a no-op and the hand stays collapsed.
+
+**Status: this diagnosis is from reading code and is still UNCONFIRMED.** The flat run measured
+`vrDriving=0` at the cutscene edge, which does show the drives were already suspended - but with
+no XR session `vrDriving` is false always, so it cannot distinguish "gated by the letterbox" from
+"gated by no headset", and `hiddenHand=-1 refValid=0` merely means the bone drive never ran. The
+`[b1r] cine edge` line exists to settle it in-headset.
+
+### 5. The drives were already gated - by accident, not by contract
+
+The roadmap item said the hands/aim/laser drives run ungated through cutscenes. They do not:
+`driveHead` is false under a letterbox, so `vrDrove`/`ctx.vrDriving` is false, and all three
+consumers bail on it (`hands.cpp` live lane, `aim.cpp` per-hand loop, the laser publish). That is
+a side effect of the head gate, not a stated contract - and `authored+look` breaks it by design,
+because it drives the head again. The gates are now EXPLICIT in both `hands.cpp` and `aim.cpp`.
+The one line in `aim.cpp` covers three things at once, since all three read `g_gameplayView`: the
+fire-seam substitution (via `ray_for`), the per-weapon profile heap scans, and the laser publish.
+
+`authored+look` adds the head's rotation DELTA since the shot began, with **no positional term**.
+It cannot reuse the gameplay path: `camera.cpp` writes `rot->pitch` and `rot->roll` ABSOLUTELY
+from the head, which would erase the authored choreography (session 22 measured authored roll
+walking -7773..-8189 through the wake-up shot). The reference is captured at the cinematic edge
+and dropped on both edges, so every shot opens framed exactly as authored.
+
+### 6. Cinematic FOV: the scene animates its own lens
+
+During the Electro Bolt sequence the live watch reports **two lenses**, with the WORLD lens
+SWEEPING while the foreground stays fixed:
+
+```
+WORLD tanH 1.215944 -> 1.272701  (hfov 101.13 -> 103.68 deg, 6-7/8 votes)
+FG    tanH 1.191754               (100.00 deg, constant)
+```
+
+The scene dollies/zooms its own camera. The option is 100, so the sweep stays inside
+`fov_mismatch()`'s +-10% band, the mismatch never latches, and `cinematic_active()` stayed 0
+through the whole sequence - the session-28 claim-substitution branch correctly never fired.
+Worth knowing for BS2: a cutscene is a place where the two lenses legitimately differ, so a
+`lenses=2` report there is not automatically the session-28 defect.
+
+### 7. The aim dot: dot == shot by shared DATA, not shared algebra
+
+The laser re-derives its ray on the RENDER thread from the controller pose; the fire seam
+substitutes `g_ray` built on the GAME thread in game space. Those agree by shared algebra
+(`xr_math.h`) but differ in pose instant and origin-offset basis. The aim dot closes that gap by
+converting the FINAL fire-seam ray point back into XR space with `game_point_to_xr` - the exact
+inverse of `xr_pose_to_game`'s position half, which is affine and yaw-only:
+
+```
+forward: loc = base + Rot(gameYaw - recenterYaw) * xr_to_ue(pos - recenterP) * scale
+inverse: pos = recenterP + ue_to_xr( Rot(recenterYaw - gameYaw) * (loc - base) / scale )
+```
+
+The dot is published only when `ray_for()` would succeed, so its presence proves the fire
+substitution is live - the sight is also an instrument. The first publish logs the forward/inverse
+round-trip error in UU and says in words whether it is exact, because a transform wrong by a yaw
+term looks entirely plausible in the headset until you fire.
+
+No trace exists anywhere in the mod (`kExpectedActorTraceRva = 0x547BD0` in patterns.h is
+declared and never referenced), so the distance is a slider. BioVRDev's dot has the same shape
+and the same limitation. A dot and a bullet hole only fuse in stereo at matching depth, so the
+calibration flow is: set the distance to the wall, fire, nudge the trim onto the hole.
+
+### 8. Harness notes
+
+- The A-press loop in `boot.ps1` does **not** activate the main menu on this build, and
+  `game-click.ps1` hovers the entry without activating it either. Menu navigation currently
+  needs a human; in-game triggers (`vrinput test press A`) are unaffected.
+- The revert-Options `#32770` "Message" dialog blocks the first Present entirely - the game
+  reports alive and responding with `presents=0/s` until it is dismissed.
+- `presents=0/s` with `calcview in=~2800/s` is the normal UNFOCUSED state, not a hang. Focused,
+  the same scene reads `presents=443/s 2nd=222/s`.
+- The Electro Bolt sequence is many short letterbox phases (313/350, 380/401, 313/298, 313/345
+  px of 2048), not one - so an edge-triggered capture fires repeatedly through it.
+
+### 9. The save-load hang: releasing bones from the wrong call site (session 29, in-headset)
+
+A save load hung the game. `responding=False`, log dead. The last four lines name the defect
+without ambiguity - all in the SAME millisecond, with the camera already at the NEW level's
+coordinates:
+
+```
+19:13:33.618 [b1r] camera: loc=(-24927.1 4802.5 8275.3)   <- new world
+19:13:33.618 [b1r] cine edge ENTER (barDraw=0 letterbox=0 cineQuad=1) | bones: hiddenHand=0
+                    cacheAge=3281ms refValid=1
+19:13:33.618 [bones] released to the engine (cinematic started): hidden hand 0 restored ...
+19:13:33.618 [hands] world changed - actor caches cleared
+19:13:33.618 [bones] world changed - skeleton cache cleared
+```
+
+`bones::release()` ran from the CAMERA-side cine-edge block, which sits ABOVE
+`hands::on_calcview` - and `hands::on_calcview` is what detects a world change and calls
+`bones::on_world_change()`. So the release wrote `restore_hidden()`'s ~1.8 KB (cluster + sleeve,
+12+16+12 bytes per bone over ~47 bones) plus `set_dirty(1)` through the PREVIOUS level's
+skeleton, which the engine had already freed and the loading level had already reused.
+
+**Why it hung instead of crashing, and why that is the trap.** `write_n` is `__try/__except`
+guarded, so a write to unmapped memory returns false harmlessly. That guard is worthless here:
+the pages were still MAPPED, just owned by something else. SEH catches access violations, not
+silent corruption - so the safety net made the failure quieter, not less likely.
+
+**The rule was already written down.** `hands.cpp`'s world-change block says it verbatim: *"the
+old actors died with the old world, and recycled heap addresses must never be written to. The
+scale bookkeeping is dropped, not restored - restore would write into a stranger."* The bug was
+not a missing insight; it was a new call site that bypassed the insight. **Any function that
+writes engine memory must be called only from below the world-change check, or must interlock
+against it itself.**
+
+Fixed three ways, deliberately overlapping:
+
+1. The camera-side edge block no longer writes bones at all - it only logs. `hands.cpp` releases
+   at its gate, which runs AFTER the world-change check.
+2. `release()` now refuses to write unless `g_skelInst && g_bones && g_boneCount > 0`, and in
+   that case clears its own bookkeeping instead. `on_world_change()` nulls those, so the
+   interlock holds from ANY call site, including ones not yet written.
+3. `on_world_change()` also clears `g_wasCollapsed`/`g_collapsedHand`. Hoisting that latch out of
+   `drive()` (so `release()` could reach it) silently made it outlive a world change; a stale
+   `true` would have written a dead world's sleeve from a dead world's reference.
+
+**Carry for BS2 and for any future drive:** the pattern "stop driving" and "hand state back" are
+different operations with different safety requirements. Stopping is always safe. Handing back
+writes, and writes need a live-world interlock.
+
+## The Flash movie stack - WHICH interface screen is up, by name
+
+**Ported from BRVR, 2026-08-21.** Consumed by `src/game/bioshock1r/screens.cpp`
+and published into the cinematic verdict via `bvr::vr::publish_ui_pause`.
+
+### Why a render-side signal cannot answer this
+
+The pause menu and the machine flows draw OVER a live world, which defeats every
+signal the verdict had. CalcView keeps firing, so it is not stale. The view actor
+is still the player pawn, so it is still strict. The game renders and claims the
+same fov. The frame is not pure gameswf, so `screen_only()` is false. The main
+menu and loading screens moved to the anchored cinema quad while the pause menu
+stayed on the head-locked HUD panel.
+
+### The chain
+
+The whole interface is a stack of named Flash movies. The engine exposes
+`GetTopPlayingMovie`, which BRVR decoded by eye rather than calling (it is an
+exec native taking an FFrame). Both getters are pure field walks:
+
+```
+GetFlashGUIController, ecx = LevelInfo:
+    mov eax,[ecx+0xFC]      ; XLevel
+    mov eax,[eax+0x5C]
+    mov eax,[eax+0x4C]
+    cmp [eax+0x48],0        ; TArray ArrayNum - the getter bails when zero
+    mov eax,[eax+0x44]      ; TArray Data
+    mov eax,[eax]           ; data[0]
+    mov eax,[eax+0x7C]      ; the controller
+
+GetTopPlayingMovie, ecx = FlashGUIController:
+    mov edx,[ecx+0x15C]     ; count
+    mov eax,[ecx+0x158]     ; array data
+    mov ecx,[eax+edx*4-4]   ; data[count-1] == the TOP
+```
+
+The movie's filename is a **string** at `+0x40` on the movie object, so it needs
+no name table. `+0x4C` also carries it but degrades to `"NoFileSpecified"` on
+some entries; `+0x40` held on every sample.
+
+**`AActor::Level` is derived at runtime, not assumed.** The controller and the
+pawn must agree on the offset, both must point at the same object, and that
+object's own copy must point at **itself**. Nothing but LevelInfo passes all
+three. Measured `+0xF8` on this build, but the code never trusts that literal.
+
+### Measured, first run of the probe, 2026-08-21
+
+| Top movie | Meaning |
+|---|---|
+| `HUDRadial.swf` | ordinary gameplay |
+| `PausePC.swf` | the pause menu |
+| `craftingstation.swf` | a vending machine |
+| `Fadeout.swf` | a loading transition |
+
+Pause, vending and hacking screens were all confirmed anchoring in a headset the
+same day.
+
+### Fail-closed behaviour
+
+- The LevelInfo self-reference is re-proved every frame, so a level change
+  re-finds rather than depending on a reset hook nobody remembers to call.
+- Array data is checked as a **buffer**, not an object. This is not pedantry: the
+  object test demands a vtable whose first entry is executable, and a TArray
+  buffer's first word is element 0, whose own first word is a vtable POINTER
+  living in read-only data. Running the object test there rejects a correct
+  pointer every time, and it cost BRVR a session. Fail closed is right; failing
+  closed on the wrong predicate is not.
+- The walk reports **which step** it stopped at. A six-deep chain decoded from
+  instructions has six ways to be wrong and "did not resolve" distinguishes none
+  of them. That cost BRVR a session too.
+- An unreadable name leaves the previous verdict standing rather than dropping
+  the panel out from under a screen the player is reading.
+- If the chain never resolves, placement behaves exactly as it did before.
+
+### LevelInfo::Pauser
+
+**On the Legacy Edition it is there, at `Level+0x668`**, found by name with `script::property_offset(level, "Pauser")`
+on the level that the PlayerController's `Level` points to. It is null in play, and set while the pause menu, the
+weapon wheel or a `SetPause` call holds the game; the level's clock stands still for as long as it is set. The F10 menu
+pauses through `PlayerController.SetPause(bool)` (`camera.cpp menu_pause`), which returns whether the game accepted it.
+Why the sweeps below missed the field is not known. They are kept for the screens code that was built without it.
+
+The first attempt used `Level+0x668`, which BRVR recorded as the pause field and
+its source called "the one reliable signal". **It read null through three real
+pauses on this build** and is not used.
+
+That offset was never a measured result in BRVR either. Its detector shared one
+dependency with two other features (`FindLevel`, which needs the pawn) and all
+three were silent for a whole 16-minute session with their switches on. The
+comment claiming reliability outlived the evidence for it.
+
+
+**RE-TESTED PROPERLY 2026-08-24, and now falsified on evidence rather than on a
+borrowed number.** The original test above used BRVR's `0x668` - a copied
+offset, which the hard rules forbid for exactly this reason - so it could only
+ever have shown that ONE slot was wrong. BRVR did not guess that number either;
+it hunted it (`GameState.cpp HuntPauser`), and `0x668` is what its hunt returned
+on its build.
+
+The same hunt now exists here (`screens.cpp`, always-on, rides the panel edges)
+and was run against a real pause in ordinary gameplay:
+
+| Sweep | Filter | Result |
+|---|---|---|
+| `Level+0x0..0x1000` | slots going `null -> object` (the Pauser shape) | **nothing** |
+| `Level+0x0..0x2000` | ANY slot that changes | 32 slots, **none of them a flag** |
+
+Every one of those 32 is a `TArray` growing by one element - they arrive in
+triples, `{Data, ArrayNum, ArrayMax}`, with the two counts stepping together:
+
+```
+Level+0x1560 changed (8ADC5F30 -> 8B34B0D0)
+Level+0x1564 changed (00000015 -> 00000016)     ArrayNum
+Level+0x1568 changed (00000015 -> 00000016)     ArrayMax
+```
+
+That is menu allocation churn, not a pause flag. **The pause state is not on
+LevelInfo on this build at any shape, within 8 KB.** (Superseded, see the top of this section.)
+
+**What is used instead: the composed pad.** The mod composes the gamepad, so it
+knows when the PLAYER pressed menu; the game's own `PausePC` during a ride or a
+scripted scene arrives with no press at all. `camera.cpp` latches on the press
+and holds it until the panel closes, and that is what lets a real pause taken
+mid-scene keep the anchored quad while the scene's own panel does not. It fails
+towards today's behaviour: a pause opened by keyboard Escape misses the window
+and behaves exactly as before rather than flattening a ride.
+
+**Also falsified in BRVR, as sway fixes:** `AdditiveHandBobAnim` and
+`WeaponBobDamping`, both observed inert. Do not revive either.
+
+### Rejected alternative, on the record
+
+BRVR first tried a **draw-signature heuristic**: in-game menus issue 20-31
+non-indexed draws per frame against gameplay's 120+, because menus hide the HUD.
+The gap looked clean at 4x with no overlap across seven captures. In practice it
+**flipped twelve times in one spot during ordinary gameplay**.
+
+## 2026-10-15 - The HUD's pieces: what the HUD movie draws, and where
+
+For the per-element HUD (`hud_elements.cpp`, the Dishonored VR mod's HUD anchors on BS1's own
+pieces). Everything here is read offline from the shipped movies and the UnrealScript corpus;
+nothing was measured in a capture yet. F10 > HUD > Element rectangles > Dump the HUD is the
+measurement.
+
+**Which movie: `HUDRadial.swf`, not `HUDPC.swf`.** `Gui.ini [HUD]` names both (`PCFilename=`
+HUDPC, `Filename=` HUDRadial); the VR build drives a pad, and the screens log has always read
+`top = "..\FlashMovies\HUDRadial.swf" -> gameplay`. The two carry the same clips and the same
+ActionScript functions (HUDPC adds only `ShowWatermark`); HUDRadial's stage is 1280x720 and its
+placements differ by a few pixels. The section below was first read from HUDPC; the rectangles
+in `hud_elements.cpp` are HUDRadial's. Machines are likewise the pad movies (`craftingstation`,
+not `craftingstationPC`); the pause menu is `PausePC.swf` for both.
+
+**The movie.** `Gui.ini [HUD]` loads it full-screen at (0,0),
+`BackgroundAlpha=0`. HUDPC's stage is 1280x719 (25600x14380 twips). `SetRes(XRes,YRes)` picks a branch:
+at exactly 4:3 the root boxes sit at x 0; otherwise `centerBox`, `HandsIcons` and
+`PhotoDisplayBox` move +160 and `rightBox` +320 - the 4:3 layout centred in a 16:9 stage. The
+VR eye is near-square but not 0.75, so it takes the 16:9 branch. How gameswf maps the stage onto
+a near-square capture (stretch or fit) is the open question the dump answers.
+**2026-10-16, the first headset run:** the capture is **1664x1792** (aspect 0.929, the eye's
+backbuffer: `[hud] capture RT created 1664x1792`). **The stage is STRETCHED onto it**, measured on
+the automatic dump (`dumps\hud-20261016-003628`): the red bar's frame is 65 capture px tall where
+the stage has 26 (x2.49 = 1792/720) and the gauge pair 211 for 91, while x scales by 1.3
+(1664/1280). So stage fractions are capture fractions, and the rectangles land where the art is
+(Health content 0.056..0.229 x 0.064..0.137, inside its row). The art is round on a 4:3 screen:
+on a 2750x2850 capture the weapon wheel is 1085x1510 px, 1.39 times as tall as wide, where a 4:3
+layout stretched over it gives 1.38. The panel is therefore shown 4:3 (`vr::set_hud_aspect`).
+The menus, the loading screens and the videos in Flash containers use the same canvas (1440x1080 in
+`Gui.ini`'s `Bink*Override` units), so the flat screen is 4:3 too while one is up (`vr::set_screen_aspect`).
+The main menu's backdrop movie has no override and is fitted to the width; `screens.cpp` sets 1920x1080
+at -960,-540 on the GUI controller to fill the height.
+The provider now also dumps once 600 ms into the first wheel opening of a session.
+
+The boxes were too big: the bar clips reach stage x 413 at most (`healthBar` 55..413,
+`bioAmmoBar` 111..400 across all frames, `tools`-side bounds walk of the merged movie), so the
+rows now end at 0.325 instead of 0.594. Clip bounds are no use for the rest - most clips park
+off-screen in some frame - so the other rows wait for in-game dumps.
+
+### The movie's fscommands, and the wheels' hand swap (2026-10-16, tools\ida\fc1/fc2)
+
+gameswf implements `fscommand(cmd, args)` as `getURL("FSCommand:<cmd>", args)`: the action
+executor (+0x8020B0) tests the "FSCommand:" prefix (+0x8040F2, +0x804813) and calls ONE global
+function pointer, `void __cdecl cb(movie_interface*, const char* cmd, const char* args, void*
+user)`, slot at **RVA 0x1380D68**, user data at the dword before it (`patterns.h kFsCallback*`:
+the slot is read from the code at +0x804105 `cmp [slot]`, +0x804118 `push [slot-4]`, +0x80412E
+`call [slot]`, and all three must agree). The engine turns the command into a movie EVENT: its
+names are registered by FName (+0x43B620 for the GUI controller's set - TriggerEffectEvent,
+RunConsoleCommand, LaunchMainMenu, ...; +0x1CE1B0/+0x1DD370 for ShockPlayer's - SelectWeapon,
+SelectAmmo, SelectPlasmid, ...) and reach `FlashGUIController.OnMovieEvent` (script:
+RunConsoleCommand -> `ConsoleCommand(Data.Command)`) and ShockPlayer's native `OnMovieEvent`.
+
+**The plasmid arm during the wheel.** HUDRadial's `OpenAbilityMenu` runs
+`fscommand("RunConsoleCommand","Command=SwitchHandModes")` BEFORE the wheel shows when the
+other hand is up (`AutoSwap`; without it the wheel refuses to open), and `ContextSelectAbility`
+sends `fscommand("SelectPlasmid","class=<name>")` every time the stick lands on a plasmid.
+`ShockPlayer.SwitchHandModes` from weapon hands is `SetActiveAbilityClass(LastAbility, true)`.
+So the plasmid hand equips the moment the wheel opens and again at each landing, and the open
+wheel pauses the game - the arm freezes in the equip pose, which the hands mode then carries to
+the controller. `swap_hold.cpp` swaps the callback pointer (no code patch) and, while a wheel is
+open, holds the SwitchHandModes command and the last SelectPlasmid, then sends them through the
+engine's callback, in that order, when the release call (LBReleased/RBReleased) reaches the
+movie - before the movie's own release handling, so the game sees its usual order.
+
+### The blur behind the menus (2026-10-16, tools\ida\mb1_menu_blur.py)
+
+While paused the game keeps rendering the world (AFW eye frames and CalcView carry on at full
+rate). A frame dump with the weapon wheel open shows, after the tonemap on the eye's LDR target,
+two extra full-screen passes from return +0x7C9E8C: copy the image to a 1664x1792 target, draw
+(sampling the depth copy), copy, draw. They come from the camera's **post-effect runner**
+`void __thiscall Run(this)` at **+0x7C9CB0** (`patterns.h kPostEffectRunRva`, prologue verified
+around the relocated SEH push; one caller, +0x7BCEEB), which loops over the effect list at
+`this+0x28` and draws each. The list is empty in play (no +0x7C9E8C draws in a gameplay dump); the
+paused game puts its blur in it. No UnrealScript pushes it, so it is native. The normal final
+composite is a separate call (+0x7BCF13 -> +0x7CA05F) and keeps running. `menu_blur.cpp` returns
+from the runner while a menu the player opened or a wheel is up.
+
+**The art is not in HUDPC.** 93 symbols (bars, frames, icons, reticles) are imported from
+`sharedlibrary.swf`, and every bitmap in both movies is DXT in a gameswf custom tag (512) FFDec
+cannot draw. `tools\flash-decode.py` turns them into standard bitmaps (MODEL_WORKFLOW). Decoded,
+the art confirms the pieces: `HUD_HealthBar` (red) and `HUD_EveBar` (blue), `HUD_HealthEve_Cover`
+(the two hypo gauges), `HUD_PlasmidBG` / `HUD_Ammo_Base1` / `HUD_Ammo_Base3` (the plasmid and
+ammo slots), `Adam_Counter` ($ frame), `Radio_Anim` / `Logs_Anim`, `GH_Icon_Lit` (Little
+Sister), `EnemyHealth_RedBar` (the arc above the crosshair), `Big_Box_Frame` (quest box),
+`TrainingBackground` (the paper), `HUD_Ret_<weapon>` (one crosshair per weapon).
+
+**The pieces** (root clip -> what drives it -> rest position on the 16:9 stage):
+
+| Piece | Clips | Driven by (HUDPC function; UnrealScript caller where there is one) | Where |
+|---|---|---|---|
+| Health / EVE | `healthBar`, `bioAmmoBar`, `hypoScrollBar`, `BioAmmoBankHolder` | `SetHealth`, `SetBioAmmo`, `*BarFlash`, `HighlightHypo` (native) | top-left, bars y 61-87 / 94-120 px |
+| Crosshair | `centerBox.ReticleHolder` | `SetReticleType/Info/Underlay`, `ShowHackUnderlay` (`ShockHUD`) | centre, 606-670 x 331-395 |
+| Enemy | `centerBox.EnemyType`, `FrozenHealth` | `ShowEnemyTypeInfo`, `SetHealthOfFocus`, vulnerabilities | above the crosshair |
+| Prompt | `centerBox.focusArea` (use/hack/item/take, container list), `ReRoll`, `Gatherer*Focus` | `HUDMessage` UseFocus, HackFocus, Focus, FocusNoUse, ReRollFocus, Gatherer*; `OpenContainer` | right of and below the crosshair |
+| Equipment | `HandsIcons` (weapon/plasmid selectors), `ammoScrollBar`, `CurrentAbilityName` | `AddWeapon/Ammo/Ability`, `Select*`, `ShowPCWeaponSelector`, `SetActiveHands` (`Hands.uc`) | bottom-left (ammo slots ~91-131 x 563-667) |
+| Subtitles | `centerBox.subtitleTextHolder`, `AreaNameMovie` | `HUDMessage` Subtitle / MapHUDRegion, `SetDialogSubtitles` | bottom centre, 304-973 x 556-663 |
+| Tutorial | `centerBox.trainingTextHolder` | `HUDMessage` Training, `ShowHelpTagInfoNow` | lower centre, 304-973 x 466-533 |
+| Objective | `rightBox.chatBoxMovie.importantTextHolder`, `centerBox.GPSArrow` | `HUDMessage` Quests, `ShowGPSArrow` | top-right |
+| Messages | `rightBox.chatBoxMovie.ChatMovie0-5` | `HUDMessage` Radio, AISpeech | top-right, under the objective |
+| Money | `rightBox.CreditCount`, `AdamCount`, `UnreadLogsIndicator` | `Show*CountAndAutoHide`, `Update*Count` | right edge, y ~336-398 |
+| Audio log | `rightBox.logHolder` | `HUDMessage` Log, `SetLogPhoto`, `SetRadioPhoto` | bottom-right, ~1135-1280 x 645-677 |
+| Escort / timers | `GathererHealth`, `NeedleHolder`, `flipTimer`, `dlcTimerMovie` | `EscortedGathererHealth` (`ShockPlayer`), `ShowNeedleMeter` (`ShockHUD`), `SetTimer` | top-left, under the bars |
+| Camera | `CameraOverlay`, `FocusAnimationTweener`, `PhotoDisplayBox` | `ShowCameraOverlay`, `AddPhotoInfo` | whole view / centre |
+| Full screen | `WidescreenBars` (skipped since s29), `ShutterMovie`, `DeathScreen`, `TempWatermark` | `ShowWidescreenBars`, `ActivateShutter`, `ShowDeathScreen` | whole view |
+
+**Traps found reading it.** (1) The HUD hides its own pieces by state: `HideAllExceptMessages` /
+`ShowAll` (busy) and `ShowWidescreenBars` hide the bars, ammo, selectors and crosshair - visibility
+is game state, never a reason to classify draws. (2) `SetSubtitleTimings` lifts `logHolder`,
+`ammoScrollBar` and `CurrentAbilityName` by `SubYOffset` while a subtitle shows (not at 4:3), so
+those rectangles need room for both heights. (3) Several clips rest OFF the stage and animate in
+(`ammoScrollBar` y 901, `hypoScrollBar`, `SubDrop`, the selector bars), so authored bounds are
+not screen rectangles. (4) A movie's static frame is placeholder art; the game fills it at run time.
+
+**How the split works without the Dishonored mod's costs.** Dishonored routed every HUD draw by
+its rectangle (a per-draw probe: ~11 ms of CPU a second, plus locks and target switches). Here
+the HUD is still captured whole (one target, unchanged); the pieces are rectangles OF that
+capture, cut on the HUD swapchain image after the per-present copy: one `CopySubresourceRegion`
+per moved piece into a strip below the capture, one `ClearView` for the places they left, and
+one quad layer per piece sampling a sub-rectangle of the same image. No per-draw work, no new
+capture target, no readback; the plan is arithmetic over 13 rows. The cost is that two pieces
+whose rectangles overlap cannot be separated - the rectangles are chosen not to.
+
+### The pieces rendered whole, and how each pair separates (HUDRadial, merged with its art)
+
+`tools\flash-merge.py` puts sharedlibrary.swf's 370 symbols into HUDRadial so FFDec draws the
+real clips. Measured on the merged movie, stage pixels (1280x720):
+
+- **Health and EVE.** `healthBar` (55..413 x 47..139) is the red bar AND both hypo gauges: the
+  gauge pair is ONE bitmap (`HUD_HealthEve_Cover`, 76x91) whose two gear rims interlock (rows
+  88-95, x 66-116, never under 38 of 75 columns covered), so no straight cut separates first-aid
+  from EVE hypo. `bioAmmoBar` (111..400 x 96..122) is the blue bar alone; its clip starts at
+  x 111 under the lower gear and is drawn over it. The bars themselves are cleanly apart: rows
+  90-95 are empty for x >= 118. The gauge pair is one shape (1153) with one bitmap fill (atlas
+  77), centres first aid (104.0, 78.0) and EVE hypo (85.4, 111.7); the first-aid ring passes in
+  FRONT of the EVE gauge's top. Geometry alone (nearest centre, radius-weighted, ring-then-tooth
+  rules) left tooth fragments on the wrong side - three cuts were rejected in review. What works
+  is a SEAM: the cheapest left-to-right path at 8x through the transparent gap between the gears
+  (cost = coverage; never through either disc; held to y 88.5..98 right of x 88, where the
+  first-aid ring runs along the top of the EVE drop box with no gap). It crosses drawn art for
+  63 of 544 eighth-columns, only where the rims touch. Above the seam is first aid, below it
+  EVE, and the EVE bar's own clip (from x 111, drawn over the gauge) is EVE. As one-pixel
+  columns that is 51 rectangles, 113 of 580,044 first-aid eighth-pixels inside them. Hence:
+  **Health = 71.6..760 x 46..98.9 (red bar + first-aid gauge); EVE = the columns (bar + EVE
+  gauge)**, EVE owning the overlap. When Health moves, two bits of its gauge that hang below
+  its ring (the lower-left tooth, x 72..87, and the ring's tail under the + box, x 109..118)
+  are trimmed per column from just below the gauge's own edge, so it sits flush; on the panel
+  nothing is trimmed. Both pieces run to x 760 because the bars lengthen with
+  the maximum (`setHealthBar`/`setBioAmmoBar`: BGMid width x max/100, the end cap follows).
+- **Ammo and plasmid share ONE slot.** `ammoScrollBar` (the three-ring ammo holder, ~55..290 x
+  552..668) and `CurrentAbilityName` (the plasmid gear and name bar, 58..483 x 591..670, frame 2)
+  sit on top of each other. `SetActiveHands("Weapon"|"Plasmid")` (called from `Hands.uc`) shows
+  one and hides the other (`ammoScrollBar._visible`, `CurrentAbilityName.gotoAndStop(1|2)`), so
+  they are separated by STATE: two rows on one rectangle, the active one chosen from the held
+  item (`aim.cpp`'s profile hand: plasmids are hand 0).
+- **The weapon and plasmid wheels** are `HandsIcons`' two 8-slot radials (`weaponScrollBar`,
+  `abilityScrollBar`, "SELECT WEAPON" / "SELECT PLASMID"), both at (-393,209) inside HandsIcons
+  (root 19.2+160, -25.95, scale 1.75): the wheel's centre is stage (662, 340), open size about
+  366 x 466. The pad opens it while a bumper is HELD (a tap only swaps the raised hand).
+- **Other gameplay pieces found and left on the panel:** the Little Sister rescue/harvest prompt
+  (`centerBox.Gatherer{Save,Kill,Collect}Focus`, 0.16..0.69 x 0.49..0.63 - it crosses the
+  crosshair, so no rectangle takes it alone), the unread-log indicator (`rightBox.
+  UnreadLogsIndicator`, right edge, mid height), "search again" (`ReRoll`, inside the tutorial's
+  band), the research camera overlay and photo grade (`CameraOverlay`, `PhotoDisplayBox`), the
+  death and Vita-Chamber screens (`DeathScreen`, `ShutterMovie`).
+- **Menus are other movies on the same stack**: `PausePC` (pause), `Maps`, the machines
+  (`craftingstation`, `PlasmiNow`, `PlasmidEquip`, `GeneBank`), `Hacking` (its Gui.ini entry sets
+  `ShouldPauseGameRenderingWhileActive`, so the world stops - it can only be a flat screen),
+  `ingamemanual`, `PlasmidTraining*`, `Warning`. The pause menu and the machines draw over a live
+  world through the same gameswf path, so they land in the HUD capture: that is why they can ride
+  the HUD panel or the world instead of the flat screen (F10 > HUD > Menus).
+
+## 2026-10-15 - The weapon and plasmid wheels: slots, stages, input
+
+Read from HUDRadial.swf's ActionScript (`UpdateRadialAxis`, `WeaponSelectionMenu`,
+`AbilitySelectionMenu`, `ContextSetPendingWeapon`, `ContextSelectAbility`, `RBReleased`,
+`LBReleased`, `AddWeapon`, `AddAbility`, `RemoveWeapon`) and the UnrealScript corpus, and
+rendered in every stage from the movie itself (a test SWF built from the merged HUDRadial: the
+open wheel frame, each slot's real icon from sharedlibrary.swf, the selection glow). Not yet
+compared with a capture.
+
+**Two wheels, one shape.** `HandsIcons.weaponScrollBar` (RB, "SELECT WEAPON") and
+`HandsIcons.abilityScrollBar` (LB, "SELECT PLASMID") are the same 8-position radial, both centred
+at stage (662, 340) (HandsIcons at 179.2,-25.95 x1.75; the bars at -393,209 inside). Frames 1-5
+open it (the slots scale out from the centre), 5-10 hold it open, 11-14 close it; frames 15-78
+are the PC "top bar" layout, which the pad build does not use. The title ("Do Not Translate" in
+the movie) is the highlighted item's name, filled at run time; the centre disc is
+`SelectedWeaponIcon` / `SelectedAbilityIcon`.
+
+**Slots fill in a fixed order** - `AddWeapon`/`AddAbility` put each new item in the first empty
+index (`findEmpty`), `RemoveWeapon` splices the list closed:
+
+| Index | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| Position | up | down | left | right | up-left | up-right | down-right | down-left |
+| Icon `_rotation` | 0 | -180 | 90 | -90 | 45 | -45 | -135 | 135 |
+
+An empty slot (`contents` frame 2) draws NOTHING - no ring, no spoke - so the wheel's shape is the
+stage: 2 items = a vertical pair, 4 = a cross, 6 = a cross plus the two upper diagonals, 8 = the
+full ring. Each slot (`wpnMenuN` / `abilityMenuN`) idles at frame 1 (contents at half
+brightness, glow alpha 0), plays 2..38 to the selected glow, 39/40 out.
+
+**Stages.** `MaxWeapons = MaxAbilities = 8`. Weapons: wrench, pistol, machine gun, shotgun,
+grenade launcher, chemical thrower, crossbow and the research camera (the HUD files the camera as
+a weapon; `SelectWrench`/`SelectResearchCamera` exist) - up to all 8. Plasmids: the wheel shows
+the EQUIPPED active slots: `ShockPlayer.BasePlasmidSlots = 2` (4 in the DLC challenge maps),
+grown by "Plasmid Slot" upgrades (`ActiveGeneticSlotUpgrade`, Gene Bank) to 6 - indices 6 and 7
+stay empty. With 0 items the wheel never opens (`slotsFilled == 0` returns); with 1 the bumper
+just selects it (no wheel).
+
+**Input, exactly as the movie reads it.** `UpdateRadialAxis(x, y)` gets the stick; thresholds
+`RadialCenterThreshold 0.5`, `RadialThreshold 0.2`, `RadialMidrangeThreshold 0.9`,
+`RadialFarThreshold 0.901`. Diagonals win first (|x|,|y| > 0.2 and both inside 0.9), then the
+cardinals need the far ring (> 0.901) with the other axis centred (< 0.5). An index beyond
+`slotsFilled` is ignored. WEAPONS are PENDING while RB is held (`ContextSetPendingWeapon` ->
+`MGPendingWeapon`) and committed on release (`RBReleased`: plays 39, `SelectedWeapon`,
+`SelectWeapon`, "UISelectedWeapon"); PLASMIDS switch the moment the stick lands
+(`ContextSelectAbility` -> `SelectAbility`). A bumper TAP with no stick cycles to the next
+(down) or previous (up) weapon that has ammo (`AmmoTotal > 0`), or the next plasmid. Opening the
+other hand's wheel swaps hands first when `AutoSwap` (`SwitchHandModes`). Release sends
+`UnKillLook` and `ForceUnPause` - the wheel holds the look and the game while it is open (the
+opening half is native). The ammo-type selector is separate: `ammoScrollBar`, three
+`ammoMenu` rings, bottom left.
+
+### The HUD movie's call routine - the wheels' stage seam (2026-10-15, tools\ida\fw1/fw2)
+
+Every call into a gameswf movie BY NAME goes through one routine:
+`void __cdecl CallMethod(UFlashMovie* movie, const char* method, const char* printfFormat, ...)`
+at **+0x427220** (`patterns.h kFlashCallMethodRva`, prologue verified on both sides of the
+relocated SEH push). It returns at once unless `movie+0x114` (the gameswf movie interface) is set,
+formats the arguments and invokes the ActionScript function. **Both kinds of caller reach it**: the
+C++ HUD updaters (158 literal method names at 277 call sites - `AddWeapon "%ls, %ls, %d, %d, %d"`,
+`AddAbility "%ls, %ls"`, `RemoveWeapon "%ls"`, `SelectWeapon "%ls"`, `SetHealth "%d, %d"`, ...)
+and the UnrealScript natives `execCallMethodVoid/Int/Float/FloatFloat/String/...` (+0x427480 ..
++0x427CA0), which pass the FName's ANSI text. So `CallHUDFunction('OpenWeaponMenu' | 'RBReleased' |
+'OpenAbilityMenu' | 'LBReleased')` - what `OpenWeaponMenu`/`CloseWeaponMenu` (the XENON_RB / LB
+bindings) send - arrives here too. Movies are fetched by name through `GetPlayingMovie` (+0x43E220:
+a linear search of the GUI controller's playing list comparing the FName). The movie's filename is
+the string at `movie+0x40`, the same field screens.cpp reads; the HUD is `HUDRadial.swf`
+(`HUDPC.swf` on mouse and keyboard). Another trap: `AddAbility` is ALSO sent to the
+`PCWeaponSelection` movie, so a mirror must filter on the movie.
+
+`wheel_state.cpp` hooks it (observe, then forward every call unchanged: the routine reads only what
+its format asks for, at most 27 dwords at any known site) and rebuilds both wheels' slot lists and
+open state (`wheel_mirror.h`). The wheels ignore the stick until their open animation reaches frame
+5 (`weaponScrollCycling`/`abilityScrollCycling` = false, about 210 ms) and act only when the stick
+crosses into a wedge (`CheckRadialForChange`), so the hand dial holds neutral for 250 ms after the
+wheel shows and then steps to the slot.
+**2026-12-11 (headset + sim):** a wedge only counts when the stick enters it FROM THE CENTRE.
+Before this fix the dial stepped straight from one slot's vector to the next. Only the first pick
+of a press reached the game (6 slot changes, 2 `UpdateRadialAxis`), and the wheel committed that
+first pick. Now, on each change, the dial sends neutral for `Config::reenterMs` (60 ms) before
+the new vector. Sim, same hand path: before, 2 calls and the first pick equipped; after, 6 calls
+and the last one (Shotgun).
+
+## 2026-12-12 - Enemy health arc mask, and the death sequence in the headset
+
+- **gameswf masks were leaking into the HUD capture.** `hud_capture.cpp` `fix_blend_alpha` forced the alpha write
+  on, including on the blend states gameswf uses for MASKS, which have every channel off and go to the stencil only.
+  Each mask's shape was then written into the capture as a dark, half-transparent patch. The enemy health arc's
+  `Darkener` (HUDPC sprite 154, an animated clip mask over a dark fill) showed as a polygon. Alpha is now forced
+  only on states that already write colour. Accepted in the headset.
+- **The death, as the headset shows it.** The pawn's `Dying` state, then `Teleporting`, then back to
+  `ShockPlayer`, lasts about 7 to 8 seconds. The first death of a game also pushes a popup, `Warning.swf` ("being
+  sent to a Resurrection Station"), which is kept as a readable panel; full-view it was too large to read.
+  - **The Vita-Chamber camera** renders with its own field of view, which trips the core's fov-mismatch leg.
+    `screens.cpp` `death_watch` turns on stereo cinematics for the stretch.
+  - **The effect's full-screen draw** samples a texture of its own size, so the HUD capture redirected it to the
+    HUD panel, where it floated as a screen in the middle of the view. `bvr::hud::set_all_in_frame` keeps every
+    HUD-target draw in the frame.
+  - **The resurrection's white fade** outlasts the death states, so the in-frame routing is held 4 s longer.
+    Accepted in the headset.
+

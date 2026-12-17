@@ -178,13 +178,27 @@ the tag lands on a reviewed commit.
 - **Do not push someone else's branch,** including one an agent created in a previous
   session, unless you are explicitly continuing that work.
 - **Do not force-push a branch that has an open PR** with review comments on it.
-- Read `docs/STATUS.md` and the relevant `docs/<game>/ENGINE_NOTES.md` before touching
-  engine internals. The session protocol in `CLAUDE.md` is not optional.
+- Look at the open items in the [GitHub Project](https://github.com/users/NachCTE/projects/3), and read the relevant
+  `docs/<game>/ENGINE_NOTES.md` before touching engine internals. The session protocol in `CLAUDE.md` is not optional.
 - **Validate in the simulator before asking a human for a headset session**
   (`tools/xrsim-*.ps1`, catalog in `docs/VERIFICATION.md`). Headset time is the scarcest
   resource on this project.
-- End the session by updating `docs/STATUS.md` and pushing. A session that ends without
-  pushing STATUS.md is a failed handoff.
+- End the session by pushing, with its summary in the PR description and its open work as
+  items in the Project. A session that leaves its open work only in its own head is a failed
+  handoff.
+
+## Writing docs
+
+- **Write new prose one sentence per line.** A rewrapped paragraph then changes only the
+  sentences that changed, and two PRs editing neighbouring sentences do not conflict.
+  Existing paragraphs stay as they are until someone rewrites them.
+- **A new finding goes into a new place, not the end of a shared file.** Engine findings go
+  into the topic file under `docs/<game>/engine/` where they belong (BS1 today), a design
+  decision into its own `docs/decisions/YYYY-MM-DD-<slug>.md`, a port candidate into its own
+  `docs/port-candidates/<slug>.md`, and release notes into `docs/releases/vX.Y.Z.md`.
+- **Open work is an item in the [GitHub Project](https://github.com/users/NachCTE/projects/3),
+  not a checkbox in a file.** A session's summary goes into its PR description, or into the
+  merge commit's body when a branch is merged locally.
 
 ## Reporting a defect
 

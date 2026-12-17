@@ -21,6 +21,8 @@ lines to turn it on.
 Releases (`vX.Y.Z`) are cut by hand by the repository owner: the `v*` tags are protected by the "Protect release
 tags" ruleset, and only an admin can create them. Build the zip with `tools\package.ps1` (or take it from a run of
 `build.yml`) and attach it to the release.
+The release text is `docs/releases/vX.Y.Z.md`, one file per release, committed with the version bump.
+Notes for v0.8.3 and older are frozen in `docs/archive/RELEASE_NOTES.md`.
 
 ## Nightly builds
 

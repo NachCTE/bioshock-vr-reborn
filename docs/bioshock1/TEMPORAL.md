@@ -35,7 +35,7 @@ on the render and output resolutions, so DLSS-off and DLSS-on are not a promise
 of identical frame rates.
 
 The sections below preserve the earlier implementation and test history.
-Current acceptance and next steps are recorded at the top of `docs/STATUS.md`.
+Open work is in the GitHub Project (`docs/ROADMAP.md` links it).
 
 ## Current controls and setup
 

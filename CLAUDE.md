@@ -31,7 +31,8 @@ One commit is one logical change.
 - **No code from UEVR** (all-rights-reserved - concepts only). REFramework (MIT) may be adapted
   with an attribution comment in the file.
 - Engine addresses/signatures live ONLY in the per-game `src/game/<title>/patterns.cpp/.h`, and
-  every one is documented in that game's `docs/<game>/ENGINE_NOTES.md` with its derivation method.
+  every one is documented in that game's engine notes with its derivation method (BS1: the port
+  table in `docs/bioshock1/engine/build-and-port.md`; BS2 and Infinite: `docs/<game>/ENGINE_NOTES.md`).
   NEVER copy a number between games - same engine tree, different link; derive fresh.
 - **BS2 is NOT bound by BS1's methods** (user directive, 2026-07-29 session 24). Much of BS1's
   machinery - the foreground/viewmodel FOV counter-modeling, weapon scaling compensation, aim-seam
@@ -78,14 +79,17 @@ upstream/staging, upstream/main --(pull in when wanted)--> feature branch
 
 ## Session protocol
 
-- **START**: read `docs/STATUS.md`, then the current milestone in `docs/ROADMAP.md`, then
-  `git log --oneline -10`. **ALWAYS BRANCH FROM `main`** - every game ships from the same
-  trunk; there is no per-game branch to hunt for. **Working on Infinite?** Same `main`, but
-  the ladder is `docs/bioshockinfinite/ROADMAP.md` (milestones I0-I11 after the 2026-08-05
-  BS2-shaped restructure), which is separate from M0-M10.
+- **START**: look at the open items in the [GitHub Project](https://github.com/users/NachCTE/projects/3)
+  (`gh project item-list 3 --owner NachCTE`), then `git log --oneline -10`. **ALWAYS BRANCH FROM
+  `main`** - every game ships from the same trunk; there is no per-game branch to hunt for.
+  `docs/ROADMAP.md` (M0-M10) and `docs/bioshockinfinite/ROADMAP.md` (I0-I11) say where each
+  milestone stands; their full text, and the old session log `STATUS.md`, are frozen in
+  `docs/archive/`.
 - Touching engine internals? Read the game's `docs/<game>/ENGINE_NOTES.md` first
-  (`docs/bioshock1/`, `docs/bioshock2/` or `docs/bioshockinfinite/`). New findings go there, in
-  the same commit as the code that uses them.
+  (`docs/bioshock1/`, `docs/bioshock2/` or `docs/bioshockinfinite/`). BS1's is an index of the
+  topic files under `docs/bioshock1/engine/`: a new BS1 finding goes into the section of the topic
+  file it belongs to, never at the end of a file. New findings land in the same commit as the code
+  that uses them.
 - **Before deriving an address, an offset or a behaviour, check `docs/TOOLS.md`** and use the
   tool that applies: headless IDA, the UnrealScript corpus, UModel + Blender, FFDec, host
   tests, the simulator. Static before runtime, runtime before headset. Run
@@ -99,15 +103,17 @@ upstream/staging, upstream/main --(pull in when wanted)--> feature branch
   Quest 3 on for something the simulator could have answered is a wasted test session.
   Catalog: `docs/VERIFICATION.md`. Perceptual questions - comfort, judder, world scale, "does
   the weapon swim" - still need the headset, and still belong in the F10 overlay.
-- Non-obvious design choices get a dated entry in the decision log at the bottom of
-  `docs/ARCHITECTURE.md`.
+- Non-obvious design choices get their own file, `docs/decisions/YYYY-MM-DD-<slug>.md`
+  (`docs/decisions/README.md`).
+- New prose in docs is written one sentence per line.
 - **Captures are deleted once analysed** (2026-10-22). An F10 capture (`%LOCALAPPDATA%\BioshockVR\dumps\afw-*`,
   the `hud-*` frames, a `poserec-*` recording) runs to hundreds of MB; a session's worth filled gigabytes. Read
   what a capture says (the raw frames, the pose files, the recording's table), write the finding into the
   docs, then delete the capture folder. Nothing from a capture is committed.
-- **END**: rewrite the "Current state" and "Next steps" sections of `docs/STATUS.md`, append a
-  dated session-log entry, tick `docs/ROADMAP.md` boxes, commit, push. A session that ends
-  without pushing STATUS.md is a failed handoff.
+- **END**: commit and push. The session's summary (what changed, what was checked, what is
+  next) goes into the PR description, or into the merge commit's body when the branch is merged
+  locally. Open work becomes a draft item in the Project (Game field set); a finished item is
+  set to Done. A session that leaves its open work only in its own head is a failed handoff.
 
 ## Build / install / test
 
@@ -178,12 +184,14 @@ the parts that are actually fixed.
 |---|---|
 | `CONTRIBUTING.md` | Upstream's branch, commit and PR rules - NOT this fork's (see "Branches") |
 | `docs/ORG-PRACTICES.md` | Upstream `VR-Stereo-Hub` org settings - reference only |
-| `docs/STATUS.md` | **Session handoff**: current state, next steps, blockers, session log |
+| [GitHub Project](https://github.com/users/NachCTE/projects/3) | **Open work and next steps**, one draft item per task; issues join it once accepted |
+| `docs/archive/` | Frozen files: the old session log `STATUS.md`, the full roadmaps, `RELEASE_NOTES.md` up to v0.8.3 |
 | `docs/KNOWN-ISSUES.md` | **Known issues + review findings** per game: what is open, what was fixed and in which session, cleanup deferred to the healing session |
-| `docs/ROADMAP.md` | BS1/BS2 milestones M0–M10 with acceptance criteria and checkboxes |
-| `docs/ARCHITECTURE.md` | Module design, core/adapter contract, stereo strategy, decision log |
+| `docs/ROADMAP.md` | BS1/BS2 milestones M0–M10: where each stands, and the Project link |
+| `docs/ARCHITECTURE.md` | Module design, core/adapter contract, stereo strategy |
+| `docs/decisions/` | **One file per design decision**, `YYYY-MM-DD-<slug>.md` |
 | `docs/RESEARCH.md` | All research findings with sources (engine, prior art, VR runtimes, legal) |
-| `docs/PORT-CANDIDATES.md` | **BS1 behaviours BS2/Infinite have never been tested with**, and the exact one-line opt-in for each. Add a row in the same commit as any core default only one game opts into |
+| `docs/port-candidates/` | **BS1 behaviours BS2/Infinite have never been tested with**, one file each with the exact one-line opt-in. Add a file in the same commit as any core default only one game opts into |
 | `docs/CONTROLS.md` | **Controller config**: `BioshockVR.ini` reference, which keys are live vs planned, hardware notes that decide the d-pad modifier |
 | `docs/VERIFICATION.md` | **Verification catalog**: intent -> tool -> command -> how to read the result. The simulated OpenXR runtime, the command seam, screenshots, img-diff, frame dumps, record/replay - and what still needs a human in the headset |
 | `docs/RELEASING.md` | **Releases**: the GitHub Actions build, the nightly builds, hand-cut releases, and the repo settings they need |
@@ -194,10 +202,10 @@ the parts that are actually fixed.
 | `docs/bioshock1/WEAPON_WHEEL.md` | The weapon and plasmid wheels as a hand dial (the Dishonored VR design, ported): behaviours, stages, the open-state seam, order of work |
 | `docs/bioshock1/GUN_PLASMID.md` | BS1 gun and plasmid at once (branch `feat/bs1-gun-plasmid`): what it does, how, what is open |
 | `docs/bioshock1/HAVOK_AND_PACKAGES.md` | BS1's package, skeletal-mesh and Havok packfile formats, and how each was derived |
-| `docs/bioshock1/ENGINE_NOTES.md` | BS1 reverse-engineering knowledge base: signatures, offsets, class layouts, hook points; also holds the full derivation recipes |
+| `docs/bioshock1/ENGINE_NOTES.md` | BS1 reverse-engineering knowledge base: the build reference and the index of `docs/bioshock1/engine/`, one topic file each for the port table, rendering, camera, input, aim, HUD, scripted events, hands, arm IK, held guns, plasmids, world interaction, sound and UnrealScript |
 | `docs/bioshock1/TESTING.md` | How to install, launch, verify each milestone; VR setup; crash triage |
 | `docs/bioshock2/ENGINE_NOTES.md` | BS2 knowledge base: verified RVAs, the ProcessEvent CalcView seam, BS1 deltas |
 | `docs/bioshock2/TESTING.md` | BS2 install/launch/harness deltas + M3 checklists |
-| `docs/bioshockinfinite/ROADMAP.md` | **Infinite milestones I0–I11** (separate ladder from M0–M10) |
+| `docs/bioshockinfinite/ROADMAP.md` | **Infinite milestones I0–I11** (separate ladder from M0–M10): where each stands |
 | `docs/bioshockinfinite/ENGINE_NOTES.md` | Infinite (UE3) knowledge base: PE identity, injection vector, UE3 reflection evidence, the cheat/Exec surfaces, carried-over rules |
 | `docs/bioshockinfinite/TESTING.md` | Infinite install/launch/harness deltas + the BS2-conflict rule |
