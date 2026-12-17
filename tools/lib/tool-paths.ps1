@@ -93,6 +93,10 @@ function Get-BvrToolCatalog {
                              find={ Find-BvrGlob @("$pf\IDA Professional *\idat.exe","$pf\IDA Pro*\idat.exe","$pf\IDA*\idat.exe","C:\IDA*\idat.exe") } }
         ida_workspace   = @{ kind='dir';  group='IDA';     what='staged exe copies + .i64 databases (bin\<game>\) and script outputs (out\); NEVER in the repo'
                              find={ Join-Path $env:LOCALAPPDATA "BioshockVR\ida" }; create=$true }
+        ghidra          = @{ kind='dir';  group='Ghidra';  what='Ghidra, the free decompiler (tools\ghidra-run.ps1; needs a JDK, see docs\TOOLS.md)'
+                             find={ Find-BvrGlob @("$pf\ghidra*","C:\ghidra*") } }
+        ghidra_workspace = @{ kind='dir'; group='Ghidra';  what='one Ghidra project per game + script outputs (out\); NEVER in the repo'
+                             find={ Join-Path $docs "BioshockVR-Ghidra" }; create=$true }
         blender         = @{ kind='file'; group='Models';  what='Blender (run headless: -b --python)'
                              find={ $x = Find-BvrGlob @("$pf\Blender Foundation\Blender *\blender.exe","$pf86\Steam\steamapps\common\Blender\blender.exe"); if ($x) { $x } else { Find-BvrOnPath blender.exe } } }
         psk_addon_zip   = @{ kind='file'; group='Models';  what='io_scene_psk_psa extension zip (PSK/PSA import/export for Blender)'
@@ -141,8 +145,6 @@ function Get-BvrToolCatalog {
                              find={ $x = Find-BvrGlob @("$pf\x64dbg\release\x32\x32dbg.exe","C:\x64dbg\release\x32\x32dbg.exe"); if ($x) { $x } else { Find-BvrOnPath x32dbg.exe } } }
         procdump        = @{ kind='file'; group='Debug';   what='Sysinternals ProcDump, 32-bit procdump.exe (tools\watch-crashes.ps1)'
                              find={ $x = Find-BvrGlob @("$pf\Sysinternals\procdump.exe","$pf86\Sysinternals\procdump.exe","C:\Sysinternals*\procdump.exe","C:\Tools\Sysinternals*\procdump.exe"); if ($x) { $x } else { Find-BvrOnPath procdump.exe } } }
-        ghidra          = @{ kind='dir';  group='Debug';   what='Ghidra (optional free alternative to IDA)'
-                             find={ Find-BvrGlob @("$pf\ghidra*","C:\ghidra*") } }
     }
 }
 
