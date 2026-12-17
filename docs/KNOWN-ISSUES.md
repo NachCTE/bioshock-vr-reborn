@@ -36,11 +36,10 @@ When a save finishes loading, the view turns 1:1 for a moment between the loadin
 first. Reported 2026-12-16.
 The log shows the cause: the HUD becomes the top movie about 0.12 s before the flat screen gives way to stereo, and on
 that change the screen drops the 4:3 shape for the frame's own, which is near square at 2750x2850.
-Since 2026-12-16 `screens.cpp` hides the flat screen whenever the HUD takes over from another movie, as the
-lighthouse menu scene already did for its own load.
-A fixed 0.5 s fixed it in the headset, except with the research camera in hand: the square still showed there.
-The hide now lasts until the flat screen gives way to stereo, 3 s at most; awaiting a headset check with the camera.
-In the simulator a `-loadsave` start holds the level's first frame for about 5 s before stereo, longer than the 3 s cap.
+Tried 2026-12-16: hiding the flat screen when the HUD takes over from another movie, first for 0.5 s, then until
+stereo (3 s at most).
+The headset still showed the square with the research camera in hand.
+Judged too rare to be worth the code, and reverted on 2026-12-17; left open.
 
 ### Reticle flash as the grading card opens - OPEN
 

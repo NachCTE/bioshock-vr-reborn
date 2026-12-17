@@ -36,10 +36,6 @@ char g_extra[8][32];
 int g_extraN = 0;
 
 char g_top[96] = "";
-// #49: the flat screen is hidden from the HUD's arrival until it gives way to stereo, at most this long.
-constexpr uint64_t kHandoverMaxMs = 3000;
-constexpr uint32_t kHandoverHideMs = 1000; // re-armed each CalcView, which runs as slow as 2/s at a load's end
-uint64_t g_handoverUntil = 0;
 std::atomic<bool> g_uiAspect{true};
 
 float ui_aspect_value() { return g_uiAspect.load(std::memory_order_relaxed) ? hud_elements::kUiAspect : 0.0f; }
@@ -501,10 +497,6 @@ void death_watch(void* pc) {
 
 void on_calcview(void* pc, void* viewActor) {
     on_calcview_impl(pc, viewActor);
-    if (g_handoverUntil) {
-        if (bvr::vr::cinematic_active() && GetTickCount64() < g_handoverUntil) bvr::vr::hide_screen(kHandoverHideMs);
-        else g_handoverUntil = 0;
-    }
     if (g_level && pc) update_map(pc);
     // Continue fades out over the menu (Fadeout.swf on top) with the backdrop still showing (#48).
     fill_menu_backdrop(pc, (panel_kind() == PanelKind::Pause || contains_ci(g_top, "Fadeout")) && !wcscmp(g_map, L"Entry"));
@@ -587,14 +579,6 @@ static void on_calcview_impl(void* pc, void* viewActor) {
         return;
     }
 
-    // #49: when the HUD takes over from a full-screen movie (a load's end), the level's first frames stay on the flat
-    // screen for ~0.1 s at the frame's own, near-square shape before the view goes stereo. menu_scene hides the same
-    // hand-over; the stereo view is not affected. Held until the flat screen gives way (on_calcview): with the research
-    // camera in hand that took longer than a fixed 0.5 s.
-    if (contains_ci(name, "HUD") && !contains_ci(g_top, "HUD")) {
-        g_handoverUntil = GetTickCount64() + kHandoverMaxMs;
-        bvr::vr::hide_screen(kHandoverHideMs);
-    }
     strncpy_s(g_top, name, _TRUNCATE);
     // (2026-12-12: the first-death popup, Warning.swf, stays a panel - full-view it was too large to read.)
     const bool panel = is_panel_movie(name);
