@@ -235,6 +235,8 @@ void draw_page(Backend& backend,ViewState& state,Level level,const Context& cont
             const bool left=backend.read(Setting::AmmoStick,0)!=0;
             if((modifier==1&&!left)||(modifier==4&&left))
                 theme::note("Choose the opposite stick: one thumb cannot use its thumbrest and stick together.");
+            if(backend.read(Setting::StickSwap,0)!=0)
+                theme::note("Sticks swapped: in these rows, left is the stick you walk with (your right) and right the one you turn with.");
         }
         if(name=="Grip pivot") theme::note("Changes where the model pivots. Hand position changes where it sits.");
         if(name=="Hand and weapon size") hand_rows();

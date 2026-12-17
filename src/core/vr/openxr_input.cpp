@@ -265,6 +265,17 @@ std::atomic<int> g_dpadMod{static_cast<int>(DpadMod::Legacy)};
 // would also jump.
 std::atomic<bool> g_jumpOnR3{true};
 
+// STICK SWAP (2026-12-17, issue #76): the left-handed option to walk with the right stick
+// and turn with the left. The composer mirrors the whole thumb cluster, not only the two
+// axes: the stick, its click and its thumbrest read from the other controller, so every
+// stick setting above keeps its meaning with "left" read as the walking side and "right"
+// as the turning side. That keeps their one hard rule true by construction - a thumbrest
+// modifier stays on the other hand from the stick it modifies. Mirroring the axes alone
+// would put the ammo select (the turning stick) under the walking thumb and the R3 jump
+// on the turning stick. Default off and never set by core: a game that never calls
+// set_stick_swap composes exactly as before.
+std::atomic<bool> g_stickSwap{false};
+
 // One settled census, scheduled when the controllers first go live. 0 = done.
 uint64_t g_settleCensusAtMs = 0;
 
@@ -1283,9 +1294,19 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
 
     bvr::input::Gamepad pad{};
 
+    // The thumb cluster as the composer reads it: the walking side and the turning side.
+    // Physical unless the stick swap (g_stickSwap) mirrors them; read once per compose.
+    const bool swapSticks = g_stickSwap.load(std::memory_order_relaxed);
+    const XrAction moveStick = swapSticks ? g_look : g_move;
+    const XrAction lookStick = swapSticks ? g_move : g_look;
+    const XrAction moveClick = swapSticks ? g_stickClickR : g_stickClickL;
+    const XrAction lookClick = swapSticks ? g_stickClickL : g_stickClickR;
+    const XrAction moveRest = swapSticks ? g_thumbrestR : g_thumbrestL;
+    const XrAction lookRest = swapSticks ? g_thumbrestL : g_thumbrestR;
+
     float mx = 0.0f, my = 0.0f, lx = 0.0f, ly = 0.0f;
-    read_vec2(session, g_move, &mx, &my);
-    read_vec2(session, g_look, &lx, &ly);
+    read_vec2(session, moveStick, &mx, &my);
+    read_vec2(session, lookStick, &lx, &ly);
     apply_deadzone(mx, my);
     apply_deadzone(lx, ly);
     // NO PRE-COMPENSATION HERE. It must happen AFTER the composer rotates this
@@ -1369,8 +1390,8 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
     // cannot also sprint/zoom/select ammo. The single-frame leak of the
     // first-pressed click before the second joins is accepted - same class
     // as the documented radial-grip leak.
-    const bool clickL = read_bool(session, g_stickClickL);
-    const bool clickRraw = read_bool(session, g_stickClickR);
+    const bool clickL = read_bool(session, moveClick);
+    const bool clickRraw = read_bool(session, lookClick);
     const bool chordHeld = clickL && clickRraw;
     // 2026-08-22: the chord now carries TWO jobs, split by duration.
     //   TAP  (release under kChordTapMs)  -> toggle the F10 panel
@@ -1462,7 +1483,7 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
         // moves it to the movement stick, where a d-pad normally lives.
         const bool dpadLeft = g_dpadLeft.load(std::memory_order_relaxed);
         float rawX = 0.0f, rawY = 0.0f;
-        read_vec2(session, dpadLeft ? g_move : g_look, &rawX, &rawY);
+        read_vec2(session, dpadLeft ? moveStick : lookStick, &rawX, &rawY);
         bool gripHeld = g_gripLatchedL || g_gripLatchedR;
 
         // Session 23: the modifier can also be the LEFT thumbrest. It has to be
@@ -1471,14 +1492,16 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
         // necessarily cross-hand. Slot directions stay on the right stick, so
         // nobody's muscle memory changes.
         const bool rsClick = clickRraw && !chordHeld;
-        const bool restL = read_bool(session, g_thumbrestL);
-        const bool restR = read_bool(session, g_thumbrestR);
+        // restL / restR are the walking and turning sides' thumbrests (mirrored by the stick
+        // swap); the first-touch log below names the physical hand.
+        const bool restL = read_bool(session, moveRest);
+        const bool restR = read_bool(session, lookRest);
         for (int i = 0; i < 2; ++i) {
             if ((i == 0 ? restL : restR) && !g_thumbrestSeen[i]) {
                 g_thumbrestSeen[i] = true;
                 BVR_LOG("xr-input: %s thumbrest touch reported by the runtime - "
                         "usable as the slot-select modifier%s",
-                        i == 0 ? "LEFT" : "RIGHT",
+                        (i == 0) != swapSticks ? "LEFT" : "RIGHT",
                         map.flickAmmoModPref ? " ('vrinput ammomod thumbrest')"
                                              : " (it is the only modifier on this game - "
                                                "RS-click is a real binding here)");
@@ -1839,6 +1862,18 @@ void set_dpad_select_left(bool on) {
 
 bool jump_on_r3() {
     return bvr::vr::g_jumpOnR3.load(std::memory_order_relaxed);
+}
+
+bool stick_swap() {
+    return bvr::vr::g_stickSwap.load(std::memory_order_relaxed);
+}
+
+void set_stick_swap(bool on) {
+    const bool was = bvr::vr::g_stickSwap.exchange(on, std::memory_order_relaxed);
+    if (was != on)
+        BVR_LOG("xr-input: stick swap %s", on ? "ON (walk with the right stick, turn with the left; "
+                                                 "clicks and thumbrests follow their stick)"
+                                              : "off (walk left, turn right)");
 }
 
 void set_jump_on_r3(bool on) {

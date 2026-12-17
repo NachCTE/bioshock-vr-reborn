@@ -222,6 +222,15 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
         BVR_LOG("[b1r] ini: HandsScale %.3f | GunScale %.3f | CameraHeightOffset "
                 "%.1f UU (a saved vrpreset.ini loads LATER and overrides all three)",
                 bones::scale(1), bones::weapon_scale(), camera::head_up_uu());
+
+        // SwapSticks (issue #76): the left-handed option, walk with the right stick and
+        // turn with the left. Off by default; F10 Controls has the same switch, and a
+        // saved vrpreset.ini overrides it like the keys above.
+        const int swap = GetPrivateProfileIntW(L"VR", L"SwapSticks", 0, ini);
+        if (swap == 0 || swap == 1) bvr::input::set_stick_swap(swap == 1);
+        else BVR_LOG("[b1r] SwapSticks must be 0 or 1 - ignoring");
+        BVR_LOG("[b1r] ini: SwapSticks %d (a saved vrpreset.ini loads LATER and overrides it)",
+                bvr::input::stick_swap() ? 1 : 0);
     }
     screens::set_ui_aspect(screens::ui_aspect()); // the HUD panel and flat screen 4:3 (F10 Display)
     hud_elements::init();     // the HUD's pieces on their own anchors; all on the panel until moved
