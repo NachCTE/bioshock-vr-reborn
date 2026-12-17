@@ -498,7 +498,8 @@ void death_watch(void* pc) {
 void on_calcview(void* pc, void* viewActor) {
     on_calcview_impl(pc, viewActor);
     if (g_level && pc) update_map(pc);
-    fill_menu_backdrop(pc, panel_kind() == PanelKind::Pause && !wcscmp(g_map, L"Entry"));
+    // Continue fades out over the menu (Fadeout.swf on top) with the backdrop still showing (#48).
+    fill_menu_backdrop(pc, (panel_kind() == PanelKind::Pause || contains_ci(g_top, "Fadeout")) && !wcscmp(g_map, L"Entry"));
 }
 
 void rescan(void* pc, void* viewActor) {

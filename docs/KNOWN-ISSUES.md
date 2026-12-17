@@ -18,15 +18,28 @@ beam's start and the far wall its end. In the headset the beam showed in one eye
 Not understood yet: the simulator's stereo and pacing did not reproduce it. Start from the eye processor's camera
 match in SequentialReentry (`latest_camera` by image sign) before trying again.
 
-### Start menu background changes shape on a choice - OPEN (#48)
+### Start menu background changes shape on Continue - FIXED 2026-12-17 (#48)
 
 Choosing an option on the start menu changes the aspect of the background behind the menu in the headset. Reported
-2026-12-16; not looked into.
+2026-12-16, with the lighthouse scene off only.
+Simulator, 2026-12-16: Load Game and the other pages of `PausePC.swf` keep the backdrop as it was.
+Credits opens `CreditsContainer.swf`, the backdrop fill stops (`fill_menu_backdrop` asks for the pause panel) and the
+movie goes back to the engine's fit.
+Keeping the fill there was tried and reverted: the credits' text is laid out with the movie and lost its left side.
+Only Continue showed it in the headset: it puts `Fadeout.swf` on top while the backdrop still shows, and the fill stopped.
+Since 2026-12-17 the fill also holds under `Fadeout.swf` on `Entry`; in the simulator the fade keeps the backdrop's framing.
+Confirmed in the headset on 2026-12-17.
 
-### A square frame between loading and the game - OPEN (#49)
+### A square frame between loading and the game - WONTFIX (#49)
 
 When a save finishes loading, the view turns 1:1 for a moment between the loading screen's last frames and the game's
-first. Reported 2026-12-16; not looked into.
+first. Reported 2026-12-16; it only shows when the save is loaded with the research camera in hand.
+The log shows the cause: the HUD becomes the top movie about 0.12 s before the flat screen gives way to stereo, and on
+that change the screen drops the 4:3 shape for the frame's own, which is near square at 2750x2850.
+Tried 2026-12-16: hiding the flat screen when the HUD takes over from another movie, first for 0.5 s, then until
+stereo (3 s at most).
+The headset still showed the square with the research camera in hand.
+Judged too rare to be worth the code; reverted, and the issue closed, on 2026-12-17.
 
 ### Reticle flash as the grading card opens - OPEN
 
