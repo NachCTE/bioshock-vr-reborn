@@ -178,14 +178,14 @@ the tag lands on a reviewed commit.
 - **Do not push someone else's branch,** including one an agent created in a previous
   session, unless you are explicitly continuing that work.
 - **Do not force-push a branch that has an open PR** with review comments on it.
-- Look at the open items in the [GitHub Project](https://github.com/users/NachCTE/projects/3), and read the relevant
+- Pick the task from the [GitHub Project](https://github.com/users/NachCTE/projects/3) (how it works: `docs/ROADMAP.md`), and read the relevant
   `docs/<game>/ENGINE_NOTES.md` before touching engine internals. The session protocol in `CLAUDE.md` is not optional.
 - **Validate in the simulator before asking a human for a headset session**
   (`tools/xrsim-*.ps1`, catalog in `docs/VERIFICATION.md`). Headset time is the scarcest
   resource on this project.
-- End the session by pushing, with its summary in the PR description and its open work as
-  items in the Project. A session that leaves its open work only in its own head is a failed
-  handoff.
+- End the session by pushing, with its summary in the PR description, `Closes #N` for the
+  issue it finishes, and its open work as new `backlog` issues on the board. A session that
+  leaves its open work only in its own head, or in a doc, is a failed handoff.
 
 ## Writing docs
 
@@ -196,9 +196,11 @@ the tag lands on a reviewed commit.
   into the topic file under `docs/<game>/engine/` where they belong (BS1 today), a design
   decision into its own `docs/decisions/YYYY-MM-DD-<slug>.md`, a port candidate into its own
   `docs/port-candidates/<slug>.md`, and release notes into `docs/releases/vX.Y.Z.md`.
-- **Open work is an item in the [GitHub Project](https://github.com/users/NachCTE/projects/3),
-  not a checkbox in a file.** A session's summary goes into its PR description, or into the
-  merge commit's body when a branch is merged locally.
+- **Open work is a `backlog` issue on the [GitHub Project](https://github.com/users/NachCTE/projects/3),
+  never a checkbox, a "next steps" list or a status line in a file.** The board is the only
+  record of what is left and in what state; `docs/ROADMAP.md` says how it is organised.
+  A session's summary goes into its PR description, or into the merge commit's body when a
+  branch is merged locally.
 
 ## Reporting a defect
 
