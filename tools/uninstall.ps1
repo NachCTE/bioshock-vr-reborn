@@ -20,9 +20,9 @@ if (-not $GamePath) {
 }
 
 # VRTest.bsm is our own file name; no game map uses it.
-$demoMap = Join-Path (Split-Path -Parent (Split-Path -Parent $GamePath)) "ContentBaked\pc\Maps\VRTest.bsm"
-if ($Game -eq "bs1" -and (Test-Path $demoMap)) {
-    Remove-Item $demoMap -Force
+$mapFile = Join-Path (Split-Path -Parent (Split-Path -Parent $GamePath)) "ContentBaked\pc\Maps\VRTest.bsm"
+if ($Game -eq "bs1" -and (Test-Path $mapFile)) {
+    Remove-Item $mapFile -Force
     Write-Host "Removed the dev test map VRTest.bsm"
 }
 if ($DemoMap) { return }
