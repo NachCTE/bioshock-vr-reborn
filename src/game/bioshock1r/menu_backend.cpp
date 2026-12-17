@@ -134,6 +134,7 @@ float raw_read(Setting id,int hand) {
         case S::AmmoModifier: return static_cast<float>(input::dpad_modifier());
         case S::AmmoStick: return input::dpad_select_left();
         case S::R3Jump: return input::jump_on_r3();
+        case S::StickSwap: return input::stick_swap();
         case S::Swing: return input::swing::enabled();
         case S::SwingSpeed: return input::swing::threshold_ms();
         case S::SwingCooldown: return static_cast<float>(input::swing::cooldown_ms());
@@ -263,6 +264,7 @@ bool raw_write(Setting id,int hand,float value) {
         case S::AmmoModifier: input::set_dpad_modifier(static_cast<int>(value));break;
         case S::AmmoStick: input::set_dpad_select_left(value!=0);break;
         case S::R3Jump: input::set_jump_on_r3(value!=0);break;
+        case S::StickSwap: input::set_stick_swap(value!=0);break;
         case S::Swing: input::swing::set_enabled(value!=0);break;
         case S::SwingSpeed: input::swing::set_threshold_ms(value);break;
         case S::SwingCooldown: input::swing::set_cooldown_ms(static_cast<uint32_t>(value));break;

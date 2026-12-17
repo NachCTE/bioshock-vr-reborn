@@ -145,6 +145,22 @@ std::vector<uint16_t> shape_bitmaps(const std::vector<uint8_t>& b, int code, siz
 
 // ---- which icon ---------------------------------------------------------------------------------------------------
 
+// The stick swap (F10 Controls, SwapSticks) mirrors each stick with its click and thumbrest: the pad's left stick is
+// then the right controller's. The icons name the controller a hand touches, so they mirror with it.
+glyph::Icon physical(glyph::Icon icon) {
+    using glyph::Icon;
+    if (!bvr::input::stick_swap()) return icon;
+    switch (icon) {
+        case Icon::StickL: return Icon::StickR;
+        case Icon::StickR: return Icon::StickL;
+        case Icon::StickClickL: return Icon::StickClickR;
+        case Icon::StickClickR: return Icon::StickClickL;
+        case Icon::ThumbRestL: return Icon::ThumbRestR;
+        case Icon::ThumbRestR: return Icon::ThumbRestL;
+        default: return icon;
+    }
+}
+
 bool face_icon(uint16_t padBit, glyph::Icon* icon) {
     static const struct {
         PadButton b;
@@ -157,7 +173,7 @@ bool face_icon(uint16_t padBit, glyph::Icon* icon) {
                   {PadButton::StickClickR, glyph::Icon::StickClickR}};
     for (const auto& t : kTouch)
         if (bvr::input::pad_button_bit(t.b) == padBit) {
-            *icon = t.icon;
+            *icon = physical(t.icon);
             return true;
         }
     return false;
@@ -180,11 +196,11 @@ bool icon_for(const std::string& sprite, glyph::Icon* icon) {
     if (sprite == "Button_RT") { *icon = Icon::TriggerR; return true; }
     // ponytail: one bitmap serves both the stick and its click (Button_LS and Button_LS_Click share it), so it shows
     // the stick; the crouch prompt reads "L stick" rather than "L3". Split them if the game ever stops sharing it.
-    if (sprite == "Button_LS") { *icon = Icon::StickL; return true; }
-    if (sprite == "Button_RS") { *icon = Icon::StickR; return true; }
+    if (sprite == "Button_LS") { *icon = physical(Icon::StickL); return true; }
+    if (sprite == "Button_RS") { *icon = physical(Icon::StickR); return true; }
     if (sprite == "Button_Start" || sprite == "Button_Back") { *icon = Icon::Menu; return true; }
     // The d-pad's jobs (ammo type, hints) are the right stick click held + a flick in this mod's default controls.
-    if (sprite.rfind("Button_DPad", 0) == 0) { *icon = Icon::StickClickR; return true; }
+    if (sprite.rfind("Button_DPad", 0) == 0) { *icon = physical(Icon::StickClickR); return true; }
     return false;
 }
 
@@ -333,14 +349,18 @@ std::vector<Callout> callouts() {
     // thumbrest, 2 R3, 3 left grip, 4 left thumbrest; -1 legacy = R3, or the left thumbrest by ammo_mod).
     int mod = bvr::input::dpad_modifier();
     if (mod == -1) mod = bvr::input::ammo_mod() == bvr::input::AmmoMod::Thumbrest ? 4 : 2;
-    const std::string ammo = std::string(bvr::input::dpad_select_left() ? "LEFT" : "RIGHT") + " STICK UP / DOWN";
-    std::string rclick = "RIGHT STICK";
+    // The stick swap mirrors each stick with its click and thumbrest, so the settings' left (walking) and right
+    // (turning) sides land on the other controllers.
+    const bool swap = bvr::input::stick_swap();
+    const std::string walkSide = swap ? "RIGHT" : "LEFT", turnSide = swap ? "LEFT" : "RIGHT";
+    const std::string ammo = (bvr::input::dpad_select_left() ? walkSide : turnSide) + " STICK UP / DOWN";
+    std::string rclick = turnSide + " STICK";
     if (mod == 2) rclick += "  -  HOLD CLICK + STICK: AMMO";
     else if (bvr::input::jump_on_r3()) rclick += "  -  CLICK: JUMP";
     else if (const char* n = action_name(pad_button_bit(PadButton::StickClickR))) rclick += std::string("  -  CLICK: ") + n;
     std::vector<Callout> cs = {
         {690, 140, 250, false, lh ? "FIRE WEAPON" : "FIRE PLASMID", "TRIGGER"},
-        {575, 255, 325, false, "MOVE", "LEFT STICK  -  CLICK: " + does(PadButton::StickClickL)},
+        {575, 255, 325, false, "MOVE", walkSide + " STICK  -  CLICK: " + does(PadButton::StickClickL)},
         {735, 270, 395, false, does(PadButton::Y), "Y BUTTON"},
         {565, 405, 470, false, "PAUSE", "MENU BUTTON"},
         {670, 360, 550, false, does(PadButton::X), "X BUTTON"},
@@ -351,13 +371,18 @@ std::vector<Callout> callouts() {
         {1245, 360, 550, true, does(PadButton::A), "A BUTTON"},
         {1135, 580, 640, true, does(PadButton::GripR), "GRIP"},
     };
+    if (swap) { // MOVE and TURN trade controllers
+        std::swap(cs[1].main, cs[7].main);
+        std::swap(cs[1].sub, cs[7].sub);
+    }
     // A thumbrest modifier gets its own label, under the face's lowest one and above the grip's (the grip's row moves
     // down so the two lines do not cross). A grip modifier joins the grip's label.
     if (mod == 1 || mod == 4) {
-        const size_t grip = mod == 4 ? 5 : 10;
+        const bool onLeft = (mod == 4) != swap; // the thumbrest's controller
+        const size_t grip = onLeft ? 5 : 10;
         const float row = cs[grip].row;
         cs[grip].row = 720;
-        cs.push_back({mod == 4 ? 782.0f : 1140.0f, 380, row, mod == 1, "CHANGE AMMO", "THUMBREST + " + ammo});
+        cs.push_back({onLeft ? 782.0f : 1140.0f, 380, row, !onLeft, "CHANGE AMMO", "THUMBREST + " + ammo});
     } else if (mod == 3) {
         cs[5].sub += "  -  HOLD + " + ammo + ": AMMO";
     }

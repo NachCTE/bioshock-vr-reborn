@@ -40,6 +40,7 @@ report. Only the *live* rows have code behind them.
 | `ControllerDpadModifier` | `0`–`4` | legacy (R3 held + right stick; this fork, 2026-12-11) | 0 off · 1 right thumbrest · 2 R3 · 3 left grip · 4 left thumbrest. **Mode 5 (left hand near head) is not implemented** — it falls back to 1 with a log line |
 | `ControllerDpadFlip` | `0`, `1` | `0` | 0 = right thumbrest + LEFT stick (walking stops while held) · 1 = left thumbrest + RIGHT stick (turning suspended instead) |
 | `JumpOnR3` | `0`, `1` | `1` | Additive — the layout's own jump button still jumps. Yields when `ControllerDpadModifier=2` |
+| `SwapSticks` | `0`, `1` | `0` | BS1 (2026-12-17, issue #76), for left-handed play: 1 = walk with the RIGHT stick and turn with the LEFT. Each stick takes its click and its thumbrest along, so every stick key above reads left as the walking side and right as the turning side (`StickClickL` is the walking stick's click, R3 the turning stick's). Also F10 > Controls > Controller shortcuts > "Walk with the right stick"; a saved `vrpreset.ini` overrides the ini. The button icons and the controls screen mirror with it from the next launch |
 
 Button names: `A B X Y LB RB LS RS DUP DDOWN DLEFT DRIGHT START BACK NONE`.
 
