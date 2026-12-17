@@ -10,7 +10,8 @@ namespace bvr::b2r {
 class MenuBackdrop {
 public:
     virtual ~MenuBackdrop() = default;
-    void tick(bool mainMenu);
+    // `pauseBand`: the pause menu is up in a 16:9 band of this height over the frame's (0: it is not).
+    void tick(bool mainMenu, float pauseBand);
 
 protected:
     // Bink43XOffsetOverride, BinkXOffsetOverride, BinkYOffsetOverride, BinkWidthOverride, BinkHeightOverride.
@@ -20,6 +21,8 @@ protected:
 
 private:
     bool on_ = false;
+    bool wasMain_ = false;
+    int32_t written_[kFields]{};
 };
 
 } // namespace bvr::b2r

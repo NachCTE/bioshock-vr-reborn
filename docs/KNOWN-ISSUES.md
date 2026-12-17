@@ -103,6 +103,11 @@ Every pause open/close draws the HUD into both eyes' world images for ~3 pairs
 (`[hudgate]` witnesses it 5/5). The user does not perceive it in the headset,
 so it is parked; the instrument stays.
 
+### Menus, loading screens and the pause menu off their 16:9 shape - FIXED 2026-12-17
+The main menu showed stretched sideways, the loading screens cut on the left, and the pause menu sat low with its backdrop filling the near-square frame.
+The flat screen now keeps the frame's shape, every gameswf menu and loading movie is letterboxed into a 16:9 band, and the pause menu's backdrop is sized into that band (`docs/bioshock2/ENGINE_NOTES.md`).
+A thin line of the pause backdrop still shows above and below the band, because its vertical unit is measured, not read from the engine; accepted.
+
 ## Cross-game (core)
 
 

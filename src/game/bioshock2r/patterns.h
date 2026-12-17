@@ -627,7 +627,7 @@ constexpr uint32_t kXInputGetStateIatRva = 0x2250DE0; // XINPUT1_3 ordinal 2 slo
 constexpr uint32_t kXInputSetStateIatRva = 0x2250DE4; // ordinal 3 - untouched
 constexpr uint32_t kPadConnectedFlagRva = 0x2075158;  // documented, never written
 
-// The game draws its HUD and menus for a screen of this shape and stretches them over a narrower frame.
+// The game draws its HUD for a screen of this shape and stretches it over a narrower frame (its menus are not).
 inline constexpr float kUiAspect = 4.0f / 3.0f;
 
 // The splash dialog in the exe's resources and the window class of the game itself, as for BS1.
@@ -675,5 +675,47 @@ struct Symbols {
 // dispatch seam above. Logs every stage; false = nothing usable resolved, the
 // game runs flat.
 bool resolve(const bvr::pattern_scan::ProcessImage& image, Symbols& out);
+
+// ---- gameswf display viewport (2026-12-17) ---------------------------------------
+// `void __thiscall set_display_viewport(movie*, int x, int y, int w, int h)`, slot 0x40 of the movie's vtable.
+// Derived offline: at the loading screen the movie in the global at +0x1E154E8 had vtable +0x15AF3B0, whose slot
+// 0x40 is the thunk +0x374D9 that jumps here; the body stores the four ints at +0x10..+0x1C of the movie.
+constexpr uint32_t kGameswfSetViewportRva = 0xBAE530;
+constexpr uint8_t kGameswfSetViewportPrologue[] = {0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0xDB, 0x45, 0x10, 0x56, 0x8B, 0xF1};
+// The loading screen's movie lives in the global at +0x1E154E8 (the streaming-install one at +0x1E154F4). Every
+// caller that sizes it (+0x6C82DF and +0x6C9796 at creation, +0x5137F8 after) passes the whole frame when it is
+// narrower than 16:9 (W/H <= the double 16/9 at +0x147A3F0) and a centred 16:9 pillarbox when wider: a narrower
+// frame is never letterboxed, so the 16:9 layout lands off to one side.
+constexpr uint32_t kLoadingMovieGlobalRvas[] = {0x1E154E8, 0x1E154F4};
+// A `mov ecx, [global]` (8B 0D, then the global's address) for each, read to check the build: +0x6C82CA, +0x6C977E.
+constexpr uint32_t kLoadingMovieLoadRvas[] = {0x6C82CA, 0x6C977E};
+// The body, or null when the build differs (prologue or either load).
+void* resolve_gameswf_set_viewport(const bvr::pattern_scan::ProcessImage& image);
+// `void __thiscall set_display_offset(movie*, float x, float y)`, slot 0x48 (thunk +0x31F7F), stores the pair at
+// +0x80/+0x84 of the movie's definition. Right after sizing the loading movie, +0x51387A passes x =
+// (H/W - 0.5625) * W * 10 whenever H/W > 0.777 (+0x147A3D4): half the frame's spare height, in twips, given as x.
+constexpr uint32_t kGameswfSetOffsetRva = 0xBAEE40;
+constexpr uint8_t kGameswfSetOffsetPrologue[] = {0x55, 0x8B, 0xEC, 0x8B, 0x41, 0x08, 0xF3, 0x0F, 0x10, 0x45, 0x08};
+// `void __thiscall set_display_scale(movie*, float sx, float sy)`, slot 0x4C (thunk +0x38B0E), stores the pair at
+// +0x78/+0x7C of the definition. The viewport setter fits the stage by fmaxf(w / stage width, h / stage height) (at
+// +0x20 of the movie); the loading stage is 1920x1080 (38400x21600 twips at definition +0x68..+0x74). Read live at a
+// 3012x3122 frame: sx was 0.75, and the stage drew 1.33 times wider than the fit, so x is divided by it.
+constexpr uint32_t kGameswfSetScaleRva = 0xBAEE80;
+constexpr uint8_t kGameswfSetScalePrologue[] = {0x55, 0x8B, 0xEC, 0x8B, 0x41, 0x08, 0xF3, 0x0F, 0x10, 0x45, 0x08};
+// The body, or null when the build differs.
+void* resolve_gameswf_set_offset(const bvr::pattern_scan::ProcessImage& image);
+void* resolve_gameswf_set_scale(const bvr::pattern_scan::ProcessImage& image);
+// The menus' movie (main menu, pause menu and their pages) is sized by the GUI controller: its set_display_viewport call
+// returns to +0x45CCBE (`FF 50 40`, call [eax+0x40], just before), with the movie at +0x128 of the controller. A few
+// instructions on, the same function calls the movie's ActionScript SetRes(XRes, YRes) through
+// `call_method(movie, name, fmt, ...)` (slot 0x60, cdecl, variadic) with the "%f,%f" format, two doubles; at 3012x3122
+// it passes 3012, 2259 (a 4:3 height). Found with `disasm-rva.py` around the viewport call; read live.
+constexpr uint32_t kGuiViewportReturnRva = 0x45CCBE;
+constexpr uint8_t kGuiViewportCall[] = {0xFF, 0x50, 0x40};
+constexpr uint32_t kGameswfCallMethodRva = 0xBA2D70;
+constexpr uint8_t kGameswfCallMethodPrologue[] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68};
+// The return address of the GUI viewport call, or null when the build differs.
+const uint8_t* resolve_gui_viewport_return(const bvr::pattern_scan::ProcessImage& image);
+void* resolve_gameswf_call_method(const bvr::pattern_scan::ProcessImage& image);
 
 } // namespace bvr::b2r::patterns

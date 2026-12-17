@@ -273,6 +273,8 @@ add_library(bioshockvr SHARED
     game/bioshockinf/scenedraw.h
     game/bioshockinf/xhair.cpp
     game/bioshockinf/xhair.h
+    game/bioshock2r/loading_layout.cpp
+    game/bioshock2r/loading_layout.h
     game/bioshock2r/menu_backdrop.cpp
     game/bioshock2r/menu_backdrop.h
     game/bioshock2r/menu_pause.cpp

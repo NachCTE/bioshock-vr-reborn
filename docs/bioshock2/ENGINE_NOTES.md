@@ -115,8 +115,42 @@ known: `TimeToSuppressGuiInterfaceButton` = 0.5 at `+0x13C`, the menu flags at `
 `Bink43XOffsetOverride` at `+0x164` with X, Y, width and height after it, `BinkAlphaOverrideValue` = 1.0 at `+0x17C`,
 and the 800 x 600 reference size at `+0x188`.
 
-**The shape of the HUD and the menus.** They are drawn for a 4:3 screen and stretched over the frame, as in BS1, so the
-HUD panel and the flat screen are shown 4:3. The start-up logos keep the frame's shape.
+**The shape of the HUD and the menus.** The HUD panel is shown 4:3, as in BS1.
+The full-screen pictures are not drawn for 4:3: at a near-square frame the main menu's movie keeps its 16:9 shape with
+black above and below, and the loading screen's round grille stays round.
+The flat screen therefore keeps the frame's shape (checked in the simulator at 3012x3122, 2026-12-17); shown 4:3 it
+stretched the main menu sideways in the headset.
+
+**The loading screen on a narrow frame** (`bioshock2r/loading_layout`, 2026-12-17).
+The engine itself lays it out wrongly at a near-square frame: its left side is cut off and the grey strip of font samples beside the stage shows on the right, already in the game's own window.
+At 1920x1080 and at 2400x1800 it is right.
+Found offline with `disasm-rva.py` and the decompiled `ProgressBar_<map>.swf`, and read live with `ReadProcessMemory`; the addresses are in `patterns.h`.
+- The movie sits in a global; the engine sizes it through three gameswf movie methods: the viewport (slot 0x40), an x/y scale (slot 0x4C) and an offset in twips (slot 0x48).
+- The stage is 1920x1080, fitted by `fmaxf(w / 1920, h / 1080)`, so it fills the viewport and crops.
+- On a frame wider than 16:9 the engine pillarboxes; on a narrower one it passes the whole frame, never a letterbox.
+- On a frame taller than H/W 0.777 it also passes an x offset of (H/W - 0.5625) * W * 10 twips, half the spare height given as x, and leaves an x scale of 0.75 that the render divides by.
+- The movie's ActionScript `SetRes(XRes, YRes)` only picks a 4:3 or a 16:9 arrangement of its boxes; forcing 4:3 moved the art further off, so it is left alone.
+The mod letterboxes the loading movie into a centred 16:9 band of the frame's width and undoes the offset and the scale for it, which gives the 1920x1080 picture with black above and below.
+The render keeps its size.
+The global is null once the level is in, so other movies are untouched.
+
+**The menus on a narrow frame** (`bioshock2r/loading_layout`, 2026-12-17).
+The main menu, the pause menu and their pages are gameswf movies sized by the GUI code in one place: every one of them goes through the set_display_viewport call that returns to `+0x45CCBE`, the pause menu's several movies included (logged live).
+The same function then calls the movie's ActionScript `SetRes(XRes, YRes)` through `call_method` (slot 0x60, `+0xBA2D70`, cdecl and variadic, format `"%f,%f"` with two doubles); at 3012x3122 it passes 3012 and 2259, a 4:3 height.
+For a tall frame it also sets a scale of (1.0, 1.4166) and a fixed offset.
+The mod letterboxes every movie sized there into the 16:9 band, as the loading screen, with scale 1 and no offset, and gives `SetRes` the band's height (the width times 9/16).
+Without the `SetRes` change the menus lay themselves out for the frame and land off to the left in the band.
+
+**The pause menu's backdrop.** The pause menu plays `PauseScreenBackgroundBinkMovie` (`Waterfall.bik`) through the same `Bink*Override` fields as the main menu's backdrop, but places it in other units.
+`BackgroundBinkMovieContainer` (`+0x150`) is the same object in both, so it is not what differs.
+With no override it fills the whole frame and crops the sides, ignoring the band.
+Measured live with known sizes at 3012x3122 and 2400x1800: the frame is 1000 units across and about 730 down, counted from its centre, at both shapes.
+So the band is X = -500, width 1000, height 730 times the band's share of the frame's height, and Y minus half of that.
+The native code that reads the fields was not found (the movie is decoded into a texture and drawn apart from gameswf); the 730 is measured, and a thin line of the movie shows above and below the band, which the tester accepted.
+The game's pause is read from `LevelInfo.Pauser`, as for the F10 menu.
+
+**Where the flat screen sits** (2026-12-17). BS2 now places the flat screen in front of the head when it opens (`set_screen_place_mode(0)`, the anchored placement BS1 uses).
+The recenter-origin default put it at the height of the tracking origin, so a pause menu opened mid-game sat low with its bottom cut off in the headset.
 
 **The pad.** The stock bindings give the fourth flick direction and the help gesture something to do: `XENON_DPAD_RIGHT`
 is the med kit (`OnPressedUseMedKit`, with a hold and a release), and `XENON_BACK` is `ShowHelp`.

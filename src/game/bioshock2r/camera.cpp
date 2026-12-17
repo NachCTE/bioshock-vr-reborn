@@ -24,6 +24,7 @@
 #include "game/bioshock2r/hands.h"
 #include "game/bioshock2r/input_drive.h"
 #include "game/bioshock2r/scenedraw.h"
+#include "game/bioshock2r/loading_layout.h"
 #include "game/bioshock2r/menu_backdrop.h"
 #include "game/bioshock2r/menu_pause.h"
 #include "game/bioshock2r/startup_windows.h"
@@ -1794,7 +1795,12 @@ public:
         void *client = nullptr, *viewport = nullptr;
         bool mainMenu = false;
         gui_ = input_drive::resolve_engine_objects(&client, &viewport) ? seh_gui_controller(viewport, &mainMenu) : nullptr;
-        if (gui_) tick(mainMenu);
+        if (!gui_) return;
+        // The pause menu plays the same backdrop; it needs other sizes, and only while the menus are in a band.
+        void* pauser = nullptr;
+        void* pc = g_playerController.load(std::memory_order_relaxed);
+        const bool paused = !mainMenu && pc && seh_read_pauser(pc, &pauser) == 0 && pauser;
+        tick(mainMenu, paused ? loading_layout::menus_band() : 0.0f);
     }
 
 private:
@@ -1854,8 +1860,6 @@ void calcview_tail(void* self, CalcViewParams* p) {
     g_lastRoll.store(rot->roll, std::memory_order_relaxed);
 
     if (!g_loggedFirstFire.exchange(true)) {
-        // Only now: the start-up logos are movies and keep their own shape.
-        bvr::vr::set_screen_aspect(patterns::kUiAspect);
         BVR_LOG("[b2r] calcview first fire: pc=%p viewactor=%p loc=(%.1f %.1f %.1f) "
                 "rot=(%d %d %d)",
                 self, p->viewActor, loc->x, loc->y, loc->z, rot->pitch, rot->yaw, rot->roll);
