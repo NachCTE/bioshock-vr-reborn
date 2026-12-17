@@ -21,7 +21,12 @@ match in SequentialReentry (`latest_camera` by image sign) before trying again.
 ### Start menu background changes shape on a choice - OPEN (#48)
 
 Choosing an option on the start menu changes the aspect of the background behind the menu in the headset. Reported
-2026-12-16; not looked into.
+2026-12-16, with the lighthouse scene off only.
+Simulator, 2026-12-16: Load Game and the other pages of `PausePC.swf` keep the backdrop as it was.
+Credits opens `CreditsContainer.swf`, the backdrop fill stops (`fill_menu_backdrop` asks for the pause panel) and the
+movie goes back to the engine's fit.
+Keeping the fill there was tried and reverted: the credits' text is laid out with the movie and lost its left side.
+Which entries the report meant is still to be asked.
 
 ### A square frame between loading and the game - OPEN (#49)
 
@@ -29,11 +34,11 @@ When a save finishes loading, the view turns 1:1 for a moment between the loadin
 first. Reported 2026-12-16.
 The log shows the cause: the HUD becomes the top movie about 0.12 s before the flat screen gives way to stereo, and on
 that change the screen drops the 4:3 shape for the frame's own, which is near square at 2750x2850.
-Since 2026-12-16 `screens.cpp` hides the flat screen for 0.5 s whenever the HUD takes over from another movie, as the
+Since 2026-12-16 `screens.cpp` hides the flat screen whenever the HUD takes over from another movie, as the
 lighthouse menu scene already did for its own load.
-Awaiting a headset check.
-In the simulator a `-loadsave` start holds the level's first frame for about 5 s before stereo; past the 0.5 s, that
-frame still shows square there.
+A fixed 0.5 s fixed it in the headset, except with the research camera in hand: the square still showed there.
+The hide now lasts until the flat screen gives way to stereo, 3 s at most; awaiting a headset check with the camera.
+In the simulator a `-loadsave` start holds the level's first frame for about 5 s before stereo, longer than the 3 s cap.
 
 ### Reticle flash as the grading card opens - OPEN
 
