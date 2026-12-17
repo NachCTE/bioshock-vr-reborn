@@ -578,6 +578,10 @@ static void on_calcview_impl(void* pc, void* viewActor) {
         return;
     }
 
+    // #49: when the HUD takes over from a full-screen movie (a load's end), the level's first frames stay on the flat
+    // screen for ~0.1 s at the frame's own, near-square shape before the view goes stereo. menu_scene hides the same
+    // hand-over; the stereo view is not affected.
+    if (contains_ci(name, "HUD") && !contains_ci(g_top, "HUD")) bvr::vr::hide_screen(500);
     strncpy_s(g_top, name, _TRUNCATE);
     // (2026-12-12: the first-death popup, Warning.swf, stays a panel - full-view it was too large to read.)
     const bool panel = is_panel_movie(name);

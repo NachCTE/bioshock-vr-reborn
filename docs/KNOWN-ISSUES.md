@@ -26,7 +26,14 @@ Choosing an option on the start menu changes the aspect of the background behind
 ### A square frame between loading and the game - OPEN (#49)
 
 When a save finishes loading, the view turns 1:1 for a moment between the loading screen's last frames and the game's
-first. Reported 2026-12-16; not looked into.
+first. Reported 2026-12-16.
+The log shows the cause: the HUD becomes the top movie about 0.12 s before the flat screen gives way to stereo, and on
+that change the screen drops the 4:3 shape for the frame's own, which is near square at 2750x2850.
+Since 2026-12-16 `screens.cpp` hides the flat screen for 0.5 s whenever the HUD takes over from another movie, as the
+lighthouse menu scene already did for its own load.
+Awaiting a headset check.
+In the simulator a `-loadsave` start holds the level's first frame for about 5 s before stereo; past the 0.5 s, that
+frame still shows square there.
 
 ### Reticle flash as the grading card opens - OPEN
 
