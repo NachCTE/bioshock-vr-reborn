@@ -1379,6 +1379,12 @@ tester's request).
   it to the screen. It asks in two places: CreateWindowExW, and MoveWindow at the end of every SetRes
   (RVA 0x848DE0). Both now get half the desktop's height in the same proportions. The swapchain has a size of its own
   and Present stretches it. WM_SIZE is kept from the engine too, or it could render at the window's size.
+- **Resizing (2026-12-17).** The window gets a sizing border (WS_THICKFRAME at CreateWindowExW, and on every later style change through WM_STYLECHANGING).
+  A drag keeps the render's proportions in WM_SIZING, since Present stretches the frame over whatever client area there is.
+  Once the window has been dragged to a size, SetRes's MoveWindow keeps that size and only tells the engine the render's.
+  There is no maximise button: a full-screen window would not keep the proportions.
+  The engine asks for the window with its frame, so the proportions come from that size less what AdjustWindowRectEx adds for its style.
+  Simulator, 2026-12-17: a corner drag to 800x700 became an 800x826 window with a 792x792 client over the 3024x3024 render, and a `vrres live` SetRes kept it.
 - **The start-up logos** are 16:9 and drawn in the middle of the viewport that the renderer sets at the start of a
   frame (RVA 0x752470): the window's client area, or the render target where that is smaller. Windows used to clamp
   the window to the screen, which put them at the top edge of the eye render; the small window would put them in its
