@@ -128,6 +128,17 @@ int main() {
     check(r.rejected && r.value == DXGI_ERROR_DEVICE_REMOVED, "fallback failure is preserved");
     dp::configure(false); arm({S_OK}); r = attempt(true);
     check(!r.attempted && calls[0].flags == 0, "explicit opt-out restores original call");
+    dp::set_window_fps(1);
+    arm({S_OK}); r = attempt(true);
+    check(!r.held && calls.size() == 1, "the first headset frame updates the window");
+    arm({}); r = attempt(true);
+    check(r.held && r.value == S_OK && calls.empty(), "a headset frame inside the window's interval skips the desktop");
+    arm({S_OK}); r = attempt(false);
+    check(!r.held && calls.size() == 1, "with no headset frame the window updates every frame");
+    arm({S_OK}); r = attempt(true,0,DXGI_PRESENT_TEST);
+    check(!r.held && calls.size() == 1 && calls[0].flags == DXGI_PRESENT_TEST, "presentation flags are never held");
+    dp::set_window_fps(0); arm({S_OK}); r = attempt(true);
+    check(!r.held && calls.size() == 1, "window rate 0 updates the window every frame");
     smoke();
     std::printf("desktop present: %u checks passed\n",checks);
 }

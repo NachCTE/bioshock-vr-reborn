@@ -4,13 +4,12 @@
 // layout are all BioShock-1 facts.
 //
 // WHY THIS EXISTS RATHER THAN A LIVE RESOLUTION CHANGE. The engine's own
-// `SETRES` console command, reachable through the viewport Exec seam this mod
-// already uses successfully for `set ...`, FAULTS: a near-null dereference at
-// exe+0x4C2353 with no ResizeBuffers following (measured, session 27 - see
-// ENGINE_NOTES). So the only working control over the render resolution is the
-// config the engine reads at startup, which means a change takes effect on the
-// NEXT launch. The reference mod (BioVRDev) reached the same conclusion and
-// ships a setup script for it.
+// `SETRES` console command FAULTED through the viewport Exec seam when this was
+// written (session 27; a wrong `this`, fixed 2026-12-13 - see ENGINE_NOTES). So
+// the only working control over the render resolution was the config the engine
+// reads at startup, which means a change takes effect on the NEXT launch. The
+// reference mod (BioVRDev) reached the same conclusion and ships a setup script
+// for it.
 //
 // WHY IT MATTERS. The eye render is the game's backbuffer, so the game's
 // resolution IS the VR resolution - and a headset panel is near square while
@@ -54,12 +53,13 @@ bool write_viewport(uint32_t w, uint32_t h);
 
 // At every launch, before the engine reads the file: StartupFullscreen=True
 // becomes False (windowed is the VR lane), and the viewport becomes the render
-// size the live resize confirmed last time (3024x3024 before the first one).
+// size the live resize confirmed last time (3024x3024 before the first one), or the
+// launch's `-vrres WxH`.
 // A read-only file is left alone and logged.
 void startup_fix();
 
 // A render size the live resize confirmed, kept for the next launch's
-// startup_fix().
+// startup_fix(). A launch with `-vrres` keeps nothing.
 void remember_render_size(uint32_t w, uint32_t h);
 
 // s63: the game's own turn-sensitivity slider ("7" in the options menu = 70).

@@ -36,7 +36,7 @@ Sizes, measured 2026-12-16:
 ## Starting a session
 
 ```
-gh project item-list 3 --owner NachCTE  # open work: https://github.com/users/NachCTE/projects/3
+gh issue list -R NachCTE/bioshock-vr-reborn -l backlog  # open work: https://github.com/users/NachCTE/projects/3
 git log --oneline -10
 ```
 
@@ -49,8 +49,8 @@ The old session log is frozen in `archive/STATUS.md`; `grep -n "session 3[0-9]" 
 
 | What you need | Where | How to get it |
 |---|---|---|
-| Current state, next step | the [GitHub Project](https://github.com/users/NachCTE/projects/3) | `gh project item-list 3 --owner NachCTE` |
-| Where a milestone stands | `ROADMAP.md` (BS1/BS2), `bioshockinfinite/ROADMAP.md` (I0-I11) | read whole - each is a short table |
+| Current state, next step | the [GitHub Project](https://github.com/users/NachCTE/projects/3), the only record of open work | `gh project item-list 3 --owner NachCTE -L 300 --format json` |
+| Where a milestone stands | the Project's Steps view (Infinite: the Infinite view) | `ROADMAP.md` says how the board is organised |
 | A milestone's full acceptance criteria | `archive/ROADMAP.md`, `archive/bioshockinfinite/ROADMAP.md` (frozen) | grep `^## M<n>` / `^## I<n>`, read that section |
 | An offset, address, signature, class layout | BS1: `bioshock1/engine/`; BS2, Infinite: `<game>/ENGINE_NOTES.md` | grep the field or function name |
 | Why a module is shaped the way it is | `ARCHITECTURE.md` | small enough to read whole |
@@ -95,8 +95,8 @@ Seven sections: Overview · The core/adapter contract · Per-frame orchestration
 Stereo strategy · Input · VR runtime · Decision log (a pointer to `decisions/`).
 
 ### `ROADMAP.md`
-A table of milestones M0-M10 and where each stands; open work is in the Project.
-Infinite has its own table in `bioshockinfinite/ROADMAP.md` (I0-I11).
+How the Project board is organised (label, fields, sub-issues, blocked-by, views) and the names of milestones M0-M10.
+Infinite's milestone names are in `bioshockinfinite/ROADMAP.md` (I0-I11); where any milestone stands is on the board.
 
 ### `VERIFICATION.md`
 Section 1 is a decision table mapping intent → tool → command. Read that first;
@@ -119,8 +119,8 @@ version; BS2 and Infinite are deltas against it.
 | A core default only one game opts into | a new `port-candidates/<slug>.md` |
 | A falsified approach | Next to the claim it kills, with the measurement that killed it |
 | Session outcome | the PR description, or the merge commit's body |
-| Open work, a next step | a draft item in the Project |
-| A milestone closing | its row in `ROADMAP.md` or `bioshockinfinite/ROADMAP.md` |
+| Open work, a next step | a new `backlog` issue on the Project, with Game, Area, Kind and Step set |
+| A task finished | `Closes #N` in the PR that finishes it |
 
 A falsified approach is worth as much as a fix and is the thing most often lost.
 Write down what killed it, not just that it died.

@@ -18,6 +18,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <unordered_set>
 
 namespace bvr::b1r::menu_scene {
 namespace {
@@ -29,6 +31,9 @@ constexpr uint64_t kWorldWaitMs = 2000;
 constexpr uint64_t kListWaitMs = 2000;
 constexpr uint32_t kScreenHideMs = 500; // longer than the level's longest first frame
 constexpr int kListFrames = 3; // the menu's first frame is empty, and its second has no CONTINUE yet
+constexpr uint64_t kCullAfterMs = 1500; // what the world drew in this long after the menu came up is the scene's frame
+constexpr int kMaxCulled = 8192;
+constexpr int kMinDrawn = 8; // fewer drawn actors than this: the renderer did not stamp them, and nothing is hidden
 
 enum class State { Idle, Loading, Active, Failed };
 std::atomic<bool> g_enabled{false};      // the player's setting: off, the stock menu and movie
@@ -48,6 +53,19 @@ FRotator g_camRot{0, -19661, 0};
 bool g_camMoved = false; // by the command: the player goes with it
 uint64_t g_menuMs = 0;   // when the menu was last put up
 void *g_pc = nullptr, *g_level = nullptr; // the scene's own
+
+// Only what is in the scene's frame is drawn (2026-12-17). Whatever the world did not draw in the first moments of the menu
+// is behind the player or out of the frame, and is hidden until the scene ends: the level is not there to be looked around.
+// The actors found that way are saved by name (menu-scene-hidden.txt in the data dir, for this camera), and hidden at once
+// from the next scene on, before its first frame. The timed pass still runs and adds what the file did not have.
+constexpr const wchar_t* kCullFile = L"menu-scene-hidden.txt";
+std::atomic<bool> g_cullWanted{true}; // `vrmenuscene cull on|off`, to compare
+std::atomic<bool> g_cullRearm{false}; // the command or a moved camera: show what was hidden, and look again
+bool g_cullPending = false;
+float g_cullSince = 0.0f;  // the level's clock when the menu came up: drawn since then is in the frame
+uint64_t g_cullAtMs = 0;
+void* g_culled[kMaxCulled];
+int g_numCulled = 0;
 
 struct FStr {
     const wchar_t* data;
@@ -136,6 +154,172 @@ int stop_scripts(void* pawn) {
     }
     BVR_LOG("[menuscene] %d pieces of luggage hidden", luggage);
     return stopped;
+}
+
+// The draw types that put something on the screen. Brushes are drawn with the level's own geometry, and an anti-portal
+// hides what is behind it: neither is touched.
+bool draws(uint8_t type) {
+    switch (type) {
+    case 1: case 2: case 4: case 5: case 7: case 8: case 10: // sprites, meshes, static meshes, particles
+        return true;
+    default:
+        return false;
+    }
+}
+
+void arm_cull(float levelSeconds) {
+    g_cullSince = levelSeconds;
+    g_cullAtMs = GetTickCount64() + kCullAfterMs;
+    g_cullPending = g_cullWanted;
+}
+
+void unhide_culled() {
+    int32_t shown[4] = {0};
+    for (int i = 0; i < g_numCulled; ++i) script::call(g_culled[i], "SetHidden", shown);
+    if (g_numCulled) BVR_LOG("[menuscene] %d actors out of the frame shown again", g_numCulled);
+    g_numCulled = 0;
+}
+
+// The actor fields the cull reads, found once per scene through the player.
+struct ActorFields {
+    int32_t render = -1, draw = -1, owner = -1;
+    bool find(void* pawn) {
+        render = script::property_offset(pawn, L"LastRenderTime");
+        draw = script::property_offset(pawn, L"DrawType");
+        owner = script::property_offset(pawn, L"Owner");
+        return render >= 0 && draw >= 0 && owner >= 0;
+    }
+};
+
+// A shown actor that draws something, and is not the player, the controller or theirs. `rendered` gets its LastRenderTime.
+bool cullable(void* a, void* pawn, void* pc, const ActorFields& f, float* rendered) {
+    if (!a || a == pawn || a == pc) return false;
+    uint8_t type = 0;
+    void* owner = nullptr;
+    bool hidden = true;
+    if (!rd(a, f.draw, &type) || !draws(type) || !rd(a, f.owner, &owner) || owner == pawn || owner == pc ||
+        !script::get_bool(a, L"bHidden", &hidden) || hidden)
+        return false;
+    return rd(a, f.render, rendered);
+}
+
+// An actor's name with its instance number: the same placed actor has the same one in every load of the map.
+bool actor_key(void* a, std::wstring* out) {
+    int32_t name[2] = {};
+    if (!rd(a, patterns::kUObjectNameIndexOffset, &name)) return false;
+    const wchar_t* text = patterns::fname_text(name[0]);
+    if (!text) return false;
+    wchar_t num[16];
+    swprintf_s(num, L"_%d", name[1]);
+    *out = std::wstring(text) + num;
+    return true;
+}
+
+std::wstring cull_path() { return std::wstring(bvr::log::data_dir()) + L"\\" + kCullFile; }
+
+// The file's first line names the camera it was made for: another camera has another frame.
+std::string cull_header() {
+    char line[96];
+    sprintf_s(line, "cam %.0f %.0f %.0f %d %d", g_camLoc.x, g_camLoc.y, g_camLoc.z, g_camRot.pitch, g_camRot.yaw);
+    return line;
+}
+
+void save_culled() {
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, cull_path().c_str(), L"w, ccs=UTF-8") || !f) {
+        BVR_LOG("[menuscene] cull: %ls could not be written", kCullFile);
+        return;
+    }
+    fwprintf(f, L"%hs\n", cull_header().c_str());
+    int saved = 0;
+    std::wstring key;
+    for (int i = 0; i < g_numCulled; ++i)
+        if (actor_key(g_culled[i], &key)) fwprintf(f, L"%ls\n", key.c_str()), ++saved;
+    fclose(f);
+    BVR_LOG("[menuscene] cull: %d actors saved to %ls", saved, kCullFile);
+}
+
+void hide(void* a) {
+    int32_t hidden[4] = {1};
+    if (g_numCulled < kMaxCulled && script::call(a, "SetHidden", hidden)) g_culled[g_numCulled++] = a;
+}
+
+// The saved list, at the scene's start. Names the level does not have are passed over.
+void hide_saved(void* pawn, void* pc) {
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, cull_path().c_str(), L"r, ccs=UTF-8") || !f) return;
+    std::unordered_set<std::wstring> names;
+    wchar_t line[256];
+    bool camera = false;
+    for (bool first = true; fgetws(line, 256, f); first = false) {
+        line[wcscspn(line, L"\r\n")] = 0;
+        if (first) {
+            const std::string want = cull_header();
+            camera = std::wstring(want.begin(), want.end()) == line;
+            if (!camera) break;
+        } else if (*line) {
+            names.insert(line);
+        }
+    }
+    fclose(f);
+    if (!camera) {
+        BVR_LOG("[menuscene] cull: %ls is for another camera - the frame is looked for again", kCullFile);
+        return;
+    }
+    void** actors = nullptr;
+    int num = 0;
+    ActorFields fields;
+    if (!fields.find(pawn) || !attach_census::level_actors(pawn, &actors, &num)) return;
+    std::wstring key;
+    float rendered = 0.0f;
+    for (int i = 0; i < num; ++i)
+        if (cullable(actors[i], pawn, pc, fields, &rendered) && actor_key(actors[i], &key) && names.count(key)) hide(actors[i]);
+    BVR_LOG("[menuscene] cull: %d of %zu saved actors hidden at the start", g_numCulled, names.size());
+}
+
+// Every actor the world has not drawn since `since` is hidden. The engine stamps an actor's LastRenderTime with the
+// level's clock when it draws it, also into the sea's reflection, so this is what the frame shows, by the engine's own
+// culling, not by a guess at each actor's size. What it adds to the hidden actors is saved for the next scene.
+void cull_unseen(void* pawn, void* pc, float since) {
+    void** actors = nullptr;
+    int num = 0;
+    ActorFields fields;
+    if (!fields.find(pawn) || !attach_census::level_actors(pawn, &actors, &num)) {
+        BVR_LOG("[menuscene] cull: the actors or their properties were not found - nothing hidden");
+        return;
+    }
+    int drawn = 0, unseen = 0;
+    for (int i = 0; i < num; ++i) {
+        float rendered = 0.0f;
+        if (cullable(actors[i], pawn, pc, fields, &rendered)) (rendered >= since ? drawn : unseen)++;
+    }
+    if (drawn < kMinDrawn) {
+        BVR_LOG("[menuscene] cull: only %d of %d actors drawn since %.2f s - the clock is not stamped, nothing hidden", drawn,
+                drawn + unseen, since);
+        return;
+    }
+    const int before = g_numCulled;
+    struct ClassCount { const wchar_t* cls; int n; } top[16] = {};
+    for (int i = 0; i < num; ++i) {
+        float rendered = 0.0f;
+        if (!cullable(actors[i], pawn, pc, fields, &rendered) || rendered >= since) continue;
+        const int was = g_numCulled;
+        hide(actors[i]);
+        if (g_numCulled == was) continue;
+        const wchar_t* cls = patterns::object_class_name(actors[i]);
+        for (auto& t : top) {
+            if (!t.cls || (cls && !wcscmp(t.cls, cls))) {
+                if (!t.cls) t.cls = cls ? cls : L"?";
+                ++t.n;
+                break;
+            }
+        }
+    }
+    BVR_LOG("[menuscene] cull: %d actors in the frame kept, %d more out of it hidden (%d in all)", drawn,
+            g_numCulled - before, g_numCulled);
+    for (const auto& t : top)
+        if (t.cls) BVR_LOG("[menuscene]   hidden %4d %ls", t.n, t.cls);
+    if (g_numCulled > before) save_culled();
 }
 
 bool stop_hud(void* gui) {
@@ -241,6 +425,8 @@ void on_calcview(void* pc, void* viewActor) {
         if (!gui || wcscmp(map, kMap)) return;
         const int scripts = stop_scripts(viewActor);
         const bool held = hold_player(pc, viewActor);
+        g_numCulled = 0;
+        if (g_cullWanted) hide_saved(viewActor, pc);
         stop_hud(gui);
         menu_logo::load();
         level_seconds(pc, &g_levelSeconds);
@@ -269,8 +455,19 @@ void on_calcview(void* pc, void* viewActor) {
             pc != g_pc || level_info(pc) != g_level || !level_seconds(pc, &now) || now < g_levelSeconds;
         g_levelSeconds = now;
         if (!reloaded && !wcscmp(map, kMap)) {
-            if (g_camMoved) hold_player(pc, viewActor);
+            if (g_camMoved) {
+                hold_player(pc, viewActor);
+                g_cullRearm = true; // another place has another frame
+            }
             g_camMoved = false;
+            if (g_cullRearm.exchange(false)) {
+                unhide_culled();
+                if (g_menuUp) arm_cull(now);
+            }
+            if (g_menuUp && g_cullPending && GetTickCount64() >= g_cullAtMs) {
+                g_cullPending = false;
+                cull_unseen(viewActor, pc, g_cullSince);
+            }
             // The level is on the loading board's flat screen for its first frames. A menu shown then would be seen there,
             // go, and come back in the world: it waits for the world.
             if (!g_menuUp) {
@@ -283,6 +480,7 @@ void on_calcview(void* pc, void* viewActor) {
                 g_page = g_prevPage = -1;
                 g_mainList = true;
                 g_menuUp = true;
+                arm_cull(now);
                 BVR_LOG("[menuscene] menu shown %d, %llu ms after the scene", menu, g_menuMs - g_sceneMs);
                 return;
             }
@@ -296,6 +494,8 @@ void on_calcview(void* pc, void* viewActor) {
             return;
         }
         g_state = State::Idle;
+        g_numCulled = 0; // they went with the level
+        g_cullPending = false;
         bvr::hud::set_half_size_not_world(false);
         bvr::vr::reset_room_snapshot(); // or the crashed plane stands around the intro's screen
         BVR_LOG("[menuscene] the menu is left (map %ls)", map);
@@ -315,13 +515,25 @@ void handle_command(const char* args) {
         menu::live_backend().edit(menu::Setting::MenuScene, -1, word[1] == 'n' ? 1.0f : 0.0f, true);
         return; // set_enabled logs the change once the game thread applies it
     }
+    char cull[8] = {};
+    if (sscanf_s(args, "cull %7s", cull, static_cast<unsigned>(sizeof cull)) == 1) {
+        if (!strcmp(cull, "reset")) {
+            const bool gone = DeleteFileW(cull_path().c_str()) != 0;
+            BVR_LOG("[menuscene] cull: %ls %s", kCullFile, gone ? "deleted" : "was not there");
+        }
+        if (!strcmp(cull, "on") || !strcmp(cull, "off") || !strcmp(cull, "reset")) {
+            g_cullWanted = strcmp(cull, "off") != 0;
+            g_cullRearm = true;
+        }
+    }
     if (sscanf_s(args, "cam %f %f %f %f %f", &x, &y, &z, &pitch, &yaw) == 5) {
         g_camLoc = {x, y, z};
         g_camRot = {static_cast<int32_t>(pitch * 65536.0f / 360.0f), static_cast<int32_t>(yaw * 65536.0f / 360.0f), 0};
         g_camMoved = true;
     }
-    BVR_LOG("[menuscene] %s, state %d | camera (%.0f %.0f %.0f) pitch %d yaw %d", g_enabled ? "on" : "off",
-            static_cast<int>(g_state.load()), g_camLoc.x, g_camLoc.y, g_camLoc.z, g_camRot.pitch, g_camRot.yaw);
+    BVR_LOG("[menuscene] %s, state %d | camera (%.0f %.0f %.0f) pitch %d yaw %d | cull %s, %d hidden",
+            g_enabled ? "on" : "off", static_cast<int>(g_state.load()), g_camLoc.x, g_camLoc.y, g_camLoc.z, g_camRot.pitch,
+            g_camRot.yaw, g_cullWanted ? "on" : "off", g_numCulled);
 }
 
 } // namespace bvr::b1r::menu_scene

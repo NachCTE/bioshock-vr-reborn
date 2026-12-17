@@ -1,22 +1,25 @@
 # Roadmap - BioShock Infinite
 
 Milestones for the BioShock Infinite (UE3) adapter, prefixed `I` so they never collide with the BS1/BS2 M0-M10 in [`../ROADMAP.md`](../ROADMAP.md).
-Open work lives in the [GitHub Project](https://github.com/users/NachCTE/projects/3) with the Game field set to Infinite.
+Open work and its state are on the [GitHub Project](https://github.com/users/NachCTE/projects/3) only: the Infinite view, with the Step field naming the milestone.
+A milestone with no open issue on the board is done.
+How the board is organised is in [`../ROADMAP.md`](../ROADMAP.md).
 The full milestone text, with every acceptance test and checkbox as of 2026-12-16, is frozen in [`../archive/bioshockinfinite/ROADMAP.md`](../archive/bioshockinfinite/ROADMAP.md).
 
 **Standing test constraint:** never run Infinite while `Bioshock2HD.exe` is running; see [TESTING.md](TESTING.md).
 
-| Milestone | State |
+| Step | Milestone |
 |---|---|
-| I0 Recon and baseline | done; two offline items deprioritised |
-| I1 Skeleton: inject, log, overlay, command seam | done |
-| I2 De-risk battery | done |
-| I3 Headset bring-up: mono big screen | done; the SteamVR cross-check moved to I11 |
-| I4 6DoF head camera and the flat harness | done |
-| I5 Stereo | done |
-| I6 Lens audit, FOV, resolution and the config menu | done |
-| I7 Motion controllers and decoupled aim | mostly done; open items are in the Project |
-| I8 Viewmodel and hands, and scale | mostly done; open items are in the Project |
-| I9 Presentation: HUD, menus, effects and cinematics | mostly done; open items are in the Project |
-| I10 Infinite-specific set pieces and DLC tuning | not started |
-| I11 Release | not started; the game ships as early access |
+| I0 | Recon and baseline |
+| I1 | Skeleton: inject, log, overlay, command seam |
+| I2 | De-risk battery |
+| I3 | Headset bring-up: mono big screen |
+| I4 | 6DoF head camera and the flat harness |
+| I5 | Stereo |
+| I6 | Lens audit, FOV, resolution and the config menu |
+| I7 | Motion controllers and decoupled aim |
+| I8 | Viewmodel and hands, and scale |
+| I9 | Presentation: HUD, menus, effects and cinematics |
+| I10 | Infinite-specific set pieces and DLC tuning |
+| I11 | Release |
+| I-next | Work that waits on the game's newer (Legacy Edition) build |

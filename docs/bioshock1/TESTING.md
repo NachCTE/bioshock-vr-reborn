@@ -12,6 +12,25 @@
    `%LOCALAPPDATA%\BioshockVR\bioshockvr.log`.
 5. `.\tools\uninstall.ps1` restores the game folder to stock.
 
+## Switch between builds
+
+```powershell
+.\tools\switch-build.ps1            # list the stored builds, * = active
+.\tools\switch-build.ps1 570eb65    # switch; the start of a build's name is enough
+```
+
+- Each build is a folder `out\builds\<commit>-<first 6 of the DLL's md5>\`.
+  The DLLs in the game folder are links to `out\current`, a junction to the active build.
+  Settings and saves are shared by all builds.
+- The first switch makes the links and stores the DLLs it replaces.
+  From then on `install.ps1` stores each build and makes it active, so there is no need to back up DLLs by hand.
+- Do not copy DLLs into the linked game folder.
+  Stored builds are read-only, so such a copy fails.
+- Close the game first: the script stops if BioShock is running.
+- `xrsim-launch.ps1` refuses a build older than the last compiled one; add `-AllowStale` to run it.
+- File links need Windows Developer Mode.
+  To go back to copies, run `uninstall.ps1`, delete the links that are left (`bvr_steamvr32.dll`, `openvr_api.dll`), then run `install.ps1`.
+
 ## Straight into a save or a level
 
 Launch arguments, in Steam's launch options or on the simulator. They skip the logos and the main menu.

@@ -162,6 +162,18 @@ HRESULT WINAPI PresentDetour(IDXGISwapChain* swapchain, UINT syncInterval, UINT 
     desktop_present::Result desktop;
     { frame_pacing::Scope span(frame_pacing::DesktopPresent);
       desktop = desktop_present::present(g_origPresent, swapchain, syncInterval, flags); }
+    if (desktop.held) { // what the skipped Present would have flushed: this frame's work for the headset
+        ID3D11Device* device = nullptr;
+        if (SUCCEEDED(swapchain->GetDevice(IID_PPV_ARGS(&device))) && device) {
+            ID3D11DeviceContext* context = nullptr;
+            device->GetImmediateContext(&context);
+            if (context) {
+                context->Flush();
+                context->Release();
+            }
+            device->Release();
+        }
+    }
     frame_pacing::desktop(desktop.flags, desktop.first, desktop.value,
                           desktop.attempted, desktop.skipped, desktop.rejected);
     if (desktop.attempted && !g_loggedNonblockingPresent.exchange(true))

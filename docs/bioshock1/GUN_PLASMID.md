@@ -102,8 +102,6 @@ this rather than patching the engine.
     the came-off path, so the hidden path is unproven.
   - Not done while the hands are on the gun (a two-handed hold, or a manual reload under way), or with "Open with
     grip + trigger" on.
-- **The mod's `exec` seam faults** on the Legacy build (`viewport exec FAULTED`, eip exe+0x4F1BF4). It was not
-  ported or not checked by the Legacy RVA port, and it is not caused by this branch.
 - **Diagnostics left in place:** `[gunplasmid] the gun ... hung back`, and the first 40 non-stick fscommands with a
   gun out (`[swaphold] gun + plasmid: the movie sent ...`).
 

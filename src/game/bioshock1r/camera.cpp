@@ -1022,6 +1022,7 @@ void save_vr_preset() {
     fprintf(f, "dpadModifier=%d\n", bvr::input::dpad_modifier());
     fprintf(f, "dpadSelectLeft=%d\n", bvr::input::dpad_select_left() ? 1 : 0);
     fprintf(f, "jumpOnR3=%d\n", bvr::input::jump_on_r3() ? 1 : 0);
+    fprintf(f, "swapSticks=%d\n", bvr::input::stick_swap() ? 1 : 0);
     fprintf(f, "snapAngleDeg=%.0f\n", bvr::input::snap_angle_deg());
     fprintf(f, "swingOn=%d\n", bvr::input::swing::enabled() ? 1 : 0);
     fprintf(f, "swingThreshold=%.2f\n", bvr::input::swing::threshold_ms());
@@ -1157,6 +1158,7 @@ void load_vr_preset_values() {
         else if (strcmp(key, "dpadSelectLeft") == 0)
             bvr::input::set_dpad_select_left(v != 0.0f);
         else if (strcmp(key, "jumpOnR3") == 0) bvr::input::set_jump_on_r3(v != 0.0f);
+        else if (strcmp(key, "swapSticks") == 0) bvr::input::set_stick_swap(v != 0.0f);
         else if (strcmp(key, "snapAngleDeg") == 0) bvr::input::set_snap_angle_deg(v);
         else if (strcmp(key, "swingOn") == 0) bvr::input::swing::set_enabled(v != 0.0f);
         else if (strcmp(key, "swingThreshold") == 0) bvr::input::swing::set_threshold_ms(v);

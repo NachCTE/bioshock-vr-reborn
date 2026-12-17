@@ -175,7 +175,8 @@ void run(const char* args, uint32_t rva, const char* label, Entry entry) {
         void* client = nullptr;
         void* viewport = nullptr;
         if (input_drive::resolve_engine_objects(&client, &viewport))
-            target = entry == Entry::Viewport ? viewport : client;
+            target = entry == Entry::Viewport ? static_cast<uint8_t*>(viewport) + patterns::kViewportExecThisOffset
+                                              : client;
     }
     if (!target) {
         BVR_LOG("[b1r] exec: %s object not resolvable (no world yet?)", label);

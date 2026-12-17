@@ -27,6 +27,8 @@ WNDPROC g_gameProc = nullptr;
 HWND g_gameWindow = nullptr;
 bvr::pattern_scan::ProcessImage g_image{};
 SIZE g_asked{}; // the window the engine thinks it has, frame included
+SIZE g_frame{}; // what the engine's own style adds around the render, so g_asked less this is the render's shape
+bool g_userSized = false; // dragged to a size of the user's own, which the engine's SetRes keeps
 
 LRESULT CALLBACK SplashProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_WINDOWPOSCHANGING) reinterpret_cast<WINDOWPOS*>(lp)->flags &= ~SWP_SHOWWINDOW;
@@ -55,6 +57,24 @@ void desktop_size(int& w, int& h) {
 
 bool windowed(DWORD style) { return (style & WS_CAPTION) == WS_CAPTION; }
 
+// Present stretches the frame over the client area, so a drag keeps the render's proportions. The edge or corner being
+// dragged moves; the opposite one stays put.
+void keep_proportions(HWND wnd, WPARAM edge, RECT& r) {
+    const int rw = g_asked.cx - g_frame.cx, rh = g_asked.cy - g_frame.cy;
+    if (rw <= 0 || rh <= 0) return;
+    RECT win{}, client{};
+    GetWindowRect(wnd, &win);
+    g_getClientRect(wnd, &client);
+    const int fw = (win.right - win.left) - client.right, fh = (win.bottom - win.top) - client.bottom;
+    int cw = r.right - r.left - fw, ch = r.bottom - r.top - fh;
+    if (edge == WMSZ_TOP || edge == WMSZ_BOTTOM) cw = MulDiv(ch, rw, rh);
+    else ch = MulDiv(cw, rh, rw);
+    if (edge == WMSZ_TOP || edge == WMSZ_TOPLEFT || edge == WMSZ_TOPRIGHT) r.top = r.bottom - ch - fh;
+    else r.bottom = r.top + ch + fh;
+    if (edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT) r.left = r.right - cw - fw;
+    else r.right = r.left + cw + fw;
+}
+
 // The engine hides the cursor and locks it inside the window, so nobody could drag the window or leave it. A VR game has
 // no use for mouse look.
 void __fastcall SetMouseCaptureDetour(void*, void*, int, int, int) {}
@@ -65,13 +85,27 @@ LRESULT CALLBACK GameProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == WM_KILLFOCUS || (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE)) return 0;
         // It would render at the window's size.
         if (msg == WM_SIZE) return 0;
+        if (msg == WM_SIZING) {
+            g_userSized = true;
+            keep_proportions(wnd, wp, *reinterpret_cast<RECT*>(lp));
+            return TRUE;
+        }
+    }
+    // A sizing border, whatever style the engine gives the window later.
+    if (msg == WM_STYLECHANGING && wp == GWL_STYLE) {
+        auto* change = reinterpret_cast<STYLESTRUCT*>(lp);
+        if (windowed(change->styleNew)) change->styleNew |= WS_THICKFRAME;
     }
     return CallWindowProcW(g_gameProc, wnd, msg, wp, lp);
 }
 
 // The engine's SetRes.
 BOOL WINAPI MoveWindowDetour(HWND wnd, int x, int y, int w, int h, BOOL repaint) {
-    if (wnd && wnd == g_gameWindow && windowed(GetWindowLongW(wnd, GWL_STYLE))) desktop_size(w, h);
+    if (wnd && wnd == g_gameWindow && windowed(GetWindowLongW(wnd, GWL_STYLE))) {
+        desktop_size(w, h);
+        RECT at{};
+        if (g_userSized && GetWindowRect(wnd, &at)) w = at.right - at.left, h = at.bottom - at.top;
+    }
     return g_moveWindow(wnd, x, y, w, h, repaint);
 }
 
@@ -111,7 +145,12 @@ void paint_game_window(HWND wnd) {
 HWND WINAPI CreateWindowDetour(DWORD ex, LPCWSTR cls, LPCWSTR title, DWORD style, int x, int y, int w, int h,
                                HWND parent, HMENU menu, HINSTANCE inst, LPVOID param) {
     const bool game = !IS_INTRESOURCE(cls) && !wcscmp(cls, patterns::kGameWindowClass);
-    if (game && windowed(style)) desktop_size(w, h);
+    if (game && windowed(style)) {
+        RECT frame{};
+        if (AdjustWindowRectEx(&frame, style, FALSE, ex)) g_frame = {frame.right - frame.left, frame.bottom - frame.top};
+        desktop_size(w, h);
+        style |= WS_THICKFRAME;
+    }
     HWND wnd = g_createWindow(ex, cls, title, style, x, y, w, h, parent, menu, inst, param);
     if (wnd && game) {
         paint_game_window(wnd);

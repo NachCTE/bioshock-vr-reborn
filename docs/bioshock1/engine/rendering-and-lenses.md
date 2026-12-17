@@ -1379,6 +1379,18 @@ tester's request).
   it to the screen. It asks in two places: CreateWindowExW, and MoveWindow at the end of every SetRes
   (RVA 0x848DE0). Both now get half the desktop's height in the same proportions. The swapchain has a size of its own
   and Present stretches it. WM_SIZE is kept from the engine too, or it could render at the window's size.
+- **Resizing (2026-12-17).** The window gets a sizing border (WS_THICKFRAME at CreateWindowExW, and on every later style change through WM_STYLECHANGING).
+  A drag keeps the render's proportions in WM_SIZING, since Present stretches the frame over whatever client area there is.
+  Once the window has been dragged to a size, SetRes's MoveWindow keeps that size and only tells the engine the render's.
+  There is no maximise button: a full-screen window would not keep the proportions.
+  The engine asks for the window with its frame, so the proportions come from that size less what AdjustWindowRectEx adds for its style.
+  Simulator, 2026-12-17: a corner drag to 800x700 became an 800x826 window with a 792x792 client over the 3024x3024 render, and a `vrres live` SetRes kept it.
+- **The window's frame rate (2026-12-17).** The window shows the eye render itself, so there is no desktop render to make smaller without changing the headset's.
+  What the window costs is the Present: the eye-sized backbuffer stretched into the window and composited by the desktop, at the headset's rate.
+  While frames go to the headset, `-fpscap N` on the command line, or else `[Bioshock1R] DesktopWindowFps` (default 0 = every frame), caps how often that Present runs; a frame it skips is flushed to the GPU instead, which is all the headset needs from it.
+  With no XR projection frame (no session, menus on the flat screen) the window updates every frame as before.
+  `tools/xrsim-launch.ps1` passes `-fpscap 10` (its `-FpsCap`), so automated runs save the load and a normal game start keeps every frame.
+  Simulator on the Mac (CrossOver with DXMT), 2026-12-17: about 160 headset frames/s either way; WindowServer took 17-25% of a core at 10 against 22-30% at every frame, inside the run-to-run spread, and game CPU and GPU did not move: the eye render is the load. A Windows desktop was not measured.
 - **The start-up logos** are 16:9 and drawn in the middle of the viewport that the renderer sets at the start of a
   frame (RVA 0x752470): the window's client area, or the render target where that is smaller. Windows used to clamp
   the window to the screen, which put them at the top edge of the eye render; the small window would put them in its
@@ -1518,6 +1530,18 @@ static initialiser at RVA `0x3CE00..0x3D300` writes them.
 **Map geography** (UE units): lighthouse about (-2050, -4620), plane tail (-2995, -896), sea level about 0-124, the moon
 at yaw about -103 degrees. Burning wreckage around (-700..-300, 600..900) sets a player standing there on fire.
 `vrmenuscene cam <x> <y> <z> <pitch> <yaw>` moves the camera live.
+
+**Only the frame is drawn** (2026-12-17).
+The camera is fixed, so the rest of the level is never needed under the menu.
+1.5 s after the menu is shown, every shown actor that draws something (sprite, mesh, static mesh, particle draw types) and whose `LastRenderTime` is older than the level's clock at the menu's arrival is hidden with `SetHidden`.
+The engine stamps `LastRenderTime` whenever it draws an actor, also into the sea's reflection, so the test uses the engine's own culling and needs no actor bounds.
+The player, the controller and what they own are skipped; brushes and anti-portals are not touched.
+In the simulator (Mac, CrossOver, head forward) 131 actors were kept and 1072 hidden: 795 `StaticMeshActor`, 26 `Marker`, 24 `Emitter`, fish schools, bubbles, foam, cubemap probes, the plane's tail.
+The forward view did not change; facing back, the burning plane, its tail and the fire on the water were gone, only the smoke (drawn in the sea's reflection) stayed, and the frame rate rose from about 12 to about 30.
+The hidden actors are saved by name and instance number (`menu-scene-hidden.txt` in the data dir, first line the camera) and hidden at the scene's start from the next load on, before its first frame.
+On the second load 1062 of 1065 saved names were found; the timed pass then hid 11 more, actors the level spawns after its start, whose names differ per load.
+The timed pass counts as in the frame whatever was drawn in those 1.5 s, wherever the head looked.
+`vrmenuscene cull off|on|reset` shows the hidden actors again, looks again, or also deletes the file.
 
 **Memory: a level change holds two maps.** `UGameEngine::LoadMap` is RVA `0x4D7FB0` (engine vtable slot `+0x174`; the
 wrapper `Browse` calls is `0x4DA970`, slot `+0x178`). It drops the old level and collects garbage (`0x6F0D30`) before it

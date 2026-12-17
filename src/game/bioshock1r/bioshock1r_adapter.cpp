@@ -37,6 +37,7 @@
 #include <cstring>
 
 #include <windows.h>
+#include <shellapi.h>
 
 #include "core/input/xinput_bridge.h"
 #include "game/bioshock1r/game_ini.h"
@@ -82,6 +83,16 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
                 const bool nonblocking = GetPrivateProfileIntW(L"Bioshock1R", L"NonBlockingDesktopPresent", 0, ini) == 1;
                 desktop_present::configure(nonblocking);
                 BVR_LOG("[pacing] NonBlockingDesktopPresent=%d (focused projection frames only)", nonblocking ? 1 : 0);
+                // The window on the desktop needs no headset's frame rate. 0, the default, shows every frame;
+                // `-fpscap N` on the command line wins over the INI (the simulator launcher passes 10).
+                unsigned windowFps = GetPrivateProfileIntW(L"Bioshock1R", L"DesktopWindowFps", 0, ini);
+                int argc = 0;
+                LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+                for (int i = 1; argv && i + 1 < argc; ++i)
+                    if (!_wcsicmp(argv[i], L"-fpscap")) windowFps = wcstoul(argv[i + 1], nullptr, 10);
+                LocalFree(argv);
+                desktop_present::set_window_fps(windowFps);
+                BVR_LOG("[pacing] desktop window fps cap %u while frames go to the headset (0: every frame)", windowFps);
                 if (GetPrivateProfileIntW(L"Bioshock1R", L"FramePacingTrace", 0, ini) == 1) {
                     SYSTEMTIME st; GetLocalTime(&st); wchar_t path[MAX_PATH]{};
                     if (swprintf_s(path, L"%s\\frame-pacing-%04u%02u%02u-%02u%02u%02u-%lu.csv", bvr::log::data_dir(),
@@ -222,6 +233,15 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
         BVR_LOG("[b1r] ini: HandsScale %.3f | GunScale %.3f | CameraHeightOffset "
                 "%.1f UU (a saved vrpreset.ini loads LATER and overrides all three)",
                 bones::scale(1), bones::weapon_scale(), camera::head_up_uu());
+
+        // SwapSticks (issue #76): the left-handed option, walk with the right stick and
+        // turn with the left. Off by default; F10 Controls has the same switch, and a
+        // saved vrpreset.ini overrides it like the keys above.
+        const int swap = GetPrivateProfileIntW(L"VR", L"SwapSticks", 0, ini);
+        if (swap == 0 || swap == 1) bvr::input::set_stick_swap(swap == 1);
+        else BVR_LOG("[b1r] SwapSticks must be 0 or 1 - ignoring");
+        BVR_LOG("[b1r] ini: SwapSticks %d (a saved vrpreset.ini loads LATER and overrides it)",
+                bvr::input::stick_swap() ? 1 : 0);
     }
     screens::set_ui_aspect(screens::ui_aspect()); // the HUD panel and flat screen 4:3 (F10 Display)
     hud_elements::init();     // the HUD's pieces on their own anchors; all on the panel until moved

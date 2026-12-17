@@ -209,6 +209,14 @@ bool dpad_select_left();
 void set_dpad_select_left(bool on);
 bool jump_on_r3();
 void set_jump_on_r3(bool on);
+
+// Stick swap (2026-12-17, issue #76): walk with the RIGHT stick and turn with the LEFT. The
+// composer mirrors each stick together with its click and its thumbrest, so every setting
+// above reads "left" as the walking side and "right" as the turning side (R3 = the turning
+// stick's click). Default off, never persisted here: a game that never sets it composes
+// exactly as before.
+bool stick_swap();
+void set_stick_swap(bool on);
 int take_snap_steps(); // +right/-left steps queued since the last drain
 
 // Feedback session 2 (2026-08-13): BOTH-STICKS-CLICK = recenter chord. The XR

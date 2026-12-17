@@ -1483,7 +1483,7 @@ __declspec(naked) void ev_detour() {
         jne passthrough              ; nested - leave it alone
         mov eax, [esp + 4]
         mov [g_ev2RetSaved], eax
-        mov eax, offset ev2_ret_stub
+        lea eax, ev2_ret_stub
         mov [esp + 4], eax
         jmp passthrough
       notsecond:
@@ -1503,7 +1503,7 @@ __declspec(naked) void ev_detour() {
       take:
         mov eax, [esp + 4]           ; the caller's return address
         mov [g_evRetSaved], eax
-        mov eax, offset ev_ret_stub
+        lea eax, ev_ret_stub
         mov [esp + 4], eax
         pushad                       ; s91: put the written sockets back before evaluating
         pushfd

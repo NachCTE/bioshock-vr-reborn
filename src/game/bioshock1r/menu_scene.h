@@ -5,6 +5,10 @@
 // the camera at a fixed place by the lighthouse. Leaving the menu loads a level as it always did. ENGINE_NOTES "The main
 // menu over the live lighthouse".
 //
+// Only the scene's frame is drawn: a moment after the menu is up, every actor the world has not drawn since then (behind the
+// player, out of the frame) is hidden until the scene ends. Those actors are saved by name for this camera
+// (menu-scene-hidden.txt in the data dir) and hidden at once, before the first frame, from the next scene on.
+//
 // Off by default (F10 Display > Main menu, or `vrmenuscene on|off`; menu-settings.ini): while off, the menu is the
 // stock one and nothing here acts. The level stays in memory under the menu, and the next load then holds two maps.
 //
@@ -40,7 +44,9 @@ void on_movie_advanced(void* movie);
 // The fixed camera in place of the player's, while the scene is up.
 void override_camera(FVector* loc, FRotator* rot);
 
-// "vrmenuscene on | off | cam <x> <y> <z> <pitch deg> <yaw deg> | status"; on and off are saved like the F10 toggle
+// "vrmenuscene on | off | cam <x> <y> <z> <pitch deg> <yaw deg> | cull on|off|reset | status"; on and off are saved like the
+// F10 toggle. "cull off" shows what was hidden out of the frame, "cull on" looks again, "cull reset" also deletes the
+// saved list (none of the three is a saved setting).
 void handle_command(const char* args);
 
 } // namespace bvr::b1r::menu_scene
