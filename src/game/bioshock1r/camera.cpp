@@ -2568,7 +2568,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
                                   hud_elements::screen_rides(static_cast<int>(screens::panel_kind())));
     hud_elements::set_riding_screen(rides ? static_cast<int>(screens::panel_kind()) : 0);
     // The credits, opened from the main menu's scene, are a movie: the flat screen, not the HUD panel.
-    bvr::vr::publish_ui_pause((uiPause && !rides) || (menu_scene::menu_up() && !panelUp));
+    // Not its fade-out: that stays in the world, under the comfort veil (menu_scene::fading_out).
+    bvr::vr::publish_ui_pause((uiPause && !rides) || (menu_scene::menu_up() && !panelUp && !menu_scene::fading_out()));
     // The paused game's blurred backdrop (F10 HUD > Menus): skipped while a menu
     // the player opened or a weapon/plasmid wheel is up, so the world shows behind.
     menu_blur::set_suppressed(hud_elements::hide_backdrop() && (uiPause || wheel_state::open_kind() >= 0));

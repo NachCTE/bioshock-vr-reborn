@@ -4,6 +4,7 @@
 #include "body.h"
 #include "gun_geometry.h"
 #include "hands.h"
+#include "menu_scene.h"
 #include "muzzle.h"
 #include "patterns.h"
 #include "script_call.h"
@@ -474,7 +475,7 @@ static bool clamp_head_body(void* pawn, const float base[3], float head[3]) {
         BVR_LOG("[contact] fade out after %.2f s (deepest %.0f%%)", t - s_inS, s_peak * 100.0f);
         s_inS = -1.0;
     }
-    bvr::vr::set_comfort_veil(g_veilNow);
+    bvr::vr::set_comfort_veil(std::fmax(g_veilNow, menu_scene::fade_level())); // the menu's fade-out, too
     return moved;
 }
 

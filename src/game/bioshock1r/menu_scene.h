@@ -34,6 +34,10 @@ bool main_list();
 bool menu_up();
 // ...and that menu's picture is whole. Its first frames are not.
 bool menu_complete();
+// The menu is fading out (Continue, New Game: Fadeout.swf on top). The fade covers the whole view, through the comfort
+// veil, instead of the flat screen; 0 clear .. 1 black.
+bool fading_out();
+float fade_level();
 // Game thread, after every step of the top movie.
 void on_movie_advanced(void* movie);
 
