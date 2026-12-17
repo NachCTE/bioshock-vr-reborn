@@ -34,6 +34,7 @@ A code comment that names a section (`ENGINE_NOTES "..."`) is found with `grep -
 - Session 23 - crash-report forensics, build identification, thumbrest hardware
 - Session 27 - the object scanner was the freeze, and probably the crash
 - 2026-12-11 (evening) - the Legacy hotfix build, and the viewport fields the port missed
+- 2026-12-13 - the viewport Exec takes the FExec subobject (viewport+0x44)
 
 ### [Rendering, lenses and the runtime](engine/rendering-and-lenses.md)
 

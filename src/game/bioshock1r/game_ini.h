@@ -4,13 +4,12 @@
 // layout are all BioShock-1 facts.
 //
 // WHY THIS EXISTS RATHER THAN A LIVE RESOLUTION CHANGE. The engine's own
-// `SETRES` console command, reachable through the viewport Exec seam this mod
-// already uses successfully for `set ...`, FAULTS: a near-null dereference at
-// exe+0x4C2353 with no ResizeBuffers following (measured, session 27 - see
-// ENGINE_NOTES). So the only working control over the render resolution is the
-// config the engine reads at startup, which means a change takes effect on the
-// NEXT launch. The reference mod (BioVRDev) reached the same conclusion and
-// ships a setup script for it.
+// `SETRES` console command FAULTED through the viewport Exec seam when this was
+// written (session 27; a wrong `this`, fixed 2026-12-13 - see ENGINE_NOTES). So
+// the only working control over the render resolution was the config the engine
+// reads at startup, which means a change takes effect on the NEXT launch. The
+// reference mod (BioVRDev) reached the same conclusion and ships a setup script
+// for it.
 //
 // WHY IT MATTERS. The eye render is the game's backbuffer, so the game's
 // resolution IS the VR resolution - and a headset panel is near square while
