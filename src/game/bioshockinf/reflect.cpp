@@ -485,12 +485,13 @@ int call_by_name_seh(void* obj, const uint8_t* const* vt, int32_t nameIndex, voi
                      void** outFunc, uint32_t* outExcept) {
     __try {
         FindFunctionFn findFn = reinterpret_cast<FindFunctionFn>(
-            vt[patterns::kFindFunctionVtableOffset / 4]);
+            const_cast<uint8_t*>(vt[patterns::kFindFunctionVtableOffset / 4]));
         void* fn = findFn(obj, nullptr, nameIndex, 0, 0);
         *outFunc = fn;
         if (!fn) return 1;
         ProcessEventFn pe =
-            reinterpret_cast<ProcessEventFn>(vt[patterns::kProcessEventVtableOffset / 4]);
+            reinterpret_cast<ProcessEventFn>(
+                const_cast<uint8_t*>(vt[patterns::kProcessEventVtableOffset / 4]));
         pe(obj, nullptr, fn, parms, nullptr);
         return 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {

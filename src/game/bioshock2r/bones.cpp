@@ -1412,7 +1412,7 @@ __declspec(naked) void w_detour() {
         jne passthrough              ; nested call - leave it alone
         mov eax, [esp + 4]           ; the caller's return address
         mov [g_wRetSaved], eax
-        mov eax, offset w_ret_stub
+        lea eax, w_ret_stub
         mov [esp + 4], eax
       passthrough:
         pop eax
