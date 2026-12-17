@@ -627,7 +627,7 @@ constexpr uint32_t kXInputGetStateIatRva = 0x2250DE0; // XINPUT1_3 ordinal 2 slo
 constexpr uint32_t kXInputSetStateIatRva = 0x2250DE4; // ordinal 3 - untouched
 constexpr uint32_t kPadConnectedFlagRva = 0x2075158;  // documented, never written
 
-// The game draws its HUD and menus for a screen of this shape and stretches them over a narrower frame.
+// The game draws its HUD for a screen of this shape and stretches it over a narrower frame (its menus are not).
 inline constexpr float kUiAspect = 4.0f / 3.0f;
 
 // The splash dialog in the exe's resources and the window class of the game itself, as for BS1.

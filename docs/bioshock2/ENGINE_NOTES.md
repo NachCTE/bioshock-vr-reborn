@@ -115,8 +115,13 @@ known: `TimeToSuppressGuiInterfaceButton` = 0.5 at `+0x13C`, the menu flags at `
 `Bink43XOffsetOverride` at `+0x164` with X, Y, width and height after it, `BinkAlphaOverrideValue` = 1.0 at `+0x17C`,
 and the 800 x 600 reference size at `+0x188`.
 
-**The shape of the HUD and the menus.** They are drawn for a 4:3 screen and stretched over the frame, as in BS1, so the
-HUD panel and the flat screen are shown 4:3. The start-up logos keep the frame's shape.
+**The shape of the HUD and the menus.** The HUD panel is shown 4:3, as in BS1.
+The full-screen pictures are not drawn for 4:3: at a near-square frame the main menu's movie keeps its 16:9 shape with
+black above and below, and the loading screen's round grille stays round.
+The flat screen therefore keeps the frame's shape (checked in the simulator at 3012x3122, 2026-12-17); shown 4:3 it
+stretched the main menu sideways in the headset.
+The loading screen is also laid out wrongly by the engine itself at that aspect: its left side is cut off and the
+grey strip of font samples beside the movie's stage shows on the right, already in the game's own window.
 
 **The pad.** The stock bindings give the fourth flick direction and the help gesture something to do: `XENON_DPAD_RIGHT`
 is the med kit (`OnPressedUseMedKit`, with a hold and a release), and `XENON_BACK` is `ShowHelp`.

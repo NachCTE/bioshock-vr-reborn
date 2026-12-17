@@ -1854,8 +1854,6 @@ void calcview_tail(void* self, CalcViewParams* p) {
     g_lastRoll.store(rot->roll, std::memory_order_relaxed);
 
     if (!g_loggedFirstFire.exchange(true)) {
-        // Only now: the start-up logos are movies and keep their own shape.
-        bvr::vr::set_screen_aspect(patterns::kUiAspect);
         BVR_LOG("[b2r] calcview first fire: pc=%p viewactor=%p loc=(%.1f %.1f %.1f) "
                 "rot=(%d %d %d)",
                 self, p->viewActor, loc->x, loc->y, loc->z, rot->pitch, rot->yaw, rot->roll);
