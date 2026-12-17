@@ -1385,6 +1385,12 @@ tester's request).
   There is no maximise button: a full-screen window would not keep the proportions.
   The engine asks for the window with its frame, so the proportions come from that size less what AdjustWindowRectEx adds for its style.
   Simulator, 2026-12-17: a corner drag to 800x700 became an 800x826 window with a 792x792 client over the 3024x3024 render, and a `vrres live` SetRes kept it.
+- **The window's frame rate (2026-12-17).** The window shows the eye render itself, so there is no desktop render to make smaller without changing the headset's.
+  What the window costs is the Present: the eye-sized backbuffer stretched into the window and composited by the desktop, at the headset's rate.
+  While frames go to the headset, `-fpscap N` on the command line, or else `[Bioshock1R] DesktopWindowFps` (default 0 = every frame), caps how often that Present runs; a frame it skips is flushed to the GPU instead, which is all the headset needs from it.
+  With no XR projection frame (no session, menus on the flat screen) the window updates every frame as before.
+  `tools/xrsim-launch.ps1` passes `-fpscap 10` (its `-FpsCap`), so automated runs save the load and a normal game start keeps every frame.
+  Simulator on the Mac (CrossOver with DXMT), 2026-12-17: about 160 headset frames/s either way; WindowServer took 17-25% of a core at 10 against 22-30% at every frame, inside the run-to-run spread, and game CPU and GPU did not move: the eye render is the load. A Windows desktop was not measured.
 - **The start-up logos** are 16:9 and drawn in the middle of the viewport that the renderer sets at the start of a
   frame (RVA 0x752470): the window's client area, or the render target where that is smaller. Windows used to clamp
   the window to the screen, which put them at the top edge of the eye render; the small window would put them in its

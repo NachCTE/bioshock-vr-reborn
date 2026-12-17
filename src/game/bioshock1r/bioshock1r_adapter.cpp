@@ -37,6 +37,7 @@
 #include <cstring>
 
 #include <windows.h>
+#include <shellapi.h>
 
 #include "core/input/xinput_bridge.h"
 #include "game/bioshock1r/game_ini.h"
@@ -82,6 +83,16 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
                 const bool nonblocking = GetPrivateProfileIntW(L"Bioshock1R", L"NonBlockingDesktopPresent", 0, ini) == 1;
                 desktop_present::configure(nonblocking);
                 BVR_LOG("[pacing] NonBlockingDesktopPresent=%d (focused projection frames only)", nonblocking ? 1 : 0);
+                // The window on the desktop needs no headset's frame rate. 0, the default, shows every frame;
+                // `-fpscap N` on the command line wins over the INI (the simulator launcher passes 10).
+                unsigned windowFps = GetPrivateProfileIntW(L"Bioshock1R", L"DesktopWindowFps", 0, ini);
+                int argc = 0;
+                LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+                for (int i = 1; argv && i + 1 < argc; ++i)
+                    if (!_wcsicmp(argv[i], L"-fpscap")) windowFps = wcstoul(argv[i + 1], nullptr, 10);
+                LocalFree(argv);
+                desktop_present::set_window_fps(windowFps);
+                BVR_LOG("[pacing] desktop window fps cap %u while frames go to the headset (0: every frame)", windowFps);
                 if (GetPrivateProfileIntW(L"Bioshock1R", L"FramePacingTrace", 0, ini) == 1) {
                     SYSTEMTIME st; GetLocalTime(&st); wchar_t path[MAX_PATH]{};
                     if (swprintf_s(path, L"%s\\frame-pacing-%04u%02u%02u-%02u%02u%02u-%lu.csv", bvr::log::data_dir(),
