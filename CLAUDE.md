@@ -136,6 +136,10 @@ upstream/staging, upstream/main --(pull in when wanted)--> feature branch
 .\tools\uscript-export.ps1 -Game bs1         # the local UnrealScript corpus (tools\uscript\bs1\)
 .\tools\host-test.ps1                        # pure-logic suites in tools\tests\, no game
 .\tools\lint.ps1                             # static checks before a commit
+
+.\tools\install.ps1 -Game bs1 -DemoMap      # the VRTest map (build\demo-map\VRTest.bsm; built with the SDK, or from its author)
+.\tools\build.ps1 -Release -Dev -Install    # developer build: adds the vrtest kit
+.\tools\xrsim-launch.ps1 -Game bs1 -Release -ExtraArgs '-nointro','-loadmap=VRTest','-vrtestkit'
 ```
 
 **The tools are catalogued in `docs/TOOLS.md`.** The scripts are ours and committed; their
