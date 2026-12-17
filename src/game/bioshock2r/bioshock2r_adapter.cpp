@@ -10,6 +10,7 @@
 #include "game/bioshock2r/camera.h"
 #include "game/bioshock2r/game_ini.h"
 #include "game/bioshock2r/hands.h"
+#include "game/bioshock2r/loading_layout.h"
 #include "game/bioshock2r/menu_backend.h"
 #include "game/bioshock2r/menu_theme.h"
 #include "game/bioshock2r/menu_view.h"
@@ -66,6 +67,7 @@ bool Bioshock2RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     block_desktop_gamma();     // before the engine creates its device
     static bvr::b2r::StartupWindows s_windows(patterns::kSplashDialogId, patterns::kGameWindowClass);
     s_windows.install(image);
+    loading_layout::install(image); // before the first loading screen
     scenedraw::init(image);    // RVA math for the discovery instruments
     body::init(image);         // session 42 r2: M7.5 transfer (image base only)
     // BS2's cb0 ray block sits at float 16, not BS1's 12 (session 32; the

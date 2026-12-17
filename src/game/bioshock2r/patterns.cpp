@@ -498,4 +498,36 @@ bool resolve(const bvr::pattern_scan::ProcessImage& image, Symbols& out) {
     return true;
 }
 
+void* resolve_gameswf_set_viewport(const bvr::pattern_scan::ProcessImage& image) {
+    for (int i = 0; i < 2; ++i) {
+        const uint8_t* load = image.base + kLoadingMovieLoadRvas[i];
+        if (!bvr::pattern_scan::is_memory_valid(load, 6) || load[0] != 0x8B || load[1] != 0x0D ||
+            *reinterpret_cast<const uint32_t*>(load + 2) !=
+                reinterpret_cast<uintptr_t>(image.base) + kLoadingMovieGlobalRvas[i]) {
+            BVR_LOG("[b2r] loading movie global %d not where expected (RVA 0x%X) - build differs", i,
+                    kLoadingMovieLoadRvas[i]);
+            return nullptr;
+        }
+    }
+    const uint8_t* fn = image.base + kGameswfSetViewportRva;
+    if (!prologue_matches(fn, kGameswfSetViewportPrologue, sizeof(kGameswfSetViewportPrologue),
+                          "gameswf set_display_viewport"))
+        return nullptr;
+    return const_cast<uint8_t*>(fn);
+}
+
+void* resolve_gameswf_set_offset(const bvr::pattern_scan::ProcessImage& image) {
+    const uint8_t* fn = image.base + kGameswfSetOffsetRva;
+    if (!prologue_matches(fn, kGameswfSetOffsetPrologue, sizeof(kGameswfSetOffsetPrologue), "gameswf set_display_offset"))
+        return nullptr;
+    return const_cast<uint8_t*>(fn);
+}
+
+void* resolve_gameswf_set_scale(const bvr::pattern_scan::ProcessImage& image) {
+    const uint8_t* fn = image.base + kGameswfSetScaleRva;
+    if (!prologue_matches(fn, kGameswfSetScalePrologue, sizeof(kGameswfSetScalePrologue), "gameswf set_display_scale"))
+        return nullptr;
+    return const_cast<uint8_t*>(fn);
+}
+
 } // namespace bvr::b2r::patterns

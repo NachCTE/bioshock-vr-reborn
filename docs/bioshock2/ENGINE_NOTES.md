@@ -120,8 +120,19 @@ The full-screen pictures are not drawn for 4:3: at a near-square frame the main 
 black above and below, and the loading screen's round grille stays round.
 The flat screen therefore keeps the frame's shape (checked in the simulator at 3012x3122, 2026-12-17); shown 4:3 it
 stretched the main menu sideways in the headset.
-The loading screen is also laid out wrongly by the engine itself at that aspect: its left side is cut off and the
-grey strip of font samples beside the movie's stage shows on the right, already in the game's own window.
+
+**The loading screen on a narrow frame** (`bioshock2r/loading_layout`, 2026-12-17).
+The engine itself lays it out wrongly at a near-square frame: its left side is cut off and the grey strip of font samples beside the stage shows on the right, already in the game's own window.
+At 1920x1080 and at 2400x1800 it is right.
+Found offline with `disasm-rva.py` and the decompiled `ProgressBar_<map>.swf`, and read live with `ReadProcessMemory`; the addresses are in `patterns.h`.
+- The movie sits in a global; the engine sizes it through three gameswf movie methods: the viewport (slot 0x40), an x/y scale (slot 0x4C) and an offset in twips (slot 0x48).
+- The stage is 1920x1080, fitted by `fmaxf(w / 1920, h / 1080)`, so it fills the viewport and crops.
+- On a frame wider than 16:9 the engine pillarboxes; on a narrower one it passes the whole frame, never a letterbox.
+- On a frame taller than H/W 0.777 it also passes an x offset of (H/W - 0.5625) * W * 10 twips, half the spare height given as x, and leaves an x scale of 0.75 that the render divides by.
+- The movie's ActionScript `SetRes(XRes, YRes)` only picks a 4:3 or a 16:9 arrangement of its boxes; forcing 4:3 moved the art further off, so it is left alone.
+The mod letterboxes the loading movie into a centred 16:9 band of the frame's width and undoes the offset and the scale for it, which gives the 1920x1080 picture with black above and below.
+The render keeps its size.
+The global is null once the level is in, so other movies are untouched.
 
 **The pad.** The stock bindings give the fourth flick direction and the help gesture something to do: `XENON_DPAD_RIGHT`
 is the med kit (`OnPressedUseMedKit`, with a hold and a release), and `XENON_BACK` is `ShowHelp`.
