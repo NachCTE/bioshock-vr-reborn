@@ -276,6 +276,14 @@ add_library(bioshockvr SHARED
     game/bioshock2r/menu_backdrop.h
     game/bioshock2r/menu_pause.cpp
     game/bioshock2r/menu_pause.h
+    game/bioshock2r/menu_backend.cpp
+    game/bioshock2r/menu_backend.h
+    game/bioshock2r/menu_model.cpp
+    game/bioshock2r/menu_model.h
+    game/bioshock2r/menu_theme.cpp
+    game/bioshock2r/menu_theme.h
+    game/bioshock2r/menu_view.cpp
+    game/bioshock2r/menu_view.h
     game/bioshock2r/startup_windows.cpp
     game/bioshock2r/startup_windows.h
     game/shared/ue_math.h

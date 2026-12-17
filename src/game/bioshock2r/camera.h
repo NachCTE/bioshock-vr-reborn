@@ -49,4 +49,28 @@ bool last_strict_gameplay();
 // Called from the overlay through IGameAdapter::drawDebugUi().
 void draw_debug_ui();
 
+// The F10 menu's handles (menu_backend.cpp). Atomics, any thread; the resolution
+// is posted to the game thread's poll lane, as the old panel did.
+void recenter();
+float world_scale(); // Unreal units per meter, 100 = authored
+void set_world_scale(float uuPerM);
+float head_up_uu();
+void set_head_up_uu(float uu);
+float ipd_mm();
+void set_ipd_mm(float mm);
+bool crosshair_visible();
+void set_crosshair_visible(bool on);
+bool lens_match();
+void set_lens_match(bool on);
+bool auto_fov();
+void set_auto_fov(bool on);
+bool auto_vr();
+void set_auto_vr(bool on);
+bool vr_driving();
+void save_preset(); // vrpreset.ini + the weapon profiles
+int resolution_count();
+const char* resolution_label(int i);
+int resolution_mode(); // the live backbuffer's mode, -1 = custom
+void set_resolution_mode(int i);
+
 } // namespace bvr::b2r::camera

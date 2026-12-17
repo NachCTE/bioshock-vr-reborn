@@ -12,6 +12,8 @@ public:
     bool init(const bvr::pattern_scan::ProcessImage& image) override;
     void setFov(float hfovDeg) override;
     void drawDebugUi() override;
+    void initSettingsUi(ID3D11Device* device) override;
+    bool drawSettingsUi() override; // the F10 menu (menu_view.cpp)
 };
 
 // The process-lifetime instance, handed to game/adapter_registry.cpp.

@@ -43,6 +43,15 @@ Differences from BS1:
   `simhead <yaw> <pitch> <roll> [px py pz] [holdMs]` - proves the full 6DOF mapping flat, which
   BS1's rotation-only lane could not.
 
+## The F10 menu (2026-12-17)
+
+F10 opens the same Rapture-styled settings menu BS1 has, copied into `src/game/bioshock2r/menu_*` and cut to BS2's settings.
+Tabs: Hands, Aim, Controls, Comfort, Display; the Options button switches Basic, Advanced and Debug.
+Every change is live and saved on release or click into `vrpreset.ini` (and the weapon profiles), the same file the old panel's SAVE button wrote.
+Text size and the options level go to `f10.ini` in the BS2 data dir.
+The old developer panel, whole, is the Diagnostics tab at the Debug level: older checklists below that name an "F10 overlay section" mean that tab.
+A simulator check from a script: the game only reads keys while it has focus, so foreground its window before sending F10, then `xrsim-shot` shows the panel on the quad layer.
+
 ## M3 flat acceptance (all PASSED 2026-07-29, session 24 - log-measured)
 
 | command | expected in heartbeat |
