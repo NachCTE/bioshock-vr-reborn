@@ -17,6 +17,8 @@
 #   $g = .\tools\xrsim-launch.ps1 -Game bs1
 #   .\tools\xrsim-launch.ps1 -Game bs1 -AllowStale -WaitSeconds 120
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Controllers frame   # Steam Frame controllers
+#   .\tools\xrsim-launch.ps1 -Game bs1 -FpsCap 0            # BS1's desktop window at every frame
+#   .\tools\xrsim-launch.ps1 -Game bs1 -RenderSize 3024x3024 # BS1 at the headset's render size
 [CmdletBinding()]
 param(
     [ValidateSet("bs1", "bs2", "bsi")][string]$Game = "bs1",
@@ -29,6 +31,10 @@ param(
     [switch]$NoWaitSession,
     [int]$WaitSeconds = 90,
     [string]$Dir = "$env:LOCALAPPDATA\BioshockVR\xrsim",
+    # BS1's desktop window rate while frames go to the headset (-fpscap); a test run needs no more. 0 leaves it off.
+    [int]$FpsCap = 10,
+    # BS1's eye render for this launch (-vrres); a test run needs no more. "" keeps the size the game last ran at.
+    [string]$RenderSize = "1024x1024",
     [string[]]$ExtraArgs = @()
 )
 
@@ -85,6 +91,13 @@ if (-not (Test-Path $manifest)) { throw "no manifest at $manifest - run xrsim-in
 
 # --- launch ------------------------------------------------------------------
 $logBefore = if (Test-Path $modLog) { (Get-Item $modLog).LastWriteTimeUtc } else { [datetime]::MinValue }
+
+if ($Game -eq "bs1" -and $FpsCap -gt 0 -and $ExtraArgs -notcontains "-fpscap") {
+    $ExtraArgs = @($ExtraArgs) + @("-fpscap", "$FpsCap")
+}
+if ($Game -eq "bs1" -and $RenderSize -and $ExtraArgs -notcontains "-vrres") {
+    $ExtraArgs = @($ExtraArgs) + @("-vrres", $RenderSize)
+}
 
 $savedRuntime = $env:XR_RUNTIME_JSON
 $savedDir     = $env:BVR_XRSIM_DIR

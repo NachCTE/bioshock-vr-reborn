@@ -4,6 +4,7 @@
 
 #include <windows.h>
 #include <shlobj.h>
+#include <shellapi.h>
 
 #include <cstdio>
 #include <cstring>
@@ -381,9 +382,30 @@ void render_size(uint32_t* w, uint32_t* h) {
     if (*w < 640 || *h < 480 || *w > 8192 || *h > 8192) *w = *h = 3024;
 }
 
+// `-vrres WxH` on the command line: this launch renders at that size and remembers nothing, so a test run
+// (tools/xrsim-launch.ps1 passes one) leaves the next normal launch at the size it had.
+bool launch_render_size(uint32_t* w, uint32_t* h) {
+    static int cached = -1;
+    static uint32_t cw = 0, ch = 0;
+    if (cached < 0) {
+        cached = 0;
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        for (int i = 1; argv && i + 1 < argc; ++i)
+            if (!_wcsicmp(argv[i], L"-vrres") && swscanf_s(argv[i + 1], L"%ux%u", &cw, &ch) == 2 && cw >= 640 &&
+                ch >= 480 && cw <= 8192 && ch <= 8192)
+                cached = 1;
+        LocalFree(argv);
+    }
+    *w = cw; *h = ch;
+    return cached == 1;
+}
+
 } // namespace
 
 void remember_render_size(uint32_t w, uint32_t h) {
+    uint32_t lw = 0, lh = 0;
+    if (launch_render_size(&lw, &lh)) return;
     uint32_t oldW = 0, oldH = 0;
     render_size(&oldW, &oldH);
     if (w == oldW && h == oldH) return;
@@ -409,7 +431,8 @@ void startup_fix() {
     // resize has nothing to do, and a lane where it is not taken still starts at
     // a headset shape instead of the desktop's.
     uint32_t nw = 0, nh = 0;
-    render_size(&nw, &nh);
+    if (launch_render_size(&nw, &nh)) BVR_LOG("[b1r] game ini: -vrres %ux%u for this launch only", nw, nh);
+    else render_size(&nw, &nh);
     const long wx = section_value(text, start, end, "WindowedViewportX");
     const long wy = section_value(text, start, end, "WindowedViewportY");
     // The options menu's display mode is a second switch the Remastered build added:

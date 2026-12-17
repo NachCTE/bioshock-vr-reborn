@@ -1,19 +1,26 @@
 #include "desktop_present.h"
+#include <windows.h>
 #include <atomic>
 
 namespace bvr::desktop_present {
 namespace {
 std::atomic<bool> g_enabled{false}, g_rejected{false};
+std::atomic<unsigned> g_windowMs{0};
 thread_local unsigned t_depth = 0;
 thread_local bool t_submitted = false;
+thread_local ULONGLONG t_windowShown = 0;
+bool tracking() { return g_enabled.load(std::memory_order_acquire) || g_windowMs.load(std::memory_order_relaxed); }
 }
 
+void set_window_fps(unsigned fps) {
+    g_windowMs.store(fps ? 1000 / fps : 0, std::memory_order_relaxed);
+}
 void configure(bool enabled) {
     g_rejected.store(false, std::memory_order_relaxed);
     g_enabled.store(enabled, std::memory_order_release);
 }
 Frame::Frame() {
-    if (t_depth || g_enabled.load(std::memory_order_acquire)) {
+    if (t_depth || tracking()) {
         entered_ = true;
         if (++t_depth == 1) t_submitted = false;
     }
@@ -26,9 +33,19 @@ void mark_xr_submission(bool submitted) {
 }
 Result present(PresentFn original, IDXGISwapChain* swapchain, UINT sync, UINT flags) {
     Result r;
+    const bool xr = t_depth == 1 && t_submitted;
+    const unsigned windowMs = g_windowMs.load(std::memory_order_relaxed);
+    if (windowMs && xr && flags == 0) {
+        const ULONGLONG now = GetTickCount64();
+        if (now - t_windowShown < windowMs) {
+            t_submitted = false;
+            r.held = true;
+            return r;
+        }
+        t_windowShown = now;
+    }
     r.attempted = g_enabled.load(std::memory_order_acquire) &&
-        !g_rejected.load(std::memory_order_relaxed) && t_depth == 1 &&
-        t_submitted && sync == 0 && flags == 0;
+        !g_rejected.load(std::memory_order_relaxed) && xr && sync == 0 && flags == 0;
     // Consume once, and do not let an unexpected nested call consume its parent.
     if (t_depth == 1) t_submitted = false;
     r.flags = r.attempted ? flags | DXGI_PRESENT_DO_NOT_WAIT : flags;

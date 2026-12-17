@@ -664,6 +664,10 @@ check runs at every launch: windowed, and the size the live resize last confirme
 (`%LOCALAPPDATA%\BioshockVR\render-size.ini`, 3024x3024 before the first). A read-only file is
 left alone and logged; with it the game started fullscreen at 2560x1440 and the live resize still
 reached 3012x3122 in the simulator.
+`-vrres WxH` on the command line (2026-12-17) sets the size for that launch only and remembers
+nothing, so the next normal launch starts at its own size; `tools/xrsim-launch.ps1` passes
+`-vrres 1024x1024` (its `-RenderSize`; `""` leaves it out), since a test run needs no headset-sized render.
+Simulator on the Mac, VRTest, 30 s each: GPU 76-79% at 3024x3024 against 37-42% at 1024x1024, game CPU 244-251% against 220-222%; the next launch without the flag started at 3024x3024 again.
 
 **`WindowDisplayMode` is a second fullscreen switch** (same `[WinDrv.WindowsClient]` section; the
 options menu's display mode, in the order `PCOptionsData` lists them: 0 windowed, 1 borderless
