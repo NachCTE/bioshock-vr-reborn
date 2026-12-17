@@ -18,7 +18,7 @@ beam's start and the far wall its end. In the headset the beam showed in one eye
 Not understood yet: the simulator's stereo and pacing did not reproduce it. Start from the eye processor's camera
 match in SequentialReentry (`latest_camera` by image sign) before trying again.
 
-### Start menu background changes shape on a choice - OPEN (#48)
+### Start menu background changes shape on Continue - FIXED, awaiting headset (#48)
 
 Choosing an option on the start menu changes the aspect of the background behind the menu in the headset. Reported
 2026-12-16, with the lighthouse scene off only.
@@ -26,7 +26,9 @@ Simulator, 2026-12-16: Load Game and the other pages of `PausePC.swf` keep the b
 Credits opens `CreditsContainer.swf`, the backdrop fill stops (`fill_menu_backdrop` asks for the pause panel) and the
 movie goes back to the engine's fit.
 Keeping the fill there was tried and reverted: the credits' text is laid out with the movie and lost its left side.
-Which entries the report meant is still to be asked.
+Only Continue showed it in the headset: it puts `Fadeout.swf` on top while the backdrop still shows, and the fill stopped.
+Since 2026-12-17 the fill also holds under `Fadeout.swf` on `Entry`; in the simulator the fade keeps the backdrop's framing.
+Awaiting a headset check.
 
 ### A square frame between loading and the game - OPEN (#49)
 
