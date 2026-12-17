@@ -71,6 +71,9 @@ struct Live final : Backend {
         case S::WeaponRight: return bones::weapon_off_right_cm();
         case S::WeaponUp: return bones::weapon_off_up_cm();
         case S::ArmsMode: return static_cast<float>(bones::arms_mode());
+        case S::ShoulderHeight: return bones::shoulder_cm(2);
+        case S::ShoulderWidth: return bones::shoulder_cm(1);
+        case S::ShoulderForward: return bones::shoulder_cm(0);
         case S::GameAnimations: return bones::anim_mode() ? 1.f : 0.f;
         case S::WristTravel: return bones::anim_trans();
         case S::ScaleViaHand: return bones::scale_attach() ? 1.f : 0.f;
@@ -140,6 +143,9 @@ struct Live final : Backend {
         case S::WeaponUp:
             bones::set_weapon_offset(bones::weapon_off_fwd_cm(), bones::weapon_off_right_cm(), v); break;
         case S::ArmsMode: bones::set_arms_mode(static_cast<int>(v)); break;
+        case S::ShoulderHeight: bones::set_shoulder_cm(2, v); break;
+        case S::ShoulderWidth: bones::set_shoulder_cm(1, v); break;
+        case S::ShoulderForward: bones::set_shoulder_cm(0, v); break;
         case S::GameAnimations: bones::set_anim_mode(on); break;
         case S::WristTravel: bones::set_anim_trans(v); break;
         case S::ScaleViaHand: bones::set_scale_attach(on); break;

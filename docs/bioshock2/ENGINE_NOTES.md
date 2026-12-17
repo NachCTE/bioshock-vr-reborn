@@ -2756,3 +2756,16 @@ the hook installs from the game thread's poll lane on a posted request, never in
 hooked Draw or from the F10 render thread, and an enable failure is retried. F10 checkbox
 "LEFT-EYE FLICKER FIX (s74)" under HANDS + AIM is the in-headset A/B; headset-confirmed
 on Quest 3 / VDXR.
+
+## 2026-12-17 - skinning path and the followed-arms IK
+
+BS2 skins on the CPU, like BS1.
+A runtime frame dump (no IDA on the machine that session) found no vertex-shader constant buffer larger than 1280 bytes, so no bone palette reaches the GPU.
+Skinned meshes draw from a 2 MB dynamic vertex ring at stride 32 (draw call frame at RVA 0x42860E); static meshes draw from fixed buffers at stride 20/24 (frame 0x3CCB2F); the 8 MB stride-56 ring holds only small sprites.
+Consequence: the SkeletonInstance pose bank (+0x44, stride 0x30) the hand drive writes is what gets drawn, so the arm IK writes there too.
+
+Viewmodel rig shoulders (component space, +X forward, +Y right, +Z up, UU = cm at world scale 100, origin at the eye): left upper arm about (33, -38, -24), right about (12, 38, -23).
+The pair is lopsided and sits in front of the eye, a flat-screen viewmodel placement.
+The arm chain per side is clavicle, upper arm, lower arm, two lower-arm twists and two upper-arm twists (`kBoneArmL/R`); bones 0..3 are the spine.
+Bone 62 (`RG_LeftHandPivotTarget`) is not in the left palm: anchoring the left cluster on it moved the hand away from the controller.
+The design is in `docs/decisions/2026-12-17-bs2-dishonored-arms-on-the-skeleton-seam.md`.

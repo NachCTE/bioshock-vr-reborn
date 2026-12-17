@@ -17,7 +17,7 @@ enum class Setting {
     TextSize, ViewLevel, Height,
     HandForward, HandRight, HandUp, HandPitch, HandYaw, HandRoll,
     HandSize, WeaponSize, WeaponForward, WeaponRight, WeaponUp,
-    ArmsMode, GameAnimations, WristTravel, ScaleViaHand, FlickerFix,
+    ArmsMode, ShoulderHeight, ShoulderWidth, ShoulderForward, GameAnimations, WristTravel, ScaleViaHand, FlickerFix,
     Laser, AimDot, BeamLength, GameCrosshair,
     AimPitch, AimYaw, AimForward, AimRight, AimUp, BulletsFromHand,
     SnapTurn, SnapAngle, TurnSpeed, StickDeadzone, AmmoModifier,

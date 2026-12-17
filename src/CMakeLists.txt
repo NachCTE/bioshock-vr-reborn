@@ -199,6 +199,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/temporal_gpu.h
     game/bioshock2r/aim.cpp
     game/bioshock2r/aim.h
+    game/bioshock2r/arm_ik.h
     game/bioshock2r/bioshock2r_adapter.cpp
     game/bioshock2r/bioshock2r_adapter.h
     game/bioshock2r/body.cpp

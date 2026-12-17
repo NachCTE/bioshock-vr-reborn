@@ -6,6 +6,8 @@
 #include "core/util/xr_math.h"
 #include "core/vr/openxr_runtime.h" // session 42: cine_drive (residue line)
 #include "game/bioshock2r/aim.h"
+#include "game/bioshock2r/arm_ik.h"
+#include "game/bioshock2r/camera.h"
 #include "game/bioshock2r/patterns.h"
 #include "game/bioshock2r/scenedraw.h"
 
@@ -399,6 +401,150 @@ void compose_bone(int hand, int i, int kind) {
     memcpy(g_pose + i * patterns::kSkelPoseStride, w, 48);
     g_writtenMask[hand][i] = true;
     g_writeKind[hand][i] = static_cast<uint8_t>(kind);
+}
+
+// --- The arm IK (2026-12-17): arms mode "follow" joined to the shoulder ------
+// BS1's two-bone solver (arm_ik.h, copied) on the same component-space bank the
+// hand drive writes. The shoulder stays where the engine's pose puts it, the
+// wrist is the one the hand cluster just wrote, and the elbow bends the way the
+// authored arm already bends - no rig-axis convention is assumed anywhere.
+// kBoneArmL/R order (the session-40 names): clavicle, upper arm, lower arm, the
+// two lower-arm twists, the two upper-arm twists.
+struct ArmIkState {
+    arm_ik::Vec pole;
+    float twist = 0;
+    bool fresh = false;
+};
+ArmIkState g_armIk[2];
+std::atomic<uint32_t> g_armIkSolves{0}, g_armIkFails{0};
+// The shoulder, from the EYE (the component origin: a 0.45 m controller offset lands
+// the wrist at x = 45 UU), in cm, mirrored for the left arm. Measured 2026-12-17: the
+// rig's own shoulder sits 33 cm IN FRONT of the eye, 24 down, 38 out - a flat-screen
+// viewmodel's placement - so a hand held 45 cm out folded the elbow past the hand.
+// Dishonored's choice instead: the shoulder where a body's is.
+// 2026-12-17 headset: -22 up put the shoulder skin into the near view; -28 sits it
+// below. F10 > Hands > Arms tunes all three.
+std::atomic<float> g_shoulderCm[3] = {{-8.0f}, {18.0f}, {-28.0f}}; // forward, out, up
+
+// The last solve, for `vrbones status` (game thread writes, log reads; a torn read
+// only garbles one diagnostic line).
+struct ArmIkProbe {
+    arm_ik::Vec s0, e0, w0, wrist, shoulder, elbow;
+    float shift = 0;
+    bool clamped = false;
+    float scaleCh[7][3] = {};
+};
+ArmIkProbe g_armIkProbe[2];
+
+void stamp_arm_bone(int hand, int i, const arm_ik::Bone& b, const float* src) {
+    float* w = g_written[i];
+    memcpy(w, g_ref[i], 48);
+    memcpy(w, b.p, sizeof b.p);
+    w[3] = src[3];
+    memcpy(w + 4, b.q, sizeof b.q);
+    for (int k = 0; k < 3; ++k) w[8 + k] = g_ref[i][8 + k] * b.s[k];
+    memcpy(g_pose + i * patterns::kSkelPoseStride, w, 48);
+    g_writtenMask[hand][i] = true;
+    g_writeKind[hand][i] = 3; // 3 = IK: a repaint re-solves it, never compose_bone()
+}
+
+// False = no pose this frame; the caller falls back to the rigid follow.
+bool solve_arm(int hand) {
+    using namespace arm_ik;
+    const ComposeCache& cc = g_compose[hand];
+    const float(*src)[12] = cc.animMode ? g_anim : g_ref;
+    const int* a = hand ? patterns::kBoneArmR : patterns::kBoneArmL;
+    const int* other = hand ? patterns::kBoneArmL : patterns::kBoneArmR;
+    const int wrist = g_cluster[hand].lo;
+    for (int k = 0; k < patterns::kBoneArmCount; ++k)
+        if (a[k] >= g_boneCount) return false;
+    if (other[1] >= g_boneCount || !g_writtenMask[hand][wrist]) return false;
+
+    auto bone = [&](int i, Bone& b) {
+        memcpy(b.p, src[i], sizeof b.p);
+        memcpy(b.q, &src[i][4], sizeof b.q);
+    };
+    Ref ref;
+    bone(a[0], ref.clavicle);
+    bone(a[1], ref.upper);
+    bone(a[2], ref.fore);
+    bone(a[3], ref.twist[0]);
+    bone(a[4], ref.twist[1]);
+    bone(a[5], ref.upperTwist[0]);
+    bone(a[6], ref.upperTwist[1]);
+    memcpy(ref.wristP, src[wrist], sizeof ref.wristP);
+    memcpy(ref.wristQ, &src[wrist][4], sizeof ref.wristQ);
+
+    Input in;
+    const Vec s0 = vec(ref.upper.p), e0 = vec(ref.fore.p), w0 = vec(ref.wristP);
+    // Component space: +X forward, +Y right, +Z up (the rig's own shoulders read
+    // L (33, -38, -24), R (12, 38, -23)).
+    const float side = hand ? 1.0f : -1.0f;
+    const float k = camera::world_scale() / 100.0f; // UU per cm
+    in.shoulder = {g_shoulderCm[0].load(std::memory_order_relaxed) * k,
+                   side * g_shoulderCm[1].load(std::memory_order_relaxed) * k,
+                   g_shoulderCm[2].load(std::memory_order_relaxed) * k};
+    in.wrist = vec(g_written[wrist]);
+    memcpy(in.wristQ, &g_written[wrist][4], sizeof in.wristQ);
+    in.pole = {-0.2f, 0.5f * side, -1.0f}; // the elbow down, a little out and back
+    in.outward = {0, side, 0};
+    in.fresh = g_armIk[hand].fresh;
+    in.priorPole = in.fresh ? g_armIk[hand].pole : in.pole;
+    in.priorTwist = g_armIk[hand].twist;
+    in.scale = cc.scale;
+
+    Output out;
+    if (!pose(ref, in, out)) {
+        g_armIk[hand].fresh = false;
+        g_armIkFails.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    g_armIk[hand] = {out.basePole, out.trackedTwist, true};
+    {
+        ArmIkProbe& pr = g_armIkProbe[hand];
+        pr = {s0, e0, w0, in.wrist, out.joints.shoulder, out.joints.elbow, out.joints.shoulderShift,
+              out.joints.reachClamped};
+        for (int k = 0; k < 7; ++k)
+            for (int c = 0; c < 3; ++c) pr.scaleCh[k][c] = g_ref[a[k]][8 + c];
+    }
+    // The torso goes where the shoulders went. Vertices near the shoulder also weigh
+    // on the clavicle and the spine; left at the rig's own place (a flat viewmodel's,
+    // 30 cm ahead of the eye) they pulled sheets out of the arm. The clavicle keeps
+    // its authored turn and only translates: turned with the upper arm it swung the
+    // shoulder's skin around the arm.
+    {
+        Bone clav;
+        bone(a[0], clav);
+        put(vec(clav.p) + (out.joints.shoulder - s0), clav.p);
+        for (float& c : clav.s) c = in.scale;
+        out.clavicle = clav;
+    }
+    if (hand == 1 && other[1] < g_boneCount) {
+        // One seat for the spine, from the right side's solve: the mid-point of the
+        // nominal shoulders against the rig's own pair (which is lopsided, L 33 cm
+        // forward, R 12).
+        const Vec refMid = (s0 + vec(src[other[1]])) * 0.5f;
+        const Vec seat = {in.shoulder.x, 0, in.shoulder.z};
+        const Vec d = seat - Vec{refMid.x, 0, refMid.z};
+        for (int i = 0; i <= 3 && i < g_boneCount; ++i) {
+            // From the captured reference: adoption never tracks the spine, so the
+            // live-pose copy (g_anim) holds nothing for these bones.
+            Bone b;
+            memcpy(b.p, g_ref[i], sizeof b.p);
+            memcpy(b.q, &g_ref[i][4], sizeof b.q);
+            put(vec(b.p) + d, b.p);
+            stamp_arm_bone(hand, i, b, g_ref[i]);
+        }
+    }
+    stamp_arm_bone(hand, a[0], out.clavicle, src[a[0]]);
+    stamp_arm_bone(hand, a[1], out.upper, src[a[1]]);
+    stamp_arm_bone(hand, a[2], out.fore, src[a[2]]);
+    stamp_arm_bone(hand, a[3], out.twist[0], src[a[3]]);
+    stamp_arm_bone(hand, a[4], out.twist[1], src[a[4]]);
+    stamp_arm_bone(hand, a[5], out.upperTwist[0], src[a[5]]);
+    stamp_arm_bone(hand, a[6], out.upperTwist[1], src[a[6]]);
+    g_armIkSolves.fetch_add(1, std::memory_order_relaxed);
+    return true;
 }
 
 // --- the weapon skeleton lane (session 41) ----------------------------------
@@ -826,8 +972,10 @@ bool drive(const FrameContext& ctx, const GamePose& target, int hand) {
         compose_bone(hand, extra,
                      g_scaleAttach.load(std::memory_order_relaxed) ? 0 : 1);
     if (armsMode == 1) {
-        for (int a = 0; a < patterns::kBoneArmCount; ++a)
-            if (armIdx[a] < g_boneCount) compose_bone(hand, armIdx[a], 0);
+        // IK first; the old rigid follow only when the solve has no answer.
+        if (!solve_arm(hand))
+            for (int a = 0; a < patterns::kBoneArmCount; ++a)
+                if (armIdx[a] < g_boneCount) compose_bone(hand, armIdx[a], 0);
     } else if (armsMode == 2) {
         for (int a = 0; a < patterns::kBoneArmCount; ++a)
             if (armIdx[a] < g_boneCount) compose_bone(hand, armIdx[a], 2);
@@ -944,8 +1092,20 @@ void pe_repaint(int site) {
         // restamp (as does a repaint arriving before any compose is cached).
         adopt_hand(h);
         if (g_compose[h].valid && !scenedraw::in_second_draw()) {
-            for (int i = 0; i < g_boneCount; ++i)
-                if (g_writtenMask[h][i]) compose_bone(h, i, g_writeKind[h][i]);
+            // IK-stamped bones (kind 3) are re-solved on the recomposed wrist: run
+            // through compose_bone() they came back as the rigid follow, at
+            // another place, on every repaint - the arms flickered between both.
+            bool ik = false;
+            for (int i = 0; i < g_boneCount; ++i) {
+                if (!g_writtenMask[h][i]) continue;
+                if (g_writeKind[h][i] == 3) ik = true;
+                else compose_bone(h, i, g_writeKind[h][i]);
+            }
+            if (ik && !solve_arm(h)) {
+                const int* armIdx = h ? patterns::kBoneArmR : patterns::kBoneArmL;
+                for (int a = 0; a < patterns::kBoneArmCount; ++a)
+                    if (armIdx[a] < g_boneCount) compose_bone(h, armIdx[a], 0);
+            }
         } else {
             for (int i = 0; i < g_boneCount; ++i)
                 if (g_writtenMask[h][i])
@@ -1464,6 +1624,15 @@ int arms_mode() {
     return g_armsMode.load(std::memory_order_relaxed);
 }
 
+float shoulder_cm(int axis) {
+    return g_shoulderCm[axis < 0 ? 0 : axis > 2 ? 2 : axis].load(std::memory_order_relaxed);
+}
+
+void set_shoulder_cm(int axis, float cm) {
+    if (axis < 0 || axis > 2 || !(cm > -100.0f && cm < 100.0f)) return;
+    g_shoulderCm[axis].store(cm, std::memory_order_relaxed);
+}
+
 void on_world_change(const char* why) {
     drop(why);
     // The holdable and its skeleton died with the world - forget them without
@@ -1572,6 +1741,17 @@ bool handle_command(const char* args) {
                 g_animTrans.load(std::memory_order_relaxed),
                 g_adopts[0].load(std::memory_order_relaxed),
                 g_adopts[1].load(std::memory_order_relaxed));
+        BVR_LOG("[b2r]   arm IK: %u solves, %u fails (a fail draws the rigid follow)",
+                g_armIkSolves.load(std::memory_order_relaxed), g_armIkFails.load(std::memory_order_relaxed));
+        for (int h = 0; h < 2; ++h) {
+            const ArmIkProbe& p = g_armIkProbe[h];
+            BVR_LOG("[b2r]   IK %s ref s(%.1f %.1f %.1f) e(%.1f %.1f %.1f) w(%.1f %.1f %.1f) | wrist(%.1f %.1f %.1f) "
+                    "-> s(%.1f %.1f %.1f) e(%.1f %.1f %.1f) shift %.1f%s | refscale clav %.2f up %.2f fore %.2f",
+                    h ? "R" : "L", p.s0.x, p.s0.y, p.s0.z, p.e0.x, p.e0.y, p.e0.z, p.w0.x, p.w0.y, p.w0.z,
+                    p.wrist.x, p.wrist.y, p.wrist.z, p.shoulder.x, p.shoulder.y, p.shoulder.z, p.elbow.x,
+                    p.elbow.y, p.elbow.z, p.shift, p.clamped ? " CLAMPED" : "", p.scaleCh[0][0], p.scaleCh[1][0],
+                    p.scaleCh[2][0]);
+        }
         for (int h = 0; h < 2; ++h)
             BVR_LOG("[b2r]   %s cluster %d..%d +%d anchor %d scale %.2f, drives %u, "
                     "last write (%.1f %.1f %.1f)",
