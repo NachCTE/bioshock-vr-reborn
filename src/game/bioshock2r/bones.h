@@ -72,6 +72,9 @@ bool scale_attach();
 // the arms invisible forever - BS1's session-29 lesson).
 void set_arms_mode(int mode);
 int arms_mode();
+// Followed-arms shoulder from the eye, cm: axis 0 forward, 1 out (each side), 2 up.
+float shoulder_cm(int axis);
+void set_shoulder_cm(int axis, float cm);
 
 // Left-eye flicker fix (session 40 round 2): the engine's animation restamps
 // the pose bank mid-draw on SOME frames, after pass 1's CalcView write -

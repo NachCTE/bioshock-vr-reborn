@@ -1415,6 +1415,9 @@ void save_vr_preset() {
     fprintf(f, "scaleWeapon=%d\n", bones::scale_attach() ? 1 : 0);
     fprintf(f, "animMode=%d\n", bones::anim_mode() ? 1 : 0);
     fprintf(f, "animTrans=%.2f\n", bones::anim_trans());
+    fprintf(f, "shoulderFwd=%.1f\n", bones::shoulder_cm(0));
+    fprintf(f, "shoulderOut=%.1f\n", bones::shoulder_cm(1));
+    fprintf(f, "shoulderUp=%.1f\n", bones::shoulder_cm(2));
     fprintf(f, "wScale=%.3f\n", bones::weapon_scale());
     fprintf(f, "wOffFwd=%.2f\n", bones::weapon_off_fwd_cm());
     fprintf(f, "wOffRight=%.2f\n", bones::weapon_off_right_cm());
@@ -1542,6 +1545,12 @@ void load_vr_preset_values() {
             bones::set_scale_attach(v != 0.0f);
         else if (strcmp(key, "animMode") == 0)
             bones::set_anim_mode(v != 0.0f);
+        else if (strcmp(key, "shoulderFwd") == 0)
+            bones::set_shoulder_cm(0, v);
+        else if (strcmp(key, "shoulderOut") == 0)
+            bones::set_shoulder_cm(1, v);
+        else if (strcmp(key, "shoulderUp") == 0)
+            bones::set_shoulder_cm(2, v);
         else if (strcmp(key, "animTrans") == 0)
             bones::set_anim_trans(v);
         else if (strcmp(key, "wScale") == 0)

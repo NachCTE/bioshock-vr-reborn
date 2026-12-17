@@ -29,6 +29,10 @@ constexpr Spec kSpecs[] = {
     {S::WeaponUp,"WeaponUp",T::Hands,"Weapon in the hand",L::Advanced,"Up / down",K::Slider,-30,30,"%+.1f cm",nullptr},
     {S::ArmsMode,"ArmsMode",T::Hands,"Arms",L::Basic,"Arms",K::Choice,0,2,nullptr,"Game animation\0Follow the hands\0Hidden\0",P::Global,
         "Follow the hands: the arms move with your controllers. Hidden: hands only. Game animation: the game's frozen arm pose."},
+    {S::ShoulderHeight,"ShoulderHeight",T::Hands,"Arms",L::Advanced,"Shoulder height",K::Slider,-50,0,"%+.0f cm",nullptr,P::Global,
+        "Where the followed arms meet the body, from your eyes. Lower it if the shoulders cut into the view."},
+    {S::ShoulderWidth,"ShoulderWidth",T::Hands,"Arms",L::Advanced,"Shoulder width",K::Slider,5,35,"%.0f cm",nullptr},
+    {S::ShoulderForward,"ShoulderForward",T::Hands,"Arms",L::Advanced,"Shoulder forward / back",K::Slider,-30,20,"%+.0f cm",nullptr},
     {S::GameAnimations,"GameAnimations",T::Hands,"Arms",L::Advanced,"Game animations on the hands",K::Toggle,0,1,nullptr,nullptr,P::Global,
         "Melee and reload animations play on the tracked hands."},
     {S::WristTravel,"WristTravel",T::Hands,"Arms",L::Advanced,"Wrist travel in animations",K::Slider,0,1,"%.2f",nullptr,P::Global,
@@ -112,6 +116,8 @@ const char* disabled_reason(const Spec& s, const Backend& b) {
     if (!b.context().cameraHook) return "Waiting for the game's camera hook.";
     if ((s.id == S::BodyRate || s.id == S::BodyDeadzone || s.id == S::InstantMoveDir) && !b.read(S::BodyFollow, -1))
         return "Turn on Walk toward your view to adjust this.";
+    if ((s.id == S::ShoulderHeight || s.id == S::ShoulderWidth || s.id == S::ShoulderForward) && b.read(S::ArmsMode, -1) != 1.0f)
+        return "Set Arms to Follow the hands to adjust this.";
     if (s.id == S::WristTravel && !b.read(S::GameAnimations, -1))
         return "Turn on Game animations on the hands to adjust this.";
     return nullptr;
