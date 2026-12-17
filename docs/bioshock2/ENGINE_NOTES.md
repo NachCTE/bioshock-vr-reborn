@@ -134,6 +134,21 @@ The mod letterboxes the loading movie into a centred 16:9 band of the frame's wi
 The render keeps its size.
 The global is null once the level is in, so other movies are untouched.
 
+**The menus on a narrow frame** (`bioshock2r/loading_layout`, 2026-12-17).
+The main menu, the pause menu and their pages are gameswf movies sized by the GUI code in one place: every one of them goes through the set_display_viewport call that returns to `+0x45CCBE`, the pause menu's several movies included (logged live).
+The same function then calls the movie's ActionScript `SetRes(XRes, YRes)` through `call_method` (slot 0x60, `+0xBA2D70`, cdecl and variadic, format `"%f,%f"` with two doubles); at 3012x3122 it passes 3012 and 2259, a 4:3 height.
+For a tall frame it also sets a scale of (1.0, 1.4166) and a fixed offset.
+The mod letterboxes every movie sized there into the 16:9 band, as the loading screen, with scale 1 and no offset, and gives `SetRes` the band's height (the width times 9/16).
+Without the `SetRes` change the menus lay themselves out for the frame and land off to the left in the band.
+
+**The pause menu's backdrop.** The pause menu plays `PauseScreenBackgroundBinkMovie` (`Waterfall.bik`) through the same `Bink*Override` fields as the main menu's backdrop, but places it in other units.
+`BackgroundBinkMovieContainer` (`+0x150`) is the same object in both, so it is not what differs.
+With no override it fills the whole frame and crops the sides, ignoring the band.
+Measured live with known sizes at 3012x3122 and 2400x1800: the frame is 1000 units across and about 730 down, counted from its centre, at both shapes.
+So the band is X = -500, width 1000, height 730 times the band's share of the frame's height, and Y minus half of that.
+The native code that reads the fields was not found (the movie is decoded into a texture and drawn apart from gameswf); the 730 is measured, and a thin line of the movie shows above and below the band, which the tester accepted.
+The game's pause is read from `LevelInfo.Pauser`, as for the F10 menu.
+
 **Where the flat screen sits** (2026-12-17). BS2 now places the flat screen in front of the head when it opens (`set_screen_place_mode(0)`, the anchored placement BS1 uses).
 The recenter-origin default put it at the height of the tracking origin, so a pause menu opened mid-game sat low with its bottom cut off in the headset.
 

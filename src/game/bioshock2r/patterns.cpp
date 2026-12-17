@@ -530,4 +530,20 @@ void* resolve_gameswf_set_scale(const bvr::pattern_scan::ProcessImage& image) {
     return const_cast<uint8_t*>(fn);
 }
 
+const uint8_t* resolve_gui_viewport_return(const bvr::pattern_scan::ProcessImage& image) {
+    const uint8_t* ret = image.base + kGuiViewportReturnRva;
+    if (memcmp(ret - sizeof(kGuiViewportCall), kGuiViewportCall, sizeof(kGuiViewportCall)) != 0) {
+        BVR_LOG("[b2r] patterns: GUI viewport call not where expected");
+        return nullptr;
+    }
+    return ret;
+}
+
+void* resolve_gameswf_call_method(const bvr::pattern_scan::ProcessImage& image) {
+    const uint8_t* fn = image.base + kGameswfCallMethodRva;
+    if (!prologue_matches(fn, kGameswfCallMethodPrologue, sizeof(kGameswfCallMethodPrologue), "gameswf call_method"))
+        return nullptr;
+    return const_cast<uint8_t*>(fn);
+}
+
 } // namespace bvr::b2r::patterns

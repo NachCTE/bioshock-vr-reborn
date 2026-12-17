@@ -705,5 +705,17 @@ constexpr uint8_t kGameswfSetScalePrologue[] = {0x55, 0x8B, 0xEC, 0x8B, 0x41, 0x
 // The body, or null when the build differs.
 void* resolve_gameswf_set_offset(const bvr::pattern_scan::ProcessImage& image);
 void* resolve_gameswf_set_scale(const bvr::pattern_scan::ProcessImage& image);
+// The menus' movie (main menu, pause menu and their pages) is sized by the GUI controller: its set_display_viewport call
+// returns to +0x45CCBE (`FF 50 40`, call [eax+0x40], just before), with the movie at +0x128 of the controller. A few
+// instructions on, the same function calls the movie's ActionScript SetRes(XRes, YRes) through
+// `call_method(movie, name, fmt, ...)` (slot 0x60, cdecl, variadic) with the "%f,%f" format, two doubles; at 3012x3122
+// it passes 3012, 2259 (a 4:3 height). Found with `disasm-rva.py` around the viewport call; read live.
+constexpr uint32_t kGuiViewportReturnRva = 0x45CCBE;
+constexpr uint8_t kGuiViewportCall[] = {0xFF, 0x50, 0x40};
+constexpr uint32_t kGameswfCallMethodRva = 0xBA2D70;
+constexpr uint8_t kGameswfCallMethodPrologue[] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68};
+// The return address of the GUI viewport call, or null when the build differs.
+const uint8_t* resolve_gui_viewport_return(const bvr::pattern_scan::ProcessImage& image);
+void* resolve_gameswf_call_method(const bvr::pattern_scan::ProcessImage& image);
 
 } // namespace bvr::b2r::patterns
