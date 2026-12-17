@@ -806,12 +806,18 @@ int __fastcall AbilityInitDetour(void* self, void* edx, int32_t nameIndex, int32
         return r;
     }
     loadout::CastPlan plan;
+    bool secondPlasmid = false;
     {
         std::lock_guard<std::mutex> lock(g_loadoutMutex);
         // Only while a second hand holds a plasmid: the game's own one-hand cast is untouched otherwise.
-        if (!g_loadout.plasmid(1)) return orig(self, edx, nameIndex, nameNumber);
-        plan = g_router.take(g_loadout, GetTickCount64(), 0); // no pull seen: the game's own cast, the left hand
+        secondPlasmid = g_loadout.plasmid(1);
+        // No pull seen: the game's own cast, the left hand.
+        if (secondPlasmid) plan = g_router.take(g_loadout, GetTickCount64(), 0);
     }
+    // Never call into the engine with g_loadoutMutex held. A cast that hits an enemy can run script that asks for the
+    // player's view, and that lands in CalcView on this same thread, where on_calcview takes the lock again. A
+    // std::mutex locked twice by one thread throws, and the game died on it (NachCTE#150, Winter Blast on an enemy).
+    if (!secondPlasmid) return orig(self, edx, nameIndex, nameNumber);
     const bool left = plan.hand[0], right = plan.hand[1];
     int r = 0;
     for (int h = 0; h < 2; ++h) {
