@@ -79,12 +79,15 @@ upstream/staging, upstream/main --(pull in when wanted)--> feature branch
 
 ## Session protocol
 
-- **START**: look at the open items in the [GitHub Project](https://github.com/users/NachCTE/projects/3)
-  (`gh project item-list 3 --owner NachCTE`), then `git log --oneline -10`. **ALWAYS BRANCH FROM
-  `main`** - every game ships from the same trunk; there is no per-game branch to hunt for.
-  `docs/ROADMAP.md` (M0-M10) and `docs/bioshockinfinite/ROADMAP.md` (I0-I11) say where each
-  milestone stands; their full text, and the old session log `STATUS.md`, are frozen in
-  `docs/archive/`.
+- **The [GitHub Project](https://github.com/users/NachCTE/projects/3) is the only record of open
+  work**: what is left, its state, its order and what is next. No file in the repo tracks it.
+  How the board is organised (the `backlog` label, the fields, sub-issues, blocked-by, the views)
+  is in `docs/ROADMAP.md`.
+- **START**: pick the task on the board (`gh issue list -R NachCTE/bioshock-vr-reborn -l backlog`,
+  or `gh project item-list 3 --owner NachCTE -L 300 --format json`), read its issue, its parent
+  and what blocks it, then `git log --oneline -10`. **ALWAYS BRANCH FROM `main`** - every game
+  ships from the same trunk; there is no per-game branch to hunt for. The old session log
+  `STATUS.md` and the full milestone text are frozen in `docs/archive/`.
 - Touching engine internals? Read the game's `docs/<game>/ENGINE_NOTES.md` first
   (`docs/bioshock1/`, `docs/bioshock2/` or `docs/bioshockinfinite/`). BS1's is an index of the
   topic files under `docs/bioshock1/engine/`: a new BS1 finding goes into the section of the topic
@@ -112,8 +115,10 @@ upstream/staging, upstream/main --(pull in when wanted)--> feature branch
   docs, then delete the capture folder. Nothing from a capture is committed.
 - **END**: commit and push. The session's summary (what changed, what was checked, what is
   next) goes into the PR description, or into the merge commit's body when the branch is merged
-  locally. Open work becomes a draft item in the Project (Game field set); a finished item is
-  set to Done. A session that leaves its open work only in its own head is a failed handoff.
+  locally. The PR names its issue with `Closes #N`. Open work it leaves behind becomes a new
+  issue with the `backlog` label on the board, with Game, Area, Kind and Step set and a parent or
+  blocked-by link where one applies. A session that leaves its open work only in its own head,
+  or in a doc, is a failed handoff.
 
 ## Build / install / test
 
@@ -188,10 +193,10 @@ the parts that are actually fixed.
 |---|---|
 | `CONTRIBUTING.md` | Upstream's branch, commit and PR rules - NOT this fork's (see "Branches") |
 | `docs/ORG-PRACTICES.md` | Upstream `VR-Stereo-Hub` org settings - reference only |
-| [GitHub Project](https://github.com/users/NachCTE/projects/3) | **Open work and next steps**, one draft item per task; issues join it once accepted |
+| [GitHub Project](https://github.com/users/NachCTE/projects/3) | **The only record of open work and next steps**: one `backlog` issue per task |
 | `docs/archive/` | Frozen files: the old session log `STATUS.md`, the full roadmaps, `RELEASE_NOTES.md` up to v0.8.3 |
-| `docs/KNOWN-ISSUES.md` | **Known issues + review findings** per game: what is open, what was fixed and in which session, cleanup deferred to the healing session |
-| `docs/ROADMAP.md` | BS1/BS2 milestones M0–M10: where each stands, and the Project link |
+| `docs/KNOWN-ISSUES.md` | **Known issues + review findings** per game: what was seen, tried and fixed; an open entry names its board issue, which holds its state |
+| `docs/ROADMAP.md` | **How the board works** (label, fields, sub-issues, blocked-by, views) and the M0–M10 milestone names |
 | `docs/ARCHITECTURE.md` | Module design, core/adapter contract, stereo strategy |
 | `docs/decisions/` | **One file per design decision**, `YYYY-MM-DD-<slug>.md` |
 | `docs/RESEARCH.md` | All research findings with sources (engine, prior art, VR runtimes, legal) |
@@ -210,6 +215,6 @@ the parts that are actually fixed.
 | `docs/bioshock1/TESTING.md` | How to install, launch, verify each milestone; VR setup; crash triage |
 | `docs/bioshock2/ENGINE_NOTES.md` | BS2 knowledge base: verified RVAs, the ProcessEvent CalcView seam, BS1 deltas |
 | `docs/bioshock2/TESTING.md` | BS2 install/launch/harness deltas + M3 checklists |
-| `docs/bioshockinfinite/ROADMAP.md` | **Infinite milestones I0–I11** (separate ladder from M0–M10): where each stands |
+| `docs/bioshockinfinite/ROADMAP.md` | **Infinite milestone names I0–I11** (separate ladder from M0–M10); their state is on the board |
 | `docs/bioshockinfinite/ENGINE_NOTES.md` | Infinite (UE3) knowledge base: PE identity, injection vector, UE3 reflection evidence, the cheat/Exec surfaces, carried-over rules |
 | `docs/bioshockinfinite/TESTING.md` | Infinite install/launch/harness deltas + the BS2-conflict rule |

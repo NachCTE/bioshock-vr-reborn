@@ -1,12 +1,14 @@
 # Known issues and review findings
 
-Living list. Each entry says which game it touches, where it came from, and its
-state. Fixed entries stay for one release so a tester log can be matched to the
+The technical record of defects: what was seen, what was tried and what fixed it.
+Whether a defect is still open, and who works on it, lives on the
+[GitHub Project](https://github.com/users/NachCTE/projects/3): every OPEN entry names its board issue.
+Fixed entries stay for one release so a tester log can be matched to the
 build that closed them; then prune.
 
 ## BioShock 1
 
-### Aim laser over everything and a frame behind without DLSS or AFW - OPEN
+### Aim laser over everything and a frame behind without DLSS or AFW - OPEN (#141)
 
 With DLSS, DLAA and AFW off, the laser and reticle are XR quad layers: the compositor draws them over the guns and
 walls, and they are placed from the game frame's ray, so in motion they trail the drawn gun a little. With DLSS, DLAA
@@ -41,12 +43,12 @@ stereo (3 s at most).
 The headset still showed the square with the research camera in hand.
 Judged too rare to be worth the code; reverted, and the issue closed, on 2026-12-17.
 
-### Reticle flash as the grading card opens - OPEN
+### Reticle flash as the grading card opens - OPEN (#142)
 
 Taking a photo can show the camera's reticle in the middle of the HUD for a few ms. Patching the reticle's rect for
 the card's first 200 ms did not help in the headset and was reverted; the flash may come from elsewhere.
 
-### Research camera screen is the eye's scene re-projected - OPEN
+### Research camera screen is the eye's scene re-projected - OPEN (#143)
 
 The screen on the camera's back (since 2026-12-16 f) samples each eye's own scene, copied before the hands, along the
 lens rays. It is not a render from the camera: what the eye cannot see (behind a pillar, off the edge of the eye
@@ -82,14 +84,14 @@ Review findings on the fix, all closed in the same PR (s74 code review):
 | 7 | Engine numbers (update slot 0xA4, call site) lived in `bones.cpp`; log printed the call site off by one | fixed: `patterns.h` (`kSkelInstUpdateSlot`, `kSkelInstDirtyOffset`, `kSkelInstUpdateCallSiteRva`) |
 | 8 | `[hudgate]` logged a false burn on re-arm and flooded with stereo off; `[pairEdge] unheld-right` flooded with pair pacing off | fixed: unconditional delta tracking, eye-tagged presents only, transition latch |
 
-### Weapon scale flicker (big/small) - OPEN, not reproduced
+### Weapon scale flicker (big/small) - OPEN, not reproduced (#103)
 
 Reported once on the flat window with the hand drive off (s74). A 74-frame
 weapon-region sweep on a fresh boot was flat in both eyes. Suspects: foreground
 FOV write cadence, weapon-profile / `wscale` writes, or long-uptime state.
 Needs a long soak with `hash every 1` + the weapon-region metric.
 
-### Game FOV option baked by a hard kill - OPEN
+### Game FOV option baked by a hard kill - OPEN (#102)
 
 While the mod's game-FOV write is live, a crash or power loss leaves the written
 value in `Shared.ini` as if it were the user's option (seen twice in s74:
