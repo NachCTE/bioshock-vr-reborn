@@ -2621,6 +2621,39 @@ void atomic_slider(const char* label, std::atomic<float>& value, float lo, float
 
 } // namespace
 
+// ---- The F10 menu's handles (menu_backend.cpp) -----------------------------
+void recenter() { g_recenterRequested.store(true, std::memory_order_relaxed); }
+float world_scale() { return g_worldScale.load(std::memory_order_relaxed); }
+void set_world_scale(float uuPerM) { g_worldScale.store(uuPerM, std::memory_order_relaxed); }
+float head_up_uu() { return g_headOffUpUu.load(std::memory_order_relaxed); }
+void set_head_up_uu(float uu) { g_headOffUpUu.store(uu, std::memory_order_relaxed); }
+float ipd_mm() { return g_ipdMm.load(std::memory_order_relaxed); }
+void set_ipd_mm(float mm) { g_ipdMm.store(mm, std::memory_order_relaxed); }
+bool crosshair_visible() { return !g_reticleHidden.load(std::memory_order_relaxed); }
+void set_crosshair_visible(bool on) { g_reticleHidden.store(!on, std::memory_order_relaxed); }
+bool lens_match() { return g_fgFovMatch.load(std::memory_order_relaxed); }
+void set_lens_match(bool on) { g_fgFovMatch.store(on, std::memory_order_relaxed); }
+bool auto_fov() { return g_forceHeadsetFov.load(std::memory_order_relaxed); }
+void set_auto_fov(bool on) { g_forceHeadsetFov.store(on, std::memory_order_relaxed); }
+bool auto_vr() { return g_autoVr.load(std::memory_order_relaxed); }
+void set_auto_vr(bool on) { g_autoVr.store(on, std::memory_order_relaxed); }
+bool vr_driving() { return g_vrDriving.load(std::memory_order_relaxed); }
+void save_preset() { save_vr_preset(); }
+int resolution_count() { return static_cast<int>(std::size(kResModes)); }
+const char* resolution_label(int i) { return kResModes[i].label; }
+int resolution_mode() {
+    unsigned w = 0, h = 0;
+    bvr::hud::backbuffer_dims(&w, &h);
+    for (int i = 0; i < resolution_count(); ++i)
+        if (kResModes[i].w == static_cast<int>(w) && kResModes[i].h == static_cast<int>(h)) return i;
+    return -1;
+}
+void set_resolution_mode(int i) {
+    if (i < 0 || i >= resolution_count()) return;
+    g_resWritePending.store((static_cast<uint64_t>(kResModes[i].w) << 32) | static_cast<uint32_t>(kResModes[i].h),
+                            std::memory_order_relaxed);
+}
+
 void init_image(const bvr::pattern_scan::ProcessImage& image) {
     g_imageBase = reinterpret_cast<uintptr_t>(image.base);
     g_imageSize = image.size;

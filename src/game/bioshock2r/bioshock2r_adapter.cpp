@@ -10,6 +10,9 @@
 #include "game/bioshock2r/camera.h"
 #include "game/bioshock2r/game_ini.h"
 #include "game/bioshock2r/hands.h"
+#include "game/bioshock2r/menu_backend.h"
+#include "game/bioshock2r/menu_theme.h"
+#include "game/bioshock2r/menu_view.h"
 #include "game/bioshock2r/patterns.h"
 #include "game/bioshock2r/scenedraw.h"
 #include "game/bioshock2r/startup_windows.h"
@@ -119,6 +122,16 @@ void Bioshock2RAdapter::drawDebugUi() {
     camera::draw_debug_ui();
     body::draw_debug_ui(); // session 42 r2: body/locomotion section
     scenedraw::draw_debug_ui();
+}
+
+void Bioshock2RAdapter::initSettingsUi(ID3D11Device* device) {
+    menu::theme::initialize(device);
+}
+
+bool Bioshock2RAdapter::drawSettingsUi() {
+    static menu::ViewState state;
+    menu::draw(menu::live_backend(), state);
+    return true;
 }
 
 bvr::game::IGameAdapter* create_adapter() {
