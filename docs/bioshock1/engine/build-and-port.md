@@ -138,6 +138,14 @@ accepted probe reads 100, and the claimed hfov is 100.
   game running without the focus (see "The game window on the desktop").
 - UI = Flash .swf via embedded gameswf (source path `...\d3ddrv\src\gameswf` in exe strings).
 - Havok 2012.2.0 r1 static; FMOD Ex via fmodex.dll; Bink 2 via bink2w32.dll.
+- **Several copies of the game can run at once, given `-changevideo`** (Legacy build, 2026-12-18).
+  Without it a second copy hands its command line to the first and quits with exit code 0 before it creates a device.
+  This is the stock UE2 instance check in WinMain: `FindWindowEx` for the main window class, `GetProp(..., "IsBrowser")`, then `WM_COPYDATA` to the window it found.
+  The check is skipped when the command line holds `-changevideo` (read nowhere else in the exe) or `-TestRenDev`.
+  The named mutex `Global\BioshockHD_Bioshock1_IsRunning` refuses nothing: WinMain throws away the `GetLastError` result after creating it.
+  Steam does not refuse a second copy either: it tracks the new process, and only the check of the running client, its app id and the subscription ends the game (with a message box and exit code 1).
+  Every content, config and shader-cache path in `Startup.ini` is `..\..\`-relative, so a sibling folder of `Build\Final` with its own copy of Final's files loads the same game (`tools/instance.ps1`).
+  The game writes `ShaderCache.pcs11` and the `*.cache` files in its own folder, which is why such a folder copies Final's files instead of linking them.
 
 ## Signature / symbol table
 

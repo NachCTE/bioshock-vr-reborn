@@ -110,6 +110,7 @@ void init() {
     // log/config folder.
     log::init(game::host_data_subdir());
     BVR_LOG("bioshockvr %s starting", BVR_VERSION);
+    BVR_LOG("data dir: %ls", log::data_dir());
 
     char exePath[MAX_PATH];
     GetModuleFileNameA(nullptr, exePath, MAX_PATH);
