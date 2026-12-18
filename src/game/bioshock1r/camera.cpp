@@ -2569,8 +2569,13 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     const bool rides = uiPause && (menu_scene::active() ||
                                   hud_elements::screen_rides(static_cast<int>(screens::panel_kind())));
     hud_elements::set_riding_screen(rides ? static_cast<int>(screens::panel_kind()) : 0);
-    // The credits, opened from the main menu's scene, are a movie: the flat screen, not the HUD panel.
-    bvr::vr::publish_ui_pause((uiPause && !rides) || (menu_scene::menu_up() && !panelUp));
+    // The credits, opened from the main menu's scene, are a movie: the flat screen, not the HUD panel. The fade after an
+    // entry that loads a level is not: the scene stays in stereo while it runs (#71).
+    const bool leavingScene = menu_scene::menu_up() && strstr(screens::top_movie(), "Fadeout");
+    bvr::vr::publish_ui_pause((uiPause && !rides) || (menu_scene::menu_up() && !panelUp && !leavingScene));
+    // The load stops the world on a frame of its own and brings up the flat screen for its board: the scene's last stereo
+    // frame stays under it, and under the credits, instead of the room.
+    bvr::vr::hold_stereo(menu_scene::menu_up());
     // The paused game's blurred backdrop (F10 HUD > Menus): skipped while a menu
     // the player opened or a weapon/plasmid wheel is up, so the world shows behind.
     menu_blur::set_suppressed(hud_elements::hide_backdrop() && (uiPause || wheel_state::open_kind() >= 0));
