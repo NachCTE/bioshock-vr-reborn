@@ -65,6 +65,8 @@ constexpr Spec kSpecs[] = {
     {S::BodyRate,"BodyRate",T::Comfort,"Movement",L::Advanced,"Body turning response",K::Slider,0,10,"%.2f /s",nullptr,P::Global,C::BodyFollow,"Zero follows immediately."},
     {S::BodyDeadzone,"BodyDeadzone",T::Comfort,"Movement",L::Advanced,"Head-turn deadzone",K::Slider,0,60,"%.1f deg",nullptr,P::Global,C::BodyFollow},
     {S::RemoveBob,"RemoveBob",T::Comfort,"Camera motion",L::Basic,"Remove camera shake and head bob",K::Toggle,0,1},
+    {S::Vignette,"Vignette",T::Comfort,"Camera motion",L::Basic,"Narrow the view while moving",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"A dark ring closes in while you walk or turn with a stick and opens again when you stop."},
+    {S::VignetteStrength,"VignetteStrength",T::Comfort,"Camera motion",L::Basic,"Narrowing strength",K::Slider,0,1,"%.2f",nullptr,P::Global,C::Vignette},
     {S::WorldScale,"WorldScale",T::Comfort,"World scale",L::Basic,"World scale",K::Slider,.5f,2,"%.2fx",nullptr},
     {S::ViewForward,"ViewForward",T::Comfort,"Viewpoint",L::Advanced,"Forward / backward",K::Slider,-80,80,"%+.1f cm",nullptr},
     {S::CineDrive,"CineDrive",T::Comfort,"Cutscenes and special cameras",L::Advanced,"Head movement",K::Choice,0,2,nullptr,"Headset controls view\0Game camera\0Game camera + look around\0"},
@@ -326,6 +328,7 @@ const char* disabled_reason(const Spec& s, const Backend& b, int hand) {
         case Condition::Reticle: if(!b.read(S::Reticle,0)) return "Enable the reticle to adjust this."; break;
         case Condition::Laser: if(!b.read(S::Laser,0)) return "Enable the aim laser to adjust this."; break;
         case Condition::BodyFollow: if(!b.read(S::BodyFollow,0)) return "Enable Walk toward your view to adjust this."; break;
+        case Condition::Vignette: if(!b.read(S::Vignette,0)) return "Enable Narrow the view while moving to adjust this."; break;
         case Condition::CustomFov: if(!b.read(S::CustomFov,0)) return "Enable custom gameplay FOV to adjust this."; break;
         case Condition::R3Free: if(b.read(S::AmmoModifier,0)==2) return "Right-stick click is assigned to ammo selection."; break;
         case Condition::GameOwnsView: if(b.read(S::CineDrive,0)==0) return "The headset currently owns the view."; break;

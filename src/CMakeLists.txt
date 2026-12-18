@@ -100,6 +100,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/bones.cpp
     game/bioshock1r/bones.h
     game/bioshock1r/camera.cpp
+    game/bioshock1r/comfort_vignette.cpp
     game/bioshock1r/camera.h
     game/bioshock1r/console_exec.cpp
     game/bioshock1r/game_ini.cpp
