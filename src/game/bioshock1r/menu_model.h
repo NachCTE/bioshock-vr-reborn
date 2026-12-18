@@ -48,7 +48,7 @@ enum class Setting {
     Reticle, ReticleDistance, ReticleSize, Laser, LaserDots, LaserReach, LaserSize,
     GameCrosshair, HideUnarmedReticle, HideSceneReticle,
     AimPitch, AimYaw, AimForward, AimRight, AimUp,
-    SnapTurn, SnapAngle, TurnSpeed, StickDeadzone, AmmoModifier, AmmoStick, R3Jump, StickSwap,
+    SnapTurn, SnapAngle, TurnSpeed, StickDeadzone, AmmoModifier, AmmoStick, R3Jump, StickSwap, Holster,
     Swing, SwingSpeed, SwingCooldown, SwingDelay,
     BodyFollow, BodyRate, BodyDeadzone, RemoveBob, WorldScale, ViewForward,
     CineDrive, HideBars, SceneTurning, SceneTurnRate, SceneRecentre, RotationFollow,
