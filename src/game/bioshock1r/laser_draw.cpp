@@ -485,9 +485,8 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
 
     CB cb = {};
     int n = 0;
-    auto add_at = [&](const float* o, const float* d, float distUu, float diamDeg, int isReticle) {
+    auto add_pt = [&](const float* p, float diamDeg, int isReticle) {
         if (n >= kMaxDots) return -1;
-        const float p[3] = {o[0] + d[0] * distUu, o[1] + d[1] * distUu, o[2] + d[2] * distUu};
         float x, y, z;
         if (!project(cam, p, &x, &y, &z)) return -1;
         const float t = tanf(diamDeg * 0.5f * 3.14159265f / 180.0f);
@@ -509,6 +508,10 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         cb.style[n][1] = share;
         return n++;
     };
+    auto add_at = [&](const float* o, const float* d, float distUu, float diamDeg, int isReticle) {
+        const float p[3] = {o[0] + d[0] * distUu, o[1] + d[1] * distUu, o[2] + d[2] * distUu};
+        return add_pt(p, diamDeg, isReticle);
+    };
     // 2026-12-15 (F10 Aim style "Laser beam"): each laser is one continuous beam from its origin to where its ray
     // meets the scene - the depth march (measure()), else the engine's trace (s.hitUu), else the set reach. The beam
     // has a width in the world, so it narrows with distance as a real one does, but never under a pixel or two.
@@ -527,11 +530,11 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         const float m = measured_uu(r), t = r ? s.hit2Uu : s.hitUu;
         return m > nearUu ? m : t > nearUu ? t : farUu;
     };
-    auto beam = [&](const float* o, const float* d, int r, int kind) {
+    // One beam from point a0 to point b0.
+    auto beam_ab = [&](const float* a0, const float* b0, int kind) {
         if (n >= kMaxDots) return;
-        const float endUu = end_uu(r);
         float a[3], b[3];
-        for (int k = 0; k < 3; ++k) { a[k] = o[k] + d[k] * nearUu; b[k] = o[k] + d[k] * endUu; }
+        for (int k = 0; k < 3; ++k) { a[k] = a0[k]; b[k] = b0[k]; }
         // An end behind the camera is clipped to just in front of it.
         const float za = depth(a), zb = depth(b), zMin = 2.0f;
         if (za < zMin && zb < zMin) return;
@@ -550,12 +553,38 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         cb.style[n][2] = halfPx(bz);
         ++n;
     };
-    if (s.laser && s.beam) {
+    auto beam = [&](const float* o, const float* d, int r, int kind) {
+        const float endUu = end_uu(r);
+        float a[3], b[3];
+        for (int k = 0; k < 3; ++k) { a[k] = o[k] + d[k] * nearUu; b[k] = o[k] + d[k] * endUu; }
+        beam_ab(a, b, kind);
+    };
+    const int maxDots = kMaxDots - 3; // three kept: the second ray's one and the two reticles
+    const int dots = s.dots < 1 ? 1 : s.dots > maxDots ? maxDots : s.dots;
+    // 2026-12-18 (#72): the grenade launcher's flight path. The dots keep their geometric spacing, measured along the
+    // path; the beam is the path in maxDots straight pieces.
+    const bool arc = s.arcN >= 2;
+    const float arcUu = arc ? grenade_arc::length(s.arc, s.arcN) : 0.0f;
+    if (arc && s.laser && s.beam) {
+        float a[3], b[3];
+        grenade_arc::along(s.arc, s.arcN, nearUu, a);
+        for (int i = 1; i <= maxDots; ++i) {
+            grenade_arc::along(s.arc, s.arcN, nearUu + (arcUu - nearUu) * static_cast<float>(i) / maxDots, b);
+            beam_ab(a, b, 4);
+            memcpy(a, b, sizeof a);
+        }
+    } else if (arc && s.laser) {
+        const float endUu = arcUu > nearUu * 1.01f ? arcUu : nearUu * 1.01f;
+        for (int i = 0; i < dots; ++i) {
+            const float t = dots == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(dots - 1);
+            float p[3];
+            grenade_arc::along(s.arc, s.arcN, nearUu * powf(endUu / nearUu, t), p);
+            add_pt(p, s.dotDeg, 0);
+        }
+    } else if (s.laser && s.beam) {
         beam(s.origin, s.dir, 0, 4);
     } else if (s.laser) {
         // The dots (F10 Aim style "Laser dots"): geometric spacing to the hit, a beam receding into the distance.
-        const int maxDots = kMaxDots - 3; // three kept: the second ray's one and the two reticles
-        const int dots = s.dots < 1 ? 1 : s.dots > maxDots ? maxDots : s.dots;
         const float endUu = end_uu(0) > nearUu * 1.01f ? end_uu(0) : nearUu * 1.01f;
         for (int i = 0; i < dots; ++i) {
             const float t = dots == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(dots - 1);
@@ -569,7 +598,9 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
     // The reticle is a dot of the slider's diameter, as the XR aim dot (build_aim_dot_layer) is.
     // 2026-10-14: it was a ring at twice that size, which read as a circle, not the dot.
     // 2026-10-25: at the measured hit (measure()) while one is recent, else the set distance.
-    if (s.reticle) {
+    if (s.reticle && arc) {
+        add_pt(s.arc[s.arcN - 1], s.reticleDeg, 1); // where the grenade lands
+    } else if (s.reticle) {
         const float m = s.dynamic ? measured_uu(0) : -1.0f;
         add_at(s.origin, s.dir, m > 0.0f ? m : s.reticleUu, s.reticleDeg, 1);
     }
