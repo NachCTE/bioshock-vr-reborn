@@ -273,7 +273,8 @@ without VR. If the game hangs on a load or shows wrong objects, take these out f
 
 | Mod | With the VR mod |
 |---|---|
-| HD Texture Pack 1.0 | Loads, but it keeps its 4096 textures in memory, and `1-Welcome` can run out of memory. A variant whose textures are streamed avoids that and needs a VR mod build that logs `[streamlimit] streamed textures up to ...`; without it those textures stay blurry |
+| HD Texture Pack 1.0, or the 1.1 main file | Loads, but its maps keep 171 textures of 4096 in memory, and `1-Welcome` can run out of memory. Use the setup below instead |
+| HD Texture Pack 1.1, Light file plus Expanded Buffer file | Works with the BioshockStreamLimit plugin, see below. Without the plugin those 171 textures stay blurry |
 | GUI Fixes Pack 1.6 | Partly. Its `sharedlibrary.swf` stores the button pictures in a format the VR mod does not read, so prompts show the Xbox buttons instead of your controller's (`[icons] no Button_* glyph found` in the log). Its `.lbf` text files also lack the strings the Legacy Edition added |
 | BioShock Remastered Fixes 1.0 (`dinput8.dll`) | Works. Keep `AttractMovie=0`: with `1` the game sometimes crashes at start. Keep `D3DCapture=0`: it captures on F10, the VR menu's key. F9 and F11 switch its own fixes |
 | HQ Sound For Video | No conflict found: it replaces only movie files |
@@ -284,6 +285,20 @@ Any other mod that ships its own `xinput1_3.dll` cannot be installed beside this
 
 To undo a package mod, restore the originals from `TFCInstallerBackups` in the game folder, or verify the game files in
 Steam.
+
+### HD Texture Pack with the VR mod
+
+The [HD Texture Pack](https://www.nexusmods.com/bioshock/mods/54) 1.1 can stream its 4096 textures instead of keeping them in the maps.
+The game cannot read a streamed texture that large on its own: [BioshockStreamLimit](https://www.nexusmods.com/bioshock/mods/228) raises that limit.
+The VR mod no longer does it itself.
+
+1. Install the pack's Light file, then its Expanded Buffer file over it, with the TFC Installer.
+2. Put [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/tag/Win32-latest) (Win32) into `Build\Final` and rename it to `winmm.dll`.
+   Do not name it `xinput1_3.dll` (the VR mod) or `dinput8.dll` (BioShock Remastered Fixes).
+3. Unpack BioshockStreamLimit into the game folder. The plugin lands in `Build\Final\plugins`.
+4. Start the game. `Build\Final\plugins\BioshockStreamLimit.log` says whether the limit was raised.
+
+The plugin supports only the Steam Legacy Edition of 2026-12-11 and leaves any other build alone.
 
 ## None of that worked
 
