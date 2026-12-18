@@ -20,6 +20,7 @@
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/body.h"
+#include "game/bioshock1r/fire_slots.h"
 #include "game/bioshock1r/bones.h"
 #include "game/bioshock1r/grenade_arc.h"
 #include "game/bioshock1r/hand_contact.h"
@@ -558,29 +559,7 @@ void note_substitution(Hand h, const FVector& o, const FRotator& r) {
     g_lastSubHand.store(h == Hand::Right ? 1u : 0u, std::memory_order_relaxed);
 }
 
-// What did the engine just put in this 12-byte out-param? Decide from the
-// value, because the fire-start functions hand back a mix and the order differs
-// between the weapon and the ability signature:
-//   FRotator - three rotation-unit int32s (65536 per turn). Their FLOAT
-//              reinterpretation is a denormal, which is why a rotator prints as
-//              "0.000 0.000 0.000" - the trap that cost session 10 a detour.
-//   FVector direction - ordinary floats, length ~1.
-//   FVector position  - ordinary floats, thousands of Unreal units.
-enum SlotKind { kUnused, kRotator, kDirection, kPosition };
-
-SlotKind classify_slot(const float v[3]) {
-    int32_t i[3];
-    memcpy(i, v, sizeof i);
-    if (i[0] == 0 && i[1] == 0 && i[2] == 0) return kUnused;
-    bool allSmallInts = true;
-    for (int k = 0; k < 3; ++k) {
-        int32_t a = i[k] < 0 ? -i[k] : i[k];
-        if (a > (1 << 21)) allSmallInts = false; // 2 million rot units is nonsense
-    }
-    if (allSmallInts) return kRotator;
-    float len2 = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
-    return len2 < 4.0f ? kDirection : kPosition;
-}
+using namespace bvr::b1r::fire_slots;
 
 const char* slot_kind_name(SlotKind k) {
     return k == kRotator ? "rot" : k == kDirection ? "dir" : k == kPosition ? "pos" : "-";
@@ -676,7 +655,9 @@ void watch_call(Slot& slot, void* self, const float* a, const float* b, const fl
 // POSITION gets the hand's origin, every slot it filled with a DIRECTION gets
 // the hand's direction. Which index is which differs between the two
 // signatures (and an unused slot reads as zero), so this stays value-driven
-// rather than trusting a fixed index. True if anything was written.
+// rather than trusting a fixed index. The one exception is an all-zero B, which
+// is a zero view rotation, not an unused slot (fire_slots.h). True if anything
+// was written.
 bool substitute(Slot& slot, Hand h, float* const* out, int count) {
     FVector o{};
     FRotator r{};
@@ -696,7 +677,7 @@ bool substitute(Slot& slot, Hand h, float* const* out, int count) {
         if (!out[i]) continue;
         float cur[3];
         if (!read12(out[i], cur)) continue;
-        switch (classify_slot(cur)) {
+        switch (classify_out(cur, i)) {
             case kRotator: {
                 int32_t curInt[3];
                 memcpy(curInt, cur, sizeof curInt);
