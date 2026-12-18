@@ -130,6 +130,8 @@ add_library(bioshockvr SHARED
     game/bioshock1r/manual_reload.cpp
     game/bioshock1r/dropped_part.cpp
     game/bioshock1r/research_camera.cpp
+    game/bioshock1r/menu_version.cpp
+    game/bioshock1r/menu_version.h
     game/bioshock1r/camera_render.cpp
     game/bioshock1r/camera_model.cpp
     game/bioshock1r/sound_engine.cpp
