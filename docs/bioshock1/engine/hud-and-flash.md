@@ -741,3 +741,17 @@ and the last one (Shotgun).
   - **The resurrection's white fade** outlasts the death states, so the in-frame routing is held 4 s longer.
     Accepted in the headset.
 
+## 2026-12-18 - The version line in the menu
+
+- **Who writes it.** The menu movie asks for it with the console command `GetVersionInformation` (its `RefreshVersionInformation`).
+  `FlashGUIController.GetVersionInformation` joins the localized `VersionText` ("Version") and the native `GetVersionNumber`, then calls `SetVersionText` on the playing `Pause` movie through `CallMethodString`.
+  On the Legacy Edition exe the text is `Version 1.0.29852` followed by a line break.
+- **Where it lands.** `SetVersionText` fills the text field `version_txt` (`pause.swf` and `pausePC.swf`), in the main menu's bottom-left corner.
+- **What the headset view shows of it.** Only the end of the line: the vanilla text reads as `1.29852` in the simulator, and every line we tried lost the same width at its start.
+  A second line of ours (after the game's break) kept only its last characters, so the mod's version goes on the game's own line.
+- **How the mod adds its own.** The call reaches the movie call routine (`kFlashCallMethodRva`) with the format `%ls`, so `wheel_state`'s detour on that routine passes another first argument.
+  `menu_version.cpp` builds it: the game's text without its trailing break, three spaces, `VR mod` and `BVR_VERSION`, then the break again.
+  Simulator, both eyes: the line reads `1.29852   VR MOD 1.3.0` (the menu font has capitals only).
+  Nothing is allocated in the engine: the movie copies the text, and the buffer is static.
+- **Simulator caveat (CrossOver + DXMT).** In some runs the main menu draws with missing glyphs or a black logo, the game's own version line included.
+  Judge this line on a run where the menu items and the logo draw whole.
