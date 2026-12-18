@@ -57,6 +57,7 @@ constexpr Spec kSpecs[] = {
     {S::AmmoStick,"AmmoStick",T::Controls,"Controller shortcuts",L::Basic,"Ammo selection stick",K::Choice,0,1,nullptr,"Right stick\0Left stick\0"},
     {S::R3Jump,"R3Jump",T::Controls,"Controller shortcuts",L::Basic,"Right-stick click jumps",K::Toggle,0,1,nullptr,nullptr,P::Global,C::R3Free},
     {S::StickSwap,"StickSwap",T::Controls,"Controller shortcuts",L::Basic,"Walk with the right stick",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"For left-handed play: walk with the right stick and turn with the left. Each stick takes its click and its thumbrest along, so in the stick settings on this tab, left means the stick you walk with and right the one you turn with. The button icons follow from the next launch."},
+    {S::Holster,"Holster",T::Controls,"Holster",L::Basic,"Put the weapon over your shoulder",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"Reach behind your head with the weapon hand, squeeze its grip and let go: the weapon goes away and the trigger does nothing. Squeeze there again to take it back. Choosing a weapon from the wheel takes it out too."},
     {S::Swing,"Swing",T::Controls,"Motion wrench",L::Basic,"Swing to attack",K::Toggle,0,1},
     {S::SwingSpeed,"SwingSpeed",T::Controls,"Motion wrench",L::Basic,"Swing speed needed",K::Slider,.2f,5,"%.2f m/s",nullptr,P::Global,C::Swing},
     {S::SwingCooldown,"SwingCooldown",T::Controls,"Motion wrench",L::Basic,"Time between swings",K::Slider,100,1500,"%.0f ms",nullptr,P::Global,C::Swing},
