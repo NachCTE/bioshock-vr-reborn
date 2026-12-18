@@ -6,6 +6,8 @@
 // part from the gun or from where the bullet goes. Render thread; temporal.cpp calls it on the
 // eye images it writes. No engine reads.
 
+#include "game/bioshock1r/grenade_arc.h"
+
 #include <stdint.h>
 
 struct ID3D11DeviceContext;
@@ -55,6 +57,10 @@ struct Segment {
     // 2026-10-25 (the dynamic reticle, as BO3 Zombies VR's aim aid): the reticles sit where their ray meets the
     // scene (measure() below), at reticleUu / reticle2Uu when nothing is measured yet.
     bool dynamic = true;
+    // 2026-12-18 (#72): the grenade launcher's flight path (grenade_arc.h), cut where it meets the world. The first
+    // laser's dots or beam follow it instead of the straight ray, and the first reticle sits at its end. arcN < 2: none.
+    int arcN = 0;
+    float arc[grenade_arc::kPoints][3] = {};
 };
 
 // 2026-10-25: the dynamic reticle distance. BO3 Zombies VR and Darkness II VR ask their engine's ray trace for the

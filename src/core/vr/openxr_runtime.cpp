@@ -118,6 +118,9 @@ std::atomic<bool> g_laserFixed{false};
 std::atomic<bool> g_laserBeam{false}, g_laser2Beam{false}; // 2026-12-15: LaserConfig::beam, per slot
 std::atomic<float> g_laserFixedStart[3] = {0.0f, 0.0f, 0.0f};
 std::atomic<float> g_laserFixedDir[3] = {0.0f, 0.0f, -1.0f};
+// 2026-12-18: LaserConfig::pathXr, slot 0 only. Per-float atomics like the rest: a torn read mixes two frames' paths.
+std::atomic<int> g_laserPathN{0};
+std::atomic<float> g_laserPath[LaserConfig::kMaxPath][3];
 std::atomic<uint32_t> g_laserLayersSubmitted{0};
 std::atomic<bool> g_loggedFirstLaser{false};
 
@@ -4035,6 +4038,8 @@ struct LaserSnapshot {
     float fixedStart[3] = {}, fixedDir[3] = {0.0f, 0.0f, -1.0f};
     uint32_t tile = 1;                // the atlas tile (its colour)
     bool menu = false;                // the menu pointer: shown while aiming is suppressed
+    int pathN = 0;                    // LaserConfig::pathN / pathXr
+    float path[LaserConfig::kMaxPath][3] = {};
 };
 
 // Fill `quads` with the dots along one laser's ray and return how many were
@@ -4139,20 +4144,48 @@ uint32_t build_laser_from(const LaserSnapshot& ls, XrCompositionLayerQuad* quads
     // 2026-12-15: the beam (LaserConfig::beam). One quad, its x along the ray, its face turned about the ray toward
     // the head; the texture is a two-texel column through the dot tile's centre, so the dot's profile runs across
     // the beam and stays constant along it.
-    if (ls.beam) {
+    // 2026-12-18 (LaserConfig::pathN): the point `s` metres along the bent path, clamped to its ends.
+    const bool path = fixedRay && ls.pathN >= 2;
+    float pathLen = 0.0f;
+    for (int i = 1; path && i < ls.pathN; ++i) {
+        const float* a = ls.path[i - 1];
+        const float* b = ls.path[i];
+        pathLen += sqrtf((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2]));
+    }
+    auto path_at = [&](float s, float out[3]) {
+        for (int i = 1; i < ls.pathN; ++i) {
+            const float* a = ls.path[i - 1];
+            const float* b = ls.path[i];
+            const float e[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+            const float seg = sqrtf(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+            if (s <= seg && seg > 0.0f) {
+                const float f = s < 0.0f ? 0.0f : s / seg;
+                for (int k = 0; k < 3; ++k) out[k] = a[k] + e[k] * f;
+                return;
+            }
+            s -= seg;
+        }
+        for (int k = 0; k < 3; ++k) out[k] = ls.path[ls.pathN - 1][k];
+    };
+    if (path) farM = pathLen > nearM * 1.01f ? pathLen : nearM * 1.01f;
+
+    // One beam quad from a to b into `q`; false when it is seen edge-on.
+    auto beam_quad = [&](const float* a, const float* b, XrCompositionLayerQuad& q) {
+        float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+        const float lenAb = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (lenAb < 1e-4f) return false;
+        for (float& v : d) v /= lenAb;
         float c[3], toHead[3];
-        const float mid = 0.5f * (nearM + farM);
         for (int k = 0; k < 3; ++k) {
-            c[k] = pos[k] + d[k] * mid;
+            c[k] = 0.5f * (a[k] + b[k]);
             toHead[k] = head[k] - c[k];
         }
         const float along = toHead[0] * d[0] + toHead[1] * d[1] + toHead[2] * d[2];
         float z[3] = {toHead[0] - d[0] * along, toHead[1] - d[1] * along, toHead[2] - d[2] * along};
         const float zl = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
-        if (zl < 1e-4f) return 0; // looking straight down the ray: nothing to show edge-on
+        if (zl < 1e-4f) return false; // looking straight down the ray: nothing to show edge-on
         for (float& v : z) v /= zl;
         const float y[3] = {z[1] * d[2] - z[2] * d[1], z[2] * d[0] - z[0] * d[2], z[0] * d[1] - z[1] * d[0]};
-        XrCompositionLayerQuad& q = quads[0];
         q = {XR_TYPE_COMPOSITION_LAYER_QUAD};
         q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
         q.space = g_space;
@@ -4162,10 +4195,28 @@ uint32_t build_laser_from(const LaserSnapshot& ls, XrCompositionLayerQuad* quads
         q.subImage.imageRect.extent.width = 2;
         q.pose.position = {c[0], c[1], c[2]};
         q.pose.orientation = quat_from_axes(d, y, z);
-        q.size = {farM - nearM, 2.0f * 0.5f * tanf(sizeRad * 0.5f)};
-        if (!g_loggedFirstLaser.exchange(true))
+        q.size = {lenAb, 2.0f * 0.5f * tanf(sizeRad * 0.5f)};
+        return true;
+    };
+    if (ls.beam) {
+        // The path in straight pieces, a quad each (6 of the layer budget, leaving the second laser its share).
+        const int pieces = path ? (budget < 6 ? budget : 6) : 1;
+        uint32_t built = 0;
+        for (int j = 0; j < pieces; ++j) {
+            float a[3], b[3];
+            const float s0 = nearM + (farM - nearM) * static_cast<float>(j) / pieces;
+            const float s1 = nearM + (farM - nearM) * static_cast<float>(j + 1) / pieces;
+            if (path) {
+                path_at(s0, a);
+                path_at(s1, b);
+            } else {
+                for (int k = 0; k < 3; ++k) { a[k] = pos[k] + d[k] * s0; b[k] = pos[k] + d[k] * s1; }
+            }
+            if (beam_quad(a, b, quads[built])) ++built;
+        }
+        if (built && !g_loggedFirstLaser.exchange(true))
             BVR_LOG("xr: aim laser live (beam, %.2f m, hand %c)", farM - nearM, hand ? 'R' : 'L');
-        return 1;
+        return built;
     }
 
     uint32_t built = 0;
@@ -4175,6 +4226,7 @@ uint32_t build_laser_from(const LaserSnapshot& ls, XrCompositionLayerQuad* quads
         float t = n == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(n - 1);
         float dist = nearM * powf(farM / nearM, t);
         float p[3] = {pos[0] + d[0] * dist, pos[1] + d[1] * dist, pos[2] + d[2] * dist};
+        if (path) path_at(dist, p);
 
         float toHead[3] = {head[0] - p[0], head[1] - p[1], head[2] - p[2]};
         float len = sqrtf(toHead[0] * toHead[0] + toHead[1] * toHead[1] + toHead[2] * toHead[2]);
@@ -4309,6 +4361,9 @@ LaserSnapshot snapshot_laser_slot(int slot) {
         ls.fixedStart[i] = g_laserFixedStart[i].load(std::memory_order_relaxed);
         ls.fixedDir[i] = g_laserFixedDir[i].load(std::memory_order_relaxed);
     }
+    ls.pathN = g_laserPathN.load(std::memory_order_relaxed);
+    for (int i = 0; i < ls.pathN && i < LaserConfig::kMaxPath; ++i)
+        for (int k = 0; k < 3; ++k) ls.path[i][k] = g_laserPath[i][k].load(std::memory_order_relaxed);
     return ls;
 }
 
@@ -7162,6 +7217,10 @@ void set_laser(const LaserConfig& cfg) {
     g_laserFixed.store(cfg.fixedRay, std::memory_order_relaxed);
     g_laserBeam.store(cfg.beam, std::memory_order_relaxed);
     g_tileRgb[1].store(pack_rgb(cfg.rgb), std::memory_order_relaxed);
+    const int pathN = cfg.pathN < 0 ? 0 : cfg.pathN > LaserConfig::kMaxPath ? LaserConfig::kMaxPath : cfg.pathN;
+    for (int i = 0; i < pathN; ++i)
+        for (int k = 0; k < 3; ++k) g_laserPath[i][k].store(cfg.pathXr[i][k], std::memory_order_relaxed);
+    g_laserPathN.store(pathN, std::memory_order_relaxed);
 }
 
 void set_aim_dot(const AimDotConfig& cfg) {

@@ -656,6 +656,12 @@ struct LaserConfig {
     // 2026-12-15 (additive, BS1 opts in): one continuous quad from nearM to farM along the ray instead of the dots,
     // turned about the ray to face the head. Its width is what sizeDeg spans at half a metre. Off: the dots.
     bool beam = false;
+    // 2026-12-18 (additive, BS1 opts in, slot 0 only): a bent path in XR space with fixedRay on - the grenade
+    // launcher's flight. With pathN >= 2 the dots (or the beam, in straight pieces) follow pathXr[0..pathN-1] from
+    // nearM along it to its end; farM and the fixed ray's own direction are not used. pathN < 2: the straight ray.
+    static constexpr int kMaxPath = 25;
+    int pathN = 0;
+    float pathXr[kMaxPath][3] = {};
 };
 
 // Publish the laser state (game thread, once per frame). The render thread
