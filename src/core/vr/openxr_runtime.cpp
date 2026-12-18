@@ -2621,6 +2621,7 @@ const XrCompositionLayerBaseHeader* room_layer(XrCompositionLayerCubeKHR* cube, 
 }
 
 void destroy_veil(); // the comfort veil, below create_swapchains
+void destroy_vignette(); // the comfort vignette, beside it
 void destroy_hand_screen(); // the hand screen, below build_hand_ref_quad
 void destroy_menu_button(); // the pause menu's button, below ensure_hand_screen
 
@@ -2738,6 +2739,7 @@ void destroy_swapchains() {
     destroy_foreground_swapchains();
     destroy_laser();
     destroy_veil();
+    destroy_vignette();
     destroy_hand_screen();
     destroy_menu_button();
     destroy_hud_swapchain();
@@ -3073,6 +3075,106 @@ bool build_veil(XrCompositionLayerQuad* q) {
     q->pose.orientation = {0, 0, 0, 1};
     q->pose.position = {0, 0, -kVeilDistM};
     q->size = {kVeilSizeM, kVeilSizeM};
+    return true;
+}
+
+// ---- 2026-12-19: the comfort vignette ---------------------------------------------------------------------------
+// A head-locked black ring that narrows the view while the player moves or turns with a stick. The game sets how
+// closed it is (set_comfort_vignette, BS1: the sticks times a strength slider); a value not refreshed within 200 ms
+// reads as open. Its own small swapchain, next to the veil's and built the same way.
+constexpr uint32_t kVignetteTexSize = 64;
+constexpr int kVignetteLevels = 32;
+constexpr float kVignetteDistM = 0.25f, kVignetteSizeM = 1.4f;   // 70 deg each side, past any headset's edge
+std::atomic<float> g_vignette{0.0f};
+std::atomic<uint64_t> g_vignetteStampMs{0};
+XrSwapchain g_vignetteSwapchain = XR_NULL_HANDLE;
+std::vector<XrSwapchainImageD3D11KHR> g_vignetteImages;
+ID3D11Texture2D* g_vignetteTex = nullptr;
+int g_vignetteBuilt = -1;
+
+void destroy_vignette() {
+    if (g_vignetteSwapchain != XR_NULL_HANDLE) xrDestroySwapchain(g_vignetteSwapchain);
+    g_vignetteSwapchain = XR_NULL_HANDLE;
+    g_vignetteImages.clear();
+    if (g_vignetteTex) g_vignetteTex->Release();
+    g_vignetteTex = nullptr;
+    g_vignetteBuilt = -1;
+}
+
+// Black, premultiplied: clear inside the opening, opaque 15 deg further out. The opening shrinks from 55 deg off the
+// view's centre (level 0) to 25 deg (fully closed).
+void fill_vignette(int level, uint32_t* px) {
+    const float open = 55.0f - 30.0f * level / kVignetteLevels;
+    for (uint32_t y = 0; y < kVignetteTexSize; ++y)
+        for (uint32_t x = 0; x < kVignetteTexSize; ++x) {
+            const float u = ((x + 0.5f) / kVignetteTexSize - 0.5f) * kVignetteSizeM;
+            const float w = ((y + 0.5f) / kVignetteTexSize - 0.5f) * kVignetteSizeM;
+            const float deg = std::atan(std::sqrt(u * u + w * w) / kVignetteDistM) * 57.2958f;
+            float a = (deg - open) / 15.0f;
+            a = a < 0 ? 0 : a > 1 ? 1 : a * a * (3 - 2 * a);
+            px[y * kVignetteTexSize + x] = static_cast<uint32_t>(a * 255.0f + 0.5f) << 24;
+        }
+}
+
+// The vignette's quad for this frame, or false when it is open (or cannot be made).
+bool build_vignette(XrCompositionLayerQuad* q) {
+    const float v = GetTickCount64() - g_vignetteStampMs.load(std::memory_order_relaxed) > 200
+                        ? 0.0f
+                        : g_vignette.load(std::memory_order_relaxed);
+    const int level = static_cast<int>(v * kVignetteLevels + 0.5f);
+    if (level <= 0 || g_viewSpace == XR_NULL_HANDLE || !g_swapFormat || !g_device || !g_context) return false;
+    if (g_vignetteSwapchain == XR_NULL_HANDLE) {
+        XrSwapchainCreateInfo sci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        sci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+        sci.format = g_swapFormat;
+        sci.sampleCount = 1;
+        sci.width = sci.height = kVignetteTexSize;
+        sci.faceCount = sci.arraySize = sci.mipCount = 1;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = td.Height = kVignetteTexSize;
+        td.MipLevels = td.ArraySize = 1;
+        td.Format = static_cast<DXGI_FORMAT>(g_swapFormat);
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        uint32_t count = 0;
+        if (XR_FAILED(xrCreateSwapchain(g_session, &sci, &g_vignetteSwapchain)) ||
+            XR_FAILED(xrEnumerateSwapchainImages(g_vignetteSwapchain, 0, &count, nullptr)) || !count ||
+            FAILED(g_device->CreateTexture2D(&td, nullptr, &g_vignetteTex))) {
+            BVR_LOG("xr: comfort vignette unavailable (swapchain or texture creation failed)");
+            destroy_vignette();
+            g_vignetteStampMs.store(0, std::memory_order_relaxed);
+            return false;
+        }
+        g_vignetteImages.assign(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
+        xrEnumerateSwapchainImages(g_vignetteSwapchain, count, &count,
+                                   reinterpret_cast<XrSwapchainImageBaseHeader*>(g_vignetteImages.data()));
+        BVR_LOG("xr: comfort vignette ready (%ux%u, %u images)", kVignetteTexSize, kVignetteTexSize, count);
+    }
+    if (level != g_vignetteBuilt) {
+        static uint32_t px[kVignetteTexSize * kVignetteTexSize];   // render thread only
+        fill_vignette(level, px);
+        g_context->UpdateSubresource(g_vignetteTex, 0, nullptr, px, kVignetteTexSize * 4, 0);
+        g_vignetteBuilt = level;
+    }
+    uint32_t idx = 0;
+    XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (XR_FAILED(xrAcquireSwapchainImage(g_vignetteSwapchain, &ai, &idx))) return false;
+    XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    const bool ready = XR_SUCCEEDED(xrWaitSwapchainImage(g_vignetteSwapchain, &wi)) && idx < g_vignetteImages.size();
+    if (ready) g_context->CopyResource(g_vignetteImages[idx].texture, g_vignetteTex);
+    XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    xrReleaseSwapchainImage(g_vignetteSwapchain, &ri);
+    if (!ready) return false;
+    *q = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+    q->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;   // premultiplied
+    q->space = g_viewSpace;
+    q->eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+    q->subImage.swapchain = g_vignetteSwapchain;
+    q->subImage.imageRect = {{0, 0}, {static_cast<int32_t>(kVignetteTexSize), static_cast<int32_t>(kVignetteTexSize)}};
+    q->pose.orientation = {0, 0, 0, 1};
+    q->pose.position = {0, 0, -kVignetteDistM};
+    q->size = {kVignetteSizeM, kVignetteSizeM};
     return true;
 }
 
@@ -5416,6 +5518,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
     XrCompositionLayerQuad menuButtonQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
     XrCompositionLayerCylinderKHR overlayCyl{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR}; // the same slot, curved
     XrCompositionLayerQuad veilQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
+    XrCompositionLayerQuad vignetteQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
     // The game frame is layer 0; the aim laser(s) add one quad per dot on top -
     // BOTH slots share the kMaxLaserDots budget - then up to two aim dots, the
     // s51 hand ref, HUD and overlay quads (worst case 14 of the 16 runtimes
@@ -5423,7 +5526,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
     // submission so the total never passes 16.
     XrCompositionLayerQuad hudElementQuads[kMaxHudElementQuads] = {};
     XrCompositionLayerQuad screenQuads[2] = {}; // 2026-12-15: the hand screen (picture, frame)
-    const XrCompositionLayerBaseHeader* layers[3 + kMaxLaserDots + 4 + kMaxHudElementQuads + 2] = {};
+    const XrCompositionLayerBaseHeader* layers[3 + kMaxLaserDots + 4 + kMaxHudElementQuads + 2 + 1] = {}; // +1 the vignette
     uint32_t layerCount = 0;
 
     // Claim the fov the game actually rendered with (adapter readback);
@@ -6174,6 +6277,9 @@ void on_present_end(IDXGISwapChain* swapchain) {
     // 2026-12-14: the comfort veil, straight over the game frame (the laser and the HUD stay above it).
     if (layerCount && projectionMode && build_veil(&veilQuad))
         layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&veilQuad);
+    // 2026-12-19: the comfort vignette, over the veil and under the laser and the HUD.
+    if (layerCount && projectionMode && build_vignette(&vignetteQuad))
+        layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&vignetteQuad);
 
     // Aim laser on top of the game frame - projection mode only, since in quad
     // ("cinema screen") mode there is no world for it to point into.
@@ -6884,6 +6990,11 @@ void set_hand_screen(const HandScreen& s) {
 void set_comfort_veil(float closed) {
     g_veil.store(closed < 0 ? 0 : closed > 1 ? 1 : closed, std::memory_order_relaxed);
     g_veilStampMs.store(GetTickCount64(), std::memory_order_relaxed);
+}
+
+void set_comfort_vignette(float closed) {
+    g_vignette.store(closed < 0 ? 0 : closed > 1 ? 1 : closed, std::memory_order_relaxed);
+    g_vignetteStampMs.store(GetTickCount64(), std::memory_order_relaxed);
 }
 
 bool get_hand_pose_raw(int hand, bool aimPose, HeadPose& out) {
@@ -7882,6 +7993,7 @@ bool overlay_panel_cylinder(float*, float*, float*) { return false; }
 bool get_hand_pose(int, bool, HeadPose&) { return false; }
 void set_hand_offset(int, const float[3]) {}
 void set_comfort_veil(float) {}
+void set_comfort_vignette(float) {}
 void set_hand_screen(const HandScreen&) {}
 bool get_hand_pose_raw(int, bool, HeadPose&) { return false; }
 void set_sim_hand_pose(int, bool, bool, const float[3], const float[4]) {}
