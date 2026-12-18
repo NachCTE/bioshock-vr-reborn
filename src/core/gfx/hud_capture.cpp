@@ -6,6 +6,7 @@
 #include "core/vr/openxr_runtime.h" // rendered_hfov_deg (fov-watch comparison)
 
 #include <windows.h>
+#include <d3d11_1.h> // ID3D11BlendState1::GetDesc1 (fix_blend_alpha)
 
 #include <atomic>
 #include <cmath>
@@ -1973,7 +1974,25 @@ void fix_blend_alpha(ID3D11DeviceContext* ctx) {
     } else {
         D3D11_BLEND_DESC d{};
         if (cur) {
-            cur->GetDesc(&d);
+            // Read through GetDesc1 where the runtime has it. DXMT (D3D11 on Metal, the Mac
+            // test setup) answers the plain GetDesc with RenderTarget[0]'s factors shuffled
+            // (gameswf's SRC_ALPHA / INV_SRC_ALPHA came back as SRC_ALPHA / SRC_ALPHA), so the
+            // variant blended colour wrong and the menu text went black. GetDesc1 is right.
+            ID3D11BlendState1* cur1 = nullptr;
+            if (SUCCEEDED(cur->QueryInterface(__uuidof(ID3D11BlendState1), reinterpret_cast<void**>(&cur1)))) {
+                D3D11_BLEND_DESC1 d1{};
+                cur1->GetDesc1(&d1);
+                cur1->Release();
+                d.AlphaToCoverageEnable = d1.AlphaToCoverageEnable;
+                d.IndependentBlendEnable = d1.IndependentBlendEnable;
+                for (int i = 0; i < 8; ++i) {
+                    const auto& s1 = d1.RenderTarget[i];
+                    d.RenderTarget[i] = {s1.BlendEnable, s1.SrcBlend, s1.DestBlend, s1.BlendOp, s1.SrcBlendAlpha,
+                                         s1.DestBlendAlpha, s1.BlendOpAlpha, s1.RenderTargetWriteMask};
+                }
+            } else {
+                cur->GetDesc(&d);
+            }
         } else {
             // Default state: blending off - output alpha is already the
             // shader's (correct coverage); still force the alpha write on.
