@@ -1510,6 +1510,14 @@ of half the frame's width or less no longer counts while the scene is up (`bvr::
 The scene ends when the player controller or the `LevelInfo` is another object, or the level's clock goes back. The clock
 alone is not enough: a save made in `0-Lighthouse` loads the same map with a clock that can be ahead of the menu's.
 
+**Leaving the scene for a level** (2026-12-18, #71). Continue, Load Game and New Game put `Fadeout.swf` on top, with no
+panel up. The rule that puts the credits on the flat screen (the scene's menu up, no panel) took the fade too, so the view
+went flat on the frame the entry was chosen. The fade now keeps the projection. The load then stops CalcView and the world:
+in the simulator 1.4-8 s after the fade came up, and in one New Game run no stereo eye image was captured after it at all.
+The flat screen comes up for the loading board, as on any load. Under it the scene's last stereo pair stays in place of the
+room snapshot (`bvr::vr::hold_stereo`, on while the scene's menu is up): a pair is kept every 0.2 s while the menu stands,
+since the last frame before the stop cannot be known in advance. The credits' flat screen stands on the same pair.
+
 **What pauses the world under a menu.** `LevelInfo.Pauser` is null under this menu. `ULevel::IsPaused` (RVA `0x54FF40`,
 reached from the level's vtable) has a second test: the GUI controller has any active movie other than the HUD and the
 harvest one (RVA `0x446620`, the native `IsPausedInterfaceActive`). The hook returns 0 while the scene is up. The script
