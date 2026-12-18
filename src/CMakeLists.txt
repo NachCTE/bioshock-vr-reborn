@@ -145,6 +145,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/grip_rest_poses.h
     game/bioshock1r/gun_state.h
     game/bioshock1r/grip_owner.h
+    game/bioshock1r/vrstereo_plan.h
     game/bioshock1r/hand_pose.h
     game/bioshock1r/gun_suppress.h
     game/bioshock1r/gun_sounds.h
