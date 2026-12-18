@@ -47,6 +47,7 @@ only) plus capstone walks of the implementations:
   "missing" direction. `aim.cpp` now classifies each out-param by value (small
   int32s = FRotator, unit-length floats = direction vector, thousands = position)
   and writes the matching type; the probe log tags each slot `[rot]/[dir]/[pos]`.
+  An all-zero out-param B is the one value that cannot be told apart this way: it is the rotator of a view looking exactly along +X with zero pitch (the simulator's start), so `fire_slots.h` reads a zero B as a rotator and the shot still follows the hand (issue #162).
 - `UAttackAbility::GetPerfectFireStart` FIRES on a plasmid cast (Electro Bolt),
   `this` vtable = `UAttackAbility` 0xD7E9D4, and its out-params read
   outA = the player's Location, outB = an ALL-ZERO rotator, outC = Location + a
