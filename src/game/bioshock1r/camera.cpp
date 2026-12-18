@@ -2829,6 +2829,7 @@ float menu_read(menu::Setting id) {
     switch(id) {
         case S::RemoveBob: return static_cast<float>(g_killHeadBob.load(std::memory_order_relaxed));
         case S::Holster: return static_cast<float>(holster::enabled());
+        case S::HolsterBelt: return holster::belt_cm();
         case S::AutoStart: return static_cast<float>(g_autoVr.load(std::memory_order_relaxed));
         case S::GameFov: return static_cast<float>(g_gameFovDeg.load(std::memory_order_relaxed));
         case S::GameCrosshair: return static_cast<float>(g_crosshairVisible.load(std::memory_order_relaxed));
@@ -2848,6 +2849,7 @@ bool menu_write(menu::Setting id, float value) {
     switch(id) {
         case S::RemoveBob: g_killHeadBob.store(static_cast<decltype(g_killHeadBob.load())>(value), std::memory_order_relaxed); return true;
         case S::Holster: holster::set_enabled(value != 0); return true;
+        case S::HolsterBelt: holster::set_belt_cm(value); return true;
         case S::AutoStart: g_autoVr.store(static_cast<decltype(g_autoVr.load())>(value), std::memory_order_relaxed); return true;
         case S::GameFov: g_gameFovDeg.store(static_cast<decltype(g_gameFovDeg.load())>(value), std::memory_order_relaxed); return true;
         case S::GameCrosshair: g_crosshairVisible.store(static_cast<decltype(g_crosshairVisible.load())>(value), std::memory_order_relaxed); return true;
