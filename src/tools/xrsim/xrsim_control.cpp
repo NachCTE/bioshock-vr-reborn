@@ -784,37 +784,91 @@ void write_ack() {
 // The poll thread
 // ---------------------------------------------------------------------------
 
+// A command.txt write time is consumed only once that write has been read and
+// was not empty. It used to be consumed BEFORE the open, so a single failed
+// open, or a read that caught an in-place writer between its truncate and its
+// write, lost the command for good: every later poll saw a write time it had
+// already marked seen. Now a failed open, a read error or an empty read is
+// retried on the next poll. The open also shares DELETE: a rename-over writer
+// still holds the new file with DELETE access for a moment after the rename,
+// and an open without that share mode (all _wfsopen can express) fails then.
+// Same fix as phunkaeg/xr-sim (MIT), which grew out of this file.
+
+FILETIME g_retryStamp{};   // the write time the last retry line was logged for
+
+// ponytail: one log line per unread write time; a writer that keeps rewriting
+// a locked file logs once per rewrite. Rate-limit here if that ever floods.
+void note_retry(const FILETIME& stamp, const char* what, DWORD error) {
+    if (CompareFileTime(&stamp, &g_retryStamp) == 0) return;
+    g_retryStamp = stamp;
+    XRSIM_LOG("xrsim: command.txt %s (error %lu) - write time left unconsumed, retrying every poll",
+              what, error);
+}
+
 void poll_once() {
     wchar_t path[MAX_PATH];
     path_in_dir(path, MAX_PATH, L"command.txt");
 
     WIN32_FILE_ATTRIBUTE_DATA fad{};
     if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad)) return;
-    if (CompareFileTime(&fad.ftLastWriteTime, &g_lastWrite) == 0) return;
-    g_lastWrite = fad.ftLastWriteTime;
+    const FILETIME stamp = fad.ftLastWriteTime;
+    if (CompareFileTime(&stamp, &g_lastWrite) == 0) return;
 
-    FILE* f = _wfsopen(path, L"rt", _SH_DENYNO);
-    if (!f) return;
+    HANDLE h = CreateFileW(path, GENERIC_READ,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        note_retry(stamp, "open failed", GetLastError());
+        return;
+    }
+    std::string text;
+    char buf[4096];
+    DWORD n = 0;
+    BOOL readOk;
+    while ((readOk = ReadFile(h, buf, sizeof(buf), &n, nullptr)) && n) text.append(buf, n);
+    const DWORD readError = readOk ? 0 : GetLastError();
+    // The batch must be the one `stamp` names. A write that landed after the
+    // attribute query is read again under its own write time next poll, so
+    // applying it under this one would apply it twice.
+    FILETIME opened{};
+    const bool changed = GetFileTime(h, nullptr, nullptr, &opened) &&
+                         CompareFileTime(&opened, &stamp) != 0;
+    CloseHandle(h);
+    if (!readOk) {
+        note_retry(stamp, "read failed", readError);
+        return;
+    }
+    if (changed) return;
+    if (text.empty()) {
+        note_retry(stamp, "is empty", 0);
+        return;
+    }
+    if (CompareFileTime(&stamp, &g_retryStamp) == 0)
+        XRSIM_LOG("xrsim: command.txt read on retry");
+    g_lastWrite = stamp;   // read, and not empty: only now is this write seen
 
-    char line[512];
     uint32_t applied = 0;
     g_ackText[0] = '\0';
     {
         std::lock_guard<std::mutex> lock(g_pendingMutex);
         g.lastCmdError[0] = '\0';
-        while (fgets(line, sizeof(line), f)) {
-            char* nl = strpbrk(line, "\r\n");
-            if (nl) *nl = '\0';
-            if (line[0] == '\0') continue;
-            apply_line(line);
+        size_t pos = 0;
+        while (pos < text.size()) {
+            size_t end = text.find('\n', pos);
+            if (end == std::string::npos) end = text.size();
+            std::string line = text.substr(pos, end - pos);
+            pos = end + 1;
+            const size_t cr = line.find('\r');
+            if (cr != std::string::npos) line.resize(cr);
+            if (line.empty()) continue;
+            apply_line(line.c_str());
             ++applied;
-            if (strlen(g_ackText) + strlen(line) + 4 < sizeof(g_ackText)) {
+            if (strlen(g_ackText) + line.size() + 4 < sizeof(g_ackText)) {
                 if (g_ackText[0]) strcat_s(g_ackText, " | ");
-                strcat_s(g_ackText, line);
+                strcat_s(g_ackText, line.c_str());
             }
         }
     }
-    fclose(f);
 
     if (applied) {
         g.cmdSeq.fetch_add(applied);
