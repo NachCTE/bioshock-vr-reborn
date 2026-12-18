@@ -204,6 +204,7 @@ extern FrameGate g_gate;
 // The control channel (xrsim_control.cpp).
 void control_start();
 void control_stop();
+void control_detach_thread_at_process_exit();   // DllMain, process termination only
 void control_apply_pending(double motionClockMs);   // called inside xrWaitFrame, the commit point; the clock `to` motions run on
 void control_write_state();
 void rig_staging_init();
@@ -247,6 +248,7 @@ struct SimSubmission {
 
 void compositor_init(ID3D11Device* device, ID3D11DeviceContext* context);
 void compositor_shutdown();
+void compositor_detach_thread_at_process_exit();   // DllMain, process termination only
 void compositor_on_end_frame(const SimSubmission& sub, bool capture);
 void compositor_note_layers(const SimSubmission& sub);
 // Per-eye source-hash log (issue #31 hunt); called from xrEndFrame when armed.
