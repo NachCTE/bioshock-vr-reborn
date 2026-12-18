@@ -2611,8 +2611,15 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // walking direction is now going to the wrong place", and it appeared
         // the moment the freeze became a default. Exactly the same units the
         // camera was adjusted by, so the two cannot drift apart.
+        //
+        // Issue #156: NEVER while a panel is up. The left stick then moves the
+        // menu's selection, and the rotation (with the deadzone pre-compensation
+        // core applies only to a rotated stick) reached the pause menu bent by
+        // the camera-to-pawn angle - inverted once that angle passes 90 degrees.
+        // Nobody walks under a panel, so an explicit 0 there loses nothing.
+        const bool walkRotates = vrDrove && body::move_dir_instant() && !panelUp;
         bvr::input::publish_move_yaw_offset(
-            (vrDrove && body::move_dir_instant())
+            walkRotates
                 ? body::move_yaw_sign() *
                       static_cast<float>(wrap_rot(residualUnits - moved +
                                                   scripted::yaw_adjust_units())) /
@@ -2621,7 +2628,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // Hand the probe exactly what was published, rather than letting it
         // rebuild the expression and quietly diverge from it.
         body::note_published_move_yaw(
-            (vrDrove && body::move_dir_instant())
+            walkRotates
                 ? body::move_yaw_sign() *
                       static_cast<float>(wrap_rot(residualUnits - moved +
                                                   scripted::yaw_adjust_units())) /
