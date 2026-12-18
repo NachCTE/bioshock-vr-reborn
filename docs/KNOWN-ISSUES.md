@@ -20,6 +20,15 @@ beam's start and the far wall its end. In the headset the beam showed in one eye
 Not understood yet: the simulator's stereo and pacing did not reproduce it. Start from the eye processor's camera
 match in SequentialReentry (`latest_camera` by image sign) before trying again.
 
+### The main menu turns flat after an item is chosen - FIXED 2026-12-18 (#71)
+
+With the lighthouse scene on, choosing Continue (or any entry that loads a level) put the view on the flat screen over the
+blurred room snapshot until the level was up. Seen on the Steam Frame on 2026-12-14.
+The fade that the game puts up then was read like the credits, a movie for the flat screen. It now keeps the stereo scene,
+and the loading board's flat screen stands on the scene's last stereo frame instead of the room.
+Simulator, 2026-12-18: during the load the layer under the board is a projection with a different image per eye, where it
+was a cube layer (one picture for both eyes).
+
 ### Start menu background changes shape on Continue - FIXED 2026-12-17 (#48)
 
 Choosing an option on the start menu changes the aspect of the background behind the menu in the headset. Reported
