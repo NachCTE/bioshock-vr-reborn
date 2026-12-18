@@ -3,6 +3,7 @@
 #include "wheel_state.h"
 #include "swap_hold.h"
 #include "two_hand.h"
+#include "holster.h"
 #include "manual_reload.h"
 #include "second_hands.h"
 #include "hypo_hold.h"
@@ -296,8 +297,10 @@ bool override_sticks(bvr::input::PadOverride* pad) {
             s_was[r] = down;
         }
     }
+    // 2026-12-19 (#74): a holster claims a weapon-hand squeeze that starts in its zone before any grab sees it.
     // Before the grab: the manual reload in it takes the reload button too.
-    bool changed = hypo_button(pad);
+    bool changed = holster::pad(pad);
+    changed = hypo_button(pad) || changed;
     changed = grab(pad) || changed;
     if (apart) {
         pad->buttons = static_cast<uint16_t>((pad->buttons & ~kBoth) | bumpers);

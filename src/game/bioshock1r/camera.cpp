@@ -18,6 +18,7 @@
 #include "core/input/swing.h"
 #include "core/input/xinput_bridge.h"
 #include "game/bioshock1r/comfort_vignette.h"
+#include "game/bioshock1r/holster.h"
 #include "core/util/log.h"
 #include "game/bioshock1r/aim.h"
 #include "game/bioshock1r/alt_eye.h"
@@ -886,6 +887,8 @@ void apply_command(const char* cmd, const char* args) {
                 done ? "set, live and not saved" : "NO such setting (usage: vrmenu set <Key> <value> [hand])");
     } else if (strcmp(cmd, "vrvignette") == 0) {
         comfort_vignette::handle_command(args);
+    } else if (strcmp(cmd, "vrholster") == 0) {
+        holster::handle_command(args);
     } else if (strcmp(cmd, "vrcheat") == 0) {
         // 2026-10-25, for the harness: `vrcheat plasmids` | `vrcheat eve on|off` - F10 > System > Cheats.
         if (strncmp(args, "plasmids", 8) == 0) cheats::request_all_plasmids();
@@ -2879,6 +2882,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // LAST: this changes only what the asker gets back, for one asker that draws nothing.
     if (loc && rot)
         gaze_pickup::answer_focus_view(_ReturnAddress(), temporalFrame, vrDrove && strictGameplay && !panelUp, loc, rot);
+    holster::tick(vrDrove && !panelUp);
 }
 
 void atomic_slider(const char* label, std::atomic<float>& value, float lo, float hi) {
@@ -3056,6 +3060,7 @@ float menu_read(menu::Setting id) {
         case S::RemoveBob: return static_cast<float>(g_killHeadBob.load(std::memory_order_relaxed));
         case S::Vignette: return static_cast<float>(comfort_vignette::enabled());
         case S::VignetteStrength: return comfort_vignette::strength();
+        case S::Holster: return static_cast<float>(holster::enabled());
         case S::AutoStart: return static_cast<float>(g_autoVr.load(std::memory_order_relaxed));
         case S::GameFov: return static_cast<float>(g_gameFovDeg.load(std::memory_order_relaxed));
         case S::GameCrosshair: return static_cast<float>(g_crosshairVisible.load(std::memory_order_relaxed));
@@ -3076,6 +3081,7 @@ bool menu_write(menu::Setting id, float value) {
         case S::RemoveBob: g_killHeadBob.store(static_cast<decltype(g_killHeadBob.load())>(value), std::memory_order_relaxed); return true;
         case S::Vignette: comfort_vignette::set_enabled(value != 0); return true;
         case S::VignetteStrength: comfort_vignette::set_strength(value); return true;
+        case S::Holster: holster::set_enabled(value != 0); return true;
         case S::AutoStart: g_autoVr.store(static_cast<decltype(g_autoVr.load())>(value), std::memory_order_relaxed); return true;
         case S::GameFov: g_gameFovDeg.store(static_cast<decltype(g_gameFovDeg.load())>(value), std::memory_order_relaxed); return true;
         case S::GameCrosshair: g_crosshairVisible.store(static_cast<decltype(g_crosshairVisible.load())>(value), std::memory_order_relaxed); return true;

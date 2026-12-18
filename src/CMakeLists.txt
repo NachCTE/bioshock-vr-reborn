@@ -120,6 +120,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/console_exec.h
     game/bioshock1r/frame_context.h
     game/bioshock1r/hands.cpp
+    game/bioshock1r/holster.cpp
     game/bioshock1r/palette.cpp
     game/bioshock1r/skin_share.cpp
     game/bioshock1r/constant_reuse.cpp
