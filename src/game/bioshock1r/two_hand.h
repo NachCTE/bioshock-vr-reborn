@@ -60,7 +60,14 @@ bool two_handed();
 // already down as the grab's press, if the hand is in reach.
 void take_held_grip();
 
-// F10 (dial_input routes these): the grip on/off and its distance, the gunshot kick and its strength.
+// The off hand's place on the gun, shifted per weapon (issue #75): cm along the weapon's own axes
+// (forward along the barrel, right, up). Zero is where the game's clip has it. Stored per weapon in
+// aim.cpp's weapon profile, tuned in F10 (Profile scope); the compose reads it every frame.
+void shift_cm(float* fwd, float* right, float* up);
+void set_shift_cm(float fwd, float right, float up);
+
+// F10 (dial_input routes these): the grip on/off and its distance, the gunshot kick and its strength,
+// the off hand's shift on the gun.
 float menu_read(menu::Setting id); // NaN = not this module's
 bool menu_write(menu::Setting id, float value);
 void draw_status();

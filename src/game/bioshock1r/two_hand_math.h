@@ -131,6 +131,25 @@ inline Vec on_drawn_gun(Vec gripSocket, Vec clipPoint, float ratio) {
     return gripSocket + (clipPoint - gripSocket) * ratio;
 }
 
+// The player's per-weapon shift of the off hand's place on the gun (F10, issue #75), in cm along the
+// weapon's own axes (the Unreal frame: X along the barrel, Y to the gun's right, Z up), as a vector in
+// the grip bone's frame. `socketAxes`: the weapon socket record's rows X, Y, Z in the bone's frame (9
+// floats; null: the bone's own axes). `unitsPerCm`: the length of one cm in the frame the result is used in.
+inline Vec grip_shift(const float* socketAxes, float fwdCm, float rightCm, float upCm, float unitsPerCm) {
+    const float cm[3] = {fwdCm, rightCm, upCm};
+    Vec out{0.0f, 0.0f, 0.0f};
+    for (int a = 0; a < 3; ++a) {
+        Vec axis{a == 0 ? 1.0f : 0.0f, a == 1 ? 1.0f : 0.0f, a == 2 ? 1.0f : 0.0f};
+        if (socketAxes) {
+            const Vec v = arm_ik::vec(socketAxes + 3 * a);
+            const float l = arm_ik::length(v);
+            if (l > 1e-6f) axis = v * (1.0f / l);
+        }
+        out = out + axis * (cm[a] * unitsPerCm);
+    }
+    return out;
+}
+
 // The gunshot kick. BRVR kicks the gun hand when its firing clip jerks the wrist past 6 deg in a
 // frame (Config HapticRecoil*: 45 ms at 1.0), the honest "a shot happened" signal it had - it
 // respects ammo, fire rate and reloads where a trigger watch would kick on a dry click. In this

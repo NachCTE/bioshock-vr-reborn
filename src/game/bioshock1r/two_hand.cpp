@@ -31,6 +31,7 @@ constexpr float kInMs = 120.0f, kOutMs = 150.0f;
 std::atomic<bool> g_shots{true};
 std::atomic<float> g_shotAmp{1.0f};       // BRVR HapticRecoilAmp
 constexpr float kOffHandShare = 0.6f;     // the front hand's share of a kick while two-handing
+std::atomic<float> g_shift[3] = {0.0f, 0.0f, 0.0f}; // the off hand's place on the gun: fwd, right, up cm
 
 // Game thread -> XInput thread: this frame's numbers, as one packed snapshot.
 struct Snap {
@@ -239,6 +240,16 @@ bool pad(bvr::input::PadOverride* pad, int gunPhys, bool busy, bool* changed, bo
 }
 
 bool held() { return g_held.load(std::memory_order_relaxed); }
+void shift_cm(float* fwd, float* right, float* up) {
+    *fwd = g_shift[0].load(std::memory_order_relaxed);
+    *right = g_shift[1].load(std::memory_order_relaxed);
+    *up = g_shift[2].load(std::memory_order_relaxed);
+}
+void set_shift_cm(float fwd, float right, float up) {
+    g_shift[0].store(fwd, std::memory_order_relaxed);
+    g_shift[1].store(right, std::memory_order_relaxed);
+    g_shift[2].store(up, std::memory_order_relaxed);
+}
 void take_held_grip() { g_takeHeld.store(true, std::memory_order_relaxed); }
 
 float menu_read(menu::Setting id) {
@@ -247,6 +258,9 @@ float menu_read(menu::Setting id) {
         case S::TwoHandDistance: return g_grabCm.load();
         case S::ShotHaptics: return g_shots.load() ? 1.0f : 0.0f;
         case S::ShotHapticStrength: return g_shotAmp.load();
+        case S::TwoHandForward: return g_shift[0].load();
+        case S::TwoHandRight: return g_shift[1].load();
+        case S::TwoHandUp: return g_shift[2].load();
         default: return manual_reload::menu_read(id);
     }
 }
@@ -263,6 +277,9 @@ bool menu_write(menu::Setting id, float value) {
                 BVR_LOG("[twohand] gunshot haptics %s", value != 0 ? "ON" : "off");
             return true;
         case S::ShotHapticStrength: g_shotAmp.store(value); return true;
+        case S::TwoHandForward: g_shift[0].store(value); return true;
+        case S::TwoHandRight: g_shift[1].store(value); return true;
+        case S::TwoHandUp: g_shift[2].store(value); return true;
         default: return manual_reload::menu_write(id, value);
     }
 }

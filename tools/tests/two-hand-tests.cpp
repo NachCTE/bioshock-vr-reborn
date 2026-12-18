@@ -134,6 +134,26 @@ int main() {
               dist(d, Vec{36.4f, 0, 4.4f}), 0);
         check(dist(two_hand::on_drawn_gun(sock, sock, r), sock) < 1e-6f, "the grip socket itself stays");
     }
+    // ---- shift: the off hand's per-weapon place on the gun ----
+    {
+        check(dist(two_hand::grip_shift(nullptr, 0, 0, 0, 2.0f), Vec{0, 0, 0}) < 1e-6f,
+              "no shift: the off hand stays where the gun has it");
+        const Vec b = two_hand::grip_shift(nullptr, 1, 2, 3, 2.0f);
+        check(dist(b, Vec{2, 4, 6}) < 1e-6f, "no socket record: the bone's own axes, cm to units", dist(b, Vec{2, 4, 6}), 0);
+        // The Tommy Gun's record (held-guns-and-reloads.md): Y across the gun (-0.341 0.940 0), X along the barrel,
+        // Z up; given unnormalised to check the rows are normalised.
+        const float ax[9] = {1.880f, 0.682f, 0.0f, -0.341f, 0.940f, 0.0f, 0.0f, 0.0f, 3.0f};
+        const Vec r = two_hand::grip_shift(ax, 0, 5, 0, 1.0f);
+        check(dist(r, Vec{-1.705f, 4.700f, 0}) < 1e-3f, "5 cm right: along the socket's Y row",
+              dist(r, Vec{-1.705f, 4.700f, 0}), 0);
+        const Vec f = two_hand::grip_shift(ax, 4, 0, -2, 1.0f);
+        check(dist(f, Vec{3.760f, 1.364f, -2.0f}) < 1e-3f, "4 forward, 2 down: along X and against Z",
+              dist(f, Vec{3.760f, 1.364f, -2.0f}), 0);
+        check(std::fabs(arm_ik::length(two_hand::grip_shift(ax, 3, 4, 12, 1.0f)) - 13.0f) < 1e-3f,
+              "the rows are orthonormal, so 3/4/12 cm is 13 cm long");
+        // negative control: the shift must move the point
+        check(dist(two_hand::grip_shift(ax, 0, 0, 1, 1.0f), Vec{0, 0, 0}) > 0.5f, "1 cm up moves the point");
+    }
     // ---- kick ----
     {
         const two_hand::KickConfig k;

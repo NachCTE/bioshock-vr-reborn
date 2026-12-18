@@ -206,6 +206,8 @@ struct WeaponProfile {
     // the wrench feels amazing without the swing animation".
     float animOn;
     float modelPitch, modelYaw, modelRoll;
+    // 2026-12-18 (#75): the off hand's place on a two-handed gun (two_hand.h shift_cm). Zero: the game's.
+    float offFwd, offRight, offUp;
 };
 std::map<std::string, WeaponProfile> g_weaponProfiles;
 std::string g_weaponKey;          // active profile key ("" = none)
@@ -1362,6 +1364,7 @@ void stash_active_profile() {
     p.modelPitch = hands::model_trim_pitch_deg(ph);
     p.modelYaw = hands::model_trim_yaw_deg(ph);
     p.modelRoll = hands::model_trim_roll_deg(ph);
+    two_hand::shift_cm(&p.offFwd, &p.offRight, &p.offUp);
 }
 
 void apply_weapon_key(const std::string& key, const char* why) {
@@ -1418,6 +1421,7 @@ void apply_weapon_key(const std::string& key, const char* why) {
         hands::set_view_offset_cm(ph, p.viewFwd, p.viewRight, p.viewUp);
         bones::set_anim_allowed(p.animOn != 0.0f);
         hands::set_model_trim_deg(ph, p.modelPitch, p.modelYaw, p.modelRoll);
+        two_hand::set_shift_cm(p.offFwd, p.offRight, p.offUp);
         BVR_LOG("[aim] weapon profile '%s' CREATED from the %s (%s): trim %.2f/%.2f pos "
                 "%.1f/%.1f/%.1f",
                 key.c_str(), g_presetBaselineValid ? "preset baseline" : "current R values",
@@ -1433,6 +1437,7 @@ void apply_weapon_key(const std::string& key, const char* why) {
         hands::set_view_offset_cm(ph, p.viewFwd, p.viewRight, p.viewUp);
         bones::set_anim_allowed(p.animOn != 0.0f);
         hands::set_model_trim_deg(ph, p.modelPitch, p.modelYaw, p.modelRoll);
+        two_hand::set_shift_cm(p.offFwd, p.offRight, p.offUp);
         // s70b: the trim is NOT printed here any more, and that matters. It was
         // still reporting the profile's stored trimPitch/trimYaw as "applied"
         // after the crosshair went global and stopped applying them - an

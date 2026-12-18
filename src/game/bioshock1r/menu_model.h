@@ -122,6 +122,8 @@ enum class Setting {
     RecenterMode, // 2026-12-15: seated (a recenter sets the height too) or standing (it keeps the height) (camera.cpp)
     // 2026-12-15: the main menu over the live lighthouse level (menu_scene.h), off by default.
     MenuScene,
+    // 2026-12-18: the off hand's place on the gun, per weapon (two_hand.h shift_cm, issue #75).
+    TwoHandForward, TwoHandRight, TwoHandUp,
     Count
 };
 struct Spec {
