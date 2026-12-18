@@ -2,7 +2,8 @@
 // BS1: is a weapon/plasmid wheel on screen, and how many slots does each hold?
 // Learned from the HUD movie's own calls: one MinHook detour on the routine every
 // call into a gameswf movie goes through (patterns.h kFlashCallMethodRva, tools\ida
-// fw1/fw2), feeding wheel_mirror.h. Observe only - every call is forwarded unchanged.
+// fw1/fw2), feeding wheel_mirror.h. Observe only, but for research_camera dropping the HUD
+// lens and menu_version rewriting the version line; every other call is forwarded unchanged.
 // docs/bioshock1/WEAPON_WHEEL.md 3.8; ENGINE_NOTES "The weapon and plasmid wheels".
 
 #include "core/hooks/pattern_scan.h"

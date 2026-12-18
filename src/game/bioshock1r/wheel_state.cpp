@@ -3,6 +3,7 @@
 #include "swap_hold.h"
 #include "patterns.h"
 #include "research_camera.h"
+#include "menu_version.h"
 #include "core/util/log.h"
 
 #include <windows.h>
@@ -158,12 +159,18 @@ void __cdecl detour(void* movie, const char* method, const char* fmt, ...) {
             else if (!strcmp(method, "InitializeMovie")) swap_hold::clear();
         }
     }
-    // Forward unchanged. The original reads only what its format asks for (at most 27
-    // dwords at the 158 known call sites: SetHackingParameters' five doubles and 17
-    // ints), so passing the caller's next 40 stack dwords along is exact for every
+    // Forward unchanged, but for the menu's version line. The original reads only what its
+    // format asks for (at most 27 dwords at the 158 known call sites: SetHackingParameters'
+    // five doubles and 17 ints), so passing the caller's next 40 stack dwords along is exact for every
     // call; the extra ones are the caller's own frame and are never read.
     const uint32_t* a = reinterpret_cast<const uint32_t*>(&fmt) + 1;
-    g_original(movie, method, fmt, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11],
+    uint32_t a0 = a[0];
+    __try { // 2026-12-18: the menu's version line also names the mod's (menu_version.h)
+        if (const wchar_t* t = menu_version::rewrite(method, fmt, reinterpret_cast<const wchar_t*>(a0)))
+            a0 = reinterpret_cast<uint32_t>(t);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    g_original(movie, method, fmt, a0, a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11],
                a[12], a[13], a[14], a[15], a[16], a[17], a[18], a[19], a[20], a[21], a[22], a[23], a[24],
                a[25], a[26], a[27], a[28], a[29], a[30], a[31], a[32], a[33], a[34], a[35], a[36], a[37],
                a[38], a[39]);
