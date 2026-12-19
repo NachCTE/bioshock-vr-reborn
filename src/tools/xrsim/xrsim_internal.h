@@ -209,6 +209,26 @@ void control_apply_pending(double motionClockMs);   // called inside xrWaitFrame
 void control_write_state();
 void rig_staging_init();
 
+// The headset view window and the mouse-and-keyboard rig (xrsim_window.cpp,
+// issue #183). Started by control_start when BVR_XRSIM_PREVIEW or
+// BVR_XRSIM_INPUT is set, or later by the `preview` / `input` commands.
+struct ManualFrame;
+struct ManualParams;
+void window_start();
+void window_stop();
+void window_detach_thread_at_process_exit();   // DllMain, process termination only
+void window_set_preview(bool on);
+void window_set_eye(int mode);                 // 0 both, 1 left, 2 right
+void window_set_input(bool on);
+void window_reload_keymap();
+void window_accept_injected(bool on);          // synthetic input drives the rig too (tests)
+HWND window_preview_target(int* eyeMode);      // null while the preview is hidden
+bool window_preview_on();
+bool window_input_on();
+int window_eye_mode();
+// Drain the input gathered since the last commit; false = no manual input ever.
+bool window_consume(ManualFrame& out, ManualParams& params);
+
 // Actions (xrsim_actions.cpp).
 void actions_reset_session();
 bool actions_attached();

@@ -24,6 +24,7 @@ settles a tier-3 question is worse.
 | I want to verify... | Tool | Command | How to read the result |
 |---|---|---|---|
 | The simulator itself works | `xrsim-selftest.ps1` | `.\tools\xrsim-selftest.ps1` | exit 0 = healthy. **Exit 1 = the SIM is broken; do not go looking in the mod** |
+| **Play a change by hand, no headset** | `xrsim-launch.ps1 -Interactive` | `.\tools\xrsim-launch.ps1 -Game bs1 -Interactive` | The "xrsim headset view" window shows both eyes with every layer; mouse and keyboard are the headset and controllers, F8 toggles. See 2.11 |
 | The mod opens an XR session at all | `xrsim-launch.ps1` | `.\tools\xrsim-launch.ps1 -Game bs1` | Returns `Runtime = bvr-xrsim`, `SessionState`, `Frame`. Any other runtime name throws |
 | **BS1 starts in a save or a level, no logos or menu** | `xrsim-launch.ps1` | `.\tools\xrsim-launch.ps1 -Game bs1 -Release -ExtraArgs '-nointro','-loadsave'` (also `-loadsave=<name>`, `-loadmap=<map>`; `docs/bioshock1/TESTING.md`) | Log: `[quickboot] <map> is up after <n> ms` |
 | **BS1 regression run on the test map VRTest** | `demo-test.ps1` | `.\tools\demo-test.ps1` (`-Rebaseline` first; `-Check grid\|turn\|down\|weapon` for one pose) | One PASS/FAIL row per check: the kit is on, each pose is stereo, each eye is within `-MaxDiff` of its baseline. Exit 0 = all passed. Needs a `-Dev` build and `install.ps1 -DemoMap`; baselines live in `%LOCALAPPDATA%\BioshockVR\baselines\vrtest` and never go into the repo |
@@ -125,6 +126,7 @@ wrong runtime.
 | `xrsim-state.ps1` | Read `state.json`, or wait on a `-For` predicate |
 | `xrsim-run.ps1` | Run a `.xrs` sequence from `tools\xrsim\` |
 | `xrsim-selftest.ps1` | Is the sim healthy? Run before blaming the mod |
+| `xrsim-manual-check.ps1` | Does the mouse-and-keyboard rig work end to end? Drives the real hooks with synthetic input on a running `-Interactive` game (2.11) |
 | `instance.ps1` | Make a BS1 copy in `Build\<name>\` with its own mod build, for a run in parallel with another copy. Start it from that folder with `-bvrinst=<name> -changevideo`; its log, `command.txt` and sim state are then in `<data>\inst\<name>\`, so pass that `xrsim` folder as `-Dir` |
 
 Two existing scripts gained one flag each:
@@ -242,6 +244,8 @@ Set `BVR_XRSIM_CONTROLLER_MODEL` to a `.glb` file before the launch, and the sim
 | `capture next <n>` / `every <n>` / `off` | capture scheduling |
 | `capture size <w> <h>` | per-eye pixels (default 1032x1104) |
 | `compose always\|oncapture` | whether to composite on non-capture frames (default oncapture, so idle cost is zero) |
+| `preview on\|off\|both\|left\|right` | the headset view window and which eyes it shows (2.11) |
+| `input on\|off`, `input injected on\|off`, `keymap reload` | the mouse-and-keyboard rig; let synthetic input drive it; re-read `keymap.ini` (2.11) |
 
 **Misc**: `reset`, `status`, `log <text>` (a marker line, to correlate with the
 mod log), `runtimename <s>`, `systemname <s>`, `profile touch|simple`.
@@ -508,6 +512,54 @@ compare against rather than a guess:
   PE-tail service lane starves - ENGINE_NOTES s42 #4); an unfocused-paused game
   writes nothing and false-positives log-age wedge checks. `game-key Space` wakes
   a healthy game instantly; the real wedge needs a restart.
+
+### 2.11 Playing it by hand: the headset view and the mouse-and-keyboard rig
+
+Issue #183.
+`.\tools\xrsim-launch.ps1 -Game bs1 -Interactive` opens a second window, "xrsim headset view", and turns the mouse and keyboard into the headset and both Touch controllers.
+`-Preview` opens the window without the rig.
+Both also work on a running game: `xrsim-cmd "preview on"`, `xrsim-cmd "input on"`.
+
+**The window** shows both eyes after composition, the same pictures `xrsim-shot` writes: the projection layer in each eye's optics plus every quad layer (aim laser, HUD panel) and the cube room.
+The game's own window shows one eye and no quad layer, so this window is the one to watch.
+It is drawn at most 60 times a second from the capture targets (`capture size` sets its resolution) and never waits, so it cannot pace the game.
+It never takes focus and is owned by the game window, so `Process.MainWindowHandle` still finds the game and the game does not pause.
+F9 (or `preview both|left|right`) cycles both eyes, the left eye and the right eye.
+Closing it hides it; `preview on` brings it back.
+
+**The rig.**
+Keep the GAME window focused and play there: the game pauses while unfocused.
+Low-level hooks read the input first and keep what they use from the game, so a bound key or the mouse does not also move the player the flat way.
+Unbound keys still reach the game (Esc, F10 for the mod's overlay, the numpad tools), and nothing is taken while another program is in front.
+F8 turns the rig off and on; while it is off the mouse and keyboard are the game's again.
+The window title says whether the rig is on and what the mouse is driving.
+
+| Input | Default | Quest 3 control |
+|---|---|---|
+| W A S D | left stick | move |
+| arrow keys | right stick | turn |
+| left / right mouse button | right / left trigger | |
+| Z or mouse 4, C or mouse 5 | left / right grip | |
+| Space, F, R, T | A, B, X, Y | |
+| M | menu | |
+| Left Shift, V | left / right stick click | |
+| mouse | head look; the yaw turns the body, so a placed hand turns with it | |
+| hold Q / E + mouse | turn the left / right hand; the wheel pushes it forward or back | |
+| hold Q / E + Left Ctrl + mouse | move the hand in the plane facing the body | |
+| hold Q / E + G + mouse | roll the hand | |
+| I J K L, O / U | walk the body in the room, up / down | |
+| F7, F6 | recenter, put the head and hands back | |
+
+A hand starts hooked to the head, as in every script.
+Grabbing it unhooks it at the pose it showed, and from then on it stays in the room like a real controller; F6 or `hands reset` hooks it back.
+Keys and mouse speeds live in `%LOCALAPPDATA%\BioshockVR\xrsim\keymap.ini`, written with the defaults on the first run; edit it and send `keymap reload`.
+Mouse look uses the cursor's motion, so Windows pointer acceleration applies; set `look_deg_per_count` to taste.
+
+**Scripts and the rig together.**
+A key writes its control only when the key changes, so a held key does not overwrite a scripted `btn a press`, and a script does not undo a key until the key changes.
+The mouse adds to the head and hand poses instead of setting them, so a mouse look and a `head to` in flight compose.
+Synthetic input (`game-key`, `game-click`) passes through the hooks untouched, so the harness works with the rig on; `input injected on` makes the rig take it instead, which is how `.\tools\xrsim-manual-check.ps1` drives the real hook path end to end.
+`state.json` reports `preview`, `previewEyes` and `manualInput`.
 
 ---
 

@@ -19,6 +19,8 @@
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Controllers frame   # Steam Frame controllers
 #   .\tools\xrsim-launch.ps1 -Game bs1 -FpsCap 0            # BS1's desktop window at every frame
 #   .\tools\xrsim-launch.ps1 -Game bs1 -RenderSize 3024x3024 # BS1 at the headset's render size
+#   .\tools\xrsim-launch.ps1 -Game bs1 -Interactive          # play it: headset view window + mouse and keyboard
+#   .\tools\xrsim-launch.ps1 -Game bs1 -Preview              # the headset view window only
 [CmdletBinding()]
 param(
     [ValidateSet("bs1", "bs2", "bsi")][string]$Game = "bs1",
@@ -29,6 +31,10 @@ param(
     [switch]$AllowStale,
     [switch]$NoInstall,
     [switch]$NoWaitSession,
+    # A window with both eyes as the headset shows them, every layer included (issue #183).
+    [switch]$Preview,
+    # -Preview plus the mouse-and-keyboard rig: keep the GAME focused, F8 toggles (docs/VERIFICATION.md 2.11).
+    [switch]$Interactive,
     [int]$WaitSeconds = 90,
     [string]$Dir = "$env:LOCALAPPDATA\BioshockVR\xrsim",
     # BS1's desktop window rate while frames go to the headset (-fpscap); a test run needs no more. 0 leaves it off.
@@ -102,10 +108,14 @@ if ($Game -eq "bs1" -and $RenderSize -and $ExtraArgs -notcontains "-vrres") {
 $savedRuntime = $env:XR_RUNTIME_JSON
 $savedDir     = $env:BVR_XRSIM_DIR
 $savedControllers = $env:BVR_XRSIM_CONTROLLERS
+$savedPreview = $env:BVR_XRSIM_PREVIEW
+$savedInput   = $env:BVR_XRSIM_INPUT
 try {
     $env:XR_RUNTIME_JSON = $manifest
     $env:BVR_XRSIM_DIR   = $Dir
     $env:BVR_XRSIM_CONTROLLERS = $Controllers
+    $env:BVR_XRSIM_PREVIEW = if ($Preview -or $Interactive) { "1" } else { $null }
+    $env:BVR_XRSIM_INPUT   = if ($Interactive) { "1" } else { $null }
     Write-Host "launching $exeName directly with XR_RUNTIME_JSON -> the simulator"
     # -ArgumentList rejects an empty collection, so only pass it when there is
     # something to pass.
@@ -119,6 +129,8 @@ try {
     $env:XR_RUNTIME_JSON = $savedRuntime
     $env:BVR_XRSIM_DIR   = $savedDir
     $env:BVR_XRSIM_CONTROLLERS = $savedControllers
+    $env:BVR_XRSIM_PREVIEW = $savedPreview
+    $env:BVR_XRSIM_INPUT   = $savedInput
 }
 
 Start-Sleep -Seconds 5

@@ -20,6 +20,7 @@
 // `head rot 90 0 0` re-applying at boot looks exactly like a camera bug.
 
 #include "xrsim_internal.h"
+#include "xrsim_manual.h"
 
 #include <cstdio>
 #include <cstring>
@@ -92,6 +93,11 @@ struct Orbit {
     float baseYaw = 0.0f;
 };
 Orbit g_orbit;
+
+// Manual control (issue #183): what manual_apply last wrote, and the motion
+// clock at the previous commit, for the walk keys' step length.
+ManualMemory g_manualMem;
+double g_lastManualFineMs = -1.0;
 
 void path_in_dir(wchar_t* out, size_t n, const wchar_t* leaf) {
     swprintf_s(out, n, L"%s\\%s", log::dir(), leaf);
@@ -593,6 +599,28 @@ void apply_line(const char* line) {
         else set_error("unknown hash subcommand '%s' (every <n>|on|off)", a.s(1));
         return;
     }
+    // --- manual control (issue #183) ---------------------------------------
+    if (a.is(0, "preview")) {
+        if (a.is(1, "on")) window_set_preview(true);
+        else if (a.is(1, "off")) window_set_preview(false);
+        else if (a.is(1, "both")) window_set_eye(0);
+        else if (a.is(1, "left")) window_set_eye(1);
+        else if (a.is(1, "right")) window_set_eye(2);
+        else set_error("preview needs on, off, both, left or right");
+        return;
+    }
+    if (a.is(0, "input") && a.is(1, "injected")) {
+        window_accept_injected(!a.is(2, "off"));
+        return;
+    }
+    if (a.is(0, "input") && (a.is(1, "on") || a.is(1, "off"))) {
+        window_set_input(a.is(1, "on"));
+        return;
+    }
+    if (a.is(0, "keymap") && a.is(1, "reload")) {
+        window_reload_keymap();
+        return;
+    }
     if (a.is(0, "compose")) {
         g.composeAlways.store(a.is(1, "always"));
         return;
@@ -755,6 +783,10 @@ void write_state_json() {
     fprintf(f, "  \"projMonoSubmits\": %u,\n", compositor_proj_submits(1));
     fprintf(f, "  \"projStaleSubmits\": %u,\n", compositor_proj_submits(2));
     fprintf(f, "  \"endPhaseMs\": %.3f,\n", compositor_last_end_phase_ms());
+    static const char* const kEye[] = {"both", "left", "right"};
+    fprintf(f, "  \"preview\": %s,\n", window_preview_on() ? "true" : "false");
+    fprintf(f, "  \"previewEyes\": \"%s\",\n", kEye[window_eye_mode() % 3]);
+    fprintf(f, "  \"manualInput\": %s,\n", window_input_on() ? "true" : "false");
     char esc[1024];
     fprintf(f, "  \"captureSeq\": %u,\n", g.captureSeq.load());
     fprintf(f, "  \"lastCapture\": \"%s\",\n", json_escape(g.lastCapturePath, esc, sizeof(esc)));
@@ -918,11 +950,13 @@ void control_start() {
     }
     control_apply_pending(now_fine_ms());
     g_thread = std::thread(thread_proc);
+    window_start();
     XRSIM_LOG("xrsim: control channel live at %ls", log::dir());
 }
 
 void control_stop() {
     if (!g_running.exchange(false)) return;
+    window_stop();
     if (g_thread.joinable()) g_thread.join();
     // One final, unconditional write. Steady-state writes are rate-limited, so
     // without this the last file on disk lags the true final frame count by
@@ -937,6 +971,7 @@ void control_stop() {
 // Detaching a dead thread only closes its handle.
 void control_detach_thread_at_process_exit() {
     if (g_thread.joinable()) g_thread.detach();
+    window_detach_thread_at_process_exit();
 }
 
 // THE COMMIT POINT. Called from inside xrWaitFrame.
@@ -994,6 +1029,21 @@ void control_apply_pending(double motionClockMs) {
         g_staging.head.q = quat_from_ypr(deg2rad(yaw), p, r);
         g_dirty = true;
     }
+
+    // Manual input lands after the scripted motions, so a mouse look adds to a
+    // `head to` in flight rather than being overwritten by it.
+    ManualFrame mf;
+    ManualParams prm;
+    if (window_consume(mf, prm)) {
+        double dtMs = (g_lastManualFineMs < 0.0) ? 0.0 : fineMs - g_lastManualFineMs;
+        if (dtMs < 0.0) dtMs = 0.0;
+        if (dtMs > 100.0) dtMs = 100.0;   // a hitch must not throw the body across the room
+        const ManualResult r =
+            manual_apply(g_staging, mf, g_manualMem, prm, static_cast<float>(dtMs / 1000.0));
+        if (r.changed) g_dirty = true;
+        if (r.recenter) recenter_local_space();
+    }
+    g_lastManualFineMs = fineMs;
 
     if (!g_dirty) return;
     g_dirty = false;
