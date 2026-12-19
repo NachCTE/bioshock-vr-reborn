@@ -1,0 +1,21 @@
+{
+  "extraKnownMarketplaces": {
+    "underhood": {
+      "source": {
+        "source": "github",
+        "repo": "Bambeek/underhood-skill"
+      }
+    },
+    "knowledge-work-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/knowledge-work-plugins"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": true,
+    "underhood@underhood": true,
+    "engineering@knowledge-work-plugins": true
+  }
+}
