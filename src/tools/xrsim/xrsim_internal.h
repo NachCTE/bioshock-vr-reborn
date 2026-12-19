@@ -159,6 +159,8 @@ extern Globals g;
 // ---------------------------------------------------------------------------
 
 bool valid_instance(XrInstance h);
+bool steamvr_profile();   // BVR_XRSIM_RUNTIME=steamvr: answer like the SteamVR shim (issue #184)
+int64_t swapchain_format(XrSwapchain handle);   // the typed format the app asked for, 0 if unknown
 XrPath path_intern(const char* str);
 const char* path_str(XrPath p);
 uint32_t events_dropped();

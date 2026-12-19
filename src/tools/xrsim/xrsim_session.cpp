@@ -351,14 +351,15 @@ static XrResult impl_EnumerateReferenceSpaces(XrSession session, uint32_t capaci
                                               XrReferenceSpaceType* types) noexcept {
     if (!session_valid(session)) return XR_ERROR_HANDLE_INVALID;
     if (!countOutput) return XR_ERROR_VALIDATION_FAILURE;
+    // VDXR offers STAGE; the SteamVR shim only LOCAL and VIEW (issue #184).
     static const XrReferenceSpaceType kTypes[] = {XR_REFERENCE_SPACE_TYPE_VIEW,
                                                   XR_REFERENCE_SPACE_TYPE_LOCAL,
                                                   XR_REFERENCE_SPACE_TYPE_STAGE};
-    const uint32_t n = 3;
+    const uint32_t n = steamvr_profile() ? 2 : 3;
     *countOutput = n;
     if (capacity == 0) return XR_SUCCESS;
     if (capacity < n || !types) return XR_ERROR_SIZE_INSUFFICIENT;
-    memcpy(types, kTypes, sizeof(kTypes));
+    memcpy(types, kTypes, n * sizeof(kTypes[0]));
     return XR_SUCCESS;
 }
 
@@ -369,7 +370,7 @@ static XrResult impl_CreateReferenceSpace(XrSession session,
     if (!info || !out) return XR_ERROR_VALIDATION_FAILURE;
     if (info->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_VIEW &&
         info->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_LOCAL &&
-        info->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_STAGE)
+        (steamvr_profile() || info->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_STAGE))
         return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
 
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -523,19 +524,50 @@ static XrResult impl_EnumerateSwapchainFormats(XrSession session, uint32_t capac
                                                uint32_t* countOutput, int64_t* formats) noexcept {
     if (!session_valid(session)) return XR_ERROR_HANDLE_INVALID;
     if (!countOutput) return XR_ERROR_VALIDATION_FAILURE;
-    // SRGB first, then UNORM: the mod's create_swapchains prefers exactly that
-    // order, so leading with anything else would silently change what it picks.
-    static const int64_t kFormats[] = {
+    // The real runtimes' lists, in their order (issue #184). VDXR's D3D11 list
+    // (mbucchia/VirtualDesktop-OpenXR), less the two depth-stencil formats it only
+    // offers without shared NT handles; the SteamVR shim's four 8-bit formats
+    // (ovrshim_main.cpp). Both lead with R8G8B8A8_UNORM_SRGB, the mod's first pick.
+    static const int64_t kVdxr[] = {
+        DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
+        DXGI_FORMAT_R8G8B8A8_UNORM,      DXGI_FORMAT_B8G8R8A8_UNORM,
+        DXGI_FORMAT_B8G8R8X8_UNORM_SRGB, DXGI_FORMAT_B8G8R8X8_UNORM,
+        DXGI_FORMAT_R16G16B16A16_FLOAT,  DXGI_FORMAT_D32_FLOAT,
+        DXGI_FORMAT_D16_UNORM};
+    static const int64_t kSteamVr[] = {
         DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM,
-        DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_B8G8R8A8_UNORM,
-        DXGI_FORMAT_R16G16B16A16_FLOAT,  DXGI_FORMAT_R10G10B10A2_UNORM,
-        DXGI_FORMAT_D32_FLOAT,           DXGI_FORMAT_D24_UNORM_S8_UINT};
-    const uint32_t n = static_cast<uint32_t>(sizeof(kFormats) / sizeof(kFormats[0]));
+        DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_B8G8R8A8_UNORM};
+    const int64_t* list = steamvr_profile() ? kSteamVr : kVdxr;
+    const uint32_t n = steamvr_profile() ? 4u : static_cast<uint32_t>(sizeof(kVdxr) / sizeof(kVdxr[0]));
     *countOutput = n;
     if (capacity == 0) return XR_SUCCESS;
     if (capacity < n || !formats) return XR_ERROR_SIZE_INSUFFICIENT;
-    memcpy(formats, kFormats, sizeof(kFormats));
+    memcpy(formats, list, n * sizeof(int64_t));
     return XR_SUCCESS;
+}
+
+namespace {
+// Both real runtimes back a swapchain with a TYPELESS texture, so an app view
+// created with a null desc fails there; the sim does the same so it fails here.
+// 0 for a format neither runtime offers.
+DXGI_FORMAT typeless_of(int64_t f) {
+    switch (static_cast<DXGI_FORMAT>(f)) {
+    case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: return DXGI_FORMAT_R8G8B8A8_TYPELESS;
+    case DXGI_FORMAT_B8G8R8A8_UNORM: case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: return DXGI_FORMAT_B8G8R8A8_TYPELESS;
+    case DXGI_FORMAT_B8G8R8X8_UNORM: case DXGI_FORMAT_B8G8R8X8_UNORM_SRGB: return DXGI_FORMAT_B8G8R8X8_TYPELESS;
+    case DXGI_FORMAT_R16G16B16A16_FLOAT: return DXGI_FORMAT_R16G16B16A16_TYPELESS;
+    case DXGI_FORMAT_D32_FLOAT: return DXGI_FORMAT_R32_TYPELESS;
+    case DXGI_FORMAT_D16_UNORM: return DXGI_FORMAT_R16_TYPELESS;
+    default: return DXGI_FORMAT_UNKNOWN;
+    }
+}
+bool is_depth(int64_t f) { return f == DXGI_FORMAT_D32_FLOAT || f == DXGI_FORMAT_D16_UNORM; }
+} // namespace
+
+int64_t swapchain_format(XrSwapchain handle) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const SimSwapchain* sc = swapchain_get(handle);
+    return sc ? sc->format : 0;
 }
 
 static XrResult impl_CreateSwapchain(XrSession session, const XrSwapchainCreateInfo* info,
@@ -548,6 +580,12 @@ static XrResult impl_CreateSwapchain(XrSession session, const XrSwapchainCreateI
     const bool cube = info->faceCount == 6;
     if ((info->faceCount != 1 && !cube) || info->arraySize != 1) return XR_ERROR_FEATURE_UNSUPPORTED;
     if (cube && (!g.cubeEnabled || info->width != info->height)) return XR_ERROR_FEATURE_UNSUPPORTED;
+    const DXGI_FORMAT typeless = typeless_of(info->format);
+    if (typeless == DXGI_FORMAT_UNKNOWN || (steamvr_profile() && is_depth(info->format))) {
+        XRSIM_LOG_ONCE("xrsim: xrCreateSwapchain refused format %lld, which %s does not offer",
+                       static_cast<long long>(info->format), steamvr_profile() ? "the SteamVR shim" : "VDXR");
+        return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
+    }
 
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_device) return XR_ERROR_SESSION_LOST;
@@ -565,20 +603,25 @@ static XrResult impl_CreateSwapchain(XrSession session, const XrSwapchainCreateI
     sc.height = info->height;
     sc.format = info->format;
     sc.faces = cube ? 6 : 1;
-    sc.imageCount = 3; // triple buffered, the shape a streaming runtime uses
+    // VDXR triple-buffers; the SteamVR shim hands out one image every frame.
+    sc.imageCount = steamvr_profile() ? 1 : 3;
 
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = info->width;
     desc.Height = info->height;
     desc.MipLevels = info->mipCount ? info->mipCount : 1;
     desc.ArraySize = sc.faces;
-    desc.Format = static_cast<DXGI_FORMAT>(info->format);
+    desc.Format = typeless;
     desc.SampleDesc.Count = info->sampleCount ? info->sampleCount : 1;
     desc.Usage = D3D11_USAGE_DEFAULT;
     desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     desc.MiscFlags = cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0;
-    if (info->usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT)
+    if (is_depth(info->format)) {
+        if (info->usageFlags & XR_SWAPCHAIN_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
+            desc.BindFlags |= D3D11_BIND_DEPTH_STENCIL;
+    } else if (info->usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT) {
         desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
+    }
 
     for (uint32_t i = 0; i < sc.imageCount; ++i) {
         if (FAILED(g_device->CreateTexture2D(&desc, nullptr, &sc.images[i]))) {

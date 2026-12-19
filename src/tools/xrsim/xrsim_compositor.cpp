@@ -630,6 +630,17 @@ void compositor_detach_thread_at_process_exit() {
 
 namespace {
 
+// Swapchain images are TYPELESS, as on both real runtimes, so the view names the
+// format the app created the swapchain with. Caller releases.
+ID3D11ShaderResourceView* typed_srv(ID3D11Texture2D* tex, XrSwapchain sc) {
+    D3D11_SHADER_RESOURCE_VIEW_DESC sv{};
+    sv.Format = static_cast<DXGI_FORMAT>(swapchain_format(sc));
+    sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    sv.Texture2D.MipLevels = 1;
+    ID3D11ShaderResourceView* srv = nullptr;
+    return SUCCEEDED(g_device->CreateShaderResourceView(tex, &sv, &srv)) ? srv : nullptr;
+}
+
 // What the SOURCE image of a layer looked like on a capture frame, read back
 // from the swapchain image the app last released. The composite can be black
 // for two very different reasons - the app submitted a black image, or the
@@ -707,8 +718,8 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
             uint32_t tw = 0, th = 0;
             ID3D11Texture2D* tex = swapchain_last_image(v.subImage.swapchain, &tw, &th);
             if (!tex) continue;
-            ID3D11ShaderResourceView* srv = nullptr;
-            if (FAILED(g_device->CreateShaderResourceView(tex, nullptr, &srv))) continue;
+            ID3D11ShaderResourceView* srv = typed_srv(tex, v.subImage.swapchain);
+            if (!srv) continue;
 
             Constants c{};
             tangents(eyeFov, c.eyeTan);
@@ -751,7 +762,7 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
             D3D11_SHADER_RESOURCE_VIEW_DESC sv{};
             D3D11_TEXTURE2D_DESC td{};
             tex->GetDesc(&td);
-            sv.Format = td.Format;
+            sv.Format = static_cast<DXGI_FORMAT>(swapchain_format(L.sub.swapchain));
             sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBE;
             sv.TextureCube.MipLevels = 1;
             ID3D11ShaderResourceView* csrv = nullptr;
@@ -789,8 +800,8 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
         }
 
         // --- quad layer ---
-        ID3D11ShaderResourceView* srv = nullptr;
-        if (FAILED(g_device->CreateShaderResourceView(tex, nullptr, &srv))) continue;
+        ID3D11ShaderResourceView* srv = typed_srv(tex, L.sub.swapchain);
+        if (!srv) continue;
 
         SimSpace* space = space_get(L.space);
         Pose base = pose_identity();

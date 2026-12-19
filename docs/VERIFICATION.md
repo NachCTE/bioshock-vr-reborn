@@ -70,6 +70,14 @@ feature level the real device reported on this machine (recorded in
 calls VDXR does, and composites the submitted layers into per-eye PNGs the way a
 compositor would.
 
+**Which runtime it answers like** (`xrsim-launch.ps1 -Runtime vdxr|steamvr`, default `vdxr`, issue #184).
+The two paths to the headset offer the mod different things, and the mod takes different branches for each.
+`vdxr` answers like Virtual Desktop's VDXR: its D3D11 swapchain format list in its order, the cube layer, the STAGE space, and three images per swapchain.
+`steamvr` answers like our SteamVR shim (`src/tools/ovrshim`): D3D11 alone with no cube layer, the four 8-bit formats, LOCAL and VIEW only, and one image per swapchain.
+With `steamvr` the mod puts the room snapshot under the screen as a projection layer, as it does on Steam Link.
+In both, swapchain images are TYPELESS textures as on the real runtimes, so a view the mod creates with a null description fails in the simulator too.
+The sim log says which runtime it answers as on the instance line.
+
 It exists because BioShock is 32-bit and essentially nothing ships a 32-bit
 OpenXR runtime - not Meta XR Simulator (x64, for Unity/Unreal editors), not
 OpenXR-Simulator (x64), not `ox` (no D3D11). An OpenXR API layer cannot fill the
