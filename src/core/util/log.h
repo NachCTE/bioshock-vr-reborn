@@ -9,7 +9,9 @@ namespace bvr::log {
 // Safe to call write() before init(); those lines go to OutputDebugString only.
 void init(const wchar_t* subdir = nullptr);
 void write(const char* fmt, ...);
-const wchar_t* data_dir(); // %LOCALAPPDATA%\BioshockVR[\<subdir>], created on init
+// %LOCALAPPDATA%\BioshockVR[\<subdir>][\inst\<name>] (the last part only for a
+// copy started with -bvrinst=<name>, see instance_arg.h), created on init.
+const wchar_t* data_dir();
 
 } // namespace bvr::log
 

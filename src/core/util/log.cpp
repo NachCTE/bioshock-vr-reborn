@@ -1,5 +1,6 @@
 #include "log.h"
 #include "core/gfx/frame_pacing.h"
+#include "core/util/instance_arg.h"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -30,6 +31,23 @@ void init(const wchar_t* subdir) {
         swprintf_s(withSub, L"%s\\%s", g_dataDir, subdir);
         wcscpy_s(g_dataDir, withSub);
         CreateDirectoryW(g_dataDir, nullptr);
+    }
+    // A parallel copy started with -bvrinst=<name> gets its own folder, so its
+    // command.txt, log and dumps never mix with another copy's. The simulated
+    // runtime follows through BVR_XRSIM_DIR, which it reads when the mod
+    // creates the OpenXR instance; a value set by the caller wins.
+    wchar_t inst[instance_arg::kMaxName + 1];
+    if (instance_arg::parse(GetCommandLineW(), inst, _countof(inst))) {
+        wcscat_s(g_dataDir, L"\\inst");
+        CreateDirectoryW(g_dataDir, nullptr);
+        wcscat_s(g_dataDir, L"\\");
+        wcscat_s(g_dataDir, inst);
+        CreateDirectoryW(g_dataDir, nullptr);
+        if (!GetEnvironmentVariableW(L"BVR_XRSIM_DIR", nullptr, 0)) {
+            wchar_t sim[MAX_PATH];
+            swprintf_s(sim, L"%s\\xrsim", g_dataDir);
+            SetEnvironmentVariableW(L"BVR_XRSIM_DIR", sim);
+        }
     }
 
     wchar_t path[MAX_PATH];
