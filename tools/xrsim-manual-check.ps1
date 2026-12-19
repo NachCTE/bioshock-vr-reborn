@@ -43,6 +43,13 @@ function Key([byte]$vk, [bool]$down) {
     [BvrManual]::keybd_event($vk, $scan, $(if ($down) { 0 } else { 2 }), [UIntPtr]::Zero)
 }
 function Settle { Start-Sleep -Milliseconds 250 }
+# Poll state.json until $pred holds or 2 s pass, and return the last state: a fixed
+# sleep loses to a game that hitches (BS2 still streaming its level, for one).
+function Until([scriptblock]$pred) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(2)
+    do { $s = State; if (& $pred $s) { return $s }; Start-Sleep -Milliseconds 50 } while ([DateTime]::UtcNow -lt $deadline)
+    return $s
+}
 
 $fails = 0
 function Check([bool]$ok, [string]$what) {
@@ -58,19 +65,19 @@ try {
     Settle
 
     # A held key deflects the stick; releasing it centres the stick.
-    Key 0x57 $true; Settle                       # W
-    $s = State
+    Key 0x57 $true                                # W
+    $s = Until { param($x) $x.controls.stickL[1] -gt 0.99 }
     Check ($s.controls.stickL[1] -gt 0.99) "W holds the left stick up (stickL y = $($s.controls.stickL[1]))"
-    Key 0x57 $false; Settle
-    $s = State
+    Key 0x57 $false
+    $s = Until { param($x) [math]::Abs($x.controls.stickL[1]) -lt 0.01 }
     Check ([math]::Abs($s.controls.stickL[1]) -lt 0.01) "releasing W centres it"
 
     # A mouse button pulls a trigger.
-    [BvrManual]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); Settle   # left down
-    $s = State
+    [BvrManual]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)   # left down
+    $s = Until { param($x) $x.controls.trigR -gt 0.99 }
     Check ($s.controls.trigR -gt 0.99) "left mouse button pulls the right trigger"
-    [BvrManual]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero); Settle   # left up
-    Check ((State).controls.trigR -lt 0.01) "and releases it"
+    [BvrManual]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)   # left up
+    Check ((Until { param($x) $x.controls.trigR -lt 0.01 }).controls.trigR -lt 0.01) "and releases it"
 
     # Mouse right turns the head right (negative yaw).
     $y0 = (State).head.ypr[0]

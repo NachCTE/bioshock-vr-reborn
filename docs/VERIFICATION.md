@@ -571,6 +571,14 @@ The mouse adds to the head and hand poses instead of setting them, so a mouse lo
 Synthetic input (`game-key`, `game-click`) passes through the hooks untouched, so the harness works with the rig on; `input injected on` makes the rig take it instead, which is how `.\tools\xrsim-manual-check.ps1` drives the real hook path end to end.
 `state.json` reports `preview`, `previewEyes` and `manualInput`.
 
+Checked with `xrsim-manual-check.ps1` in all three games (BS1 in a save, BS2 and Infinite in their menus): every check passes, and the game window stays the process's main window, so the harness still finds it.
+
+**What still differs from the headset** (issue #183).
+- The view is a flat window: no lens, no per-eye focus, and the window's refresh rate, not the 72-120 Hz panel. Judder, comfort and world scale still need the headset.
+- The compositor is the sim's own: layer placement, alpha and the tangent maths match OpenXR, but not VDXR's encoder or the Quest's timewarp, so reprojection artifacts do not show.
+- Hand poses come from the mouse, so they have no tremor and no tracking noise; `hand <h> tracking lost` is the only way a hand drops out.
+- Not yet simulated, each on the board: action sync edges and the bool/float conversion (#165, #189), call order and layer checks (#166), boot headset profiles (#167), locate at a requested time (#186), interaction-profile event timing and controller sleep (#187), and where LOCAL starts on the device (#190).
+
 ---
 
 ## 3. The end-to-end agent workflow
