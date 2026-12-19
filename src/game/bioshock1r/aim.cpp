@@ -2564,7 +2564,9 @@ void on_calcview(const FrameContext& ctx) {
         static char s_logged[64] = "-";
         if (strcmp(ammo, s_logged) != 0) {
             strcpy_s(s_logged, ammo);
-            if (a) BVR_LOG("[aim] grenade arc: %s, %.0f UU/s, %s", a->name, a->speedUu, a->falls ? "falls" : "straight");
+            if (a)
+                BVR_LOG("[aim] grenade arc: %s, %.0f UU/s, %s, damping %.1f/s", a->name, a->speedUu,
+                        a->falls ? "falls" : "straight", a->damping);
             else BVR_LOG("[aim] grenade arc: none for ammo '%s'", ammo);
         }
         if (a && a->falls) {
@@ -2573,7 +2575,7 @@ void on_calcview(const FrameContext& ctx) {
             const float o[3] = {g_ray[lh].origin.x, g_ray[lh].origin.y, g_ray[lh].origin.z};
             void* view = ctx.viewActor;
             g_arcGravity = level_gravity_uu();
-            g_arcN = grenade_arc::trace(o, dir, a->speedUu, g_arcGravity,
+            g_arcN = grenade_arc::trace(o, dir, *a, g_arcGravity,
                                         [view](const float* from, const float* u, float len) {
                                             return hand_contact::ray_hit_uu(view, from, u, len);
                                         },
