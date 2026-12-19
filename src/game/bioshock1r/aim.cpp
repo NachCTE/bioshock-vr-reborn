@@ -21,6 +21,7 @@
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/body.h"
 #include "game/bioshock1r/bones.h"
+#include "game/bioshock1r/grenade_arc.h"
 #include "game/bioshock1r/hand_contact.h"
 #include "game/bioshock1r/hand_grip.h"
 #include "game/bioshock1r/hand_loadout.h"
@@ -29,7 +30,9 @@
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/muzzle.h"
+#include "game/bioshock1r/screens.h"
 #include "game/bioshock1r/script_call.h"
+#include "game/bioshock1r/sound_engine.h"
 #include "game/bioshock1r/temporal.h"
 #include "game/bioshock1r/two_hand.h"
 #include "game/bioshock1r/manual_reload.h"
@@ -233,6 +236,23 @@ std::atomic<bool> g_laserBeam{true};
 // the reticle's distance without the image processing's depth march.
 constexpr float kAimTraceUu = 6000.0f; // 60 m, as the depth march
 float g_traceHitUu[2] = {-1.0f, -1.0f};
+// 2026-12-18 (#72): the grenade launcher's flight path for the selected ammo, cut where it meets the world (grenade_arc.h);
+// g_arcN < 2 while the gun in hand is not the launcher or its ammo flies straight.
+int g_arcN = 0;
+float g_arc[grenade_arc::kPoints][3];
+float g_arcGravity = grenade_arc::kGravityUu; // the pull the last path was drawn with
+
+// The level's gravity in UU/s^2 (LevelInfo.HavokGravity, in Havok units), or the usual value while unreadable.
+float level_gravity_uu() {
+    static int32_t s_off = 0;
+    void* lvl = screens::level();
+    if (!lvl || !script::properties_ready(lvl)) return grenade_arc::kGravityUu;
+    if (!s_off) s_off = script::property_offset(lvl, L"HavokGravity");
+    float hg = 0.0f;
+    if (s_off > 0) memcpy(&hg, static_cast<uint8_t*>(lvl) + s_off, sizeof hg);
+    return hg < 0.0f ? -hg * grenade_arc::kHavokUu : grenade_arc::kGravityUu;
+}
+static_assert(grenade_arc::kPoints <= bvr::vr::LaserConfig::kMaxPath, "the XR laser carries the whole path");
 std::atomic<int> g_laserDots{6};
 std::atomic<float> g_laserNearM{0.30f}, g_laserFarM{6.0f}, g_laserSizeDeg{0.7f};
 // Session 29 aim dot: ONE lever, default OFF. Unlike the laser it is not a
@@ -2530,6 +2550,31 @@ void on_calcview(const FrameContext& ctx) {
             g_traceHitUu[i] = hand_contact::ray_hit_uu(ctx.viewActor, o, dir, kAimTraceUu);
         }
     }
+    g_arcN = 0;
+    if (live && st0 != kStyleNothing && g_weaponKey == "GrenadeLauncher" && g_ray[lh].valid && !g_ray[lh].synthetic) {
+        char ammo[64] = "";
+        void* gun = nullptr;
+        if (!hands::current_holdable(&gun) || !sound_engine::ammo_tag(gun, ammo, sizeof ammo)) ammo[0] = 0;
+        const grenade_arc::Ammo* a = grenade_arc::find(ammo);
+        static char s_logged[64] = "-";
+        if (strcmp(ammo, s_logged) != 0) {
+            strcpy_s(s_logged, ammo);
+            if (a) BVR_LOG("[aim] grenade arc: %s, %.0f UU/s, %s", a->name, a->speedUu, a->falls ? "falls" : "straight");
+            else BVR_LOG("[aim] grenade arc: none for ammo '%s'", ammo);
+        }
+        if (a && a->falls) {
+            float dir[3];
+            ue_rot_to_dir(g_ray[lh].rot, dir);
+            const float o[3] = {g_ray[lh].origin.x, g_ray[lh].origin.y, g_ray[lh].origin.z};
+            void* view = ctx.viewActor;
+            g_arcGravity = level_gravity_uu();
+            g_arcN = grenade_arc::trace(o, dir, a->speedUu, g_arcGravity,
+                                        [view](const float* from, const float* u, float len) {
+                                            return hand_contact::ray_hit_uu(view, from, u, len);
+                                        },
+                                        g_arc);
+        }
+    }
     // Locked to the barrel: the laser takes no trim either (it draws the fire ray when there is
     // one; without one it is the controller's own aim).
     const bool lockL = barrel_locked_now();
@@ -2578,7 +2623,11 @@ void on_calcview(const FrameContext& ctx) {
             lc.fixedStartXr[k] = pa[k];
             lc.fixedDirXr[k] = pb[k] - pa[k];
         }
-        lc.nearM = 0.05f; // the first dot at the muzzle
+        // 2026-12-18 (#72): the grenade launcher's flight path, point by point the way the ray's ends are converted.
+        lc.pathN = g_arcN >= 2 ? g_arcN : 0;
+        for (int i = 0; i < lc.pathN; ++i)
+            game_point_to_xr(ctx, seen_point(ctx, FVector{g_arc[i][0], g_arc[i][1], g_arc[i][2]}), lc.pathXr[i]);
+        lc.nearM = lc.pathN ? grenade_arc::kClearM : 0.05f; // the first dot at the muzzle; on an arc, past it
         lc.farM = reachM > 0.1f ? reachM : 0.1f;
         // The beam stops where the ray meets the world.
         const float hitUu = aim_hit_uu(0);
@@ -2609,7 +2658,7 @@ void on_calcview(const FrameContext& ctx) {
             g_seg.reticle = reticleOn;
             g_seg.origin[0] = fr.origin.x; g_seg.origin[1] = fr.origin.y; g_seg.origin[2] = fr.origin.z;
             ue_rot_to_dir(fr.rot, g_seg.dir);
-            g_seg.nearUu = 0.05f * uuPerM;
+            g_seg.nearUu = (g_arcN >= 2 ? grenade_arc::kClearM : 0.05f) * uuPerM;
             g_seg.farUu = (reticleOn ? reticleM : g_laserFarM.load(std::memory_order_relaxed)) * uuPerM;
             g_seg.reticleUu = reticleM * uuPerM;
             g_seg.dynamic = g_dotDynamic.load(std::memory_order_relaxed);
@@ -2632,6 +2681,8 @@ void on_calcview(const FrameContext& ctx) {
             g_seg.beam = beam0;
             g_seg.beam2 = beam1;
             g_seg.hitUu = g_traceHitUu[0];
+            g_seg.arcN = g_arcN;
+            if (g_arcN >= 2) memcpy(g_seg.arc, g_arc, sizeof(float) * 3 * g_arcN);
             g_seg.hit2Uu = g_traceHitUu[1];
             // 2026-12-15: the beam's width is what the laser size slider's angle spans at half a metre (0.6 cm at
             // the default 0.7 deg).
@@ -3065,6 +3116,15 @@ void handle_command(const char* args) {
         log_barrel();
     } else if (strcmp(verb, "synccheck") == 0) {
         run_synccheck();
+    } else if (strcmp(verb, "arc") == 0) {
+        // 2026-12-18 (#72): `vraim arc` logs the grenade launcher's flight path as the dots show it now.
+        const int n = g_arcN;
+        if (n >= 2)
+            BVR_LOG("[aim] grenade arc: g %.0f, from (%.1f %.1f %.1f) to (%.1f %.1f %.1f), %d points, %.0f UU along",
+                    g_arcGravity, g_arc[0][0], g_arc[0][1], g_arc[0][2], g_arc[n - 1][0], g_arc[n - 1][1],
+                    g_arc[n - 1][2], n, grenade_arc::length(g_arc, n));
+        else
+            BVR_LOG("[aim] grenade arc: none now (not the launcher, its ammo flies straight, or not aiming)");
     } else if (strcmp(verb, "weapon") == 0) {
         // Per-weapon profile status (session 21).
         void* w = hands::weapon_actor();
