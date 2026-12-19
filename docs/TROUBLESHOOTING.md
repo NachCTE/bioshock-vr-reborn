@@ -275,7 +275,7 @@ without VR. If the game hangs on a load or shows wrong objects, take these out f
 |---|---|
 | HD Texture Pack 1.0, or the 1.1 main file | Loads, but its maps keep 171 textures of 4096 in memory, and `1-Welcome` can run out of memory. Use the setup below instead |
 | HD Texture Pack 1.1, Light file plus Expanded Buffer file | Works with the BioshockStreamLimit plugin, see below. Without the plugin those 171 textures stay blurry |
-| GUI Fixes Pack 1.6 | Partly. Its `sharedlibrary.swf` stores the button pictures in a format the VR mod does not read, so prompts show the Xbox buttons instead of your controller's (`[icons] no Button_* glyph found` in the log). Its `.lbf` text files also lack the strings the Legacy Edition added |
+| GUI Fixes Pack 1.6 | Not ported to the Legacy Edition yet, so it does not work there, with or without VR. Its `.lbf` text files lack the strings the Legacy Edition added |
 | BioShock Remastered Fixes 1.0 (`dinput8.dll`) | Works. Keep `AttractMovie=0`: with `1` the game sometimes crashes at start. Keep `D3DCapture=0`: it captures on F10, the VR menu's key. F9 and F11 switch its own fixes |
 | HQ Sound For Video | No conflict found: it replaces only movie files |
 | Fullscreen Cutscenes | Does nothing in VR. It changes `HUDPC.swf`, the mouse HUD; with controllers the game uses `HUDRadial.swf`, and the VR mod hides the black bars itself |

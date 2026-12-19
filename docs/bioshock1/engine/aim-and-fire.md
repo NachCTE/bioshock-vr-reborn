@@ -877,3 +877,37 @@ weapon, the flash itself (at the socket) lined up. At the barrel the sliders are
 tilt/turn already were. The capture now records `fresh.ray` and `fresh.muzzle` per present for
 checking a run against the drawn gun offline.
 
+
+## 2026-12-18 - The grenade launcher's flight path (issue #72)
+
+The aim dots and the beam follow the path the launcher's projectile really flies, for the ammo that is loaded.
+Code: `src/game/bioshock1r/grenade_arc.h` (pure, host test `tools/tests/grenade-arc-tests.cpp`), sampled in `aim.cpp` and drawn by both laser paths: the in-image `laser_draw` and the XR quad layers (`LaserConfig::pathXr`, which only BS1 sets).
+
+**Which ammo.** The loaded ammo is the holdable's `CurrentAmmoSelection` (`hands::current_holdable`, then `sound_engine::ammo_tag`).
+While an ammo switch waits for its reload it reads empty, and the dots fall back to the straight ray.
+
+**Launch speed.** From each ammo class's script defaults: frag grenade and proximity mine 2200 UU/s, RPG 1000 UU/s.
+An upgrade can scale the launcher's speed by a percentage bonus (the projectile's init reads it); not modelled yet.
+
+**Gravity.** All three projectiles are Havok bodies with the same `GravityModifier` default (0).
+The pull is the level's `LevelInfo.HavokGravity`, in Havok units: the Telekinesis work found one Havok unit is 50 UU.
+VRTest sets -15, so 750 UU/s².
+The arc reads the level's value live (by property name) and falls back to 750 while the level is unreadable.
+Measured in the simulator with proximity mines, which stick where they first touch: four shots into the far wall, about 1000 UU away, stuck 3 to 5 UU above the 750 path.
+A 950 UU/s² path would have put them about 25 UU lower.
+
+**The RPG flies straight.** Its gravity modifier is the same as the grenades', yet fired upward it exploded on the ceiling on the straight aim line (15.2 deg climb measured, 15.2 deg on the ray), not on the 750 UU/s² path that ended on the floor.
+So it is listed as straight, and its dots stay on the plain ray.
+
+**Where the path ends.** The path is sampled every 0.125 s for up to 3 s and cut at the first chord the engine's trace (`hand_contact::ray_hit_uu`) meets.
+That is the first impact: a frag grenade bounces on from there (restitution 0.3; one shot came to rest about 110 UU further along the same heading before it went off), a mine sticks there.
+The trace is a thin ray, while the projectile has a body, so a shot that grazes an edge can stop on it while the dots pass over it.
+
+**Where the dots start.** Half a metre along the path, not 5 cm out as on the straight laser.
+Both lasers are drawn over the finished image (the in-image pass after the frame, the XR quads in the compositor), so nothing can hide a dot behind the gun.
+The launcher's barrel covers the first stretch of the path, and the dots there showed on top of it.
+
+**Simulator trap: a zero view rotation.** The weapon fire seam tells the rotation out-param apart by value, and an all-zero slot reads as unused.
+In the simulator the player starts looking exactly along +X with zero pitch, so the engine's rotation is (0,0,0), only the hand origin is substituted, and every shot flies along +X.
+Turn the player with the stick before testing aim.
+`vraim arc` logs the current path: gravity, start, end, point count and length.
