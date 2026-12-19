@@ -128,6 +128,32 @@ XrResult on_seh(const char* what) {
     return XR_ERROR_RUNTIME_FAILURE;
 }
 
+namespace {
+bool g_bootFovSet = false;
+Fov g_bootFov[2];
+} // namespace
+
+void rig_set_boot_fov(const Fov fov[2]) {
+    g_bootFov[0] = fov[0];
+    g_bootFov[1] = fov[1];
+    g_bootFovSet = true;
+}
+
+void quest3_fov(Fov out[2]) {
+    // PINNED to this machine's measured VDXR values (session 37, closing the
+    // session-34 open item): the mod's real-headset log line reads
+    // "headset fov half-angles h=54.0 v=55.0" (docs/bioshock2/ENGINE_NOTES.md,
+    // Quest 3 via Virtual Desktop). The published-figures guess this replaces
+    // (h=55 v=48) made the sim eye WIDE and SHORT while the real eye is
+    // essentially square - which flips which branch of the mod's FOV
+    // circumscription wins, so FOV-derived sim numbers disagreed with the
+    // headset. Outward asymmetry shape kept (10 deg inward reduction); the
+    // MAX half-angles are what the mod consumes and they now match. With
+    // these the mod's line must read h=54.0 v=55.0.
+    out[0] = Fov{deg2rad(-54.0f), deg2rad(44.0f), deg2rad(55.0f), deg2rad(-55.0f)};
+    out[1] = Fov{deg2rad(-44.0f), deg2rad(54.0f), deg2rad(55.0f), deg2rad(-55.0f)};
+}
+
 void rig_defaults(Rig& r) {
     r = Rig{};
     r.head = pose_identity();
@@ -153,24 +179,17 @@ void rig_defaults(Rig& r) {
     r.ipdM = 0.063f;
     r.worldScale = 1.0f;
 
-    // The Quest 3 optics live HERE, not at the one call site that happens to run
+    // The optics live HERE, not at the one call site that happens to run
     // first. They were originally set only in rig_staging_init(), so `reset`,
     // `fov quest3` and `hands reset` - all of which go through rig_defaults -
     // silently zeroed the field of view and every capture came out black. A
     // default that only one caller applies is not a default.
-    //
-    // PINNED to this machine's measured VDXR values (session 37, closing the
-    // session-34 open item): the mod's real-headset log line reads
-    // "headset fov half-angles h=54.0 v=55.0" (docs/bioshock2/ENGINE_NOTES.md,
-    // Quest 3 via Virtual Desktop). The published-figures guess this replaces
-    // (h=55 v=48) made the sim eye WIDE and SHORT while the real eye is
-    // essentially square - which flips which branch of the mod's FOV
-    // circumscription wins, so FOV-derived sim numbers disagreed with the
-    // headset. Outward asymmetry shape kept (10 deg inward reduction); the
-    // MAX half-angles are what the mod consumes and they now match. With
-    // these the mod's line must read h=54.0 v=55.0.
-    r.fov[0] = Fov{deg2rad(-54.0f), deg2rad(44.0f), deg2rad(55.0f), deg2rad(-55.0f)};
-    r.fov[1] = Fov{deg2rad(-44.0f), deg2rad(54.0f), deg2rad(55.0f), deg2rad(-55.0f)};
+    if (g_bootFovSet) {
+        r.fov[0] = g_bootFov[0];
+        r.fov[1] = g_bootFov[1];
+    } else {
+        quest3_fov(r.fov);
+    }
 }
 
 bool fov_is_degenerate(const Fov& f) {

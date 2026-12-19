@@ -114,6 +114,38 @@ anything that is not `bvr-xrsim`. **Never skip that check** - it is the only
 thing standing between you and a whole session of measurements taken against the
 wrong runtime.
 
+### 2.2b Boot headset profile
+
+A client that reads `xrEnumerateViewConfigurationViews` once and sizes its swapchains from it cannot be tested with a `fov` command sent after start.
+An optional headset profile sets the system name, each eye's recommended and maximum image size and each eye's FOV from the first instance on, and stays for the life of the process.
+The sim reads the ini file named by `BVR_XRSIM_HEADSET`, else `headset.ini` in the sim directory, else uses its built-in Quest 3.
+A named file that is missing, or a profile with a missing key, a size of zero or above 16384 or an empty, inverted or 180-degree FOV fails `xrCreateInstance`; nothing is half applied.
+`state.json` reports the profile in `headsetProfile` and the sizes in `recommendedViews`.
+
+```ini
+[headset]
+systemName=Meta Quest 3
+[left]
+width=2064
+height=2208
+; maxWidth and maxHeight are optional, 16384 by default
+fovLeft=-54
+fovRight=44
+fovUp=55
+fovDown=-55
+[right]
+width=2064
+height=2208
+fovLeft=-44
+fovRight=54
+fovUp=55
+fovDown=-55
+```
+
+FOV angles are in degrees, left and down negative.
+To copy a real headset, take the `xr: view config recommends` and `xr: headset fov half-angles` lines from the mod log on that headset.
+`reset` and `fov profile` go back to the profile's FOV; `fov quest3` sets the built-in Quest 3 one.
+
 ### 2.3 The scripts
 
 | Script | Job |
@@ -236,7 +268,8 @@ Set `BVR_XRSIM_CONTROLLER_MODEL` to a `.glb` file before the launch, and the sim
 | `ipd <mm>` | default 63 |
 | `fov <halfH> <halfV>` | symmetric-outer shorthand; `fov 54 55` gives the mod's log line `h=54.0 v=55.0`. The sim DEFAULTS are pinned to these measured VDXR values since session 37 (they were the published-figure guess h=55 v=48 before - wide and short, while the real eye is square) |
 | `fov eye <h> <l> <r> <u> <d>` | full asymmetric, degrees |
-| `fov quest3` | restore the defaults |
+| `fov quest3` | the built-in measured Quest 3 FOV |
+| `fov profile` | the boot headset profile's FOV (2.2b), or the Quest 3 one without a profile |
 | `worldscale <s>` | scale head/hand translations |
 | `shot [name]` | capture the next frame |
 | `capture next <n>` / `every <n>` / `off` | capture scheduling |

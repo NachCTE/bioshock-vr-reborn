@@ -13,6 +13,7 @@
 #include "xrsim_internal.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 
 #include <cstring>
@@ -43,6 +44,94 @@ bool frame_offered() {
     char v[16] = "";
     GetEnvironmentVariableA("BVR_XRSIM_CONTROLLERS", v, sizeof(v));
     return _stricmp(v, "frame") == 0;
+}
+
+// The boot headset profile: BVR_XRSIM_HEADSET names an ini file, else headset.ini
+// in the sim directory, else the built-in Quest 3. Read once per process, before
+// the first instance, because a client may size its swapchains from the first
+// xrEnumerateViewConfigurationViews and never ask again; a `fov` command after
+// that comes too late. A bad profile fails instance creation rather than being
+// half applied.
+//
+//   [headset]  systemName
+//   [left] and [right]  width, height (recommended), maxWidth, maxHeight
+//              (optional, 16384), fovLeft, fovRight, fovUp, fovDown (degrees)
+bool headset_profile_load() {
+    static int s_state = 0; // 0 not read yet, 1 loaded, -1 refused
+    if (s_state) return s_state > 0;
+    s_state = -1;
+
+    wchar_t path[MAX_PATH];
+    const DWORD n = GetEnvironmentVariableW(L"BVR_XRSIM_HEADSET", path, MAX_PATH);
+    const bool named = n > 0 && n < MAX_PATH;
+    if (!named) swprintf_s(path, L"%s\\headset.ini", log::dir());
+    wchar_t full[MAX_PATH];
+    if (!GetFullPathNameW(path, MAX_PATH, full, nullptr) ||
+        GetFileAttributesW(full) == INVALID_FILE_ATTRIBUTES) {
+        if (!named) {
+            s_state = 1;
+            return true;
+        }
+        XRSIM_LOG("xrsim: headset profile '%ls' (BVR_XRSIM_HEADSET) not found - no instance", path);
+        return false;
+    }
+
+    const char* bad = nullptr;
+    // A number from the ini; a missing required key is an error.
+    const auto num = [&](const wchar_t* section, const wchar_t* key, double fallback) {
+        wchar_t text[64];
+        GetPrivateProfileStringW(section, key, L"", text, 64, full);
+        wchar_t* endp = nullptr;
+        const double v = wcstod(text, &endp);
+        if (text[0] && endp && *endp == 0 && std::isfinite(v)) return v;
+        if (!text[0] && !std::isnan(fallback)) return fallback;
+        if (!bad) bad = "a required value is missing or not a number";
+        return 0.0;
+    };
+    // A view size: 1..16384, else 0, which the checks below refuse.
+    const auto size = [&](const wchar_t* section, const wchar_t* key, double fallback) {
+        const double v = num(section, key, fallback);
+        return v >= 1.0 && v <= 16384.0 ? static_cast<uint32_t>(v) : 0u;
+    };
+    uint32_t w[2], h[2], mw[2], mh[2];
+    Fov fov[2];
+    const wchar_t* eyes[2] = {L"left", L"right"};
+    for (int e = 0; e < 2; ++e) {
+        const double req = std::nan("");
+        w[e] = size(eyes[e], L"width", req);
+        h[e] = size(eyes[e], L"height", req);
+        mw[e] = size(eyes[e], L"maxWidth", 16384);
+        mh[e] = size(eyes[e], L"maxHeight", 16384);
+        fov[e] = Fov{deg2rad(static_cast<float>(num(eyes[e], L"fovLeft", req))),
+                     deg2rad(static_cast<float>(num(eyes[e], L"fovRight", req))),
+                     deg2rad(static_cast<float>(num(eyes[e], L"fovUp", req))),
+                     deg2rad(static_cast<float>(num(eyes[e], L"fovDown", req)))};
+        if (!w[e] || !h[e] || w[e] > mw[e] || h[e] > mh[e])
+            bad = bad ? bad : "a view size is zero or above its maximum (at most 16384)";
+        if (fov_is_degenerate(fov[e]) || fov[e].angleRight - fov[e].angleLeft >= deg2rad(180.0f) ||
+            fov[e].angleUp - fov[e].angleDown >= deg2rad(180.0f))
+            bad = bad ? bad : "a field of view is empty, inverted or 180 degrees or wider";
+    }
+    if (bad) {
+        XRSIM_LOG("xrsim: headset profile '%ls' refused: %s - no instance", full, bad);
+        return false;
+    }
+
+    wchar_t name[XR_MAX_SYSTEM_NAME_SIZE];
+    GetPrivateProfileStringW(L"headset", L"systemName", L"", name, XR_MAX_SYSTEM_NAME_SIZE, full);
+    if (name[0]) WideCharToMultiByte(CP_UTF8, 0, name, -1, g.systemName, sizeof(g.systemName), nullptr, nullptr);
+    for (int e = 0; e < 2; ++e) {
+        g.recommendedWidth[e] = w[e];
+        g.recommendedHeight[e] = h[e];
+        g.maxWidth[e] = mw[e];
+        g.maxHeight[e] = mh[e];
+    }
+    rig_set_boot_fov(fov);
+    WideCharToMultiByte(CP_UTF8, 0, full, -1, g.headsetProfile, sizeof(g.headsetProfile), nullptr, nullptr);
+    XRSIM_LOG("xrsim: headset profile '%s': %s, %ux%u / %ux%u per eye", g.headsetProfile, g.systemName,
+              w[0], h[0], w[1], h[1]);
+    s_state = 1;
+    return true;
 }
 
 const char* const kModelExtensions[3] = {XR_EXT_UUID_EXTENSION_NAME, XR_EXT_RENDER_MODEL_EXTENSION_NAME,
@@ -159,6 +248,7 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
     log::init();
     if (!info || !out) return XR_ERROR_VALIDATION_FAILURE;
     if (g.instanceAlive) return XR_ERROR_LIMIT_REACHED;
+    if (!headset_profile_load()) return XR_ERROR_INITIALIZATION_FAILED;
 
     bool d3d11 = false;
     bool cube = false;
@@ -356,10 +446,10 @@ static XrResult impl_EnumerateViewConfigurationViews(XrInstance instance, XrSyst
     for (uint32_t i = 0; i < 2; ++i) {
         views[i].type = XR_TYPE_VIEW_CONFIGURATION_VIEW;
         views[i].next = nullptr;
-        views[i].recommendedImageRectWidth = g.recommendedWidth;
-        views[i].recommendedImageRectHeight = g.recommendedHeight;
-        views[i].maxImageRectWidth = 16384;
-        views[i].maxImageRectHeight = 16384;
+        views[i].recommendedImageRectWidth = g.recommendedWidth[i];
+        views[i].recommendedImageRectHeight = g.recommendedHeight[i];
+        views[i].maxImageRectWidth = g.maxWidth[i];
+        views[i].maxImageRectHeight = g.maxHeight[i];
         views[i].recommendedSwapchainSampleCount = 1;
         views[i].maxSwapchainSampleCount = 1;
     }
