@@ -29,12 +29,16 @@ namespace {
 
 std::mutex g_snapMutex;
 FrameSnapshot g_snapshot;
+FrameSnapshot g_history[8];   // the last waits, for snapshot_at
+uint32_t g_historyNext = 0;
+FrameSnapshot g_begun;        // the frame xrBeginFrame opened, for xrEndFrame
 
 std::mutex g_paceMutex;
 std::condition_variable g_paceCv;
 uint64_t g_frameIndex = 0;
 XrTime g_nextDisplay = 0;
 bool g_paceAbort = false;
+uint64_t g_paceRevision = 0;   // bumped by pacing_wake, so a parked wait re-evaluates
 
 // The LOCAL space origin in the sim's world frame. `recenter` moves it onto the
 // current head pose, which is what a real runtime does.
@@ -100,6 +104,13 @@ void snapshot_copy(FrameSnapshot& out) {
     out = g_snapshot;
 }
 
+void snapshot_at(XrTime displayTime, FrameSnapshot& out) {
+    std::lock_guard<std::mutex> lock(g_snapMutex);
+    for (const FrameSnapshot& s : g_history)
+        if (s.index != 0 && s.displayTime == displayTime) { out = s; return; }
+    out = g_snapshot;
+}
+
 const Rig& committed_rig() { return g_snapshot.rig; }
 
 // The single write of the rig, from the control channel's commit point.
@@ -144,7 +155,13 @@ void pacing_grant(uint32_t frames) {
 // an abort flag, xrWaitFrame returned SESSION_LOST, the mod tore the session
 // down, teardown called this again, and the next session died the same way at
 // birth - forever. Waking and aborting are different things.
-void pacing_wake() { g_paceCv.notify_all(); }
+void pacing_wake() {
+    {
+        std::lock_guard<std::mutex> lock(g_paceMutex);
+        ++g_paceRevision;
+    }
+    g_paceCv.notify_all();
+}
 
 // Abort an in-flight wait because the session is going away. Scoped to one
 // session: cleared at create, so it can never leak into the next one.
@@ -160,6 +177,7 @@ void pacing_reset_for_new_session() {
     std::lock_guard<std::mutex> lock(g_paceMutex);
     g_paceAbort = false;
     g_nextDisplay = 0;
+    g_gate.waitPending.store(false);
 }
 
 // ---------------------------------------------------------------------------
@@ -191,63 +209,77 @@ static XrResult impl_WaitFrame(XrSession session, const XrFrameWaitInfo*,
         g_paceCv.wait_for(lock, std::chrono::milliseconds(ms), [] { return g_paceAbort; });
     }
 
-    const XrDuration period = period_ns();
-
-    switch (g.pacing.mode) {
-    case PaceMode::Turbo:
-        break;
-    case PaceMode::Step: {
+    // `pace free`, `step off` or a new rate (pacing_wake) re-evaluate a parked
+    // wait at once instead of leaving it to its old timeout.
+    XrDuration period = period_ns();
+    for (bool again = true; again;) {
+        again = false;
+        period = period_ns();
         std::unique_lock<std::mutex> lock(g_paceMutex);
-        if (g.pacing.credits == 0) {
-            const uint32_t timeout = g.pacing.starveMs ? g.pacing.starveMs : kStepStarveMsDefault;
-            const bool got = g_paceCv.wait_for(lock, std::chrono::milliseconds(timeout),
-                                               [] { return g.pacing.credits > 0 || g_paceAbort; });
-            if (!got && !g_paceAbort) {
-                if (g.pacing.starveAdvance) {
-                    // The walk-away guarantee. An agent that stops sending steps
-                    // leaves a slow game, never a hung one.
-                    XRSIM_LOG("xrsim: STEP starved for %u ms - granting one frame "
-                              "(step onstarve hold to disable)", timeout);
-                    g.pacing.credits = 1;
-                } else {
-                    return XR_ERROR_SESSION_LOST;
+        const uint64_t rev = g_paceRevision;
+        const auto changed = [&] { return g_paceAbort || g_paceRevision != rev; };
+
+        switch (g.pacing.mode) {
+        case PaceMode::Turbo:
+            break;
+        case PaceMode::Step: {
+            if (g.pacing.credits == 0) {
+                const uint32_t timeout = g.pacing.starveMs ? g.pacing.starveMs : kStepStarveMsDefault;
+                const bool got = g_paceCv.wait_for(lock, std::chrono::milliseconds(timeout),
+                                                   [&] { return g.pacing.credits > 0 || changed(); });
+                if (!g_paceAbort && g.pacing.credits == 0 && g_paceRevision != rev) {
+                    again = true;
+                    break;
+                }
+                if (!got && !g_paceAbort) {
+                    if (g.pacing.starveAdvance) {
+                        // The walk-away guarantee. An agent that stops sending steps
+                        // leaves a slow game, never a hung one.
+                        XRSIM_LOG("xrsim: STEP starved for %u ms - granting one frame "
+                                  "(step onstarve hold to disable)", timeout);
+                        g.pacing.credits = 1;
+                    } else {
+                        return XR_ERROR_SESSION_LOST;
+                    }
                 }
             }
+            // Do NOT clear the flag here: it is cleared at session create, so every
+            // waiter parked on this gate exits rather than only the first one.
+            if (g_paceAbort) return XR_ERROR_SESSION_LOST;
+            if (g.pacing.credits > 0) --g.pacing.credits;
+            break;
         }
-        // Do NOT clear the flag here: it is cleared at session create, so every
-        // waiter parked on this gate exits rather than only the first one.
-        if (g_paceAbort) return XR_ERROR_SESSION_LOST;
-        if (g.pacing.credits > 0) --g.pacing.credits;
-        break;
-    }
-    case PaceMode::Free:
-    default: {
-        const XrTime now = now_xr_time();
-        if (g_nextDisplay == 0 || g_nextDisplay < now - 10 * period) {
-            g_nextDisplay = now + period; // first frame, or we fell far behind
-        } else {
-            const XrTime waitNs = g_nextDisplay - now;
-            // Never trust a wait longer than a second. The pacing target can
-            // only ever be one period ahead, so a huge waitNs means the clock
-            // misbehaved (the session-38 overflow sawtooth wedged the mod's
-            // pace thread here for good). A test tool must not be able to hang
-            // its host: resync and carry on instead of blocking.
-            if (waitNs > 1000000000LL) {
-                XRSIM_LOG("xrsim: free-mode wait computed %lld ms - clock anomaly, "
-                          "resyncing the pace target instead of blocking",
-                          static_cast<long long>(waitNs / 1000000));
-                g_nextDisplay = now + period;
-            } else if (waitNs > 0) {
-                std::unique_lock<std::mutex> lock(g_paceMutex);
-                g_paceCv.wait_for(lock, std::chrono::nanoseconds(waitNs),
-                                  [] { return g_paceAbort; });
-                g_nextDisplay += period;
+        case PaceMode::Free:
+        default: {
+            const XrTime now = now_xr_time();
+            if (g_nextDisplay == 0 || g_nextDisplay < now - 10 * period) {
+                g_nextDisplay = now + period; // first frame, or we fell far behind
             } else {
-                g_nextDisplay += period;
+                const XrTime waitNs = g_nextDisplay - now;
+                // Never trust a wait longer than a second. The pacing target can
+                // only ever be one period ahead, so a huge waitNs means the clock
+                // misbehaved (the session-38 overflow sawtooth wedged the mod's
+                // pace thread here for good). A test tool must not be able to hang
+                // its host: resync and carry on instead of blocking.
+                if (waitNs > 1000000000LL) {
+                    XRSIM_LOG("xrsim: free-mode wait computed %lld ms - clock anomaly, "
+                              "resyncing the pace target instead of blocking",
+                              static_cast<long long>(waitNs / 1000000));
+                    g_nextDisplay = now + period;
+                } else if (waitNs > 0) {
+                    if (g_paceCv.wait_for(lock, std::chrono::nanoseconds(waitNs), changed)
+                        && !g_paceAbort) {
+                        again = true;
+                        break;
+                    }
+                    g_nextDisplay += period;
+                } else {
+                    g_nextDisplay += period;
+                }
             }
+            break;
         }
-        break;
-    }
+        }
     }
 
     // THE COMMIT POINT. Everything the agent staged since the last frame lands
@@ -266,6 +298,8 @@ static XrResult impl_WaitFrame(XrSession session, const XrFrameWaitInfo*,
                                      : now_xr_time() + period;
         g_snapshot.displayPeriod = period;
         compose_snapshot(g_snapshot, g_snapshot.rig);
+        g_history[g_historyNext] = g_snapshot;
+        g_historyNext = (g_historyNext + 1) % (sizeof(g_history) / sizeof(g_history[0]));
         state->type = XR_TYPE_FRAME_STATE;
         state->predictedDisplayTime = g_snapshot.displayTime;
         state->predictedDisplayPeriod = period;
@@ -275,6 +309,9 @@ static XrResult impl_WaitFrame(XrSession session, const XrFrameWaitInfo*,
     }
 
     g_gate.waited.fetch_add(1);
+    // The spec blocks this wait until the previous one is begun; the sim never
+    // blocks without a bound, so it only counts it.
+    if (g_gate.waitPending.exchange(true)) g_gate.waitsNotBegun.fetch_add(1);
     control_write_state();
     return XR_SUCCESS;
 }
@@ -285,6 +322,17 @@ static XrResult impl_BeginFrame(XrSession session, const XrFrameBeginInfo*) noex
     if (g.hazards.beginFail > 0) {
         --g.hazards.beginFail;
         return XR_ERROR_SESSION_LOST;
+    }
+    if (!g_gate.waitPending.exchange(false)) {
+        g_gate.beginsWithoutWait.fetch_add(1);
+        XRSIM_LOG_ONCE("xrsim: xrBeginFrame with no xrWaitFrame before it - CALL_ORDER_INVALID");
+        return XR_ERROR_CALL_ORDER_INVALID;
+    }
+    {
+        // The wait just consumed is the latest one; xrEndFrame composites with it
+        // even if the next wait has already moved the snapshot on.
+        std::lock_guard<std::mutex> lock(g_snapMutex);
+        g_begun = g_snapshot;
     }
     g_gate.begun.fetch_add(1);
     // XR_FRAME_DISCARDED is a SUCCESS-class code, so the mod's XR_FAILED check
@@ -314,6 +362,7 @@ static XrResult impl_EndFrame(XrSession session, const XrFrameEndInfo* info) noe
         return XR_ERROR_CALL_ORDER_INVALID;
     }
     if (info->layerCount > kMaxLayers) return XR_ERROR_LAYER_LIMIT_EXCEEDED;
+    if (info->layerCount && !info->layers) return XR_ERROR_VALIDATION_FAILURE;
 
     // Session 54: `focus throttle <ms>` - while the session is not FOCUSED the
     // runtime blocks xrEndFrame, exactly as VDXR was measured doing (~87 ms per
@@ -334,7 +383,22 @@ static XrResult impl_EndFrame(XrSession session, const XrFrameEndInfo* info) noe
     sub.displayTime = info->displayTime;
     sub.blend = info->environmentBlendMode;
     sub.layerCount = 0;
-    snapshot_copy(sub.snap);
+    {
+        std::lock_guard<std::mutex> lock(g_snapMutex);
+        sub.snap = g_begun;
+    }
+
+    // A real runtime refuses a layer it cannot composite. Count it for state.json
+    // and say which layer and why, so a refused frame is not a silent black one.
+    const auto reject = [](uint32_t layer, XrResult r, const char* why) {
+        g_gate.layersRejected.fetch_add(1);
+        g_gate.lastLayerError.store(why);
+        static uint32_t s_rejects = 0;
+        if (++s_rejects <= 5 || (s_rejects % 300) == 0)
+            XRSIM_LOG("xrsim: xrEndFrame layer %u refused (%s) - %d (occurrence %u)", layer, why,
+                      static_cast<int>(r), s_rejects);
+        return r;
+    };
 
     for (uint32_t i = 0; i < info->layerCount; ++i) {
         const XrCompositionLayerBaseHeader* base = info->layers[i];
@@ -347,8 +411,15 @@ static XrResult impl_EndFrame(XrSession session, const XrFrameEndInfo* info) noe
 
         if (base->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION) {
             const auto* p = reinterpret_cast<const XrCompositionLayerProjection*>(base);
-            dst.viewCount = (p->viewCount > 2) ? 2 : p->viewCount;
-            for (uint32_t v = 0; v < dst.viewCount; ++v) dst.views[v] = p->views[v];
+            if (p->viewCount != 2 || !p->views)
+                return reject(i, XR_ERROR_LAYER_INVALID, "projection layer without two views");
+            dst.viewCount = p->viewCount;
+            for (uint32_t v = 0; v < dst.viewCount; ++v) {
+                const char* why = nullptr;
+                const XrResult r = swapchain_check_subimage(p->views[v].subImage, true, &why);
+                if (XR_FAILED(r)) return reject(i, r, why);
+                dst.views[v] = p->views[v];
+            }
             // The projection shader answers a NaN or non-unit pose, or a fov
             // whose edges cross, with a silent black eye. Say so here, with
             // the value, so a black capture has a cause on the same page.
@@ -372,6 +443,9 @@ static XrResult impl_EndFrame(XrSession session, const XrFrameEndInfo* info) noe
             }
         } else if (base->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
             const auto* q = reinterpret_cast<const XrCompositionLayerQuad*>(base);
+            const char* why = nullptr;
+            const XrResult r = swapchain_check_subimage(q->subImage, true, &why);
+            if (XR_FAILED(r)) return reject(i, r, why);
             dst.eyeVisibility = q->eyeVisibility;
             dst.pose = q->pose;
             dst.size = q->size;
@@ -379,6 +453,12 @@ static XrResult impl_EndFrame(XrSession session, const XrFrameEndInfo* info) noe
         } else if (base->type == XR_TYPE_COMPOSITION_LAYER_CUBE_KHR && g.cubeEnabled) {
             // The room snapshot: a cubemap at infinity, orientation only.
             const auto* c = reinterpret_cast<const XrCompositionLayerCubeKHR*>(base);
+            XrSwapchainSubImage cs{};
+            cs.swapchain = c->swapchain;
+            cs.imageArrayIndex = c->imageArrayIndex;
+            const char* why = nullptr;
+            const XrResult r = swapchain_check_subimage(cs, false, &why);
+            if (XR_FAILED(r)) return reject(i, r, why);
             dst.eyeVisibility = c->eyeVisibility;
             dst.pose.orientation = c->orientation;
             dst.sub.swapchain = c->swapchain;
@@ -439,7 +519,7 @@ static XrResult impl_LocateViews(XrSession session, const XrViewLocateInfo* info
     if (!base) return XR_ERROR_HANDLE_INVALID;
 
     FrameSnapshot snap;
-    snapshot_copy(snap);
+    snapshot_at(info->displayTime, snap);
 
     Pose basePose;
     bool baseTracked = true;

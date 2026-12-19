@@ -8,6 +8,9 @@
 // against the simulator (xrsim-selftest.ps1), whose command file it presses the button with.
 // --sync: check that xrSyncActions samples input: a press shows as one changed sync, and a
 // per-hand sync activates only that hand's actions. Simulator only, like --frame.
+// --order: check the frame and swapchain call order, that a wait overlapping the rendered
+// frame leaves its pose alone, that a bad layer is refused and that `pace free` wakes a
+// parked step wait. Simulator only.
 
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_D3D11
@@ -20,6 +23,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 static XrInstance g_instance = XR_NULL_HANDLE;
@@ -206,9 +210,164 @@ struct SyncProbe {
     }
 };
 
+// Runs once, right after xrBeginSession, before the ordinary frame loop.
+struct OrderProbe {
+    XrSession session = XR_NULL_HANDLE;
+    XrSpace local = XR_NULL_HANDLE;
+    XrSwapchain released = XR_NULL_HANDLE;   // has released an image
+    XrSwapchain fresh = XR_NULL_HANDLE;      // never released one
+
+    bool ok = true;
+    // Every check runs, so one run lists everything an old runtime gets wrong.
+    void expect(bool cond, const char* what) {
+        if (!cond) printf("FAIL: order: %s\n", what);
+        ok = ok && cond;
+    }
+    XrTime wait() {
+        XrFrameWaitInfo wi{XR_TYPE_FRAME_WAIT_INFO};
+        XrFrameState fs{XR_TYPE_FRAME_STATE};
+        return XR_SUCCEEDED(xrWaitFrame(session, &wi, &fs)) ? fs.predictedDisplayTime : 0;
+    }
+    XrResult begin() {
+        XrFrameBeginInfo bi{XR_TYPE_FRAME_BEGIN_INFO};
+        return xrBeginFrame(session, &bi);
+    }
+    XrResult end(XrTime t, const XrCompositionLayerBaseHeader* layer) {
+        XrFrameEndInfo ei{XR_TYPE_FRAME_END_INFO};
+        ei.displayTime = t;
+        ei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+        ei.layerCount = layer ? 1 : 0;
+        ei.layers = layer ? &layer : nullptr;
+        return xrEndFrame(session, &ei);
+    }
+    XrView view(XrTime t) {
+        XrViewLocateInfo li{XR_TYPE_VIEW_LOCATE_INFO};
+        li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+        li.displayTime = t;
+        li.space = local;
+        XrViewState vs{XR_TYPE_VIEW_STATE};
+        XrView v[2] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
+        uint32_t n = 0;
+        xrLocateViews(session, &li, &vs, 2, &n, v);
+        return v[0];
+    }
+    XrSwapchain swapchain(int64_t format) {
+        XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+        ci.format = format;
+        ci.sampleCount = ci.faceCount = ci.arraySize = ci.mipCount = 1;
+        ci.width = ci.height = 64;
+        XrSwapchain sc = XR_NULL_HANDLE;
+        xrCreateSwapchain(session, &ci, &sc);
+        return sc;
+    }
+    // A stereo projection layer over the released swapchain; `bad` spoils one field.
+    XrResult submit(int bad) {
+        const XrTime t = wait();
+        begin();
+        const XrView v = view(t);
+        XrCompositionLayerProjectionView pv[2] = {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW},
+                                                  {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
+        for (auto& p : pv) {
+            p.pose = v.pose;
+            p.fov = v.fov;
+            p.subImage.swapchain = released;
+            p.subImage.imageRect = {{0, 0}, {64, 64}};
+        }
+        if (bad == 1) pv[1].subImage.imageRect.extent.width = 128;
+        if (bad == 2) pv[1].subImage.imageArrayIndex = 1;
+        if (bad == 4) pv[1].subImage.swapchain = fresh;
+        XrCompositionLayerProjection proj{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+        proj.space = local;
+        proj.viewCount = bad == 3 ? 1 : 2;
+        proj.views = pv;
+        return end(t, reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj));
+    }
+
+    bool run(XrSession s) {
+        session = s;
+        XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+        rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
+        rs.poseInReferenceSpace.orientation.w = 1.0f;
+        xrCreateReferenceSpace(session, &rs, &local);
+
+        expect(begin() == XR_ERROR_CALL_ORDER_INVALID, "xrBeginFrame with no wait accepted");
+
+        int64_t formats[32];
+        uint32_t nf = 0;
+        xrEnumerateSwapchainFormats(session, 32, &nf, formats);
+        if (!nf) {
+            expect(false, "no swapchain format");
+            return false;
+        }
+        released = swapchain(formats[0]);
+        fresh = swapchain(formats[0]);
+        uint32_t idx = 0;
+        XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+        XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+        wi.timeout = XR_INFINITE_DURATION;
+        XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+        expect(xrAcquireSwapchainImage(released, &ai, &idx) == XR_SUCCESS, "acquire failed");
+        expect(xrReleaseSwapchainImage(released, &ri) == XR_ERROR_CALL_ORDER_INVALID,
+               "release before wait accepted");
+        expect(xrWaitSwapchainImage(released, &wi) == XR_SUCCESS, "wait failed");
+        expect(xrWaitSwapchainImage(released, &wi) == XR_ERROR_CALL_ORDER_INVALID,
+               "second wait on one image accepted");
+        expect(xrReleaseSwapchainImage(released, &ri) == XR_SUCCESS, "release failed");
+
+        // Wait for frame 1, begin it, move the head, wait for frame 2: frame 1 must
+        // still locate and composite with its own pose.
+        sim_command("head rot 0 0 0\n");
+        Sleep(150);
+        const XrTime t1 = wait();
+        begin();
+        const XrQuaternionf q1 = view(t1).pose.orientation;
+        sim_command("head rot 90 0 0\n");
+        Sleep(150);
+        const XrTime t2 = wait();
+        const XrQuaternionf q2 = view(t2).pose.orientation;
+        const XrQuaternionf q1again = view(t1).pose.orientation;
+        const XrResult e1 = end(t1, nullptr);
+        const XrResult b2 = begin();
+        expect(e1 == XR_SUCCESS && b2 == XR_SUCCESS && end(t2, nullptr) == XR_SUCCESS,
+               "overlapped frame sequence refused");
+        expect(memcmp(&q1, &q2, sizeof(q1)) != 0, "the head command did not land");
+        expect(memcmp(&q1, &q1again, sizeof(q1)) == 0, "the rendered frame took the next wait's pose");
+
+        expect(submit(1) == XR_ERROR_SWAPCHAIN_RECT_INVALID, "imageRect outside the swapchain accepted");
+        expect(submit(2) == XR_ERROR_LAYER_INVALID, "imageArrayIndex past the array accepted");
+        expect(submit(3) == XR_ERROR_LAYER_INVALID, "projection with one view accepted");
+        expect(submit(4) == XR_ERROR_LAYER_INVALID, "never-released swapchain accepted");
+        expect(submit(0) == XR_SUCCESS, "a valid stereo layer was refused");
+
+        // Park a wait in step mode with no credits, then switch to free pacing.
+        sim_command("pace step\n");
+        Sleep(150);
+        std::thread release([] {
+            Sleep(300);
+            sim_command("pace free\n");
+        });
+        const ULONGLONG t0 = GetTickCount64();
+        const XrTime t3 = wait();
+        const ULONGLONG parked = GetTickCount64() - t0;
+        release.join();
+        begin();
+        end(t3, nullptr);
+        if (parked > 5000) printf("FAIL: order: `pace free` left a step wait parked for %llu ms\n", parked);
+        ok = ok && parked <= 5000;
+        if (!ok) return false;
+        printf("order: begin with no wait refused, image order enforced, overlapped wait kept the "
+               "rendered frame's pose, 4 bad layers refused, `pace free` woke a step wait after "
+               "%llu ms\n", parked);
+        return true;
+    }
+};
+
 int main(int argc, char** argv) {
     const bool frameTest = argc > 1 && strcmp(argv[1], "--frame") == 0;
     const bool syncTest = argc > 1 && strcmp(argv[1], "--sync") == 0;
+    const bool orderTest = argc > 1 && strcmp(argv[1], "--order") == 0;
+    bool orderOk = !orderTest;
     printf("xr-hello32: 32-bit OpenXR probe (pointer size: %zu bytes)\n\n", sizeof(void*));
 
     // 1. Extensions
@@ -368,6 +527,7 @@ int main(int argc, char** argv) {
             if (XR_FAILED(r)) { printf("FAIL: xrBeginSession: %s\n", Res(r)); break; }
             printf("session running; pumping %d empty frames...\n", 60);
             running = true;
+            if (orderTest) orderOk = OrderProbe().run(session);
         }
         if (running) {
             XrFrameState fs{XR_TYPE_FRAME_STATE};
@@ -399,7 +559,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    const bool pass = running && frames >= 60 && frameOk && syncProbe.done && !syncProbe.failed;
+    const bool pass = running && frames >= 60 && frameOk && syncProbe.done && !syncProbe.failed && orderOk;
     if (pass) {
         printf("\nFULL PASS: 32-bit OpenXR session ran %d frames on '%s'.\n", frames, ip.runtimeName);
     } else if (!ready) {
