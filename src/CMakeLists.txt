@@ -177,8 +177,6 @@ add_library(bioshockvr SHARED
     game/bioshock1r/vrtest_kit.h
     game/bioshock1r/startup_windows.cpp
     game/bioshock1r/startup_windows.h
-    game/bioshock1r/stream_limit.cpp
-    game/bioshock1r/stream_limit.h
     game/bioshock1r/afw_gpu.cpp
     game/bioshock1r/afw_gpu.h
     game/bioshock1r/alt_eye.cpp

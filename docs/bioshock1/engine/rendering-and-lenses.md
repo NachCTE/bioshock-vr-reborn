@@ -1447,7 +1447,7 @@ pointer at `0x1888EF0` (constructor `0x4B69A0`, reader `0x4B6B90`, section `Defa
 **A streamed texture cannot exceed 5,882,264 bytes (`0x59C198`) with its mips**: the size of the one read buffer
 (pointer at `0x1888F0C`, allocated once, when null, by the operands at `0x4E0085` or `0x7132C9`). The streaming thread
 (`0x597410`) checks it at `0x597503`, the reader at `0x73BC84`, and the merging of neighbouring reads at `0x73BED4`.
-`stream_limit.cpp` raises all five to 22 MB at start-up, before the buffer exists. It was tested on a private local
+The [BioshockStreamLimit](https://www.nexusmods.com/bioshock/mods/228) ASI plugin raises all five to 22 MB at start-up, before the buffer exists; the VR mod no longer carries that patch. It was tested on a private local
 copy of the HD `1-Welcome` whose 4096 textures were marked as streamed, made only for this measurement: the HD pack
 itself was not changed, and nothing of it is redistributed. With the raised limit that copy is sharp, streams 1488 MB
 and peaks at 3475 MB, the same after four minutes of walking.
