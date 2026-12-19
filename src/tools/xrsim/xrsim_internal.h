@@ -38,7 +38,6 @@ struct SimSwapchain {
     uint32_t imageCount = 0;
     ID3D11Texture2D* images[kMaxSwapchainImages] = {};
     bool acquired = false;
-    bool waited = false; // the acquired image went through xrWaitSwapchainImage
     uint32_t acquiredIndex = 0;
     uint32_t nextIndex = 0;
     uint32_t lastReleased = 0;
@@ -122,7 +121,6 @@ struct Globals {
 
     std::atomic<uint32_t> hapticPulses{0};
     std::atomic<uint32_t> hapticRejects{0};        // xrApplyHapticFeedback calls a real runtime refuses
-    std::atomic<uint32_t> releaseOrderRejects{0};  // xrReleaseSwapchainImage without a wait
     std::atomic<uint32_t> stateWriteHz{20};
 
     // Capture request, consumed by xrEndFrame.

@@ -263,7 +263,6 @@ Written to `%LOCALAPPDATA%\BioshockVR\xrsim\state.json`, atomically replaced, at
 | `framesDiscarded`, `endsOutOfOrder` | Protocol violations, counted rather than fatal |
 | `sessionState`, `sessionRunning`, `actionsAttached` | Session status |
 | `hapticRejects` | xrApplyHapticFeedback calls a conformant runtime refuses: wrong action type, action set not attached, amplitude outside 0..1, negative duration. A pulse while not FOCUSED returns XR_SESSION_NOT_FOCUSED and is not counted |
-| `releaseOrderRejects` | xrReleaseSwapchainImage calls for an image never waited on with xrWaitSwapchainImage |
 | `paceMode`, `refreshHz`, `stepsPending`, `idleBlockMs` | Pacing |
 | `layersLastFrame`, `projectionViews`, `quadLayers` | The live layer census, updated every frame |
 | `eyeAgeL/R`, `eyeAgeMaxL/R`, `eyeReleasedOnFrameL/R` | Per-eye freshness of the last projection submit, in frames, **every frame** (not only when `hash` is armed): 0/0 is a healthy pair, 1+ is an eye showing a held image. Max since `reset`. Complements `eyeHash` (WHAT each eye showed) with how OLD it was |

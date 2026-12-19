@@ -715,7 +715,6 @@ void write_state_json() {
     fprintf(f, "  \"sessionRunning\": %s,\n", session_is_running() ? "true" : "false");
     fprintf(f, "  \"actionsAttached\": %s,\n", actions_attached() ? "true" : "false");
     fprintf(f, "  \"hapticRejects\": %u,\n", g.hapticRejects.load());
-    fprintf(f, "  \"releaseOrderRejects\": %u,\n", g.releaseOrderRejects.load());
     fprintf(f, "  \"focusPolicy\": \"%s\",\n",
             g.focusPolicy == FocusPolicy::Vdxr
                 ? "vdxr"
