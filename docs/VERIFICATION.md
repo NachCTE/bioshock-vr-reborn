@@ -173,7 +173,8 @@ Every command applies at a frame boundary, and a whole batch applies atomically 
 | `hand <h> offset <fwd> <right> <up>` | that offset |
 | `hand <h> aimtrim <pitch> <yaw>` | grip-to-aim separation. Default -40 pitch, because on Touch the grip pose runs along the HANDLE and the aim pose along the pointing direction |
 | `hand <h> valid on\|off` | untracked hand; the mod falls back to the view ray |
-| `hands reset` | both back to default |
+| `hand <h> tracking lost\|ok` | the pose stays valid but the TRACKED bits drop, as a controller that lost tracking reports; unlike `valid off` the pose is still delivered |
+| `hands reset` | both back to default, tracking restored |
 
 **Buttons and axes**
 
@@ -261,13 +262,15 @@ Written to `%LOCALAPPDATA%\BioshockVR\xrsim\state.json`, atomically replaced, at
 | `frame`, `waitFrames`, `beginFrames`, `endFrames` | The frame gate. `waited - begun` and `begun - ended` expose the mod's 1:1 discipline |
 | `framesDiscarded`, `endsOutOfOrder` | Protocol violations, counted rather than fatal |
 | `sessionState`, `sessionRunning`, `actionsAttached` | Session status |
+| `hapticRejects` | xrApplyHapticFeedback calls a conformant runtime refuses: wrong action type, action set not attached, amplitude outside 0..1, negative duration. A pulse while not FOCUSED returns XR_SESSION_NOT_FOCUSED and is not counted |
+| `releaseOrderRejects` | xrReleaseSwapchainImage calls for an image never waited on with xrWaitSwapchainImage |
 | `paceMode`, `refreshHz`, `stepsPending`, `idleBlockMs` | Pacing |
 | `layersLastFrame`, `projectionViews`, `quadLayers` | The live layer census, updated every frame |
 | `eyeAgeL/R`, `eyeAgeMaxL/R`, `eyeReleasedOnFrameL/R` | Per-eye freshness of the last projection submit, in frames, **every frame** (not only when `hash` is armed): 0/0 is a healthy pair, 1+ is an eye showing a held image. Max since `reset`. Complements `eyeHash` (WHAT each eye showed) with how OLD it was |
 | `eyeSameSwapchain`, `projSubmits`, `projMonoSubmits`, `projStaleSubmits` | Both views on one swapchain (the mono path), and the cumulative classification of every projection submit |
 | `endPhaseMs` | xrEndFrame time minus its displayTime (negative = closed before its slot) |
 | `capNonBlackL/R`, `quadAlphaPct` | The last CAPTURE's per-eye non-black percent, and the first quad layer's alpha coverage - assertable (`@assert capNonBlackL ge 50`) |
-| `head`, `handL`, `handR`, `controls` | The committed rig |
+| `head`, `handL`, `handR`, `controls` | The committed rig. Each hand carries `valid` and `tracked` (false after `hand <h> tracking lost`) |
 | `cmdSeq`, `lastCmd`, `lastCmdError`, `errors` | The ack channel |
 | `captureSeq`, `lastCapture` | Capture bookkeeping |
 

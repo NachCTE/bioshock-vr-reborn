@@ -320,6 +320,11 @@ void apply_line(const char* line) {
             rig.aimTrimPitch[h] = a.f(4);
         } else if (a.is(2, "valid")) {
             rig.handValid[h] = !a.is(3, "off");
+        } else if (a.is(2, "tracking")) {
+            // hand <h> tracking lost|ok: the pose stays valid, the TRACKED bits drop.
+            if (a.is(3, "lost")) rig.handTrackingLost[h] = true;
+            else if (a.is(3, "ok")) rig.handTrackingLost[h] = false;
+            else set_error("hand tracking needs lost or ok, got '%s'", a.s(3));
         } else if (a.is(2, "to")) {
             // hand <h> to grip|aim <x> <y> <z> <yaw> <pitch> <roll> <ms>
             //
@@ -360,6 +365,7 @@ void apply_line(const char* line) {
             rig.grip[h] = fresh.grip[h];
             rig.aim[h] = fresh.aim[h];
             rig.handValid[h] = true;
+            rig.handTrackingLost[h] = false;
             rig.handFollowsHead[h] = true;
             rig.handOffset[h] = fresh.handOffset[h];
             rig.aimTrimPitch[h] = fresh.aimTrimPitch[h];
@@ -708,6 +714,8 @@ void write_state_json() {
     fprintf(f, "  \"sessionState\": \"%s\",\n", session_state_name(snap.state));
     fprintf(f, "  \"sessionRunning\": %s,\n", session_is_running() ? "true" : "false");
     fprintf(f, "  \"actionsAttached\": %s,\n", actions_attached() ? "true" : "false");
+    fprintf(f, "  \"hapticRejects\": %u,\n", g.hapticRejects.load());
+    fprintf(f, "  \"releaseOrderRejects\": %u,\n", g.releaseOrderRejects.load());
     fprintf(f, "  \"focusPolicy\": \"%s\",\n",
             g.focusPolicy == FocusPolicy::Vdxr
                 ? "vdxr"
@@ -735,10 +743,11 @@ void write_state_json() {
         float y, p, rr;
         quat_to_ypr(snap.gripWorld[h].q, y, p, rr);
         fprintf(f, "  \"hand%s\": {\"pos\": [%.4f, %.4f, %.4f], \"ypr\": [%.2f, %.2f, %.2f], "
-                   "\"valid\": %s, \"followsHead\": %s},\n",
+                   "\"valid\": %s, \"tracked\": %s, \"followsHead\": %s},\n",
                 h == 0 ? "L" : "R", snap.gripWorld[h].p.x, snap.gripWorld[h].p.y,
                 snap.gripWorld[h].p.z, rad2deg(y), rad2deg(p), rad2deg(rr),
-                r.handValid[h] ? "true" : "false", r.handFollowsHead[h] ? "true" : "false");
+                r.handValid[h] ? "true" : "false", r.handTrackingLost[h] ? "false" : "true",
+                r.handFollowsHead[h] ? "true" : "false");
     }
 
     fprintf(f, "  \"controllers\": \"%s\",\n", g.frameControllers ? "frame" : "touch");

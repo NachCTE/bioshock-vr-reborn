@@ -523,9 +523,35 @@ XRAPI_ATTR XrResult XRAPI_CALL xrsim_GetInputSourceLocalizedName(
     if (buffer) buffer[0] = '\0';
     return XR_SUCCESS;
 }
-XRAPI_ATTR XrResult XRAPI_CALL xrsim_ApplyHapticFeedback(XrSession, const XrHapticActionInfo*,
-                                                         const XrHapticBaseHeader*) {
-    ++g.hapticPulses; // counted so a future haptics feature has an oracle already
+XRAPI_ATTR XrResult XRAPI_CALL xrsim_ApplyHapticFeedback(XrSession session,
+                                                         const XrHapticActionInfo* info,
+                                                         const XrHapticBaseHeader* haptic) {
+    // Validated like a conformant runtime, so a mod that pulses before the action
+    // set is attached, on the wrong action type or with a bad amplitude fails here
+    // and not only on the headset. Each reject is counted and the first is logged.
+    auto reject = [](XrResult r, const char* why) {
+        ++g.hapticRejects;
+        XRSIM_LOG_ONCE("xrsim: haptic pulse rejected: %s", why);
+        return r;
+    };
+    if (!session_valid(session)) return XR_ERROR_HANDLE_INVALID;
+    if (!info || !haptic) return XR_ERROR_VALIDATION_FAILURE;
+    SimAction* a = action_get(info->action);
+    if (!a) return XR_ERROR_HANDLE_INVALID;
+    if (a->type != XR_ACTION_TYPE_VIBRATION_OUTPUT)
+        return reject(XR_ERROR_ACTION_TYPE_MISMATCH, "action is not a vibration output");
+    if (!actions_attached())
+        return reject(XR_ERROR_ACTIONSET_NOT_ATTACHED, "action set not attached");
+    if (haptic->type == XR_TYPE_HAPTIC_VIBRATION) {
+        const auto* v = reinterpret_cast<const XrHapticVibration*>(haptic);
+        if (!(v->amplitude >= 0.0f && v->amplitude <= 1.0f))
+            return reject(XR_ERROR_VALIDATION_FAILURE, "amplitude outside 0..1");
+        if (v->duration < XR_MIN_HAPTIC_DURATION)
+            return reject(XR_ERROR_VALIDATION_FAILURE, "negative duration");
+    }
+    // A success-class code: the pulse is dropped, not an error, and not counted.
+    if (current_session_state() != XR_SESSION_STATE_FOCUSED) return XR_SESSION_NOT_FOCUSED;
+    ++g.hapticPulses;
     return XR_SUCCESS;
 }
 XRAPI_ATTR XrResult XRAPI_CALL xrsim_StopHapticFeedback(XrSession, const XrHapticActionInfo*) {

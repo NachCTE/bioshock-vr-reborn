@@ -494,6 +494,15 @@ static XrResult impl_LocateSpace(XrSpace space, XrSpace baseSpace, XrTime,
     // fallback-to-view-ray path depends on seeing exactly that.
     if ((a->isAction || b->isAction) && current_session_state() != XR_SESSION_STATE_FOCUSED)
         location->locationFlags = 0;
+    // `hand <h> tracking lost`: a controller that lost its tracking still reports
+    // a last-known pose (VALID) but is no longer TRACKED. Only a space still
+    // carrying flags is touched, so the unfocused zero above stays zero.
+    auto lost = [&snap](const SimSpace* s) {
+        return s->isAction && snap.rig.handTrackingLost[s->hand == 1 ? 1 : 0];
+    };
+    if (lost(a) || lost(b))
+        location->locationFlags &= ~(XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT |
+                                     XR_SPACE_LOCATION_POSITION_TRACKED_BIT);
     return XR_SUCCESS;
 }
 
@@ -628,6 +637,7 @@ static XrResult impl_AcquireSwapchainImage(XrSwapchain handle,
     if (!index) return XR_ERROR_VALIDATION_FAILURE;
     if (sc->acquired) return XR_ERROR_CALL_ORDER_INVALID;
     sc->acquired = true;
+    sc->waited = false;
     sc->acquiredIndex = sc->nextIndex;
     sc->nextIndex = (sc->nextIndex + 1) % sc->imageCount;
     ++sc->acquiresThisFrame;
@@ -644,6 +654,7 @@ static XrResult impl_WaitSwapchainImage(XrSwapchain handle,
     // The mod passes XR_INFINITE_DURATION here. The sim never actually makes an
     // image wait, so this returns immediately - and that is deliberate: an
     // unbounded wait is the one thing this runtime must never do.
+    sc->waited = true;
     return XR_SUCCESS;
 }
 
@@ -653,7 +664,17 @@ static XrResult impl_ReleaseSwapchainImage(XrSwapchain handle,
     SimSwapchain* sc = swapchain_get(handle);
     if (!sc) return XR_ERROR_HANDLE_INVALID;
     if (!sc->acquired) return XR_ERROR_CALL_ORDER_INVALID;
+    // A conformant runtime refuses a release for an image that was never waited
+    // on; the image stays acquired so the app's own call order is what is wrong.
+    if (!sc->waited) {
+        ++g.releaseOrderRejects;
+        XRSIM_LOG_ONCE("xrsim: xrReleaseSwapchainImage rejected: image %u was acquired but "
+                       "never waited on with xrWaitSwapchainImage",
+                       sc->acquiredIndex);
+        return XR_ERROR_CALL_ORDER_INVALID;
+    }
     sc->acquired = false;
+    sc->waited = false;
     sc->lastReleased = sc->acquiredIndex;
     sc->everReleased = true;
     sc->releasedOnFrame = static_cast<uint32_t>(g_gate.ended.load() + 1);
