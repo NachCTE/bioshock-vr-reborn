@@ -130,6 +130,8 @@ add_library(bioshockvr SHARED
     game/bioshock1r/manual_reload.cpp
     game/bioshock1r/dropped_part.cpp
     game/bioshock1r/research_camera.cpp
+    game/bioshock1r/menu_version.cpp
+    game/bioshock1r/menu_version.h
     game/bioshock1r/camera_render.cpp
     game/bioshock1r/camera_model.cpp
     game/bioshock1r/sound_engine.cpp
@@ -145,6 +147,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/grip_rest_poses.h
     game/bioshock1r/gun_state.h
     game/bioshock1r/grip_owner.h
+    game/bioshock1r/vrstereo_plan.h
     game/bioshock1r/hand_pose.h
     game/bioshock1r/gun_suppress.h
     game/bioshock1r/gun_sounds.h

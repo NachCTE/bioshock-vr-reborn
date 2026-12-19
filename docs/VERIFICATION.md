@@ -125,6 +125,7 @@ wrong runtime.
 | `xrsim-state.ps1` | Read `state.json`, or wait on a `-For` predicate |
 | `xrsim-run.ps1` | Run a `.xrs` sequence from `tools\xrsim\` |
 | `xrsim-selftest.ps1` | Is the sim healthy? Run before blaming the mod |
+| `instance.ps1` | Make a BS1 copy in `Build\<name>\` with its own mod build, for a run in parallel with another copy. Start it from that folder with `-bvrinst=<name> -changevideo`; its log, `command.txt` and sim state are then in `<data>\inst\<name>\`, so pass that `xrsim` folder as `-Dir` |
 
 Two existing scripts gained one flag each:
 
