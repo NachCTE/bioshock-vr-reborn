@@ -6,6 +6,8 @@
 //
 // --frame: also bind the Steam Frame controllers and read one button through them. Only
 // against the simulator (xrsim-selftest.ps1), whose command file it presses the button with.
+// --sync: check that xrSyncActions samples input: a press shows as one changed sync, and a
+// per-hand sync activates only that hand's actions. Simulator only, like --frame.
 
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_D3D11
@@ -30,17 +32,37 @@ static const char* Res(XrResult r) {
     return buf;
 }
 
+static XrPath path(const char* s) {
+    XrPath p = XR_NULL_PATH;
+    xrStringToPath(g_instance, s, &p);
+    return p;
+}
+
+// Drive the simulated controllers through the sim's command file.
+static bool sim_command(const char* text) {
+    char file[MAX_PATH];
+    if (!GetEnvironmentVariableA("BVR_XRSIM_DIR", file, MAX_PATH)) return false;
+    strcat_s(file, "\\command.txt");
+    FILE* f = nullptr;
+    if (fopen_s(&f, file, "w") || !f) return false;
+    fputs(text, f);
+    fclose(f);
+    return true;
+}
+
+static XrResult suggest(const char* profile, const XrActionSuggestedBinding* b, uint32_t n) {
+    XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+    sb.interactionProfile = path(profile);
+    sb.suggestedBindings = b;
+    sb.countSuggestedBindings = n;
+    return xrSuggestInteractionProfileBindings(g_instance, &sb);
+}
+
 // One boolean action on the Frame's left bumper, plus one bound only on Touch.
 struct FrameProbe {
     XrActionSet set = XR_NULL_HANDLE;
     XrAction bumper = XR_NULL_HANDLE;
     XrAction touchOnly = XR_NULL_HANDLE;
-
-    static XrPath path(const char* s) {
-        XrPath p = XR_NULL_PATH;
-        xrStringToPath(g_instance, s, &p);
-        return p;
-    }
     XrAction make(const char* name) {
         XrActionCreateInfo ci{XR_TYPE_ACTION_CREATE_INFO};
         ci.actionType = XR_ACTION_TYPE_BOOLEAN_INPUT;
@@ -52,11 +74,7 @@ struct FrameProbe {
     }
     static XrResult suggest(const char* profile, XrAction action, const char* binding) {
         XrActionSuggestedBinding b{action, path(binding)};
-        XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
-        sb.interactionProfile = path(profile);
-        sb.suggestedBindings = &b;
-        sb.countSuggestedBindings = 1;
-        return xrSuggestInteractionProfileBindings(g_instance, &sb);
+        return ::suggest(profile, &b, 1);
     }
     bool bind(XrSession session) {
         XrActionSetCreateInfo si{XR_TYPE_ACTION_SET_CREATE_INFO};
@@ -92,20 +110,105 @@ struct FrameProbe {
         si.activeActionSets = &active;
         return xrSyncActions(session, &si) == XR_SUCCESS && read(session, bumper).currentState;
     }
-    static bool press() {
-        char file[MAX_PATH];
-        if (!GetEnvironmentVariableA("BVR_XRSIM_DIR", file, MAX_PATH)) return false;
-        strcat_s(file, "\\command.txt");
-        FILE* f = nullptr;
-        if (fopen_s(&f, file, "w") || !f) return false;
-        fputs("btn bumper_l down\n", f);
-        fclose(f);
-        return true;
+};
+
+// Left X and right trigger, both declared for both hands, so a per-hand sync can pick one.
+struct SyncProbe {
+    XrActionSet set = XR_NULL_HANDLE;
+    XrAction x = XR_NULL_HANDLE;
+    XrAction trigger = XR_NULL_HANDLE;
+    int pressedAt = 0;   // frame of the first sync that saw X down
+    bool done = false;
+    bool failed = false;
+
+    XrAction make(const char* name, XrActionType type, const XrPath* hands) {
+        XrActionCreateInfo ci{XR_TYPE_ACTION_CREATE_INFO};
+        ci.actionType = type;
+        strcpy_s(ci.actionName, name);
+        strcpy_s(ci.localizedActionName, name);
+        ci.countSubactionPaths = 2;
+        ci.subactionPaths = hands;
+        XrAction a = XR_NULL_HANDLE;
+        xrCreateAction(set, &ci, &a);
+        return a;
+    }
+    bool bind(XrSession session) {
+        XrActionSetCreateInfo si{XR_TYPE_ACTION_SET_CREATE_INFO};
+        strcpy_s(si.actionSetName, "sync_probe");
+        strcpy_s(si.localizedActionSetName, "sync_probe");
+        xrCreateActionSet(g_instance, &si, &set);
+        const XrPath hands[2] = {path("/user/hand/left"), path("/user/hand/right")};
+        x = make("x", XR_ACTION_TYPE_BOOLEAN_INPUT, hands);
+        trigger = make("trigger", XR_ACTION_TYPE_FLOAT_INPUT, hands);
+        const XrActionSuggestedBinding b[] = {
+            {x, path("/user/hand/left/input/x/click")},
+            {trigger, path("/user/hand/right/input/trigger/value")}};
+        const XrResult s = suggest("/interaction_profiles/oculus/touch_controller", b, 2);
+        XrSessionActionSetsAttachInfo ai{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+        ai.countActionSets = 1;
+        ai.actionSets = &set;
+        const XrResult attach = xrAttachSessionActionSets(session, &ai);
+        if (XR_SUCCEEDED(s) && XR_SUCCEEDED(attach)) return true;
+        printf("FAIL: sync probe bindings: suggest %d, attach %d\n", (int)s, (int)attach);
+        return false;
+    }
+    XrResult sync(XrSession session, const char* hand) {
+        XrActiveActionSet active{set, hand ? path(hand) : XR_NULL_PATH};
+        XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO};
+        si.countActiveActionSets = 1;
+        si.activeActionSets = &active;
+        return xrSyncActions(session, &si);
+    }
+    XrActionStateBoolean readX(XrSession session) {
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+        gi.action = x;
+        XrActionStateBoolean st{XR_TYPE_ACTION_STATE_BOOLEAN};
+        xrGetActionStateBoolean(session, &gi, &st);
+        return st;
+    }
+    XrActionStateFloat readTrigger(XrSession session) {
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+        gi.action = trigger;
+        XrActionStateFloat st{XR_TYPE_ACTION_STATE_FLOAT};
+        xrGetActionStateFloat(session, &gi, &st);
+        return st;
+    }
+    void fail(const char* what) {
+        printf("FAIL: sync: %s\n", what);
+        failed = done = true;
+    }
+    // Called once per frame after xrEndFrame; X and the trigger go down at frame 30.
+    void step(XrSession session, int frame) {
+        if (sync(session, nullptr) != XR_SUCCESS) return;   // not focused yet
+        const XrActionStateBoolean st = readX(session);
+        if (!pressedAt) {
+            if (st.changedSinceLastSync && !st.currentState) return fail("change reported with no input");
+            if (!st.currentState) return;
+            if (!st.changedSinceLastSync || st.lastChangeTime == 0)
+                return fail("the press did not show as a change");
+            pressedAt = frame;
+            return;
+        }
+        if (!st.currentState || st.changedSinceLastSync)
+            return fail("a held button still reads as changed one sync later");
+        if (sync(session, "/user/hand/left") != XR_SUCCESS) return fail("left-hand sync failed");
+        if (!readX(session).isActive || readTrigger(session).isActive)
+            return fail("a left-hand sync left the right trigger active");
+        if (sync(session, "/user/hand/right") != XR_SUCCESS) return fail("right-hand sync failed");
+        const XrActionStateFloat t = readTrigger(session);
+        if (readX(session).isActive || !t.isActive || t.currentState < 0.49f)
+            return fail("a right-hand sync did not read the right trigger alone");
+        if (sync(session, "/user/gamepad") != XR_ERROR_PATH_UNSUPPORTED)
+            return fail("a subaction path no action declared was accepted");
+        printf("sync: press changed at frame %d, steady after, per-hand syncs keep to their hand, "
+               "undeclared path rejected\n", pressedAt);
+        done = true;
     }
 };
 
 int main(int argc, char** argv) {
     const bool frameTest = argc > 1 && strcmp(argv[1], "--frame") == 0;
+    const bool syncTest = argc > 1 && strcmp(argv[1], "--sync") == 0;
     printf("xr-hello32: 32-bit OpenXR probe (pointer size: %zu bytes)\n\n", sizeof(void*));
 
     // 1. Extensions
@@ -234,6 +337,12 @@ int main(int argc, char** argv) {
         xrDestroyInstance(g_instance);
         return 1;
     }
+    SyncProbe syncProbe;
+    if (syncTest && !syncProbe.bind(session)) {
+        xrDestroyInstance(g_instance);
+        return 1;
+    }
+    syncProbe.done = !syncTest;
 
     // 6. Wait for READY, run a short empty frame loop, shut down
     bool ready = false;
@@ -242,7 +351,7 @@ int main(int argc, char** argv) {
     int frames = 0;
     DWORD start = GetTickCount();
     while (GetTickCount() - start < 15000 && !stopping &&
-           (frames < 60 || !frameOk)) {
+           (frames < 60 || !frameOk || !syncProbe.done)) {
         XrEventDataBuffer ev{XR_TYPE_EVENT_DATA_BUFFER};
         while (xrPollEvent(g_instance, &ev) == XR_SUCCESS) {
             if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
@@ -272,11 +381,13 @@ int main(int argc, char** argv) {
             fei.layerCount = 0; // headset shows black; loop mechanics are what we test
             xrEndFrame(session, &fei);
             ++frames;
-            if (frameTest && frames == 30 && !FrameProbe::press()) break;
+            if (frameTest && frames == 30 && !sim_command("btn bumper_l down\n")) break;
+            if (syncTest && frames == 30 && !sim_command("btn x down\ntrigger r 0.5\n")) break;
+            if (!syncProbe.done) syncProbe.step(session, frames);
             if (!frameOk && probe.pressed(session)) {
                 frameOk = true;
                 XrInteractionProfileState ps{XR_TYPE_INTERACTION_PROFILE_STATE};
-                xrGetCurrentInteractionProfile(session, FrameProbe::path("/user/hand/left"), &ps);
+                xrGetCurrentInteractionProfile(session, path("/user/hand/left"), &ps);
                 char profile[XR_MAX_PATH_LENGTH] = "";
                 uint32_t len = 0;
                 xrPathToString(g_instance, ps.interactionProfile, sizeof(profile), &len, profile);
@@ -288,7 +399,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    const bool pass = running && frames >= 60 && frameOk;
+    const bool pass = running && frames >= 60 && frameOk && syncProbe.done && !syncProbe.failed;
     if (pass) {
         printf("\nFULL PASS: 32-bit OpenXR session ran %d frames on '%s'.\n", frames, ip.runtimeName);
     } else if (!ready) {

@@ -379,6 +379,13 @@ void actions_reset_session() {
     g_attached = false;
     for (auto& s : g_sets)
         if (s.used) s.attached = false;
+    for (auto& a : g_actions) {
+        if (!a.used) continue;
+        a.syncInitialized = a.syncedActive = a.syncedBool = a.changedSinceLastSync = false;
+        a.syncedFloat = 0.0f;
+        a.syncedVector = {};
+        a.lastChangeTime = 0;
+    }
 }
 
 void actions_set_profile(bool simple) {
@@ -442,6 +449,15 @@ static XrResult impl_CreateAction(XrActionSet setHandle, const XrActionCreateInf
         g_actions[i].setIndex = si;
         g_actions[i].type = info->actionType;
         strcpy_s(g_actions[i].name, info->actionName);
+        const uint32_t maxPaths = sizeof(g_actions[i].subactionPaths) / sizeof(XrPath);
+        uint32_t n = info->subactionPaths ? info->countSubactionPaths : 0;
+        if (n > maxPaths) {
+            XRSIM_LOG("xrsim: action '%s' declares %u subaction paths; the first %u are kept",
+                      info->actionName, n, maxPaths);
+            n = maxPaths;
+        }
+        for (uint32_t k = 0; k < n; ++k) g_actions[i].subactionPaths[k] = info->subactionPaths[k];
+        g_actions[i].subactionCount = n;
         *out = static_cast<XrAction>(make_handle(HT_ACTION, i, gen));
         return XR_SUCCESS;
     }
@@ -561,19 +577,101 @@ static XrResult impl_GetCurrentInteractionProfile(XrSession session, XrPath,
 // Sync and state
 // ---------------------------------------------------------------------------
 
-static XrResult impl_SyncActions(XrSession session, const XrActionsSyncInfo*) noexcept {
+static XrResult impl_SyncActions(XrSession session, const XrActionsSyncInfo* info) noexcept {
     if (!session_valid(session)) return XR_ERROR_HANDLE_INVALID;
+    if (!info || (info->countActiveActionSets != 0 && !info->activeActionSets))
+        return XR_ERROR_VALIDATION_FAILURE;
     if (!actions_attached()) return XR_ERROR_ACTIONSET_NOT_ATTACHED;
     if (!session_is_running()) return XR_ERROR_SESSION_NOT_RUNNING;
 
-    g_lastSyncFrame = snapshot().index;
+    FrameSnapshot snap;
+    snapshot_copy(snap);
+    g_lastSyncFrame = snap.index;
 
     // XR_SESSION_NOT_FOCUSED is a SUCCESS-class code (8). The mod checks for it
     // BEFORE its XR_FAILED test and treats it as success, publishing a zeroed
     // pad and invalidating its hand slots - that behaviour is exactly what the
     // `focus lose` hazard is meant to exercise, so returning it faithfully is
-    // the whole point.
-    if (current_session_state() != XR_SESSION_STATE_FOCUSED) return XR_SESSION_NOT_FOCUSED;
+    // the whole point. Every action goes inactive, so regaining focus is no edge.
+    if (current_session_state() != XR_SESSION_STATE_FOCUSED) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        for (SimAction& a : g_actions) a.syncedActive = a.changedSinceLastSync = false;
+        return XR_SESSION_NOT_FOCUSED;
+    }
+
+    // Which sets this sync activates: whole (NULL subaction path) or per hand.
+    struct ActiveSet {
+        bool all = false;
+        XrPath hand[2] = {XR_NULL_PATH, XR_NULL_PATH};
+    };
+    ActiveSet sets[kMaxActionSets]{};
+    std::lock_guard<std::mutex> lock(g_mutex);
+    for (uint32_t i = 0; i < info->countActiveActionSets; ++i) {
+        const XrActiveActionSet& as = info->activeActionSets[i];
+        if (as.actionSet == XR_NULL_HANDLE || handle_type(as.actionSet) != HT_ACTIONSET)
+            return XR_ERROR_HANDLE_INVALID;
+        const uint32_t si = handle_index(as.actionSet);
+        if (si >= kMaxActionSets || !g_sets[si].used || g_sets[si].gen != handle_gen(as.actionSet))
+            return XR_ERROR_HANDLE_INVALID;
+        if (!g_sets[si].attached) return XR_ERROR_ACTIONSET_NOT_ATTACHED;
+        if (as.subactionPath == XR_NULL_PATH) {
+            sets[si].all = true;
+            continue;
+        }
+        // A per-hand entry must name a path some action of the set declared.
+        bool declared = false;
+        for (const SimAction& a : g_actions)
+            for (uint32_t k = 0; a.used && a.setIndex == si && k < a.subactionCount; ++k)
+                declared |= a.subactionPaths[k] == as.subactionPath;
+        if (!declared) {
+            const char* p = path_str(as.subactionPath);
+            XRSIM_LOG("xrsim: xrSyncActions names subaction path '%s', which no action of set '%s' "
+                      "declared - REJECTED", p ? p : "(null)", g_sets[si].name);
+            return XR_ERROR_PATH_UNSUPPORTED;
+        }
+        const char* p = path_str(as.subactionPath);
+        if (p && strcmp(p, "/user/hand/left") == 0) sets[si].hand[0] = as.subactionPath;
+        if (p && strcmp(p, "/user/hand/right") == 0) sets[si].hand[1] = as.subactionPath;
+    }
+
+    // Sample every action once; the getters only read what this left behind.
+    // ponytail: one binding per action (the last one suggested wins), so an action
+    // bound to both hands reads one controller; per-hand lanes if a client needs it.
+    const Rig& rig = snap.rig;
+    for (SimAction& a : g_actions) {
+        if (!a.used) continue;
+        const ActiveSet& set = sets[a.setIndex];
+        bool handOn = set.all;
+        if (!handOn && (a.hand == 0 || a.hand == 1) && set.hand[a.hand] != XR_NULL_PATH)
+            for (uint32_t k = 0; k < a.subactionCount; ++k)
+                handOn |= a.subactionPaths[k] == set.hand[a.hand];
+        const bool active = handOn && a.control != VC_NONE
+            && (!control_is_pose(a.control) || rig.handValid[a.hand == 1 ? 1 : 0]);
+        // Only a value that moves between two active syncs is a change.
+        const bool comparable = a.syncInitialized && a.syncedActive && active;
+        bool changed = false;
+        if (a.type == XR_ACTION_TYPE_BOOLEAN_INPUT) {
+            const bool v = active && control_bool(rig, a.control);
+            changed = comparable && v != a.syncedBool;
+            a.syncedBool = v;
+        } else if (a.type == XR_ACTION_TYPE_FLOAT_INPUT) {
+            const float v = active ? control_float(rig, a.control) : 0.0f;
+            changed = comparable && v != a.syncedFloat;
+            a.syncedFloat = v;
+        } else if (a.type == XR_ACTION_TYPE_VECTOR2F_INPUT) {
+            XrVector2f v{};
+            if (active && (a.control == VC_STICK_L || a.control == VC_STICK_R)) {
+                const int h = a.control == VC_STICK_R ? 1 : 0;
+                v = {rig.stick[h][0], rig.stick[h][1]};
+            }
+            changed = comparable && (v.x != a.syncedVector.x || v.y != a.syncedVector.y);
+            a.syncedVector = v;
+        }
+        a.changedSinceLastSync = changed;
+        a.syncedActive = active;
+        a.syncInitialized = true;
+        if (changed) a.lastChangeTime = snap.displayTime;
+    }
     return XR_SUCCESS;
 }
 
@@ -602,13 +700,13 @@ static XrResult impl_GetActionStateBoolean(XrSession session, const XrActionStat
     if (!state) return XR_ERROR_VALIDATION_FAILURE;
     if (a->type != XR_ACTION_TYPE_BOOLEAN_INPUT) return XR_ERROR_ACTION_TYPE_MISMATCH;
 
-    const Rig& rig = committed_rig();
-    const bool live = inputs_live() && a->control != VC_NONE;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const bool live = inputs_live() && a->syncedActive;
     state->type = XR_TYPE_ACTION_STATE_BOOLEAN;
     state->isActive = live ? XR_TRUE : XR_FALSE;
-    state->currentState = live && control_bool(rig, a->control) ? XR_TRUE : XR_FALSE;
-    state->changedSinceLastSync = XR_FALSE;
-    state->lastChangeTime = snapshot().displayTime;
+    state->currentState = live && a->syncedBool ? XR_TRUE : XR_FALSE;
+    state->changedSinceLastSync = live && a->changedSinceLastSync ? XR_TRUE : XR_FALSE;
+    state->lastChangeTime = live ? a->lastChangeTime : 0;
     return XR_SUCCESS;
 }
 
@@ -620,13 +718,13 @@ static XrResult impl_GetActionStateFloat(XrSession session, const XrActionStateG
     if (!state) return XR_ERROR_VALIDATION_FAILURE;
     if (a->type != XR_ACTION_TYPE_FLOAT_INPUT) return XR_ERROR_ACTION_TYPE_MISMATCH;
 
-    const Rig& rig = committed_rig();
-    const bool live = inputs_live() && a->control != VC_NONE;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const bool live = inputs_live() && a->syncedActive;
     state->type = XR_TYPE_ACTION_STATE_FLOAT;
     state->isActive = live ? XR_TRUE : XR_FALSE;
-    state->currentState = live ? control_float(rig, a->control) : 0.0f;
-    state->changedSinceLastSync = XR_FALSE;
-    state->lastChangeTime = snapshot().displayTime;
+    state->currentState = live ? a->syncedFloat : 0.0f;
+    state->changedSinceLastSync = live && a->changedSinceLastSync ? XR_TRUE : XR_FALSE;
+    state->lastChangeTime = live ? a->lastChangeTime : 0;
     return XR_SUCCESS;
 }
 
@@ -638,17 +736,16 @@ static XrResult impl_GetActionStateVector2f(XrSession session, const XrActionSta
     if (!state) return XR_ERROR_VALIDATION_FAILURE;
     if (a->type != XR_ACTION_TYPE_VECTOR2F_INPUT) return XR_ERROR_ACTION_TYPE_MISMATCH;
 
-    const Rig& rig = committed_rig();
-    const bool live = inputs_live() && (a->control == VC_STICK_L || a->control == VC_STICK_R);
-    const int hand = (a->control == VC_STICK_R) ? 1 : 0;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const bool live = inputs_live() && a->syncedActive
+        && (a->control == VC_STICK_L || a->control == VC_STICK_R);
     state->type = XR_TYPE_ACTION_STATE_VECTOR2F;
     state->isActive = live ? XR_TRUE : XR_FALSE;
     // Raw, pre-deadzone. The mod applies its own radial deadzone and would
     // double-apply if the runtime helped.
-    state->currentState.x = live ? rig.stick[hand][0] : 0.0f;
-    state->currentState.y = live ? rig.stick[hand][1] : 0.0f;
-    state->changedSinceLastSync = XR_FALSE;
-    state->lastChangeTime = snapshot().displayTime;
+    state->currentState = live ? a->syncedVector : XrVector2f{};
+    state->changedSinceLastSync = live && a->changedSinceLastSync ? XR_TRUE : XR_FALSE;
+    state->lastChangeTime = live ? a->lastChangeTime : 0;
     return XR_SUCCESS;
 }
 
@@ -660,9 +757,8 @@ static XrResult impl_GetActionStatePose(XrSession session, const XrActionStateGe
     if (!state) return XR_ERROR_VALIDATION_FAILURE;
     if (a->type != XR_ACTION_TYPE_POSE_INPUT) return XR_ERROR_ACTION_TYPE_MISMATCH;
 
-    const Rig& rig = committed_rig();
-    const int hand = (a->hand == 1) ? 1 : 0;
-    const bool live = inputs_live() && control_is_pose(a->control) && rig.handValid[hand];
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const bool live = inputs_live() && a->syncedActive && control_is_pose(a->control);
     state->type = XR_TYPE_ACTION_STATE_POSE;
     state->isActive = live ? XR_TRUE : XR_FALSE;
     return XR_SUCCESS;
