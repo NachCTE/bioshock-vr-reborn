@@ -88,6 +88,16 @@ try {
     Check (-not $s.handR.followsHead) "grabbing the right hand unhooks it from the head"
     Check ([math]::Abs((State).head.ypr[1]) -lt 0.5) "the head did not pitch while the hand was held"
 
+    # F9 cycles the preview's eyes; each change rebuilds the window's swapchain.
+    if ((State).preview) {
+        foreach ($want in "left", "right", "both") {
+            Key 0x78 $true; Key 0x78 $false; Start-Sleep -Milliseconds 400   # F9
+            Check ((State).previewEyes -eq $want) "F9 shows $want"
+        }
+        $log = Get-Content (Join-Path $Dir "xrsim.log") -Tail 40
+        Check (-not ($log -match "preview swapchain failed")) "the preview swapchain rebuilt on every change"
+    }
+
     # The toggle key turns the rig off: W then reaches nothing.
     Key 0x77 $true; Key 0x77 $false; Settle      # F8
     Check (-not (State).manualInput) "F8 turns manual input off"

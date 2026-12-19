@@ -1,9 +1,9 @@
 // bvr_xrsim32: the headset view window and the mouse-and-keyboard rig (issue #183).
 //
 // One dedicated thread owns a small window that shows what the headset would
-// show (the compositor presents both eyes into it, xrsim_compositor.cpp) and,
-// while manual input is on, two low-level hooks that read the mouse and the
-// bound keys.
+// show (the compositor presents both eyes into it, xrsim_compositor.cpp); while
+// manual input is on, a second thread that does nothing but pump holds two
+// low-level hooks that read the mouse and the bound keys.
 //
 // Why low-level hooks and not the window's own messages: the game PAUSES while
 // its window is unfocused (docs/bioshock1/TESTING.md, the Infinite notes), so
@@ -260,21 +260,43 @@ bool key_event_locked(int vk, bool down) {
     return ours;
 }
 
+// Which key or mouse button's DOWN was kept from the game. Its UP goes the same
+// way, so the game never sees half a press: a key held as the rig turns on
+// still gets its release, and one held as the rig turns off does not leak a
+// stray release. Under g_inMutex.
+bool g_swallowedDown[256] = {};
+
+bool is_toggle_key(int vk) {
+    for (int i = 0; i < kMaxBinds; ++i)
+        if (g_binds[MA_TOGGLE][i] && bind_matches(g_binds[MA_TOGGLE][i], vk)) return true;
+    return false;
+}
+
+// Under g_inMutex. Whether to keep this edge from the game.
+bool swallow_edge_locked(int vk, bool down, bool wanted) {
+    bool& s = g_swallowedDown[vk & 0xFF];
+    if (down) {
+        s = wanted;
+        return wanted;
+    }
+    const bool was = s;
+    s = false;
+    return was;
+}
+
 LRESULT CALLBACK kb_proc(int code, WPARAM wp, LPARAM lp) {
     if (code == HC_ACTION) {
         const auto* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
         if ((!(k->flags & LLKHF_INJECTED) || g_acceptInjected.load()) && own_process_foreground()) {
+            const int vk = static_cast<int>(k->vkCode);
             const bool down = (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN);
             bool swallow = false;
             {
                 std::lock_guard<std::mutex> lock(g_inMutex);
                 const bool wasOn = g_inputOn;
-                const bool ours = key_event_locked(static_cast<int>(k->vkCode), down);
+                const bool ours = key_event_locked(vk, down);
                 // The toggle key is always ours; any other bound key only while on.
-                bool isToggle = false;
-                for (int i = 0; i < kMaxBinds; ++i)
-                    isToggle |= g_binds[MA_TOGGLE][i] && bind_matches(g_binds[MA_TOGGLE][i], static_cast<int>(k->vkCode));
-                swallow = ours && (isToggle || wasOn || g_inputOn);
+                swallow = swallow_edge_locked(vk, down, ours && (is_toggle_key(vk) || wasOn));
             }
             if (swallow) return 1;
         }
@@ -287,39 +309,105 @@ LRESULT CALLBACK mouse_proc(int code, WPARAM wp, LPARAM lp) {
         const auto* m = reinterpret_cast<const MSLLHOOKSTRUCT*>(lp);
         if ((!(m->flags & LLMHF_INJECTED) || g_acceptInjected.load()) && own_process_foreground()) {
             std::lock_guard<std::mutex> lock(g_inMutex);
-            if (g_inputOn) {
-                switch (wp) {
-                case WM_MOUSEMOVE: {
+            int vk = 0;
+            bool down = false;
+            switch (wp) {
+            case WM_LBUTTONDOWN: vk = VK_LBUTTON; down = true; break;
+            case WM_LBUTTONUP:   vk = VK_LBUTTON; break;
+            case WM_RBUTTONDOWN: vk = VK_RBUTTON; down = true; break;
+            case WM_RBUTTONUP:   vk = VK_RBUTTON; break;
+            case WM_MBUTTONDOWN: vk = VK_MBUTTON; down = true; break;
+            case WM_MBUTTONUP:   vk = VK_MBUTTON; break;
+            case WM_XBUTTONDOWN:
+            case WM_XBUTTONUP:
+                vk = (HIWORD(m->mouseData) == XBUTTON1) ? VK_XBUTTON1 : VK_XBUTTON2;
+                down = (wp == WM_XBUTTONDOWN);
+                break;
+            default: break;
+            }
+            if (vk) {
+                // While on, every button belongs to the rig, bound or not.
+                const bool wasOn = g_inputOn;
+                key_event_locked(vk, down);
+                if (swallow_edge_locked(vk, down, wasOn)) return 1;
+            } else if (g_inputOn) {
+                if (wp == WM_MOUSEMOVE) {
                     // The cursor never moves while this swallows the event, so the
                     // event's point minus the current cursor is the motion.
                     POINT cur{};
                     GetCursorPos(&cur);
                     g_in.mouseDx += static_cast<float>(m->pt.x - cur.x);
                     g_in.mouseDy += static_cast<float>(m->pt.y - cur.y);
-                    break;
-                }
-                case WM_MOUSEWHEEL:
+                } else if (wp == WM_MOUSEWHEEL) {
                     g_in.wheel += static_cast<float>(static_cast<short>(HIWORD(m->mouseData))) / WHEEL_DELTA;
-                    break;
-                case WM_LBUTTONDOWN: key_event_locked(VK_LBUTTON, true); break;
-                case WM_LBUTTONUP:   key_event_locked(VK_LBUTTON, false); break;
-                case WM_RBUTTONDOWN: key_event_locked(VK_RBUTTON, true); break;
-                case WM_RBUTTONUP:   key_event_locked(VK_RBUTTON, false); break;
-                case WM_MBUTTONDOWN: key_event_locked(VK_MBUTTON, true); break;
-                case WM_MBUTTONUP:   key_event_locked(VK_MBUTTON, false); break;
-                case WM_XBUTTONDOWN:
-                case WM_XBUTTONUP:
-                    key_event_locked(HIWORD(m->mouseData) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2,
-                                     wp == WM_XBUTTONDOWN);
-                    break;
-                default: break;
                 }
-                // While on, the whole mouse belongs to the rig.
                 return 1;
             }
         }
     }
     return CallNextHookEx(nullptr, code, wp, lp);
+}
+
+// --- the hook thread -------------------------------------------------------------
+// The hooks get a thread of their own that does nothing but pump. A low-level
+// hook that does not answer within LowLevelHooksTimeout is skipped, and after
+// enough of those Windows drops it without a word; the window thread can block
+// in user32 (a ShowWindow while the game's thread is busy), this one cannot.
+
+HMODULE this_module();
+
+std::thread g_hookThread;
+std::atomic<DWORD> g_hookTid{0};
+std::atomic<bool> g_hookAlive{false};
+
+void hook_thread_proc() {
+    MSG msg;
+    PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);   // create the queue first
+    g_hookTid.store(GetCurrentThreadId());
+    g_kbHook = SetWindowsHookExW(WH_KEYBOARD_LL, kb_proc, this_module(), 0);
+    g_msHook = SetWindowsHookExW(WH_MOUSE_LL, mouse_proc, this_module(), 0);
+    if (!g_kbHook || !g_msHook) {
+        XRSIM_LOG("xrsim: manual input hooks FAILED (keyboard %p, mouse %p, error %lu) - input stays off",
+                  static_cast<void*>(g_kbHook), static_cast<void*>(g_msHook), GetLastError());
+        if (g_kbHook) UnhookWindowsHookEx(g_kbHook);
+        if (g_msHook) UnhookWindowsHookEx(g_msHook);
+        g_kbHook = g_msHook = nullptr;
+        g_wantInput.store(false);   // no retry loop
+        g_hookAlive.store(false);
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_inMutex);
+        g_inputOn = true;
+        g_everActive = true;
+    }
+    XRSIM_LOG("xrsim: manual input hooks installed - F8 toggles");
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    }
+    UnhookWindowsHookEx(g_kbHook);
+    UnhookWindowsHookEx(g_msHook);
+    g_kbHook = g_msHook = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_inMutex);
+        g_inputOn = false;
+        release_all_locked();
+    }
+    g_hookAlive.store(false);
+    XRSIM_LOG("xrsim: manual input hooks removed");
+}
+
+void hooks_start() {
+    g_hookAlive.store(true);
+    g_hookTid.store(0);
+    g_hookThread = std::thread(hook_thread_proc);
+}
+
+void hooks_stop() {
+    if (!g_hookThread.joinable()) return;
+    for (int i = 0; i < 100 && g_hookAlive.load() && !g_hookTid.load(); ++i) Sleep(5);
+    if (const DWORD tid = g_hookTid.load()) PostThreadMessageW(tid, WM_QUIT, 0, 0);
+    g_hookThread.join();
+    g_hookTid.store(0);
 }
 
 // --- the window -----------------------------------------------------------------
@@ -436,25 +524,12 @@ void update_title(HWND h) {
 void reconcile() {
     if (g_reloadKeymap.exchange(false)) load_keymap();
 
-    // Hooks follow `input`.
+    // Hooks follow `input`. A hook thread that failed to install clears
+    // g_wantInput itself, so this does not retry in a loop.
     const bool wantInput = g_wantInput.load();
-    if (wantInput && !g_kbHook) {
-        g_kbHook = SetWindowsHookExW(WH_KEYBOARD_LL, kb_proc, this_module(), 0);
-        g_msHook = SetWindowsHookExW(WH_MOUSE_LL, mouse_proc, this_module(), 0);
-        std::lock_guard<std::mutex> lock(g_inMutex);
-        g_inputOn = true;
-        g_everActive = true;
-        XRSIM_LOG("xrsim: manual input hooks %s - F8 toggles", (g_kbHook && g_msHook) ? "installed" : "FAILED");
-    } else if (!wantInput && g_kbHook) {
-        UnhookWindowsHookEx(g_kbHook);
-        if (g_msHook) UnhookWindowsHookEx(g_msHook);
-        g_kbHook = g_msHook = nullptr;
-        std::lock_guard<std::mutex> lock(g_inMutex);
-        g_inputOn = false;
-        release_all_locked();
-        XRSIM_LOG("xrsim: manual input hooks removed");
-    }
-    if (g_kbHook) {
+    if (wantInput && !g_hookThread.joinable()) hooks_start();
+    else if (g_hookThread.joinable() && (!wantInput || !g_hookAlive.load())) hooks_stop();
+    if (g_hookAlive.load()) {
         // Focus left the game: let go of everything held.
         static bool s_wasFg = true;
         const bool fg = own_process_foreground();
@@ -468,6 +543,12 @@ void reconcile() {
     // The window follows `preview`.
     const bool wantPreview = g_wantPreview.load();
     HWND h = g_hwnd.load();
+    if (h && !IsWindow(h)) {
+        // The game recreated its window and took the owned preview with it.
+        g_previewShown.store(false);
+        g_hwnd.store(nullptr);
+        h = nullptr;
+    }
     if (wantPreview && !h && create_window()) h = g_hwnd.load();
     if (h) {
         const bool shown = IsWindowVisible(h) != FALSE;
@@ -482,8 +563,7 @@ void thread_proc() {
     g_threadId.store(GetCurrentThreadId());
     load_keymap();
     while (g_running.load()) {
-        // Wake on any message (the hooks run inside this pump) or every 30 ms to
-        // reconcile the wanted state.
+        // Wake on any message or every 30 ms to reconcile the wanted state.
         MsgWaitForMultipleObjects(0, nullptr, FALSE, 30, QS_ALLINPUT);
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -492,10 +572,12 @@ void thread_proc() {
         }
         reconcile();
     }
-    if (g_kbHook) UnhookWindowsHookEx(g_kbHook);
-    if (g_msHook) UnhookWindowsHookEx(g_msHook);
-    g_kbHook = g_msHook = nullptr;
-    if (HWND h = g_hwnd.exchange(nullptr)) DestroyWindow(h);
+    hooks_stop();
+    g_previewShown.store(false);
+    if (HWND h = g_hwnd.exchange(nullptr)) {
+        ShowWindow(h, SW_HIDE);
+        DestroyWindow(h);
+    }
     UnregisterClassW(kClassName, this_module());
 }
 
@@ -504,27 +586,50 @@ bool env_on(const char* name) {
     return GetEnvironmentVariableA(name, v, sizeof(v)) > 0 && v[0] != '0';
 }
 
+// Start and stop are serialised, and a command that lands while the control
+// channel is shutting down cannot start a thread nobody will join.
+std::mutex g_lifeMutex;
+bool g_closed = true;
+
 void ensure_thread() {
-    if (g_running.exchange(true)) return;
+    std::lock_guard<std::mutex> lock(g_lifeMutex);
+    if (g_closed || g_running.load()) return;
+    g_running.store(true);
     g_thread = std::thread(thread_proc);
 }
 
 } // namespace
 
 void window_start() {
+    {
+        std::lock_guard<std::mutex> lock(g_lifeMutex);
+        g_closed = false;
+    }
     if (env_on("BVR_XRSIM_PREVIEW")) g_wantPreview.store(true);
     if (env_on("BVR_XRSIM_INPUT")) g_wantInput.store(true);
     if (g_wantPreview.load() || g_wantInput.load()) ensure_thread();
 }
 
 void window_stop() {
+    std::lock_guard<std::mutex> lock(g_lifeMutex);
+    g_closed = true;
     if (!g_running.exchange(false)) return;
-    if (g_thread.joinable()) g_thread.join();
+    if (!g_thread.joinable()) return;
+    // Bounded: the caller is the game's thread inside xrDestroyInstance, and a
+    // user32 call on the window thread that waits on the game's own window must
+    // not hang the teardown. A thread that misses the deadline is left to finish.
+    if (WaitForSingleObject(g_thread.native_handle(), 2000) == WAIT_OBJECT_0) {
+        g_thread.join();
+    } else {
+        XRSIM_LOG("xrsim: the window thread did not stop within 2 s - detached");
+        g_thread.detach();
+    }
     g_threadId.store(0);
 }
 
 void window_detach_thread_at_process_exit() {
     if (g_thread.joinable()) g_thread.detach();
+    if (g_hookThread.joinable()) g_hookThread.detach();
 }
 
 void window_set_preview(bool on) {
@@ -547,8 +652,9 @@ HWND window_preview_target(int* eyeMode) {
 
 bool window_preview_on() { return g_previewShown.load(); }
 bool window_input_on() {
+    if (!g_hookAlive.load()) return false;
     std::lock_guard<std::mutex> lock(g_inMutex);
-    return g_kbHook && g_inputOn;
+    return g_inputOn;
 }
 int window_eye_mode() { return g_eyeMode.load(); }
 

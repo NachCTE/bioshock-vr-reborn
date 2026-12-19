@@ -311,10 +311,17 @@ IDXGISwapChain1* g_pvChain = nullptr;
 HWND g_pvHwnd = nullptr;
 UINT g_pvW = 0, g_pvH = 0;
 double g_pvLastMs = 0.0;
-bool g_pvFailed = false;
+uint32_t g_pvFailures = 0;   // consecutive; the preview gives up at kPreviewMaxFailures
+constexpr uint32_t kPreviewMaxFailures = 5;
 
 void release_preview() {
-    if (g_pvChain) { g_pvChain->Release(); g_pvChain = nullptr; }
+    if (g_pvChain) {
+        g_pvChain->Release();
+        g_pvChain = nullptr;
+        // D3D11 destroys the old flip chain only once the context flushes; until
+        // then the window still has a swapchain and a new one on it fails.
+        if (g_ctx) g_ctx->Flush();
+    }
     g_pvHwnd = nullptr;
     g_pvW = g_pvH = 0;
 }
@@ -322,7 +329,7 @@ void release_preview() {
 bool ensure_preview_chain(HWND hwnd, UINT w, UINT h) {
     if (g_pvChain && g_pvHwnd == hwnd && g_pvW == w && g_pvH == h) return true;
     release_preview();
-    if (g_pvFailed) return false;
+    if (g_pvFailures >= kPreviewMaxFailures) return false;
 
     IDXGIDevice* dxgiDevice = nullptr;
     IDXGIAdapter* adapter = nullptr;
@@ -352,10 +359,12 @@ bool ensure_preview_chain(HWND hwnd, UINT w, UINT h) {
             g_pvW = w;
             g_pvH = h;
             ok = true;
+            g_pvFailures = 0;
             XRSIM_LOG("xrsim: preview swapchain %ux%u", w, h);
         } else {
-            XRSIM_LOG("xrsim: preview swapchain failed (hr 0x%08lX) - preview disabled", hr);
-            g_pvFailed = true;
+            ++g_pvFailures;
+            XRSIM_LOG("xrsim: preview swapchain failed (hr 0x%08lX, try %u of %u)", hr, g_pvFailures,
+                      kPreviewMaxFailures);
         }
     }
     if (factory) factory->Release();
@@ -377,7 +386,14 @@ void present_preview(HWND hwnd, int eyeMode) {
     }
     back->Release();
     // Never wait: a busy window drops a picture, it does not pace the game.
-    const HRESULT hr = g_pvChain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
+    // Present1, NOT Present: the mod hooks IDXGISwapChain::Present for every
+    // swapchain in the process (core/hooks/d3d11_hook.cpp) and runs its whole
+    // frame from inside that hook - this call is already nested in it, via
+    // xrEndFrame. A second Present would re-enter the mod: a second xrWaitFrame
+    // (which blocks forever under `pace step`), a second xrEndFrame, a doubled
+    // frame count. Present1 is a different entry point the mod does not hook.
+    DXGI_PRESENT_PARAMETERS pp{};
+    const HRESULT hr = g_pvChain->Present1(0, DXGI_PRESENT_DO_NOT_WAIT, &pp);
     if (FAILED(hr) && hr != DXGI_ERROR_WAS_STILL_DRAWING) {
         XRSIM_LOG_ONCE("xrsim: preview Present failed (hr 0x%08lX) - recreating", hr);
         release_preview();
@@ -583,7 +599,7 @@ void compositor_hash_cleanup(); // defined with the hash-log statics below
 void compositor_shutdown() {
     compositor_hash_cleanup();
     release_preview();
-    g_pvFailed = false;
+    g_pvFailures = 0;
     if (g_encodeRunning.exchange(false)) {
         g_qCv.notify_all();
         if (g_encodeThread.joinable()) g_encodeThread.join();
