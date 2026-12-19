@@ -2752,6 +2752,9 @@ void on_calcview(const FrameContext& ctx) {
         if (hitUu > 0.0f) distUu = hitUu;
         FVector at{dr.origin.x + dir[0] * distUu, dr.origin.y + dir[1] * distUu,
                    dr.origin.z + dir[2] * distUu};
+        // 2026-12-19 (#72): on the grenade launcher's flight path, the dot sits where the path ends (its first impact),
+        // as the in-image reticle does; the straight ray's hit is not where the grenade goes.
+        if (g_arcN >= 2) at = FVector{g_arc[g_arcN - 1][0], g_arc[g_arcN - 1][1], g_arc[g_arcN - 1][2]};
         at = seen_point(ctx, at); // where the headset shows it (the round trip below checks this)
         game_point_to_xr(ctx, at, dc.posXr);
         dc.valid = true;
