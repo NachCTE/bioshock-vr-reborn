@@ -895,6 +895,25 @@ VRTest sets -15, so 750 UU/s².
 The arc reads the level's value live (by property name) and falls back to 750 while the level is unreadable.
 Measured in the simulator with proximity mines, which stick where they first touch: four shots into the far wall, about 1000 UU away, stuck 3 to 5 UU above the 750 path.
 A 950 UU/s² path would have put them about 25 UU lower.
+7-BossFight pulls with the same 750 UU/s² (issue #177, measured from the projectile's own speed, frame by frame).
+
+**Havok's step and the frag grenade's damping (issue #177).** On 7-BossFight the path ended past where frag grenades came down.
+Logging a projectile's `Location` and `Velocity` every frame showed why.
+Havok moves it in fixed steps of 1/60 s: gravity first, then the speed is multiplied by (1 - damping / 60), then the move.
+A frag grenade is damped by 1.0 per second; a proximity mine is not damped at all.
+That fits every logged frame of a frag lob and a mine lob to 0.2 UU.
+The damping comes with each projectile's Havok data class (the frag's `RPGTurretProjectileHavokData`, the mine's plain `ProjectileRigidBodyData`), not with the level: the script defaults leave `hkLinearDamping` at 0, so the frag's 1.0 must come from its data object in the package (not read there).
+So the VRTest check, done with mines only, could not see it.
+The damping costs a long frag lob a lot: one fired 23 degrees up came down about 1740 UU away, where the undamped path ran on for 4550 UU.
+The projectile spawns at the start of the hand's aim ray and leaves along it at exactly 2200 UU/s, so neither the start nor the angle adds an error.
+`grenade_arc.h` sums Havok's steps in closed form, with the damping per ammo type.
+At a low frame rate Havok runs at most a few steps a frame (the simulator showed 3 to 5), so the game's flight slows down, but its shape stays the same.
+
+**Where a frag grenade touches down.** A frag grenade's centre never comes closer than about 10 UU to the floor it lies on, so its body touches the floor while its centre is still 10 UU up.
+On a shallow descent that is well short of where the centre would meet the floor: 50 UU at 12 degrees.
+The path's chords are traced 10 UU below the centre for the frag grenade (0 for the mine, whose centre sticks on the surface), and the path ends at that lowered point, on the floor.
+Four frag shots on 7-BossFight, 23 degrees up to 15 degrees down, came down 2 to 9 UU from the path's end, where the old path ended 40 to 3200 UU further on.
+The grenade tumbles, so which part of it touches first varies; a few UU is as close as a fixed radius gets.
 
 **The RPG flies straight.** Its gravity modifier is the same as the grenades', yet fired upward it exploded on the ceiling on the straight aim line (15.2 deg climb measured, 15.2 deg on the ray), not on the 750 UU/s² path that ended on the floor.
 So it is listed as straight, and its dots stay on the plain ray.
