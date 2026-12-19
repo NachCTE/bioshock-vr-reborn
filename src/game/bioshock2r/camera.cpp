@@ -570,7 +570,9 @@ uint64_t g_resHealHoldUntilMs = 0;
 BOOL CALLBACK find_game_window_cb(HWND h, LPARAM param) {
     DWORD pid = 0;
     GetWindowThreadProcessId(h, &pid);
-    if (pid != GetCurrentProcessId() || !IsWindowVisible(h)) return TRUE;
+    // An owned window is never the game's own: the simulator's headset view
+    // (src/tools/xrsim/xrsim_window.cpp) is one, and it sits above the game.
+    if (pid != GetCurrentProcessId() || !IsWindowVisible(h) || GetWindow(h, GW_OWNER)) return TRUE;
     RECT c{};
     if (!GetClientRect(h, &c) || c.right < 320 || c.bottom < 200) return TRUE;
     *reinterpret_cast<HWND*>(param) = h;
