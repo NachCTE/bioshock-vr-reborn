@@ -45,23 +45,6 @@ bool frame_offered() {
     return _stricmp(v, "frame") == 0;
 }
 
-} // namespace
-
-// BVR_XRSIM_RUNTIME=steamvr: answer like our OpenXR-on-OpenVR shim
-// (src/tools/ovrshim), which is what the mod talks to for Steam Link; anything
-// else answers like Virtual Desktop's VDXR. Read from the environment because
-// the extension list it shapes is asked for before any command can arrive.
-bool steamvr_profile() {
-    static const bool s = [] {
-        char v[16] = "";
-        GetEnvironmentVariableA("BVR_XRSIM_RUNTIME", v, sizeof(v));
-        return _stricmp(v, "steamvr") == 0;
-    }();
-    return s;
-}
-
-namespace {
-
 const char* const kModelExtensions[3] = {XR_EXT_UUID_EXTENSION_NAME, XR_EXT_RENDER_MODEL_EXTENSION_NAME,
                                          XR_EXT_INTERACTION_RENDER_MODEL_EXTENSION_NAME};
 
@@ -123,6 +106,19 @@ const char* path_str(XrPath p) {
 // ---------------------------------------------------------------------------
 // Handle validation
 // ---------------------------------------------------------------------------
+
+// BVR_XRSIM_RUNTIME=steamvr: answer like our OpenXR-on-OpenVR shim
+// (src/tools/ovrshim), which is what the mod talks to for Steam Link; anything
+// else answers like Virtual Desktop's VDXR. Read from the environment because
+// the extension list it shapes is asked for before any command can arrive.
+bool steamvr_profile() {
+    static const bool s = [] {
+        char v[16] = "";
+        GetEnvironmentVariableA("BVR_XRSIM_RUNTIME", v, sizeof(v));
+        return _stricmp(v, "steamvr") == 0;
+    }();
+    return s;
+}
 
 bool valid_instance(XrInstance h) {
     return h != XR_NULL_HANDLE && handle_type(h) == HT_INSTANCE && g.instanceAlive &&
