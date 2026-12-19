@@ -21,6 +21,7 @@
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/fg_sync.h"
 #include "game/bioshock1r/patterns.h"
+#include "game/bioshock1r/vrstereo_plan.h"
 
 #include <windows.h>
 #include <MinHook.h>
@@ -1282,17 +1283,27 @@ void kick_sampler(bool on) {
     }
 }
 
-// The one-toggle compound (game thread only, outside hooked calls). Order
-// matters ON: 1t first so stereo's substrate gate sees 1T; camera mode is
-// just a request the core engages at session-ready. OFF reverses.
+// The one-toggle compound (game thread only, outside hooked calls). The order
+// and which steps run is vrstereo_plan.h's: VR enable first ON, last OFF.
 void apply_vrstereo(bool on) {
+    namespace vp = vrstereo_plan;
+    BVR_LOG(on ? "[reentry] VRSTEREO ON: sequencing VR -> 1t -> camera mode -> stereo"
+               : "[reentry] VRSTEREO OFF: stereo -> camera mode -> 1t -> VR");
+    const vp::Plan p = vp::plan(on, g_forceInline.load(std::memory_order_relaxed),
+                                g_stereo.load(std::memory_order_relaxed));
+    for (int i = 0; i < p.count; ++i) {
+        switch (p.steps[i]) {
+        case vp::Step::VrOn: bvr::vr::set_enabled(true); break;
+        case vp::Step::OneTOn: handle_command("1t on"); break;
+        case vp::Step::CameraOn: bvr::vr::set_camera_mode(true); break;
+        case vp::Step::StereoOn: handle_command("stereo on"); break;
+        case vp::Step::StereoOff: handle_command("stereo off"); break;
+        case vp::Step::CameraOff: bvr::vr::set_camera_mode(false); break;
+        case vp::Step::OneTOff: handle_command("1t off"); break;
+        case vp::Step::VrOff: bvr::vr::set_enabled(false); break;
+        }
+    }
     if (on) {
-        BVR_LOG("[reentry] VRSTEREO ON: sequencing 1t -> camera mode -> stereo");
-        if (!g_forceInline.load(std::memory_order_relaxed))
-            handle_command("1t on");
-        bvr::vr::set_camera_mode(true);
-        if (!g_stereo.load(std::memory_order_relaxed))
-            handle_command("stereo on");
         bool ok = g_forceInline.load(std::memory_order_relaxed) &&
                   g_stereo.load(std::memory_order_relaxed);
         BVR_LOG("[reentry] VRSTEREO %s (1t=%d stereo=%d; sticky across loads; "
@@ -1300,13 +1311,6 @@ void apply_vrstereo(bool on) {
                 ok ? "READY" : "INCOMPLETE - see refusals above",
                 g_forceInline.load(std::memory_order_relaxed) ? 1 : 0,
                 g_stereo.load(std::memory_order_relaxed) ? 1 : 0);
-    } else {
-        BVR_LOG("[reentry] VRSTEREO OFF: stereo -> camera mode -> 1t");
-        if (g_stereo.load(std::memory_order_relaxed))
-            handle_command("stereo off");
-        bvr::vr::set_camera_mode(false);
-        if (g_forceInline.load(std::memory_order_relaxed))
-            handle_command("1t off");
     }
 }
 
