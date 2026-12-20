@@ -116,10 +116,13 @@ struct Globals {
     // Without it they stay Touch, which is what SteamVR emulates for such an app.
     bool frameControllers = false;
 
-    // Quest 3 native per-eye panel. Cosmetic for the mod, which sizes its
-    // swapchains from the game backbuffer and never enumerates these.
-    uint32_t recommendedWidth = 2064;
-    uint32_t recommendedHeight = 2208;
+    // Per-eye view sizes: the Quest 3 panel, or the boot headset profile's. The
+    // mod logs them and sizes its Super Resolution eye output from them.
+    uint32_t recommendedWidth[2] = {2064, 2064};
+    uint32_t recommendedHeight[2] = {2208, 2208};
+    uint32_t maxWidth[2] = {16384, 16384};
+    uint32_t maxHeight[2] = {16384, 16384};
+    char headsetProfile[MAX_PATH] = "built-in Quest 3";
 
     Hazards hazards{};
     Pacing pacing{PaceMode::Free, 90.0, 0, kStepStarveMsDefault, true, 0, kIdleMaxMsDefault};

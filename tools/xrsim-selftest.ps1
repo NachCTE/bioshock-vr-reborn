@@ -40,6 +40,7 @@ Write-Host "testing $($install.Dll)"
 $saved  = $env:XR_RUNTIME_JSON
 $savedD = $env:BVR_XRSIM_DIR
 $savedC = $env:BVR_XRSIM_CONTROLLERS
+$savedH = $env:BVR_XRSIM_HEADSET
 # An implicit x64 layer (OBS's mirror, VD's compatibility layer) fails the loader for any
 # 32-bit client before the sim is even reached; xr_hello32 has no guard of its own.
 . (Join-Path $PSScriptRoot "lib\xr-layers.ps1")
@@ -58,6 +59,27 @@ try {
     $env:BVR_XRSIM_CONTROLLERS = $null
     $outS = & $hello --sync 2>&1 | Out-String
     $codeS = $LASTEXITCODE
+    # A boot headset profile sets the system, the view sizes and the FOV from the first
+    # instance on; a bad or missing one fails instance creation.
+    $headsetIni = Join-Path $Dir "headset-selftest.ini"
+    $ini = "[headset]`r`nsystemName=Selftest HMD`r`n" +
+           "[left]`r`nwidth=1832`r`nheight=1920`r`nmaxWidth=4096`r`nmaxHeight=4096`r`n" +
+           "fovLeft=-52`r`nfovRight=40`r`nfovUp=45`r`nfovDown=-48`r`n" +
+           "[right]`r`nwidth=1840`r`nheight=1936`r`nmaxWidth=4096`r`nmaxHeight=4096`r`n" +
+           "fovLeft=-40`r`nfovRight=52`r`nfovUp=45`r`nfovDown=-48`r`n"
+    Set-Content -Path $headsetIni -Value $ini -NoNewline
+    $env:BVR_XRSIM_HEADSET = $headsetIni
+    $outP = & $hello 2>&1 | Out-String
+    $codeP = $LASTEXITCODE
+    $stateP = Get-Content (Join-Path $Dir "state.json") -Raw | ConvertFrom-Json
+    Set-Content -Path $headsetIni -Value ($ini -replace 'fovRight=40', 'fovRight=-60') -NoNewline
+    $outBad = & $hello 2>&1 | Out-String
+    $codeBad = $LASTEXITCODE
+    $env:BVR_XRSIM_HEADSET = Join-Path $Dir "no-such-headset.ini"
+    $outMissing = & $hello 2>&1 | Out-String
+    $codeMissing = $LASTEXITCODE
+    $env:BVR_XRSIM_HEADSET = $null
+    Remove-Item $headsetIni -ErrorAction SilentlyContinue
     $outO = & $hello --order 2>&1 | Out-String
     $codeO = $LASTEXITCODE
 } finally {
@@ -65,6 +87,7 @@ try {
     $env:XR_RUNTIME_JSON = $saved
     $env:BVR_XRSIM_DIR   = $savedD
     $env:BVR_XRSIM_CONTROLLERS = $savedC
+    $env:BVR_XRSIM_HEADSET = $savedH
     Restore-BvrXrLayerEnv $layerEnv
 }
 
@@ -98,6 +121,18 @@ if ($codeS -ne 0 -or $outS -notmatch "sync: press changed at frame \d+, steady a
     Fail "action sync: xr_hello32 --sync exited $codeS."
 }
 
+if ($codeP -ne 0 -or $outP -notmatch "system: Selftest HMD" -or
+    $outP -notmatch "views: 1832x1920 and 1840x1936 recommended, 4096x4096 and 4096x4096 max" -or
+    [double]$stateP.fovDeg.l -ne -52 -or [double]$stateP.fovDeg.u -ne 45) {
+    Write-Host $outP
+    Fail "headset profile: system, view sizes or FOV not taken from the profile."
+}
+if ($codeBad -ne 1 -or $codeMissing -ne 1) {
+    Write-Host $outBad
+    Write-Host $outMissing
+    Fail "headset profile: a bad ($codeBad) or missing ($codeMissing) profile did not fail instance creation."
+}
+
 # Frame and swapchain call order, an overlapped wait, bad layers and the pace wake.
 if ($codeO -ne 0 -or $outO -notmatch "order: begin with no wait refused") {
     Write-Host $outO
@@ -122,5 +157,5 @@ if ([int]$s.errors -ne 0) { Fail "the sim recorded $($s.errors) error(s): $($s.l
 if (-not $KeepFiles) { Remove-Item (Join-Path $Dir "command.txt") -ErrorAction SilentlyContinue }
 
 Write-Host ""
-Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors, Touch and Steam Frame controllers, action sync, call order." -ForegroundColor Green
+Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors, Touch and Steam Frame controllers, action sync, call order, headset profile." -ForegroundColor Green
 exit 0

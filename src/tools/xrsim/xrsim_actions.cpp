@@ -1,5 +1,8 @@
 // bvr_xrsim32: action sets, actions, interaction profiles, and action state.
 //
+// Parts adapted from phunkaeg/xr-sim (MIT License, Copyright (c) 2026 xr-sim contributors),
+// a fork of this simulator: the per-sync action state (issue #165).
+//
 // The binding table below is the sim's contract with core/vr/openxr_input.cpp.
 // It carries the whole oculus/touch_controller component list, not only the 19
 // paths the mod binds today, so that a binding the mod ADDS later is validated

@@ -1,6 +1,9 @@
 // DR-1: does a 32-bit OpenXR client work on this machine's runtimes
 // (VDXR via Virtual Desktop, SteamVR via Steam Link)?
 //
+// Parts adapted from phunkaeg/xr-sim (MIT License, Copyright (c) 2026 xr-sim contributors),
+// a fork of this simulator: the --sync, --order and headset profile probes (issues #165-#167).
+//
 // Exit codes: 0 = full pass (session ran), 1 = loader/runtime failure,
 // 2 = partial pass (runtime OK but no headset connected).
 //
@@ -433,6 +436,16 @@ int main(int argc, char** argv) {
            sp.graphicsProperties.maxLayerCount,
            sp.graphicsProperties.maxSwapchainImageWidth,
            sp.graphicsProperties.maxSwapchainImageHeight);
+    XrViewConfigurationView vcv[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
+    uint32_t nViews = 0;
+    if (XR_SUCCEEDED(xrEnumerateViewConfigurationViews(g_instance, system,
+                                                       XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2,
+                                                       &nViews, vcv)) && nViews == 2)
+        printf("views: %ux%u and %ux%u recommended, %ux%u and %ux%u max\n",
+               vcv[0].recommendedImageRectWidth, vcv[0].recommendedImageRectHeight,
+               vcv[1].recommendedImageRectWidth, vcv[1].recommendedImageRectHeight,
+               vcv[0].maxImageRectWidth, vcv[0].maxImageRectHeight, vcv[1].maxImageRectWidth,
+               vcv[1].maxImageRectHeight);
 
     // 4. D3D11 device on the runtime's required adapter
     PFN_xrGetD3D11GraphicsRequirementsKHR getReqs = nullptr;
