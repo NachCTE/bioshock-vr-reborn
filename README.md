@@ -166,6 +166,7 @@ Every change is checked in the simulator before it goes to the headset.
 - `-Preview` opens that window without the mouse-and-keyboard rig.
 - `-Runtime vdxr|steamvr` answers like Virtual Desktop's VDXR (default) or like the SteamVR shim, which offer the mod different formats, spaces and layers.
 - `-Controllers touch|frame` presents Quest Touch (default) or Steam Frame controllers.
+- `-NoCube` answers as VDXR without the cube layer, as the VDXR 1.1.0 measured on a Quest 3 does.
 - `-Release` uses the Release build.
 - `-ExtraArgs '-nointro','-loadsave'` starts BioShock Remastered straight in the last save.
 
