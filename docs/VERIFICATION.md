@@ -215,8 +215,14 @@ Every command applies at a frame boundary, and a whole batch applies atomically 
 | `hand <h> valid on\|off` | untracked hand; the mod falls back to the view ray |
 | `hand <h> tracking lost\|ok` | the pose stays valid but the TRACKED bits drop, as a controller that lost tracking reports; unlike `valid off` the pose is still delivered |
 | `hands reset` | both back to default, tracking restored |
+| `controllers sleep\|wake` | both controllers drop or return, as when they sleep or are switched off. While asleep `xrGetCurrentInteractionProfile` returns `XR_NULL_PATH`, every action is inactive and the action poses are untracked. The app gets one `XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED` at its next focused `xrSyncActions`, and again on wake |
 
 **Buttons and axes**
+
+The simulator converts across path types as real runtimes do.
+A boolean action bound to a trigger or squeeze value reads pressed from 0.6 and released below 0.4, and holds its state in between.
+A float action bound to a button reads 1.0 while it is down and 0.0 otherwise.
+`changedSinceLastSync` and `isActive` follow the converted value.
 
 | Command | Effect |
 |---|---|
@@ -311,6 +317,7 @@ Written to `%LOCALAPPDATA%\BioshockVR\xrsim\state.json`, atomically replaced, at
 | `eyeSameSwapchain`, `projSubmits`, `projMonoSubmits`, `projStaleSubmits` | Both views on one swapchain (the mono path), and the cumulative classification of every projection submit |
 | `endPhaseMs` | xrEndFrame time minus its displayTime (negative = closed before its slot) |
 | `capNonBlackL/R`, `quadAlphaPct` | The last CAPTURE's per-eye non-black percent, and the first quad layer's alpha coverage - assertable (`@assert capNonBlackL ge 50`) |
+| `controllersAsleep` | True after `controllers sleep`, until `controllers wake` |
 | `head`, `handL`, `handR`, `controls` | The committed rig. Each hand carries `valid` and `tracked` (false after `hand <h> tracking lost`) |
 | `cmdSeq`, `lastCmd`, `lastCmdError`, `errors` | The ack channel |
 | `captureSeq`, `lastCapture` | Capture bookkeeping |
@@ -619,7 +626,7 @@ Checked with `xrsim-manual-check.ps1` in all three games (BS1 in a save, BS2 and
 - The view is a flat window: no lens, no per-eye focus, and the window's refresh rate, not the 72-120 Hz panel. Judder, comfort and world scale still need the headset.
 - The compositor is the sim's own: layer placement, alpha and the tangent maths match OpenXR, but not VDXR's encoder or the Quest's timewarp, so reprojection artifacts do not show.
 - Hand poses come from the mouse, so they have no tremor and no tracking noise; `hand <h> tracking lost` is the only way a hand drops out.
-- Not yet simulated, each on the board: the bool/float binding conversion (#189), interaction-profile event timing and controller sleep (#187), and where LOCAL starts on the device (#190).
+- Not yet simulated, on the board: where LOCAL starts on the device (#190).
 
 ---
 

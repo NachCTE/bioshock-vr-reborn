@@ -149,6 +149,9 @@ struct Rig {
     // Poses still resolve but the *_TRACKED bits drop, the way a controller that
     // lost its line of sight reports. Zero = tracked, so rig_defaults needs no change.
     bool handTrackingLost[2];
+    // `controllers sleep`: both controllers dropped (asleep or off). No profile is bound,
+    // every control and action pose is inactive. Zero = awake.
+    bool controllersAsleep;
     bool handFollowsHead[2];
     Vec3 handOffset[2];   // head-local (right, up, forward) when following
     float aimTrimPitch[2];

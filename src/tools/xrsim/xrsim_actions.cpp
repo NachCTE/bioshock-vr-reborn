@@ -26,6 +26,11 @@ XrPath g_profileSimple = XR_NULL_PATH;
 XrPath g_profileFrame = XR_NULL_PATH;
 bool g_useSimpleProfile = false;
 uint64_t g_lastSyncFrame = 0;
+// What the app has been told about the interaction profile. A real runtime reports a
+// profile once bindings resolve (the first focused sync) and again whenever the
+// controllers drop or return, so the query answers from this, not from live state.
+bool g_profileReported = false;
+bool g_reportedAsleep = false;
 
 struct BindingEntry {
     const char* path;
@@ -330,6 +335,15 @@ float control_float(const Rig& rig, VirtualControl c) {
     }
 }
 
+bool control_is_float(VirtualControl c) {
+    return c == VC_TRIGGER_L || c == VC_TRIGGER_R || c == VC_SQUEEZE_L || c == VC_SQUEEZE_R;
+}
+
+// Float to bool, as real runtimes convert a boolean action bound to a float path:
+// press at 0.6 or more, release below 0.4, and in between the previous state holds.
+constexpr float kBoolPress = 0.6f;
+constexpr float kBoolRelease = 0.4f;
+
 bool control_bool(const Rig& rig, VirtualControl c) {
     switch (c) {
     case VC_BTN_A: return rig.btnA;
@@ -380,6 +394,7 @@ void actions_reset_session() {
     // attachment is cleared. The mod re-attaches the SAME set to a new session
     // after a teardown and re-bring-up, and that must be accepted.
     g_attached = false;
+    g_profileReported = g_reportedAsleep = false;
     for (auto& s : g_sets)
         if (s.used) s.attached = false;
     for (auto& a : g_actions) {
@@ -546,14 +561,8 @@ static XrResult impl_AttachSessionActionSets(XrSession session,
         g_sets[si].attached = true;
     }
     g_attached = true;
-
-    // Emit the profile-changed event a real runtime sends once bindings resolve.
-    XrEventDataBuffer buf{};
-    auto* ev = reinterpret_cast<XrEventDataInteractionProfileChanged*>(&buf);
-    ev->type = XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED;
-    ev->session = session;
-    queue_event(buf);
-
+    // No profile-changed event here: a real runtime sends it once bindings resolve,
+    // which is the first xrSyncActions while FOCUSED (see impl_SyncActions).
     XRSIM_LOG("xrsim: action set(s) attached to the session");
     return XR_SUCCESS;
 }
@@ -564,6 +573,11 @@ static XrResult impl_GetCurrentInteractionProfile(XrSession session, XrPath,
     if (!state) return XR_ERROR_VALIDATION_FAILURE;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_attached) return XR_ERROR_ACTIONSET_NOT_ATTACHED;
+    // Null until bindings resolve, and null again while the controllers sleep.
+    if (!g_profileReported || g_reportedAsleep) {
+        state->interactionProfile = XR_NULL_PATH;
+        return XR_SUCCESS;
+    }
     if (g_profileTouch == XR_NULL_PATH)
         g_profileTouch = path_intern("/interaction_profiles/oculus/touch_controller");
     if (g_profileSimple == XR_NULL_PATH)
@@ -600,6 +614,22 @@ static XrResult impl_SyncActions(XrSession session, const XrActionsSyncInfo* inf
         std::lock_guard<std::mutex> lock(g_mutex);
         for (SimAction& a : g_actions) a.syncedActive = a.changedSinceLastSync = false;
         return XR_SESSION_NOT_FOCUSED;
+    }
+
+    // Bindings resolve on the first focused sync, and the app is told again whenever the
+    // controllers drop or come back; the profile query reads what was reported here.
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const bool asleep = snap.rig.controllersAsleep;
+        if (!g_profileReported || asleep != g_reportedAsleep) {
+            g_profileReported = true;
+            g_reportedAsleep = asleep;
+            XrEventDataBuffer buf{};
+            auto* ev = reinterpret_cast<XrEventDataInteractionProfileChanged*>(&buf);
+            ev->type = XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED;
+            ev->session = session;
+            queue_event(buf);
+        }
     }
 
     // Which sets this sync activates: whole (NULL subaction path) or per hand.
@@ -648,17 +678,24 @@ static XrResult impl_SyncActions(XrSession session, const XrActionsSyncInfo* inf
         if (!handOn && (a.hand == 0 || a.hand == 1) && set.hand[a.hand] != XR_NULL_PATH)
             for (uint32_t k = 0; k < a.subactionCount; ++k)
                 handOn |= a.subactionPaths[k] == set.hand[a.hand];
-        const bool active = handOn && a.control != VC_NONE
+        const bool active = handOn && a.control != VC_NONE && !rig.controllersAsleep
             && (!control_is_pose(a.control) || rig.handValid[a.hand == 1 ? 1 : 0]);
         // Only a value that moves between two active syncs is a change.
         const bool comparable = a.syncInitialized && a.syncedActive && active;
         bool changed = false;
         if (a.type == XR_ACTION_TYPE_BOOLEAN_INPUT) {
-            const bool v = active && control_bool(rig, a.control);
+            // A float path read as a boolean converts with hysteresis (see kBoolPress).
+            const bool v = active
+                && (control_is_float(a.control)
+                        ? control_float(rig, a.control) >= (a.syncedBool ? kBoolRelease : kBoolPress)
+                        : control_bool(rig, a.control));
             changed = comparable && v != a.syncedBool;
             a.syncedBool = v;
         } else if (a.type == XR_ACTION_TYPE_FLOAT_INPUT) {
-            const float v = active ? control_float(rig, a.control) : 0.0f;
+            // A boolean path read as a float is 0 or 1.
+            const float v = !active ? 0.0f
+                : control_is_float(a.control) ? control_float(rig, a.control)
+                : control_bool(rig, a.control) ? 1.0f : 0.0f;
             changed = comparable && v != a.syncedFloat;
             a.syncedFloat = v;
         } else if (a.type == XR_ACTION_TYPE_VECTOR2F_INPUT) {
