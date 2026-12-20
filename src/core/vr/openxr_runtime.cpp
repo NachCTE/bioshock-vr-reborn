@@ -172,6 +172,10 @@ std::atomic<float> g_handQuadSizeDeg{1.5f};
 std::atomic<bool> g_loggedFirstHandQuad{false};
 // s51: the VDXR view logger's remaining-frames counter (bounded burst).
 std::atomic<int> g_viewLogLeft{0};
+// Issue #190: log the head pose in LOCAL once when the session starts and once
+// after each reference-space change, so one headset session per runtime
+// measures where VDXR and the SteamVR shim put LOCAL. Log-only.
+std::atomic<bool> g_logLocalHead{false};
 // s51: the edge-telemetry snapshot (armed only; game thread copies out).
 std::atomic<bool> g_edgeSnapOn{false};
 std::mutex g_edgeSnapMutex;
@@ -3142,6 +3146,7 @@ void pump_events() {
                         teardown_session("begin failed");
                     } else {
                         g_sessionBegun = true;
+                        g_logLocalHead.store(true, std::memory_order_relaxed);
                         BVR_LOG("xr: session running - game is now paced by the headset");
                         trace_thread_start();
                     }
@@ -3203,6 +3208,17 @@ void pump_events() {
             // mod's runtime surface past the 39 entry points the SteamVR shim
             // mirrors.
             BVR_LOG("xr: interaction profile changed (runtime rebound controllers)");
+        } else if (ev.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
+            // Issue #190: log-only. Where the runtime moved the space, then the
+            // head pose in it on the next locate.
+            const auto* rc = reinterpret_cast<const XrEventDataReferenceSpaceChangePending*>(&ev);
+            const XrQuaternionf& q = rc->poseInPreviousSpace.orientation;
+            const float yawDeg = atan2f(2.0f * (q.w * q.y + q.x * q.z), 1.0f - 2.0f * (q.y * q.y + q.x * q.x)) * 57.29578f;
+            BVR_LOG("xr: reference space %d change pending (pose %s): new origin at %.3f %.3f %.3f yaw %.1f deg in the old one",
+                    static_cast<int>(rc->referenceSpaceType), rc->poseValid ? "valid" : "invalid",
+                    rc->poseInPreviousSpace.position.x, rc->poseInPreviousSpace.position.y,
+                    rc->poseInPreviousSpace.position.z, yawDeg);
+            g_logLocalHead.store(true, std::memory_order_relaxed);
         }
         ev = {XR_TYPE_EVENT_DATA_BUFFER};
     }
@@ -3846,6 +3862,17 @@ void on_present_begin(IDXGISwapChain* swapchain) {
         XR_SUCCEEDED(xrLocateViews(g_session, &vli, &vs, 2, &viewCount, g_views)) &&
         viewCount == 2 && (vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT);
     phase_record(kPhLocate, tPhase);
+    // Issue #190: the head in LOCAL (mid-eye), once per arm.
+    if (g_viewsValid && g_logLocalHead.exchange(false, std::memory_order_relaxed)) {
+        const XrQuaternionf& q = g_views[0].pose.orientation;
+        const float yawDeg = atan2f(2.0f * (q.w * q.y + q.x * q.z), 1.0f - 2.0f * (q.y * q.y + q.x * q.x)) * 57.29578f;
+        BVR_LOG("xr: head in LOCAL at %.3f %.3f %.3f m, yaw %.1f deg (position %s, %s)",
+                0.5f * (g_views[0].pose.position.x + g_views[1].pose.position.x),
+                0.5f * (g_views[0].pose.position.y + g_views[1].pose.position.y),
+                0.5f * (g_views[0].pose.position.z + g_views[1].pose.position.z), yawDeg,
+                (vs.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) ? "valid" : "invalid",
+                (vs.viewStateFlags & XR_VIEW_STATE_POSITION_TRACKED_BIT) ? "tracked" : "not tracked");
+    }
     // s51: the VDXR view logger - a bounded, self-expiring burst (the fov-watch
     // lesson: nothing unthrottled lives on the present path). Answers whether
     // the runtime reports ANY per-eye cant/IPD delta.
