@@ -11,6 +11,7 @@
 // against the simulator (xrsim-selftest.ps1), whose command file it presses the button with.
 // --sync: check that xrSyncActions samples input: a press shows as one changed sync, and a
 // per-hand sync activates only that hand's actions. Simulator only, like --frame.
+// --predict: check that a locate answers for the requested time (issue #186).
 // --order: check the frame and swapchain call order, that a wait overlapping the rendered
 // frame leaves its pose alone, that a bad layer is refused and that `pace free` wakes a
 // parked step wait. Simulator only.
@@ -366,11 +367,96 @@ struct OrderProbe {
     }
 };
 
+// --predict: xrLocateViews answers for the requested time (issue #186). Once the rig sits
+// still, a locate one frame past the last wait equals the wait's own; with the head yawing
+// at a steady rate, it lands one frame of that motion further on.
+// Runs once, right after xrBeginSession. Simulator only.
+struct PredictProbe {
+    XrSession session = XR_NULL_HANDLE;
+    XrSpace local = XR_NULL_HANDLE;
+    XrDuration period = 0;
+
+    XrTime wait() {
+        XrFrameWaitInfo wi{XR_TYPE_FRAME_WAIT_INFO};
+        XrFrameState fs{XR_TYPE_FRAME_STATE};
+        if (XR_FAILED(xrWaitFrame(session, &wi, &fs))) return 0;
+        period = fs.predictedDisplayPeriod;
+        XrFrameBeginInfo bi{XR_TYPE_FRAME_BEGIN_INFO};
+        xrBeginFrame(session, &bi);
+        XrFrameEndInfo ei{XR_TYPE_FRAME_END_INFO};
+        ei.displayTime = fs.predictedDisplayTime;
+        ei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+        xrEndFrame(session, &ei);
+        return fs.predictedDisplayTime;
+    }
+    XrView view(XrTime t) {
+        XrViewLocateInfo li{XR_TYPE_VIEW_LOCATE_INFO};
+        li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+        li.displayTime = t;
+        li.space = local;
+        XrViewState vs{XR_TYPE_VIEW_STATE};
+        XrView v[2] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
+        uint32_t n = 0;
+        xrLocateViews(session, &li, &vs, 2, &n, v);
+        return v[0];
+    }
+    // The angle between two orientations, in degrees.
+    static double angle(const XrQuaternionf& a, const XrQuaternionf& b) {
+        double d = fabs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+        if (d > 1.0) d = 1.0;
+        return 2.0 * acos(d) * 57.29577951308232;
+    }
+
+    bool run(XrSession s) {
+        session = s;
+        XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+        rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
+        rs.poseInReferenceSpace.orientation.w = 1.0f;
+        xrCreateReferenceSpace(session, &rs, &local);
+
+        sim_command("head rot 0 0 0\n");
+        Sleep(150);
+        for (int i = 0; i < 4; ++i) wait();
+        XrTime t = wait();
+        const double still = angle(view(t).pose.orientation, view(t + period).pose.orientation);
+
+        // A smoothstep move peaks mid-way, where its speed is steady for a few frames.
+        sim_command("head to 0 1.6 0 170 0 0 3000\n");
+        const XrTime t0 = wait();
+        while (wait() - t0 < 1400000000LL) {}   // the move runs on display time
+        t = wait();
+        const double atWait = angle(view(t).pose.orientation, view(t - period).pose.orientation);
+        const double ahead = angle(view(t).pose.orientation, view(t + period).pose.orientation);
+        const double between = angle(view(t).pose.orientation, view(t - period / 2).pose.orientation);
+        const double capped = angle(view(t).pose.orientation, view(t + 30 * period).pose.orientation);
+        sim_command("head rot 0 0 0\n");
+
+        const double perFrame = atWait;   // degrees per frame, measured between two waits
+        bool ok = true;
+        auto expect = [&ok](bool cond, const char* what) {
+            if (!cond) printf("FAIL: predict: %s\n", what);
+            ok = ok && cond;
+        };
+        expect(period > 0, "no frame period");
+        expect(still < 0.001, "a still rig located past the wait moved");
+        expect(perFrame > 0.3 && fabs(ahead - perFrame) < 0.1 * perFrame, "a locate one frame ahead did not extrapolate the motion");
+        expect(fabs(between - perFrame / 2) < 0.1 * perFrame, "a locate between two waits did not interpolate");
+        expect(capped > 6 * perFrame && capped < 12 * perFrame,
+               "a locate far ahead was not bounded by the 100 ms prediction horizon");
+        if (!ok) return false;
+        printf("predict: still rig %.4f deg ahead, moving head %.2f deg per frame (back %.2f, half %.2f), "
+               "30 frames ahead capped at %.1f deg\n", still, ahead, atWait, between, capped);
+        return true;
+    }
+};
+
 int main(int argc, char** argv) {
     const bool frameTest = argc > 1 && strcmp(argv[1], "--frame") == 0;
     const bool syncTest = argc > 1 && strcmp(argv[1], "--sync") == 0;
     const bool orderTest = argc > 1 && strcmp(argv[1], "--order") == 0;
+    const bool predictTest = argc > 1 && strcmp(argv[1], "--predict") == 0;
     bool orderOk = !orderTest;
+    bool predictOk = !predictTest;
     printf("xr-hello32: 32-bit OpenXR probe (pointer size: %zu bytes)\n\n", sizeof(void*));
 
     // 1. Extensions
@@ -541,6 +627,7 @@ int main(int argc, char** argv) {
             printf("session running; pumping %d empty frames...\n", 60);
             running = true;
             if (orderTest) orderOk = OrderProbe().run(session);
+            if (predictTest) predictOk = PredictProbe().run(session);
         }
         if (running) {
             XrFrameState fs{XR_TYPE_FRAME_STATE};
@@ -572,7 +659,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    const bool pass = running && frames >= 60 && frameOk && syncProbe.done && !syncProbe.failed && orderOk;
+    const bool pass = running && frames >= 60 && frameOk && syncProbe.done && !syncProbe.failed && orderOk && predictOk;
     if (pass) {
         printf("\nFULL PASS: 32-bit OpenXR session ran %d frames on '%s'.\n", frames, ip.runtimeName);
     } else if (!ready) {

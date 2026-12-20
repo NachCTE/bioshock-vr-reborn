@@ -21,6 +21,7 @@
 
 #include "xrsim_internal.h"
 
+#include <algorithm>
 #include <cstring>
 #include <thread>
 
@@ -46,6 +47,10 @@ uint64_t g_paceRevision = 0;   // bumped by pacing_wake, so a parked wait re-eva
 // The LOCAL space origin in the sim's world frame. `recenter` moves it onto the
 // current head pose, which is what a real runtime does.
 Pose g_localOrigin = pose_identity();
+
+// How far past the newest wait (or before the oldest) a locate extrapolates: the
+// prediction limit of a real runtime, which stops predicting beyond about this.
+constexpr XrDuration kPredictHorizon = 100000000;   // 100 ms
 
 XrDuration period_ns() {
     const double hz = (g.pacing.hz > 1.0) ? g.pacing.hz : 1.0;
@@ -109,9 +114,38 @@ void snapshot_copy(FrameSnapshot& out) {
 
 void snapshot_at(XrTime displayTime, FrameSnapshot& out) {
     std::lock_guard<std::mutex> lock(g_snapMutex);
-    for (const FrameSnapshot& s : g_history)
-        if (s.index != 0 && s.displayTime == displayTime) { out = s; return; }
-    out = g_snapshot;
+    // Valid waits, oldest first (the ring is not in order once it wraps).
+    const FrameSnapshot* h[8];
+    int n = 0;
+    for (const FrameSnapshot& s : g_history) {
+        if (s.index == 0) continue;
+        if (s.displayTime == displayTime) { out = s; return; }   // exact: bit-for-bit
+        h[n++] = &s;
+    }
+    if (n < 2 || displayTime <= 0) { out = g_snapshot; return; }
+    std::sort(h, h + n, [](const FrameSnapshot* a, const FrameSnapshot* b) {
+        return a->displayTime < b->displayTime;
+    });
+
+    // Between two waits: interpolate. Outside them: extrapolate the motion of the two
+    // nearest, as a real runtime predicts, capped at kPredictHorizon past the newest
+    // wait (or before the oldest) so a stale time never flings the head away.
+    int lo = 0;
+    while (lo < n - 2 && h[lo + 1]->displayTime < displayTime) ++lo;
+    const FrameSnapshot& a = *h[lo];
+    const FrameSnapshot& b = *h[lo + 1];
+    if (b.displayTime == a.displayTime) { out = b; return; }   // no motion to measure
+    const XrTime t = std::clamp<XrTime>(displayTime, h[0]->displayTime - kPredictHorizon,
+                                        h[n - 1]->displayTime + kPredictHorizon);
+    const float f = static_cast<float>(static_cast<double>(t - a.displayTime) /
+                                       static_cast<double>(b.displayTime - a.displayTime));
+    out = (t > b.displayTime) ? b : (t < a.displayTime ? a : (f < 0.5f ? a : b));
+    out.displayTime = t;
+    out.headWorld = pose_lerp(a.headWorld, b.headWorld, f);
+    for (int i = 0; i < 2; ++i) {
+        out.gripWorld[i] = pose_lerp(a.gripWorld[i], b.gripWorld[i], f);
+        out.aimWorld[i] = pose_lerp(a.aimWorld[i], b.aimWorld[i], f);
+    }
 }
 
 const Rig& committed_rig() { return g_snapshot.rig; }

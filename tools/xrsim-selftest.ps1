@@ -80,6 +80,8 @@ try {
     $codeMissing = $LASTEXITCODE
     $env:BVR_XRSIM_HEADSET = $null
     Remove-Item $headsetIni -ErrorAction SilentlyContinue
+    $outQ = & $hello --predict 2>&1 | Out-String
+    $codeQ = $LASTEXITCODE
     $outO = & $hello --order 2>&1 | Out-String
     $codeO = $LASTEXITCODE
 } finally {
@@ -133,6 +135,12 @@ if ($codeBad -ne 1 -or $codeMissing -ne 1) {
     Fail "headset profile: a bad ($codeBad) or missing ($codeMissing) profile did not fail instance creation."
 }
 
+# A locate answers for the requested time: still rig equal, moving head extrapolated.
+if ($codeQ -ne 0 -or $outQ -notmatch "predict: still rig") {
+    Write-Host $outQ
+    Fail "locate at a requested time: xr_hello32 --predict exited $codeQ."
+}
+
 # Frame and swapchain call order, an overlapped wait, bad layers and the pace wake.
 if ($codeO -ne 0 -or $outO -notmatch "order: begin with no wait refused") {
     Write-Host $outO
@@ -157,5 +165,5 @@ if ([int]$s.errors -ne 0) { Fail "the sim recorded $($s.errors) error(s): $($s.l
 if (-not $KeepFiles) { Remove-Item (Join-Path $Dir "command.txt") -ErrorAction SilentlyContinue }
 
 Write-Host ""
-Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors, Touch and Steam Frame controllers, action sync, call order, headset profile." -ForegroundColor Green
+Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors, Touch and Steam Frame controllers, action sync, call order, locate at a requested time, headset profile." -ForegroundColor Green
 exit 0

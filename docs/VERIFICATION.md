@@ -384,6 +384,14 @@ and then jump, and the wall clock drifts against `predictedDisplayTime` after a 
 (the Dishonored mod measured a slow reach reading 3.1 m/s). A pose and the display time
 it is stamped with now describe the same instant.
 
+**`xrLocateSpace` and `xrLocateViews` answer for the requested time** (issue #186).
+A time equal to a frame's `predictedDisplayTime` returns exactly that frame's poses, so a still rig and the mod's normal calls answer as before.
+A time between two recent frames interpolates the head and both hands (lerp for position, slerp for orientation).
+A time past the newest frame, or before the oldest, extrapolates the motion of the two nearest frames, as a real runtime predicts.
+The extrapolation stops 100 ms past the newest frame (or before the oldest), the order of a real runtime's prediction limit; further than that the pose holds.
+Tracking flags (`head valid`, `hand <h> tracking lost`, the unfocused zero) are unchanged.
+`xrsim-selftest.ps1` checks it through `xr_hello32 --predict`: a still head locates equal one frame ahead, a head yawing at 360 deg/s lands one frame of motion further on.
+
 **`@mod` waits a poll period on purpose.** The mod reads its own `command.txt` at 1 Hz on mtime
 change, so two `@mod` lines in a row overwrite each other and the first is silently lost. Group them
 with `;` to land in one poll: `@mod vrhands on; vraim on; vraim laser on`. This is not theoretical -
@@ -611,7 +619,7 @@ Checked with `xrsim-manual-check.ps1` in all three games (BS1 in a save, BS2 and
 - The view is a flat window: no lens, no per-eye focus, and the window's refresh rate, not the 72-120 Hz panel. Judder, comfort and world scale still need the headset.
 - The compositor is the sim's own: layer placement, alpha and the tangent maths match OpenXR, but not VDXR's encoder or the Quest's timewarp, so reprojection artifacts do not show.
 - Hand poses come from the mouse, so they have no tremor and no tracking noise; `hand <h> tracking lost` is the only way a hand drops out.
-- Not yet simulated, each on the board: the bool/float binding conversion (#189), locate at a requested time (#186), interaction-profile event timing and controller sleep (#187), and where LOCAL starts on the device (#190).
+- Not yet simulated, each on the board: the bool/float binding conversion (#189), interaction-profile event timing and controller sleep (#187), and where LOCAL starts on the device (#190).
 
 ---
 
