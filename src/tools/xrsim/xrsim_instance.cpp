@@ -199,6 +199,19 @@ const char* path_str(XrPath p) {
 // Handle validation
 // ---------------------------------------------------------------------------
 
+// BVR_XRSIM_RUNTIME=steamvr: answer like our OpenXR-on-OpenVR shim
+// (src/tools/ovrshim), which is what the mod talks to for Steam Link; anything
+// else answers like Virtual Desktop's VDXR. Read from the environment because
+// the extension list it shapes is asked for before any command can arrive.
+bool steamvr_profile() {
+    static const bool s = [] {
+        char v[16] = "";
+        GetEnvironmentVariableA("BVR_XRSIM_RUNTIME", v, sizeof(v));
+        return _stricmp(v, "steamvr") == 0;
+    }();
+    return s;
+}
+
 bool valid_instance(XrInstance h) {
     return h != XR_NULL_HANDLE && handle_type(h) == HT_INSTANCE && g.instanceAlive &&
            handle_gen(h) == g.instanceGen;
@@ -219,10 +232,12 @@ static XrResult impl_EnumerateInstanceExtensionProperties(const char* layerName,
     // Exactly what the mod asks for and the sim implements: D3D11, and the cube
     // layer (the room snapshot, 2026-10-22). Advertising more than we implement
     // would be a lie a test tool has no business telling.
+    // As the SteamVR shim (issue #184): D3D11 alone, the one extension
+    // ovrshim_main.cpp offers, so the mod takes its no-cube, no-model paths.
     const char* kExts[6] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME};
-    uint32_t total = 2;
-    if (frame_offered()) kExts[total++] = kFrameExtension;
-    if (models_offered())
+    uint32_t total = steamvr_profile() ? 1 : 2;
+    if (!steamvr_profile() && frame_offered()) kExts[total++] = kFrameExtension;
+    if (!steamvr_profile() && models_offered())
         for (const char* e : kModelExtensions) kExts[total++] = e;
 
     *countOutput = total;
@@ -259,11 +274,12 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
     for (uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
         if (strcmp(info->enabledExtensionNames[i], XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0)
             d3d11 = true;
-        else if (strcmp(info->enabledExtensionNames[i], XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME) == 0)
+        else if (!steamvr_profile() &&
+                 strcmp(info->enabledExtensionNames[i], XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME) == 0)
             cube = true;
-        else if (frame_offered() && strcmp(info->enabledExtensionNames[i], kFrameExtension) == 0)
+        else if (!steamvr_profile() && frame_offered() && strcmp(info->enabledExtensionNames[i], kFrameExtension) == 0)
             frame = true;
-        else if (models_offered() && std::any_of(std::begin(kModelExtensions), std::end(kModelExtensions), [&](const char* e) {
+        else if (!steamvr_profile() && models_offered() && std::any_of(std::begin(kModelExtensions), std::end(kModelExtensions), [&](const char* e) {
                      return strcmp(info->enabledExtensionNames[i], e) == 0;
                  }))
             continue;
@@ -281,11 +297,13 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
     g.frameControllers = frame;
     *out = static_cast<XrInstance>(make_handle(HT_INSTANCE, 0, g.instanceGen));
 
-    XRSIM_LOG("xrsim: instance created for app '%s' (engine '%s', api %u.%u) - D3D11 %s, %s controllers",
+    XRSIM_LOG("xrsim: instance created for app '%s' (engine '%s', api %u.%u) - D3D11 %s, %s controllers, "
+              "answering as %s",
               info->applicationInfo.applicationName, info->applicationInfo.engineName,
               XR_VERSION_MAJOR(info->applicationInfo.apiVersion),
               XR_VERSION_MINOR(info->applicationInfo.apiVersion),
-              d3d11 ? "enabled" : "OFF", frame ? "Steam Frame" : "Touch");
+              d3d11 ? "enabled" : "OFF", frame ? "Steam Frame" : "Touch",
+              steamvr_profile() ? "the SteamVR shim" : "VDXR");
     control_start();
     return XR_SUCCESS;
 }
@@ -616,9 +634,35 @@ XRAPI_ATTR XrResult XRAPI_CALL xrsim_GetInputSourceLocalizedName(
     if (buffer) buffer[0] = '\0';
     return XR_SUCCESS;
 }
-XRAPI_ATTR XrResult XRAPI_CALL xrsim_ApplyHapticFeedback(XrSession, const XrHapticActionInfo*,
-                                                         const XrHapticBaseHeader*) {
-    ++g.hapticPulses; // counted so a future haptics feature has an oracle already
+XRAPI_ATTR XrResult XRAPI_CALL xrsim_ApplyHapticFeedback(XrSession session,
+                                                         const XrHapticActionInfo* info,
+                                                         const XrHapticBaseHeader* haptic) {
+    // Validated like a conformant runtime, so a mod that pulses before the action
+    // set is attached, on the wrong action type or with a bad amplitude fails here
+    // and not only on the headset. Each reject is counted and the first is logged.
+    auto reject = [](XrResult r, const char* why) {
+        ++g.hapticRejects;
+        XRSIM_LOG_ONCE("xrsim: haptic pulse rejected: %s", why);
+        return r;
+    };
+    if (!session_valid(session)) return XR_ERROR_HANDLE_INVALID;
+    if (!info || !haptic) return XR_ERROR_VALIDATION_FAILURE;
+    SimAction* a = action_get(info->action);
+    if (!a) return XR_ERROR_HANDLE_INVALID;
+    if (a->type != XR_ACTION_TYPE_VIBRATION_OUTPUT)
+        return reject(XR_ERROR_ACTION_TYPE_MISMATCH, "action is not a vibration output");
+    if (!actions_attached())
+        return reject(XR_ERROR_ACTIONSET_NOT_ATTACHED, "action set not attached");
+    if (haptic->type == XR_TYPE_HAPTIC_VIBRATION) {
+        const auto* v = reinterpret_cast<const XrHapticVibration*>(haptic);
+        if (!(v->amplitude >= 0.0f && v->amplitude <= 1.0f))
+            return reject(XR_ERROR_VALIDATION_FAILURE, "amplitude outside 0..1");
+        if (v->duration < XR_MIN_HAPTIC_DURATION)
+            return reject(XR_ERROR_VALIDATION_FAILURE, "negative duration");
+    }
+    // A success-class code: the pulse is dropped, not an error, and not counted.
+    if (current_session_state() != XR_SESSION_STATE_FOCUSED) return XR_SESSION_NOT_FOCUSED;
+    ++g.hapticPulses;
     return XR_SUCCESS;
 }
 XRAPI_ATTR XrResult XRAPI_CALL xrsim_StopHapticFeedback(XrSession, const XrHapticActionInfo*) {

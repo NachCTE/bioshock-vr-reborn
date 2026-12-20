@@ -302,6 +302,104 @@ bool ensure_targets(uint32_t w, uint32_t h) {
     return true;
 }
 
+// --- the headset view window (issue #183) ----------------------------------
+// The composed eyes, copied into a swapchain on the preview window
+// (xrsim_window.cpp). Same pictures a capture writes, so what a person sees in
+// the window is what an agent's PNG shows: both eyes, every quad layer.
+constexpr double kPreviewMinGapMs = 1000.0 / 60.0;
+IDXGISwapChain1* g_pvChain = nullptr;
+HWND g_pvHwnd = nullptr;
+UINT g_pvW = 0, g_pvH = 0;
+double g_pvLastMs = 0.0;
+uint32_t g_pvFailures = 0;   // consecutive; the preview gives up at kPreviewMaxFailures
+constexpr uint32_t kPreviewMaxFailures = 5;
+
+void release_preview() {
+    if (g_pvChain) {
+        g_pvChain->Release();
+        g_pvChain = nullptr;
+        // D3D11 destroys the old flip chain only once the context flushes; until
+        // then the window still has a swapchain and a new one on it fails.
+        if (g_ctx) g_ctx->Flush();
+    }
+    g_pvHwnd = nullptr;
+    g_pvW = g_pvH = 0;
+}
+
+bool ensure_preview_chain(HWND hwnd, UINT w, UINT h) {
+    if (g_pvChain && g_pvHwnd == hwnd && g_pvW == w && g_pvH == h) return true;
+    release_preview();
+    if (g_pvFailures >= kPreviewMaxFailures) return false;
+
+    IDXGIDevice* dxgiDevice = nullptr;
+    IDXGIAdapter* adapter = nullptr;
+    IDXGIFactory2* factory = nullptr;
+    bool ok = false;
+    if (SUCCEEDED(g_device->QueryInterface(IID_PPV_ARGS(&dxgiDevice))) &&
+        SUCCEEDED(dxgiDevice->GetAdapter(&adapter)) &&
+        SUCCEEDED(adapter->GetParent(IID_PPV_ARGS(&factory)))) {
+        DXGI_SWAP_CHAIN_DESC1 d{};
+        d.Width = w;
+        d.Height = h;
+        // Plain UNORM: a flip-model buffer cannot be _SRGB. The eye targets are
+        // B8G8R8A8_UNORM_SRGB and hold sRGB-encoded bytes; a copy into the same
+        // typeless family moves those bytes unchanged, which is what the screen
+        // wants.
+        d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        d.SampleDesc.Count = 1;
+        d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        d.BufferCount = 3;
+        d.Scaling = DXGI_SCALING_STRETCH;   // the window keeps the aspect (WM_SIZING)
+        d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        d.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+        HRESULT hr = factory->CreateSwapChainForHwnd(g_device, hwnd, &d, nullptr, nullptr, &g_pvChain);
+        if (SUCCEEDED(hr)) {
+            factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_WINDOW_CHANGES);
+            g_pvHwnd = hwnd;
+            g_pvW = w;
+            g_pvH = h;
+            ok = true;
+            g_pvFailures = 0;
+            XRSIM_LOG("xrsim: preview swapchain %ux%u", w, h);
+        } else {
+            ++g_pvFailures;
+            XRSIM_LOG("xrsim: preview swapchain failed (hr 0x%08lX, try %u of %u)", hr, g_pvFailures,
+                      kPreviewMaxFailures);
+        }
+    }
+    if (factory) factory->Release();
+    if (adapter) adapter->Release();
+    if (dxgiDevice) dxgiDevice->Release();
+    return ok;
+}
+
+void present_preview(HWND hwnd, int eyeMode) {
+    const UINT w = (eyeMode == 0) ? g_rtW * 2 : g_rtW;
+    if (!ensure_preview_chain(hwnd, w, g_rtH)) return;
+    ID3D11Texture2D* back = nullptr;
+    if (FAILED(g_pvChain->GetBuffer(0, IID_PPV_ARGS(&back)))) return;
+    if (eyeMode == 0) {
+        g_ctx->CopySubresourceRegion(back, 0, 0, 0, 0, g_eyeRt[0], 0, nullptr);
+        g_ctx->CopySubresourceRegion(back, 0, g_rtW, 0, 0, g_eyeRt[1], 0, nullptr);
+    } else {
+        g_ctx->CopySubresourceRegion(back, 0, 0, 0, 0, g_eyeRt[eyeMode == 1 ? 0 : 1], 0, nullptr);
+    }
+    back->Release();
+    // Never wait: a busy window drops a picture, it does not pace the game.
+    // Present1, NOT Present: the mod hooks IDXGISwapChain::Present for every
+    // swapchain in the process (core/hooks/d3d11_hook.cpp) and runs its whole
+    // frame from inside that hook - this call is already nested in it, via
+    // xrEndFrame. A second Present would re-enter the mod: a second xrWaitFrame
+    // (which blocks forever under `pace step`), a second xrEndFrame, a doubled
+    // frame count. Present1 is a different entry point the mod does not hook.
+    DXGI_PRESENT_PARAMETERS pp{};
+    const HRESULT hr = g_pvChain->Present1(0, DXGI_PRESENT_DO_NOT_WAIT, &pp);
+    if (FAILED(hr) && hr != DXGI_ERROR_WAS_STILL_DRAWING) {
+        XRSIM_LOG_ONCE("xrsim: preview Present failed (hr 0x%08lX) - recreating", hr);
+        release_preview();
+    }
+}
+
 // --- WIC PNG encode --------------------------------------------------------
 bool write_png(const wchar_t* path, const uint8_t* bgra, uint32_t w, uint32_t h) {
     IWICImagingFactory* factory = nullptr;
@@ -500,6 +598,8 @@ void compositor_hash_cleanup(); // defined with the hash-log statics below
 
 void compositor_shutdown() {
     compositor_hash_cleanup();
+    release_preview();
+    g_pvFailures = 0;
     if (g_encodeRunning.exchange(false)) {
         g_qCv.notify_all();
         if (g_encodeThread.joinable()) g_encodeThread.join();
@@ -529,6 +629,17 @@ void compositor_detach_thread_at_process_exit() {
 // ---------------------------------------------------------------------------
 
 namespace {
+
+// Swapchain images are TYPELESS, as on both real runtimes, so the view names the
+// format the app created the swapchain with. Caller releases.
+ID3D11ShaderResourceView* typed_srv(ID3D11Texture2D* tex, XrSwapchain sc) {
+    D3D11_SHADER_RESOURCE_VIEW_DESC sv{};
+    sv.Format = static_cast<DXGI_FORMAT>(swapchain_format(sc));
+    sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    sv.Texture2D.MipLevels = 1;
+    ID3D11ShaderResourceView* srv = nullptr;
+    return SUCCEEDED(g_device->CreateShaderResourceView(tex, &sv, &srv)) ? srv : nullptr;
+}
 
 // What the SOURCE image of a layer looked like on a capture frame, read back
 // from the swapchain image the app last released. The composite can be black
@@ -607,8 +718,8 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
             uint32_t tw = 0, th = 0;
             ID3D11Texture2D* tex = swapchain_last_image(v.subImage.swapchain, &tw, &th);
             if (!tex) continue;
-            ID3D11ShaderResourceView* srv = nullptr;
-            if (FAILED(g_device->CreateShaderResourceView(tex, nullptr, &srv))) continue;
+            ID3D11ShaderResourceView* srv = typed_srv(tex, v.subImage.swapchain);
+            if (!srv) continue;
 
             Constants c{};
             tangents(eyeFov, c.eyeTan);
@@ -651,7 +762,7 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
             D3D11_SHADER_RESOURCE_VIEW_DESC sv{};
             D3D11_TEXTURE2D_DESC td{};
             tex->GetDesc(&td);
-            sv.Format = td.Format;
+            sv.Format = static_cast<DXGI_FORMAT>(swapchain_format(L.sub.swapchain));
             sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBE;
             sv.TextureCube.MipLevels = 1;
             ID3D11ShaderResourceView* csrv = nullptr;
@@ -689,8 +800,8 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
         }
 
         // --- quad layer ---
-        ID3D11ShaderResourceView* srv = nullptr;
-        if (FAILED(g_device->CreateShaderResourceView(tex, nullptr, &srv))) continue;
+        ID3D11ShaderResourceView* srv = typed_srv(tex, L.sub.swapchain);
+        if (!srv) continue;
 
         SimSpace* space = space_get(L.space);
         Pose base = pose_identity();
@@ -1084,7 +1195,20 @@ int compositor_last_capture_nonblack(int eye) {
 }
 
 void compositor_on_end_frame(const SimSubmission& sub, bool capture) {
-    if (!capture || !g_ready || g_disabled) return;
+    if (!g_ready || g_disabled) return;
+    int eyeMode = 0;
+    HWND previewHwnd = window_preview_target(&eyeMode);
+    bool preview = false;
+    if (previewHwnd) {
+        // At most ~60 Hz: the window is for a person, and composing both eyes on
+        // every 90 Hz frame would spend GPU time the game should get.
+        const double nowMs = now_fine_ms();
+        if (nowMs - g_pvLastMs >= kPreviewMinGapMs) {
+            g_pvLastMs = nowMs;
+            preview = true;
+        }
+    }
+    if (!capture && !preview) return;
     if (!ensure_targets(g.captureWidth.load(), g.captureHeight.load())) {
         XRSIM_LOG_ONCE("xrsim: capture targets could not be created - captures disabled");
         g_disabled = true;
@@ -1098,6 +1222,9 @@ void compositor_on_end_frame(const SimSubmission& sub, bool capture) {
     for (int eye = 0; eye < 2; ++eye) compose_eye(eye, sub, stats);
 
     restore_state(saved);
+
+    if (preview) present_preview(previewHwnd, eyeMode);
+    if (!capture) return;
 
     // Readback happens inline, on a capture frame only. It stalls the pipeline
     // for a few milliseconds, which is the right trade: a capture that

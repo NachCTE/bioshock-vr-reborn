@@ -137,6 +137,7 @@ struct Globals {
     uint32_t focusThrottleMs = 0;
 
     std::atomic<uint32_t> hapticPulses{0};
+    std::atomic<uint32_t> hapticRejects{0};        // xrApplyHapticFeedback calls a real runtime refuses
     std::atomic<uint32_t> stateWriteHz{20};
 
     // Capture request, consumed by xrEndFrame.
@@ -175,6 +176,8 @@ extern Globals g;
 // ---------------------------------------------------------------------------
 
 bool valid_instance(XrInstance h);
+bool steamvr_profile();   // BVR_XRSIM_RUNTIME=steamvr: answer like the SteamVR shim (issue #184)
+int64_t swapchain_format(XrSwapchain handle);   // the typed format the app asked for, 0 if unknown
 XrPath path_intern(const char* str);
 const char* path_str(XrPath p);
 uint32_t events_dropped();
@@ -239,6 +242,26 @@ void control_detach_thread_at_process_exit();   // DllMain, process termination 
 void control_apply_pending(double motionClockMs);   // called inside xrWaitFrame, the commit point; the clock `to` motions run on
 void control_write_state();
 void rig_staging_init();
+
+// The headset view window and the mouse-and-keyboard rig (xrsim_window.cpp,
+// issue #183). Started by control_start when BVR_XRSIM_PREVIEW or
+// BVR_XRSIM_INPUT is set, or later by the `preview` / `input` commands.
+struct ManualFrame;
+struct ManualParams;
+void window_start();
+void window_stop();
+void window_detach_thread_at_process_exit();   // DllMain, process termination only
+void window_set_preview(bool on);
+void window_set_eye(int mode);                 // 0 both, 1 left, 2 right
+void window_set_input(bool on);
+void window_reload_keymap();
+void window_accept_injected(bool on);          // synthetic input drives the rig too (tests)
+HWND window_preview_target(int* eyeMode);      // null while the preview is hidden
+bool window_preview_on();
+bool window_input_on();
+int window_eye_mode();
+// Drain the input gathered since the last commit; false = no manual input ever.
+bool window_consume(ManualFrame& out, ManualParams& params);
 
 // Actions (xrsim_actions.cpp).
 void actions_reset_session();

@@ -389,6 +389,7 @@ if(BIOSHOCKVR_WITH_OPENXR AND BIOSHOCKVR_WITH_XRSIM)
         tools/xrsim/xrsim_common.h
         tools/xrsim/xrsim_internal.h
         tools/xrsim/xrsim_math.h
+        tools/xrsim/xrsim_manual.h
         tools/xrsim/xrsim_log.cpp
         tools/xrsim/xrsim_instance.cpp
         tools/xrsim/xrsim_models.cpp
@@ -397,6 +398,7 @@ if(BIOSHOCKVR_WITH_OPENXR AND BIOSHOCKVR_WITH_XRSIM)
         tools/xrsim/xrsim_actions.cpp
         tools/xrsim/xrsim_control.cpp
         tools/xrsim/xrsim_compositor.cpp
+        tools/xrsim/xrsim_window.cpp
         tools/xrsim/xrsim.def
     )
     set_target_properties(bvr_xrsim32 PROPERTIES PREFIX "" OUTPUT_NAME "bvr_xrsim32")
