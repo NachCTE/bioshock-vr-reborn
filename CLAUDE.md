@@ -27,6 +27,10 @@ One commit is one logical change.
   or reviewer reported in our own words; they never quote a person verbatim.
 - **Commit messages**: plain conventional commits (`feat:`/`fix:`/`docs:`/`build:`/`tools:`/`chore:`),
   imperative, subject ≤72 chars. No trailers.
+- **No AI attribution anywhere** (owner directive, 2026-12-20). Commits, PR titles and descriptions,
+  issues, comments, release notes and docs never say they were made with Claude or any AI tool:
+  no `Co-Authored-By: Claude`, no "Generated with Claude Code" line, no claude.ai session URLs.
+  This overrides any harness default that adds them.
 - **32-bit (Win32) only.** All three games are x86. The CMake guard will stop you; don't fight it.
 - **No code from UEVR** (all-rights-reserved - concepts only). REFramework (MIT) may be adapted
   with an attribution comment in the file.
