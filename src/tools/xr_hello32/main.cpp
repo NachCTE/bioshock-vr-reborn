@@ -1,6 +1,9 @@
 // DR-1: does a 32-bit OpenXR client work on this machine's runtimes
 // (VDXR via Virtual Desktop, SteamVR via Steam Link)?
 //
+// Parts adapted from phunkaeg/xr-sim (MIT License, Copyright (c) 2026 xr-sim contributors),
+// a fork of this simulator: the --sync, --order and headset profile probes (issues #165-#167).
+//
 // Exit codes: 0 = full pass (session ran), 1 = loader/runtime failure,
 // 2 = partial pass (runtime OK but no headset connected).
 //

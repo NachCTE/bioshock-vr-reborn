@@ -1,6 +1,9 @@
 // bvr_xrsim32: session lifecycle, the session state machine, reference and
 // action spaces, and swapchains.
 //
+// Parts adapted from phunkaeg/xr-sim (MIT License, Copyright (c) 2026 xr-sim contributors),
+// a fork of this simulator: the swapchain image-order and sub-image checks (issue #166).
+//
 // There is exactly one session at a time, which is all the mod or xr_hello32
 // ever creates. Keeping that assumption explicit is what lets the state machine
 // be a handful of plain fields instead of a per-session object graph.

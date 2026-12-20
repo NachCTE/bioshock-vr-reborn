@@ -1,6 +1,9 @@
 // bvr_xrsim32: loader negotiation, xrGetInstanceProcAddr, instance lifecycle,
 // the path atom table, the event queue, and the Quest 3 system description.
 //
+// Parts adapted from phunkaeg/xr-sim (MIT License, Copyright (c) 2026 xr-sim contributors),
+// a fork of this simulator: the boot headset profile (issue #167).
+//
 // On the GIPA table: the loader populates 64 dispatch slots at instance creation
 // and its trampolines call a slot without checking it for null, so every one of
 // those names must resolve to a REAL, CORRECTLY TYPED function. On 32-bit the

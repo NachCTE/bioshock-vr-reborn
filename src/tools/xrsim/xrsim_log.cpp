@@ -1,5 +1,8 @@
 // bvr_xrsim32 logging and data directory.
 //
+// Parts adapted from phunkaeg/xr-sim (MIT License, Copyright (c) 2026 xr-sim contributors),
+// a fork of this simulator: the headset profile defaults (issue #167).
+//
 // Shape copied from core/util/log.cpp so the two logs read alike and
 // tools/tail-log.ps1 works on both: [HH:MM:SS.mmm] prefix, _SH_DENYNO so the
 // file can be followed live, fflush on every line, one generation of history in

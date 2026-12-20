@@ -1,6 +1,9 @@
 // bvr_xrsim32: frame pacing, the per-frame snapshot, xrLocateViews, and the
 // xrEndFrame layer capture.
 //
+// Parts adapted from phunkaeg/xr-sim (MIT License, Copyright (c) 2026 xr-sim contributors),
+// a fork of this simulator: the frame call-order checks and the per-frame snapshot history (issue #166).
+//
 // Threading, as the mod actually calls us (openxr_runtime.cpp):
 //   xrWaitFrame   - the mod's dedicated pace thread, or the present thread when
 //                   `vrpace thread off`
