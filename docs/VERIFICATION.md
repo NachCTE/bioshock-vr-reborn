@@ -78,6 +78,19 @@ With `steamvr` the mod puts the room snapshot under the screen as a projection l
 In both, swapchain images are TYPELESS textures as on the real runtimes, so a view the mod creates with a null description fails in the simulator too.
 The sim log says which runtime it answers as on the instance line.
 
+**Where LOCAL starts, and what a recenter does** (issue #190, measured on a Quest 3 with VDXR 1.1.0 on 2026-12-20).
+VDXR hands the first frames a stale LOCAL: in two runs the head read 0.38 m up and 0.55 m forward, then 1.2 m down.
+0.4-0.8 s after the session runs it moves LOCAL onto the head and queues a change event for LOCAL and one for STAGE, each with `poseValid` false and an identity pose.
+From then on the head sits at the LOCAL origin at its own height, not the floor's, with a yaw within a few degrees of the head's.
+A system recenter (holding the Meta button) does the same again, height included: after a crouch the head still read 0.000 m.
+The mod's own recenter (both stick clicks held) does not touch LOCAL.
+The sim copies this under `vdxr`: LOCAL starts at the floor with the head 1.6 m up, and 300 ms after FOCUSED it moves onto the head with the two events.
+Each `recenter` repeats it.
+Under `steamvr` LOCAL stays SteamVR's standing space, the floor in the middle of the play area, and `recenter` changes nothing: the shim never queues the event (`ovrshim_main.cpp`), which is read from the code, not measured.
+
+That VDXR also offered no cube layer, so the mod put the room under the screen as a projection layer.
+`xrsim-launch.ps1 -NoCube` (`BVR_XRSIM_CUBE=0`) answers as VDXR without it; without the switch the sim still offers the cube, which other VDXR versions may have.
+
 It exists because BioShock is 32-bit and essentially nothing ships a 32-bit
 OpenXR runtime - not Meta XR Simulator (x64, for Unity/Unreal editors), not
 OpenXR-Simulator (x64), not `ox` (no D3D11). An OpenXR API layer cannot fill the
@@ -200,7 +213,7 @@ Every command applies at a frame boundary, and a whole batch applies atomically 
 | `head orbit <degPerSec> <ms>` | continuous yaw sweep - the head-coupling instrument |
 | `head height <m>` | eye height only (default 1.6) |
 | `head valid on\|off` | drop tracking; `xrLocateSpace` clears the VALID bits |
-| `recenter` | re-origin LOCAL on the current head pose, and emit the event |
+| `recenter` | re-origin LOCAL on the current head pose and queue the LOCAL and STAGE change events, as VDXR does (2.1). Ignored under `-Runtime steamvr` |
 
 **Hands**
 
@@ -626,7 +639,6 @@ Checked with `xrsim-manual-check.ps1` in all three games (BS1 in a save, BS2 and
 - The view is a flat window: no lens, no per-eye focus, and the window's refresh rate, not the 72-120 Hz panel. Judder, comfort and world scale still need the headset.
 - The compositor is the sim's own: layer placement, alpha and the tangent maths match OpenXR, but not VDXR's encoder or the Quest's timewarp, so reprojection artifacts do not show.
 - Hand poses come from the mouse, so they have no tremor and no tracking noise; `hand <h> tracking lost` is the only way a hand drops out.
-- Not yet simulated, on the board: where LOCAL starts on the device (#190).
 
 ---
 
@@ -725,12 +737,9 @@ $a.NonBlackPctL      -gt 50     # something was rendered
     has no DRM. If the process exits within 5 s, that is the first suspect.
 12. **Captures are game-derived content.** They live under `%LOCALAPPDATA%` and
     are never committed - same rule as frame dumps and crash dumps.
-13. **The sim's initial LOCAL origin is at the FLOOR, not the initial eye pose**
-    (OpenXR and VDXR put LOCAL at the initial VIEW pose). A world-locked
-    eye-level quad - the mono cinema screen - therefore renders 1.6 m low at a
-    grazing angle until you send **`recenter`**. Send `recenter` before any
-    quad-pose capture. (Session 38, first mono-quad consumer; sim left as-is
-    for baseline stability, candidate for the healing lane.)
+13. **LOCAL starts at the FLOOR for the first 300 ms after FOCUSED** (2.1), as VDXR's stale start does.
+    The sim then moves it onto the head by itself, so a quad-pose capture needs no `recenter` first.
+    Under `-Runtime steamvr` LOCAL stays at the floor, as the shim's standing space does.
 14. **`idle on <ms>` is persistent** - every xrWaitFrame blocks `<ms>` until
     `idle off`. It is not a one-shot window; a forgotten `idle off` reads as a
     ~0.3 fps XR lane with a healthy 90 fps window.

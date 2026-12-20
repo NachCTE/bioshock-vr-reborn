@@ -305,6 +305,7 @@ static XrResult impl_BeginSession(XrSession session, const XrSessionBeginInfo* i
     if (g_running) return XR_ERROR_SESSION_RUNNING;
     if (g_state != XR_SESSION_STATE_READY) return XR_ERROR_SESSION_NOT_READY;
     g_running = true;
+    frame_session_begun();
     set_state_locked(XR_SESSION_STATE_SYNCHRONIZED);
     XRSIM_LOG("xrsim: session running - the app is now paced by the simulated headset");
     return XR_SUCCESS;

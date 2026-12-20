@@ -215,6 +215,7 @@ void snapshot_copy(FrameSnapshot& out);
 void snapshot_at(XrTime displayTime, FrameSnapshot& out);
 void snapshot_set_rig(const Rig& rig);
 void recenter_local_space();
+void frame_session_begun();   // xrBeginSession: VDXR anchors LOCAL again (issue #190)
 void actions_set_profile(bool simple);
 
 // Frame gate counters, for state.json and for asserting the mod's 1:1 discipline.

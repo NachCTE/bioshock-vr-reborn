@@ -22,6 +22,7 @@
 #include "xrsim_internal.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <thread>
 
@@ -47,6 +48,13 @@ uint64_t g_paceRevision = 0;   // bumped by pacing_wake, so a parked wait re-eva
 // The LOCAL space origin in the sim's world frame. `recenter` moves it onto the
 // current head pose, which is what a real runtime does.
 Pose g_localOrigin = pose_identity();
+
+// VDXR moves LOCAL onto the head a moment after the session runs: measured 0.3-0.8 s
+// after the first frame on a Quest 3, with a change event for LOCAL and STAGE (issue #190).
+// Until then LOCAL is wherever the runtime left it. The sim anchors this long after FOCUSED.
+constexpr XrDuration kVdxrAnchorDelay = 300000000;   // 300 ms
+std::atomic<bool> g_anchorPending{false};
+XrTime g_focusedAt = 0;   // wait thread only
 
 // How far past the newest wait (or before the oldest) a locate extrapolates: the
 // prediction limit of a real runtime, which stops predicting beyond about this.
@@ -156,28 +164,40 @@ void snapshot_set_rig(const Rig& rig) {
     g_snapshot.rig = rig;
 }
 
+void frame_session_begun() {
+    g_anchorPending = !steamvr_profile();
+}
+
 void recenter_local_space() {
+    if (steamvr_profile()) {
+        // The shim's LOCAL is SteamVR's standing space (ovrshim_main.cpp), which a
+        // recenter does not move, and the shim queues no change event.
+        XRSIM_LOG("xrsim: recenter ignored - the SteamVR shim's LOCAL is the standing space");
+        return;
+    }
     std::lock_guard<std::mutex> lock(g_snapMutex);
     // Yaw and position only. Carrying pitch/roll into the origin would tilt the
     // whole world, which no runtime's recenter does.
     float yaw, pitch, roll;
     quat_to_ypr(g_snapshot.headWorld.q, yaw, pitch, roll);
-    const Pose previous = g_localOrigin;
     g_localOrigin.q = quat_from_ypr(yaw, 0.0f, 0.0f);
     g_localOrigin.p = g_snapshot.headWorld.p;
     XRSIM_LOG("xrsim: recentered LOCAL onto the head (yaw %.1f deg, y %.2f m)", rad2deg(yaw),
               g_localOrigin.p.y);
 
-    XrEventDataBuffer buf{};
-    auto* ev = reinterpret_cast<XrEventDataReferenceSpaceChangePending*>(&buf);
-    ev->type = XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING;
-    ev->referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
-    ev->changeTime = now_xr_time();
-    ev->poseValid = XR_TRUE;
-    // The new origin as seen from the old one, which is what the spec asks for and
-    // what the mod logs (issue #190).
-    ev->poseInPreviousSpace = to_xr(pose_mul(pose_inverse(previous), g_localOrigin));
-    queue_event(buf);
+    // VDXR 1.1.0 on a Quest 3 (issue #190): every recenter queues a change for LOCAL
+    // and one for STAGE, each with poseValid false and an identity pose, so the event
+    // does not say where the origin went.
+    for (XrReferenceSpaceType type : {XR_REFERENCE_SPACE_TYPE_LOCAL, XR_REFERENCE_SPACE_TYPE_STAGE}) {
+        XrEventDataBuffer buf{};
+        auto* ev = reinterpret_cast<XrEventDataReferenceSpaceChangePending*>(&buf);
+        ev->type = XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING;
+        ev->referenceSpaceType = type;
+        ev->changeTime = now_xr_time();
+        ev->poseValid = XR_FALSE;
+        ev->poseInPreviousSpace = to_xr(pose_identity());
+        queue_event(buf);
+    }
 }
 
 void pacing_grant(uint32_t frames) {
@@ -346,6 +366,19 @@ static XrResult impl_WaitFrame(XrSession session, const XrFrameWaitInfo*,
         // Session 54: `focus norender on` models VDXR's measured behaviour -
         // shouldRender held FALSE for the whole not-FOCUSED episode.
         state->shouldRender = session_should_render() ? XR_TRUE : XR_FALSE;
+    }
+
+    if (g_anchorPending) {
+        const XrTime now = now_xr_time();
+        if (current_session_state() != XR_SESSION_STATE_FOCUSED) {
+            g_focusedAt = 0;
+        } else if (g_focusedAt == 0) {
+            g_focusedAt = now;
+        } else if (now - g_focusedAt >= kVdxrAnchorDelay) {
+            g_anchorPending = false;
+            XRSIM_LOG("xrsim: anchoring LOCAL on the head, as VDXR does after start-up");
+            recenter_local_space();
+        }
     }
 
     g_gate.waited.fetch_add(1);
