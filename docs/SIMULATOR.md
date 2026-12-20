@@ -29,6 +29,17 @@ It does not replace the headset for lens distortion, judder, comfort, world scal
 | `-RenderSize 3012x3122` | The eye image size the mod used with that Quest 3; without it the sim renders 1024x1024 so test runs are fast |
 | `-FpsCap 0` | No frame cap on the game's desktop window; the default is 10 |
 
+**Until issue #195 is fixed, use this instead.**
+Under the default VDXR answer the headset view does not follow the head and shows mostly black, aim lasers included.
+The SteamVR answer never moves LOCAL, and the view works there (checked by the owner on 2026-12-20):
+
+```powershell
+.\tools\xrsim-launch.ps1 -Game bs1 -Release -Interactive -Fullscreen -Runtime steamvr -RenderSize 3012x3122 -FpsCap 0
+```
+
+It answers like the SteamVR shim rather than Virtual Desktop: no cube layer, the four 8-bit formats, one image per swapchain, LOCAL fixed at the floor.
+`-NoCube` is not needed with it.
+
 Already the default: Quest 3, Touch controllers, answering as VDXR, and LOCAL anchored on the head 300 ms after start, as Virtual Desktop does.
 
 Useful extras:
