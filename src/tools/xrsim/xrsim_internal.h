@@ -63,6 +63,19 @@ struct SimAction {
     char name[XR_MAX_ACTION_NAME_SIZE] = {};
     VirtualControl control = VC_NONE;  // resolved at suggest-binding time
     int hand = -1;
+    // The subaction paths the action was created with; a per-hand xrSyncActions
+    // entry only activates the actions that declare its hand.
+    XrPath subactionPaths[8] = {};
+    uint32_t subactionCount = 0;
+    // State sampled by xrSyncActions. OpenXR forbids the getters from seeing input
+    // change between two syncs, and changedSinceLastSync compares two syncs.
+    bool syncInitialized = false;
+    bool syncedActive = false;
+    bool syncedBool = false;
+    float syncedFloat = 0.0f;
+    XrVector2f syncedVector{};
+    bool changedSinceLastSync = false;
+    XrTime lastChangeTime = 0;
 };
 
 // ---------------------------------------------------------------------------

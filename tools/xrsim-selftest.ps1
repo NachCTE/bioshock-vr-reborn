@@ -55,6 +55,9 @@ try {
     $env:BVR_XRSIM_CONTROLLERS = 'frame'
     $outF = & $hello --frame 2>&1 | Out-String
     $codeF = $LASTEXITCODE
+    $env:BVR_XRSIM_CONTROLLERS = $null
+    $outS = & $hello --sync 2>&1 | Out-String
+    $codeS = $LASTEXITCODE
 } finally {
     $ErrorActionPreference = 'Stop'
     $env:XR_RUNTIME_JSON = $saved
@@ -86,6 +89,13 @@ if ($codeF -ne 0 -or
     Fail "Steam Frame controllers: xr_hello32 --frame exited $codeF."
 }
 
+# Action state is sampled at xrSyncActions: a press is one changed sync, and a per-hand
+# sync only activates that hand's actions.
+if ($codeS -ne 0 -or $outS -notmatch "sync: press changed at frame \d+, steady after") {
+    Write-Host $outS
+    Fail "action sync: xr_hello32 --sync exited $codeS."
+}
+
 $statePath = Join-Path $Dir "state.json"
 if (-not (Test-Path $statePath)) { Fail "no state.json was written to $Dir." }
 try { $s = Get-Content $statePath -Raw | ConvertFrom-Json }
@@ -100,5 +110,5 @@ if ([int]$s.errors -ne 0) { Fail "the sim recorded $($s.errors) error(s): $($s.l
 if (-not $KeepFiles) { Remove-Item (Join-Path $Dir "command.txt") -ErrorAction SilentlyContinue }
 
 Write-Host ""
-Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors, Touch and Steam Frame controllers." -ForegroundColor Green
+Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors, Touch and Steam Frame controllers, action sync." -ForegroundColor Green
 exit 0
