@@ -21,6 +21,7 @@
 #   .\tools\xrsim-launch.ps1 -Game bs1 -RenderSize 3024x3024 # BS1 at the headset's render size
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Interactive          # play it: headset view window + mouse and keyboard
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Preview              # the headset view window only
+#   .\tools\xrsim-launch.ps1 -Game bs1 -Interactive -Fullscreen   # the headset view full screen (F11 toggles)
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Runtime steamvr     # answer like the SteamVR shim (formats, spaces, images)
 #   .\tools\xrsim-launch.ps1 -Game bs1 -NoCube             # VDXR without the cube layer, as measured on VD 1.1.0
 [CmdletBinding()]
@@ -41,6 +42,8 @@ param(
     [switch]$Preview,
     # -Preview plus the mouse-and-keyboard rig: keep the GAME focused, F8 toggles (docs/VERIFICATION.md 2.11).
     [switch]$Interactive,
+    # The headset view window full screen on the game's monitor (F11 toggles it).
+    [switch]$Fullscreen,
     [int]$WaitSeconds = 90,
     [string]$Dir = "$env:LOCALAPPDATA\BioshockVR\xrsim",
     # BS1's desktop window rate while frames go to the headset (-fpscap); a test run needs no more. 0 leaves it off.
@@ -116,6 +119,7 @@ $savedDir     = $env:BVR_XRSIM_DIR
 $savedControllers = $env:BVR_XRSIM_CONTROLLERS
 $savedPreview = $env:BVR_XRSIM_PREVIEW
 $savedInput   = $env:BVR_XRSIM_INPUT
+$savedFull    = $env:BVR_XRSIM_PREVIEW_FULL
 $savedProfile = $env:BVR_XRSIM_RUNTIME
 $savedCube    = $env:BVR_XRSIM_CUBE
 try {
@@ -124,6 +128,7 @@ try {
     $env:BVR_XRSIM_CONTROLLERS = $Controllers
     $env:BVR_XRSIM_PREVIEW = if ($Preview -or $Interactive) { "1" } else { $null }
     $env:BVR_XRSIM_INPUT   = if ($Interactive) { "1" } else { $null }
+    $env:BVR_XRSIM_PREVIEW_FULL = if ($Fullscreen) { "1" } else { $null }
     $env:BVR_XRSIM_RUNTIME = $Runtime
     $env:BVR_XRSIM_CUBE   = if ($NoCube) { "0" } else { $null }
     Write-Host "launching $exeName directly with XR_RUNTIME_JSON -> the simulator"
@@ -141,6 +146,7 @@ try {
     $env:BVR_XRSIM_CONTROLLERS = $savedControllers
     $env:BVR_XRSIM_PREVIEW = $savedPreview
     $env:BVR_XRSIM_INPUT   = $savedInput
+    $env:BVR_XRSIM_PREVIEW_FULL = $savedFull
     $env:BVR_XRSIM_RUNTIME = $savedProfile
     $env:BVR_XRSIM_CUBE   = $savedCube
 }

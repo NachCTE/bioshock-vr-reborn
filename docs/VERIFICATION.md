@@ -597,6 +597,7 @@ The game's own window shows one eye and no quad layer, so this window is the one
 It is drawn at most 60 times a second from the capture targets (`capture size` sets its resolution) and never waits, so it cannot pace the game.
 It never takes focus and is owned by the game window, so `Process.MainWindowHandle` still finds the game and the game does not pause.
 F9 (or `preview both|left|right`) cycles both eyes, the left eye and the right eye.
+F11 (or `preview full|window`, or `xrsim-launch.ps1 -Fullscreen`) puts it full screen on the game's monitor at the view's aspect, borderless and still owned, so the game keeps the focus.
 Closing it hides it; `preview on` brings it back.
 
 **The rig.**
@@ -621,6 +622,7 @@ The window title says whether the rig is on and what the mouse is driving.
 | hold Q / E + G + mouse | roll the hand | |
 | I J K L, O / U | walk the body in the room, up / down | |
 | F7, F6 | recenter, put the head and hands back | |
+| F11 | headset view full screen / windowed | |
 
 A hand starts hooked to the head, as in every script.
 Grabbing it unhooks it at the pose it showed, and from then on it stays in the room like a real controller; F6 or `hands reset` hooks it back.

@@ -46,6 +46,7 @@ std::atomic<bool> g_wantPreview{false};
 std::atomic<bool> g_wantInput{false};
 std::atomic<bool> g_reloadKeymap{false};
 std::atomic<int> g_eyeMode{0};          // 0 both, 1 left, 2 right
+std::atomic<bool> g_wantFull{false};    // the preview fills the game's monitor (F11)
 std::atomic<HWND> g_hwnd{nullptr};      // the preview window, while it exists
 std::atomic<bool> g_previewShown{false};
 // Off: synthetic input (SendInput, the harness) always passes through. On: it
@@ -132,6 +133,8 @@ const char* const kDefaultKeymap =
     "toggle=F8\n"
     "; preview: both eyes / left / right\n"
     "preview_cycle=F9\n"
+    "; the preview window full screen on the game's monitor, and back\n"
+    "preview_full=F11\n"
     "\n[mouse]\n"
     "look_deg_per_count=0.12\ninvert_y=0\nhand_m_per_count=0.0008\nwheel_m=0.03\n"
     "\n[move]\n"
@@ -254,6 +257,7 @@ bool key_event_locked(int vk, bool down) {
         if (down && !g_in.down[a]) {
             if (manual_action_momentary(a)) ++g_in.presses[a];
             if (a == MA_PREVIEW_CYCLE) g_eyeMode.store((g_eyeMode.load() + 1) % 3);
+            if (a == MA_PREVIEW_FULL) g_wantFull.store(!g_wantFull.load());
         }
         g_in.down[a] = down;
     }
@@ -521,6 +525,43 @@ void update_title(HWND h) {
     if (wcscmp(cur, t) != 0) SetWindowTextW(h, t);
 }
 
+// Full screen is a borderless window over the game's monitor, at the largest size that
+// keeps the view's aspect, centred: the swapchain stretches, so a wrong aspect would
+// squash the eyes. It stays owned and never activated, so the game keeps the focus.
+void apply_fullscreen(HWND h) {
+    static bool s_full = false;
+    static int s_eye = -1;
+    static RECT s_windowed{};
+    const bool want = g_wantFull.load();
+    const int eye = g_eyeMode.load();
+    if (want == s_full && (!want || eye == s_eye)) return;
+    if (want) {
+        if (!s_full) GetWindowRect(h, &s_windowed);
+        MONITORINFO mi{sizeof(mi)};
+        HWND owner = GetWindow(h, GW_OWNER);
+        GetMonitorInfoW(MonitorFromWindow(owner ? owner : h, MONITOR_DEFAULTTONEAREST), &mi);
+        const RECT& m = mi.rcMonitor;
+        const LONG mw = m.right - m.left, mh = m.bottom - m.top;
+        LONG w = mw, ht = static_cast<LONG>(mw / view_aspect());
+        if (ht > mh) { ht = mh; w = static_cast<LONG>(mh * view_aspect()); }
+        SetWindowLongW(h, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowPos(h, nullptr, m.left + (mw - w) / 2, m.top + (mh - ht) / 2, w, ht,
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    } else {
+        SetWindowLongW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        // Back to the windowed size, its height refitted to the eye mode now shown.
+        RECT frame{0, 0, 0, 0};
+        AdjustWindowRectEx(&frame, WS_OVERLAPPEDWINDOW, FALSE, WS_EX_NOACTIVATE);
+        const LONG w = s_windowed.right - s_windowed.left;
+        const LONG ch = static_cast<LONG>((w - (frame.right - frame.left)) / view_aspect());
+        SetWindowPos(h, nullptr, s_windowed.left, s_windowed.top, w, ch + (frame.bottom - frame.top),
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    s_full = want;
+    s_eye = eye;
+    XRSIM_LOG("xrsim: preview %s", want ? "full screen" : "windowed");
+}
+
 void reconcile() {
     if (g_reloadKeymap.exchange(false)) load_keymap();
 
@@ -555,7 +596,10 @@ void reconcile() {
         if (wantPreview && !shown) ShowWindow(h, SW_SHOWNOACTIVATE);
         if (!wantPreview && shown) ShowWindow(h, SW_HIDE);
         g_previewShown.store(wantPreview);
-        if (wantPreview) update_title(h);
+        if (wantPreview) {
+            apply_fullscreen(h);
+            update_title(h);
+        }
     }
 }
 
@@ -607,6 +651,7 @@ void window_start() {
     }
     if (env_on("BVR_XRSIM_PREVIEW")) g_wantPreview.store(true);
     if (env_on("BVR_XRSIM_INPUT")) g_wantInput.store(true);
+    if (env_on("BVR_XRSIM_PREVIEW_FULL")) g_wantFull.store(true);
     if (g_wantPreview.load() || g_wantInput.load()) ensure_thread();
 }
 
@@ -637,6 +682,7 @@ void window_set_preview(bool on) {
     if (on) ensure_thread();
 }
 void window_set_eye(int mode) { g_eyeMode.store(mode % 3); }
+void window_set_full(bool on) { g_wantFull.store(on); }
 void window_set_input(bool on) {
     g_wantInput.store(on);
     if (on) ensure_thread();
