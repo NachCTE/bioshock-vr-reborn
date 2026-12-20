@@ -256,6 +256,7 @@ Written to `%LOCALAPPDATA%\BioshockVR\xrsim\state.json`, atomically replaced, at
 | `runtime` | Must be `bvr-xrsim`. Anything else and you are on the real runtime |
 | `frame`, `waitFrames`, `beginFrames`, `endFrames` | The frame gate. `waited - begun` and `begun - ended` expose the mod's 1:1 discipline |
 | `framesDiscarded`, `endsOutOfOrder` | Protocol violations, counted rather than fatal |
+| `beginsWithoutWait`, `waitsNotBegun`, `imageOrderErrors`, `layersRejected`, `lastLayerError` | Call-order and submission checks. A begin with no wait before it, an acquire/wait/release out of order and a layer a runtime cannot composite (never-released swapchain, `imageArrayIndex` past the array, `imageRect` outside the swapchain, a projection without two views) return the error a real runtime returns; a wait before the previous one is begun is only counted |
 | `sessionState`, `sessionRunning`, `actionsAttached` | Session status |
 | `paceMode`, `refreshHz`, `stepsPending`, `idleBlockMs` | Pacing |
 | `layersLastFrame`, `projectionViews`, `quadLayers` | The live layer census, updated every frame |
@@ -560,7 +561,7 @@ $a.NonBlackPctL      -gt 50     # something was rendered
 | `layersLastFrame` | state.json | 1 projection + quads | 0 = nothing submitted; the mod is not in camera mode |
 | `eyeSeparationM` | capture JSON | == configured IPD | 0 = mono submitted as stereo |
 | `claimRatioH` | capture JSON | the law-derived expected value for the config (== 1.0 only when render is eye-matched; BS2's 16:9 fill legitimately reads ~1.8 - see 2.6) | disagreement with the EXPECTED value = a dishonest claim = magnification/warp in the headset |
-| `errors`, `endsOutOfOrder` | state.json | 0 | any = read `lastCmdError` before trusting a capture |
+| `errors`, `endsOutOfOrder`, `layersRejected` | state.json | 0 | any = read `lastCmdError` or `lastLayerError` before trusting a capture |
 
 ---
 

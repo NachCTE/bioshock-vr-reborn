@@ -677,6 +677,14 @@ void write_state_json() {
     fprintf(f, "  \"frameOpen\": %s,\n", g_gate.open.load() ? "true" : "false");
     fprintf(f, "  \"framesDiscarded\": %u,\n", g_gate.discarded.load());
     fprintf(f, "  \"endsOutOfOrder\": %u,\n", g_gate.outOfOrder.load());
+    fprintf(f, "  \"beginsWithoutWait\": %u,\n", g_gate.beginsWithoutWait.load());
+    fprintf(f, "  \"waitsNotBegun\": %u,\n", g_gate.waitsNotBegun.load());
+    fprintf(f, "  \"imageOrderErrors\": %u,\n", g_gate.imageOrderErrors.load());
+    fprintf(f, "  \"layersRejected\": %u,\n", g_gate.layersRejected.load());
+    {
+        const char* why = g_gate.lastLayerError.load();
+        fprintf(f, "  \"lastLayerError\": \"%s\",\n", why ? why : "");
+    }
     fprintf(f, "  \"sessionState\": \"%s\",\n", session_state_name(snap.state));
     fprintf(f, "  \"sessionRunning\": %s,\n", session_is_running() ? "true" : "false");
     fprintf(f, "  \"actionsAttached\": %s,\n", actions_attached() ? "true" : "false");

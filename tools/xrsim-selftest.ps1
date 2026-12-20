@@ -58,6 +58,8 @@ try {
     $env:BVR_XRSIM_CONTROLLERS = $null
     $outS = & $hello --sync 2>&1 | Out-String
     $codeS = $LASTEXITCODE
+    $outO = & $hello --order 2>&1 | Out-String
+    $codeO = $LASTEXITCODE
 } finally {
     $ErrorActionPreference = 'Stop'
     $env:XR_RUNTIME_JSON = $saved
@@ -96,6 +98,12 @@ if ($codeS -ne 0 -or $outS -notmatch "sync: press changed at frame \d+, steady a
     Fail "action sync: xr_hello32 --sync exited $codeS."
 }
 
+# Frame and swapchain call order, an overlapped wait, bad layers and the pace wake.
+if ($codeO -ne 0 -or $outO -notmatch "order: begin with no wait refused") {
+    Write-Host $outO
+    Fail "call order: xr_hello32 --order exited $codeO."
+}
+
 $statePath = Join-Path $Dir "state.json"
 if (-not (Test-Path $statePath)) { Fail "no state.json was written to $Dir." }
 try { $s = Get-Content $statePath -Raw | ConvertFrom-Json }
@@ -105,10 +113,14 @@ catch { Fail "state.json is not valid JSON: $_" }
 # on a rate limiter in free-run mode, so the count on disk can trail the true
 # final frame by a few even with the teardown flush.
 if ([int]$s.frame -lt 55) { Fail "state.json reports only $($s.frame) frames; expected ~60." }
+# The --order run refused one begin and four layers on purpose, and nothing else.
+if ([int]$s.beginsWithoutWait -ne 1 -or [int]$s.layersRejected -ne 4 -or [int]$s.imageOrderErrors -ne 2) {
+    Fail "state.json counts $($s.beginsWithoutWait) begin(s) without a wait, $($s.layersRejected) refused layer(s), $($s.imageOrderErrors) image order error(s); expected 1, 4 and 2."
+}
 if ([int]$s.errors -ne 0) { Fail "the sim recorded $($s.errors) error(s): $($s.lastCmdError)" }
 
 if (-not $KeepFiles) { Remove-Item (Join-Path $Dir "command.txt") -ErrorAction SilentlyContinue }
 
 Write-Host ""
-Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors, Touch and Steam Frame controllers, action sync." -ForegroundColor Green
+Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors, Touch and Steam Frame controllers, action sync, call order." -ForegroundColor Green
 exit 0
