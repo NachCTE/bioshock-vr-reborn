@@ -128,6 +128,7 @@ void recenter_local_space() {
     // whole world, which no runtime's recenter does.
     float yaw, pitch, roll;
     quat_to_ypr(g_snapshot.headWorld.q, yaw, pitch, roll);
+    const Pose previous = g_localOrigin;
     g_localOrigin.q = quat_from_ypr(yaw, 0.0f, 0.0f);
     g_localOrigin.p = g_snapshot.headWorld.p;
     XRSIM_LOG("xrsim: recentered LOCAL onto the head (yaw %.1f deg, y %.2f m)", rad2deg(yaw),
@@ -139,7 +140,9 @@ void recenter_local_space() {
     ev->referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
     ev->changeTime = now_xr_time();
     ev->poseValid = XR_TRUE;
-    ev->poseInPreviousSpace = to_xr(pose_identity());
+    // The new origin as seen from the old one, which is what the spec asks for and
+    // what the mod logs (issue #190).
+    ev->poseInPreviousSpace = to_xr(pose_mul(pose_inverse(previous), g_localOrigin));
     queue_event(buf);
 }
 
