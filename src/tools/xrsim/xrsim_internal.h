@@ -38,6 +38,7 @@ struct SimSwapchain {
     uint32_t imageCount = 0;
     ID3D11Texture2D* images[kMaxSwapchainImages] = {};
     bool acquired = false;
+    bool waited = false;    // xrWaitSwapchainImage ran on the acquired image
     uint32_t acquiredIndex = 0;
     uint32_t nextIndex = 0;
     uint32_t lastReleased = 0;
@@ -63,6 +64,19 @@ struct SimAction {
     char name[XR_MAX_ACTION_NAME_SIZE] = {};
     VirtualControl control = VC_NONE;  // resolved at suggest-binding time
     int hand = -1;
+    // The subaction paths the action was created with; a per-hand xrSyncActions
+    // entry only activates the actions that declare its hand.
+    XrPath subactionPaths[8] = {};
+    uint32_t subactionCount = 0;
+    // State sampled by xrSyncActions. OpenXR forbids the getters from seeing input
+    // change between two syncs, and changedSinceLastSync compares two syncs.
+    bool syncInitialized = false;
+    bool syncedActive = false;
+    bool syncedBool = false;
+    float syncedFloat = 0.0f;
+    XrVector2f syncedVector{};
+    bool changedSinceLastSync = false;
+    XrTime lastChangeTime = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -102,10 +116,13 @@ struct Globals {
     // Without it they stay Touch, which is what SteamVR emulates for such an app.
     bool frameControllers = false;
 
-    // Quest 3 native per-eye panel. Cosmetic for the mod, which sizes its
-    // swapchains from the game backbuffer and never enumerates these.
-    uint32_t recommendedWidth = 2064;
-    uint32_t recommendedHeight = 2208;
+    // Per-eye view sizes: the Quest 3 panel, or the boot headset profile's. The
+    // mod logs them and sizes its Super Resolution eye output from them.
+    uint32_t recommendedWidth[2] = {2064, 2064};
+    uint32_t recommendedHeight[2] = {2208, 2208};
+    uint32_t maxWidth[2] = {16384, 16384};
+    uint32_t maxHeight[2] = {16384, 16384};
+    char headsetProfile[MAX_PATH] = "built-in Quest 3";
 
     Hazards hazards{};
     Pacing pacing{PaceMode::Free, 90.0, 0, kStepStarveMsDefault, true, 0, kIdleMaxMsDefault};
@@ -179,6 +196,9 @@ uint64_t session_layered_frames();  // layer-carrying submissions (VdxrLayers po
 // Swapchain census + image access, used by the compositor and state.json.
 void swapchains_begin_frame_census();
 void swapchains_for_each(void (*fn)(uint32_t, const SimSwapchain&, void*), void* user);
+// Is a layer's sub-image something a runtime may composite? XR_SUCCESS, or the error
+// xrEndFrame returns, with the reason in *why.
+XrResult swapchain_check_subimage(const XrSwapchainSubImage& sub, bool checkRect, const char** why);
 ID3D11Texture2D* swapchain_last_image(XrSwapchain handle, uint32_t* outW, uint32_t* outH);
 bool swapchain_last_info(XrSwapchain handle, uint32_t* outIndex, uint32_t* outReleasedOnFrame);
 void swapchain_note_black(XrSwapchain handle, bool black);
@@ -189,6 +209,10 @@ bool space_pose(const SimSpace& space, const FrameSnapshot& snap, Pose& out, boo
 // The published snapshot (xrsim_frame.cpp).
 const FrameSnapshot& snapshot();
 void snapshot_copy(FrameSnapshot& out);
+// The snapshot xrWaitFrame handed out with this predictedDisplayTime, or the
+// latest one: with waits and rendering overlapped, a locate for the frame being
+// rendered must not see the next frame's pose.
+void snapshot_at(XrTime displayTime, FrameSnapshot& out);
 void snapshot_set_rig(const Rig& rig);
 void recenter_local_space();
 void actions_set_profile(bool simple);
@@ -201,6 +225,13 @@ struct FrameGate {
     std::atomic<bool> open{false};
     std::atomic<uint32_t> discarded{0};
     std::atomic<uint32_t> outOfOrder{0};
+    // Call order and submission checks, reported in state.json.
+    std::atomic<bool> waitPending{false};          // a wait no begin has consumed yet
+    std::atomic<uint32_t> beginsWithoutWait{0};    // refused with CALL_ORDER_INVALID
+    std::atomic<uint32_t> waitsNotBegun{0};        // a wait while the previous one was unbegun
+    std::atomic<uint32_t> imageOrderErrors{0};     // acquire/wait/release out of order
+    std::atomic<uint32_t> layersRejected{0};       // xrEndFrame refused a layer
+    std::atomic<const char*> lastLayerError{nullptr};
 };
 extern FrameGate g_gate;
 

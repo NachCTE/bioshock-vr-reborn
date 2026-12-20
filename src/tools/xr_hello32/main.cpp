@@ -1,11 +1,19 @@
 // DR-1: does a 32-bit OpenXR client work on this machine's runtimes
 // (VDXR via Virtual Desktop, SteamVR via Steam Link)?
 //
+// Parts adapted from phunkaeg/xr-sim (MIT License, Copyright (c) 2026 xr-sim contributors),
+// a fork of this simulator: the --sync, --order and headset profile probes (issues #165-#167).
+//
 // Exit codes: 0 = full pass (session ran), 1 = loader/runtime failure,
 // 2 = partial pass (runtime OK but no headset connected).
 //
 // --frame: also bind the Steam Frame controllers and read one button through them. Only
 // against the simulator (xrsim-selftest.ps1), whose command file it presses the button with.
+// --sync: check that xrSyncActions samples input: a press shows as one changed sync, and a
+// per-hand sync activates only that hand's actions. Simulator only, like --frame.
+// --order: check the frame and swapchain call order, that a wait overlapping the rendered
+// frame leaves its pose alone, that a bad layer is refused and that `pace free` wakes a
+// parked step wait. Simulator only.
 
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_D3D11
@@ -18,6 +26,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 static XrInstance g_instance = XR_NULL_HANDLE;
@@ -30,17 +39,37 @@ static const char* Res(XrResult r) {
     return buf;
 }
 
+static XrPath path(const char* s) {
+    XrPath p = XR_NULL_PATH;
+    xrStringToPath(g_instance, s, &p);
+    return p;
+}
+
+// Drive the simulated controllers through the sim's command file.
+static bool sim_command(const char* text) {
+    char file[MAX_PATH];
+    if (!GetEnvironmentVariableA("BVR_XRSIM_DIR", file, MAX_PATH)) return false;
+    strcat_s(file, "\\command.txt");
+    FILE* f = nullptr;
+    if (fopen_s(&f, file, "w") || !f) return false;
+    fputs(text, f);
+    fclose(f);
+    return true;
+}
+
+static XrResult suggest(const char* profile, const XrActionSuggestedBinding* b, uint32_t n) {
+    XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+    sb.interactionProfile = path(profile);
+    sb.suggestedBindings = b;
+    sb.countSuggestedBindings = n;
+    return xrSuggestInteractionProfileBindings(g_instance, &sb);
+}
+
 // One boolean action on the Frame's left bumper, plus one bound only on Touch.
 struct FrameProbe {
     XrActionSet set = XR_NULL_HANDLE;
     XrAction bumper = XR_NULL_HANDLE;
     XrAction touchOnly = XR_NULL_HANDLE;
-
-    static XrPath path(const char* s) {
-        XrPath p = XR_NULL_PATH;
-        xrStringToPath(g_instance, s, &p);
-        return p;
-    }
     XrAction make(const char* name) {
         XrActionCreateInfo ci{XR_TYPE_ACTION_CREATE_INFO};
         ci.actionType = XR_ACTION_TYPE_BOOLEAN_INPUT;
@@ -52,11 +81,7 @@ struct FrameProbe {
     }
     static XrResult suggest(const char* profile, XrAction action, const char* binding) {
         XrActionSuggestedBinding b{action, path(binding)};
-        XrInteractionProfileSuggestedBinding sb{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
-        sb.interactionProfile = path(profile);
-        sb.suggestedBindings = &b;
-        sb.countSuggestedBindings = 1;
-        return xrSuggestInteractionProfileBindings(g_instance, &sb);
+        return ::suggest(profile, &b, 1);
     }
     bool bind(XrSession session) {
         XrActionSetCreateInfo si{XR_TYPE_ACTION_SET_CREATE_INFO};
@@ -92,20 +117,260 @@ struct FrameProbe {
         si.activeActionSets = &active;
         return xrSyncActions(session, &si) == XR_SUCCESS && read(session, bumper).currentState;
     }
-    static bool press() {
-        char file[MAX_PATH];
-        if (!GetEnvironmentVariableA("BVR_XRSIM_DIR", file, MAX_PATH)) return false;
-        strcat_s(file, "\\command.txt");
-        FILE* f = nullptr;
-        if (fopen_s(&f, file, "w") || !f) return false;
-        fputs("btn bumper_l down\n", f);
-        fclose(f);
+};
+
+// Left X and right trigger, both declared for both hands, so a per-hand sync can pick one.
+struct SyncProbe {
+    XrActionSet set = XR_NULL_HANDLE;
+    XrAction x = XR_NULL_HANDLE;
+    XrAction trigger = XR_NULL_HANDLE;
+    int pressedAt = 0;   // frame of the first sync that saw X down
+    bool done = false;
+    bool failed = false;
+
+    XrAction make(const char* name, XrActionType type, const XrPath* hands) {
+        XrActionCreateInfo ci{XR_TYPE_ACTION_CREATE_INFO};
+        ci.actionType = type;
+        strcpy_s(ci.actionName, name);
+        strcpy_s(ci.localizedActionName, name);
+        ci.countSubactionPaths = 2;
+        ci.subactionPaths = hands;
+        XrAction a = XR_NULL_HANDLE;
+        xrCreateAction(set, &ci, &a);
+        return a;
+    }
+    bool bind(XrSession session) {
+        XrActionSetCreateInfo si{XR_TYPE_ACTION_SET_CREATE_INFO};
+        strcpy_s(si.actionSetName, "sync_probe");
+        strcpy_s(si.localizedActionSetName, "sync_probe");
+        xrCreateActionSet(g_instance, &si, &set);
+        const XrPath hands[2] = {path("/user/hand/left"), path("/user/hand/right")};
+        x = make("x", XR_ACTION_TYPE_BOOLEAN_INPUT, hands);
+        trigger = make("trigger", XR_ACTION_TYPE_FLOAT_INPUT, hands);
+        const XrActionSuggestedBinding b[] = {
+            {x, path("/user/hand/left/input/x/click")},
+            {trigger, path("/user/hand/right/input/trigger/value")}};
+        const XrResult s = suggest("/interaction_profiles/oculus/touch_controller", b, 2);
+        XrSessionActionSetsAttachInfo ai{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+        ai.countActionSets = 1;
+        ai.actionSets = &set;
+        const XrResult attach = xrAttachSessionActionSets(session, &ai);
+        if (XR_SUCCEEDED(s) && XR_SUCCEEDED(attach)) return true;
+        printf("FAIL: sync probe bindings: suggest %d, attach %d\n", (int)s, (int)attach);
+        return false;
+    }
+    XrResult sync(XrSession session, const char* hand) {
+        XrActiveActionSet active{set, hand ? path(hand) : XR_NULL_PATH};
+        XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO};
+        si.countActiveActionSets = 1;
+        si.activeActionSets = &active;
+        return xrSyncActions(session, &si);
+    }
+    XrActionStateBoolean readX(XrSession session) {
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+        gi.action = x;
+        XrActionStateBoolean st{XR_TYPE_ACTION_STATE_BOOLEAN};
+        xrGetActionStateBoolean(session, &gi, &st);
+        return st;
+    }
+    XrActionStateFloat readTrigger(XrSession session) {
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+        gi.action = trigger;
+        XrActionStateFloat st{XR_TYPE_ACTION_STATE_FLOAT};
+        xrGetActionStateFloat(session, &gi, &st);
+        return st;
+    }
+    void fail(const char* what) {
+        printf("FAIL: sync: %s\n", what);
+        failed = done = true;
+    }
+    // Called once per frame after xrEndFrame; X and the trigger go down at frame 30.
+    void step(XrSession session, int frame) {
+        if (sync(session, nullptr) != XR_SUCCESS) return;   // not focused yet
+        const XrActionStateBoolean st = readX(session);
+        if (!pressedAt) {
+            if (st.changedSinceLastSync && !st.currentState) return fail("change reported with no input");
+            if (!st.currentState) return;
+            if (!st.changedSinceLastSync || st.lastChangeTime == 0)
+                return fail("the press did not show as a change");
+            pressedAt = frame;
+            return;
+        }
+        if (!st.currentState || st.changedSinceLastSync)
+            return fail("a held button still reads as changed one sync later");
+        if (sync(session, "/user/hand/left") != XR_SUCCESS) return fail("left-hand sync failed");
+        if (!readX(session).isActive || readTrigger(session).isActive)
+            return fail("a left-hand sync left the right trigger active");
+        if (sync(session, "/user/hand/right") != XR_SUCCESS) return fail("right-hand sync failed");
+        const XrActionStateFloat t = readTrigger(session);
+        if (readX(session).isActive || !t.isActive || t.currentState < 0.49f)
+            return fail("a right-hand sync did not read the right trigger alone");
+        if (sync(session, "/user/gamepad") != XR_ERROR_PATH_UNSUPPORTED)
+            return fail("a subaction path no action declared was accepted");
+        printf("sync: press changed at frame %d, steady after, per-hand syncs keep to their hand, "
+               "undeclared path rejected\n", pressedAt);
+        done = true;
+    }
+};
+
+// Runs once, right after xrBeginSession, before the ordinary frame loop.
+struct OrderProbe {
+    XrSession session = XR_NULL_HANDLE;
+    XrSpace local = XR_NULL_HANDLE;
+    XrSwapchain released = XR_NULL_HANDLE;   // has released an image
+    XrSwapchain fresh = XR_NULL_HANDLE;      // never released one
+
+    bool ok = true;
+    // Every check runs, so one run lists everything an old runtime gets wrong.
+    void expect(bool cond, const char* what) {
+        if (!cond) printf("FAIL: order: %s\n", what);
+        ok = ok && cond;
+    }
+    XrTime wait() {
+        XrFrameWaitInfo wi{XR_TYPE_FRAME_WAIT_INFO};
+        XrFrameState fs{XR_TYPE_FRAME_STATE};
+        return XR_SUCCEEDED(xrWaitFrame(session, &wi, &fs)) ? fs.predictedDisplayTime : 0;
+    }
+    XrResult begin() {
+        XrFrameBeginInfo bi{XR_TYPE_FRAME_BEGIN_INFO};
+        return xrBeginFrame(session, &bi);
+    }
+    XrResult end(XrTime t, const XrCompositionLayerBaseHeader* layer) {
+        XrFrameEndInfo ei{XR_TYPE_FRAME_END_INFO};
+        ei.displayTime = t;
+        ei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+        ei.layerCount = layer ? 1 : 0;
+        ei.layers = layer ? &layer : nullptr;
+        return xrEndFrame(session, &ei);
+    }
+    XrView view(XrTime t) {
+        XrViewLocateInfo li{XR_TYPE_VIEW_LOCATE_INFO};
+        li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+        li.displayTime = t;
+        li.space = local;
+        XrViewState vs{XR_TYPE_VIEW_STATE};
+        XrView v[2] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
+        uint32_t n = 0;
+        xrLocateViews(session, &li, &vs, 2, &n, v);
+        return v[0];
+    }
+    XrSwapchain swapchain(int64_t format) {
+        XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+        ci.format = format;
+        ci.sampleCount = ci.faceCount = ci.arraySize = ci.mipCount = 1;
+        ci.width = ci.height = 64;
+        XrSwapchain sc = XR_NULL_HANDLE;
+        xrCreateSwapchain(session, &ci, &sc);
+        return sc;
+    }
+    // A stereo projection layer over the released swapchain; `bad` spoils one field.
+    XrResult submit(int bad) {
+        const XrTime t = wait();
+        begin();
+        const XrView v = view(t);
+        XrCompositionLayerProjectionView pv[2] = {{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW},
+                                                  {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}};
+        for (auto& p : pv) {
+            p.pose = v.pose;
+            p.fov = v.fov;
+            p.subImage.swapchain = released;
+            p.subImage.imageRect = {{0, 0}, {64, 64}};
+        }
+        if (bad == 1) pv[1].subImage.imageRect.extent.width = 128;
+        if (bad == 2) pv[1].subImage.imageArrayIndex = 1;
+        if (bad == 4) pv[1].subImage.swapchain = fresh;
+        XrCompositionLayerProjection proj{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+        proj.space = local;
+        proj.viewCount = bad == 3 ? 1 : 2;
+        proj.views = pv;
+        return end(t, reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj));
+    }
+
+    bool run(XrSession s) {
+        session = s;
+        XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+        rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
+        rs.poseInReferenceSpace.orientation.w = 1.0f;
+        xrCreateReferenceSpace(session, &rs, &local);
+
+        expect(begin() == XR_ERROR_CALL_ORDER_INVALID, "xrBeginFrame with no wait accepted");
+
+        int64_t formats[32];
+        uint32_t nf = 0;
+        xrEnumerateSwapchainFormats(session, 32, &nf, formats);
+        if (!nf) {
+            expect(false, "no swapchain format");
+            return false;
+        }
+        released = swapchain(formats[0]);
+        fresh = swapchain(formats[0]);
+        uint32_t idx = 0;
+        XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+        XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+        wi.timeout = XR_INFINITE_DURATION;
+        XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+        expect(xrAcquireSwapchainImage(released, &ai, &idx) == XR_SUCCESS, "acquire failed");
+        expect(xrReleaseSwapchainImage(released, &ri) == XR_ERROR_CALL_ORDER_INVALID,
+               "release before wait accepted");
+        expect(xrWaitSwapchainImage(released, &wi) == XR_SUCCESS, "wait failed");
+        expect(xrWaitSwapchainImage(released, &wi) == XR_ERROR_CALL_ORDER_INVALID,
+               "second wait on one image accepted");
+        expect(xrReleaseSwapchainImage(released, &ri) == XR_SUCCESS, "release failed");
+
+        // Wait for frame 1, begin it, move the head, wait for frame 2: frame 1 must
+        // still locate and composite with its own pose.
+        sim_command("head rot 0 0 0\n");
+        Sleep(150);
+        const XrTime t1 = wait();
+        begin();
+        const XrQuaternionf q1 = view(t1).pose.orientation;
+        sim_command("head rot 90 0 0\n");
+        Sleep(150);
+        const XrTime t2 = wait();
+        const XrQuaternionf q2 = view(t2).pose.orientation;
+        const XrQuaternionf q1again = view(t1).pose.orientation;
+        const XrResult e1 = end(t1, nullptr);
+        const XrResult b2 = begin();
+        expect(e1 == XR_SUCCESS && b2 == XR_SUCCESS && end(t2, nullptr) == XR_SUCCESS,
+               "overlapped frame sequence refused");
+        expect(memcmp(&q1, &q2, sizeof(q1)) != 0, "the head command did not land");
+        expect(memcmp(&q1, &q1again, sizeof(q1)) == 0, "the rendered frame took the next wait's pose");
+
+        expect(submit(1) == XR_ERROR_SWAPCHAIN_RECT_INVALID, "imageRect outside the swapchain accepted");
+        expect(submit(2) == XR_ERROR_LAYER_INVALID, "imageArrayIndex past the array accepted");
+        expect(submit(3) == XR_ERROR_LAYER_INVALID, "projection with one view accepted");
+        expect(submit(4) == XR_ERROR_LAYER_INVALID, "never-released swapchain accepted");
+        expect(submit(0) == XR_SUCCESS, "a valid stereo layer was refused");
+
+        // Park a wait in step mode with no credits, then switch to free pacing.
+        sim_command("pace step\n");
+        Sleep(150);
+        std::thread release([] {
+            Sleep(300);
+            sim_command("pace free\n");
+        });
+        const ULONGLONG t0 = GetTickCount64();
+        const XrTime t3 = wait();
+        const ULONGLONG parked = GetTickCount64() - t0;
+        release.join();
+        begin();
+        end(t3, nullptr);
+        if (parked > 5000) printf("FAIL: order: `pace free` left a step wait parked for %llu ms\n", parked);
+        ok = ok && parked <= 5000;
+        if (!ok) return false;
+        printf("order: begin with no wait refused, image order enforced, overlapped wait kept the "
+               "rendered frame's pose, 4 bad layers refused, `pace free` woke a step wait after "
+               "%llu ms\n", parked);
         return true;
     }
 };
 
 int main(int argc, char** argv) {
     const bool frameTest = argc > 1 && strcmp(argv[1], "--frame") == 0;
+    const bool syncTest = argc > 1 && strcmp(argv[1], "--sync") == 0;
+    const bool orderTest = argc > 1 && strcmp(argv[1], "--order") == 0;
+    bool orderOk = !orderTest;
     printf("xr-hello32: 32-bit OpenXR probe (pointer size: %zu bytes)\n\n", sizeof(void*));
 
     // 1. Extensions
@@ -171,6 +436,16 @@ int main(int argc, char** argv) {
            sp.graphicsProperties.maxLayerCount,
            sp.graphicsProperties.maxSwapchainImageWidth,
            sp.graphicsProperties.maxSwapchainImageHeight);
+    XrViewConfigurationView vcv[2] = {{XR_TYPE_VIEW_CONFIGURATION_VIEW}, {XR_TYPE_VIEW_CONFIGURATION_VIEW}};
+    uint32_t nViews = 0;
+    if (XR_SUCCEEDED(xrEnumerateViewConfigurationViews(g_instance, system,
+                                                       XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2,
+                                                       &nViews, vcv)) && nViews == 2)
+        printf("views: %ux%u and %ux%u recommended, %ux%u and %ux%u max\n",
+               vcv[0].recommendedImageRectWidth, vcv[0].recommendedImageRectHeight,
+               vcv[1].recommendedImageRectWidth, vcv[1].recommendedImageRectHeight,
+               vcv[0].maxImageRectWidth, vcv[0].maxImageRectHeight, vcv[1].maxImageRectWidth,
+               vcv[1].maxImageRectHeight);
 
     // 4. D3D11 device on the runtime's required adapter
     PFN_xrGetD3D11GraphicsRequirementsKHR getReqs = nullptr;
@@ -234,6 +509,12 @@ int main(int argc, char** argv) {
         xrDestroyInstance(g_instance);
         return 1;
     }
+    SyncProbe syncProbe;
+    if (syncTest && !syncProbe.bind(session)) {
+        xrDestroyInstance(g_instance);
+        return 1;
+    }
+    syncProbe.done = !syncTest;
 
     // 6. Wait for READY, run a short empty frame loop, shut down
     bool ready = false;
@@ -242,7 +523,7 @@ int main(int argc, char** argv) {
     int frames = 0;
     DWORD start = GetTickCount();
     while (GetTickCount() - start < 15000 && !stopping &&
-           (frames < 60 || !frameOk)) {
+           (frames < 60 || !frameOk || !syncProbe.done)) {
         XrEventDataBuffer ev{XR_TYPE_EVENT_DATA_BUFFER};
         while (xrPollEvent(g_instance, &ev) == XR_SUCCESS) {
             if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
@@ -259,6 +540,7 @@ int main(int argc, char** argv) {
             if (XR_FAILED(r)) { printf("FAIL: xrBeginSession: %s\n", Res(r)); break; }
             printf("session running; pumping %d empty frames...\n", 60);
             running = true;
+            if (orderTest) orderOk = OrderProbe().run(session);
         }
         if (running) {
             XrFrameState fs{XR_TYPE_FRAME_STATE};
@@ -272,11 +554,13 @@ int main(int argc, char** argv) {
             fei.layerCount = 0; // headset shows black; loop mechanics are what we test
             xrEndFrame(session, &fei);
             ++frames;
-            if (frameTest && frames == 30 && !FrameProbe::press()) break;
+            if (frameTest && frames == 30 && !sim_command("btn bumper_l down\n")) break;
+            if (syncTest && frames == 30 && !sim_command("btn x down\ntrigger r 0.5\n")) break;
+            if (!syncProbe.done) syncProbe.step(session, frames);
             if (!frameOk && probe.pressed(session)) {
                 frameOk = true;
                 XrInteractionProfileState ps{XR_TYPE_INTERACTION_PROFILE_STATE};
-                xrGetCurrentInteractionProfile(session, FrameProbe::path("/user/hand/left"), &ps);
+                xrGetCurrentInteractionProfile(session, path("/user/hand/left"), &ps);
                 char profile[XR_MAX_PATH_LENGTH] = "";
                 uint32_t len = 0;
                 xrPathToString(g_instance, ps.interactionProfile, sizeof(profile), &len, profile);
@@ -288,7 +572,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    const bool pass = running && frames >= 60 && frameOk;
+    const bool pass = running && frames >= 60 && frameOk && syncProbe.done && !syncProbe.failed && orderOk;
     if (pass) {
         printf("\nFULL PASS: 32-bit OpenXR session ran %d frames on '%s'.\n", frames, ip.runtimeName);
     } else if (!ready) {

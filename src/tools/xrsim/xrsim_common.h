@@ -170,6 +170,10 @@ struct Rig {
 };
 
 void rig_defaults(Rig& r);
+// The built-in measured Quest 3 FOV pair (`fov quest3`), and the boot headset
+// profile's pair, which rig_defaults uses instead once it is set.
+void quest3_fov(Fov out[2]);
+void rig_set_boot_fov(const Fov fov[2]);
 
 // A zero-extent field of view renders nothing. Callers use this to refuse a bad
 // value rather than hand back a black capture that looks like a mod bug.

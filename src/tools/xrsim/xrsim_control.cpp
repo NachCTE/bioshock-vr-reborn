@@ -541,6 +541,8 @@ void apply_line(const char* line) {
     }
     if (a.is(0, "fov")) {
         if (a.is(1, "quest3")) {
+            quest3_fov(rig.fov);
+        } else if (a.is(1, "profile")) {
             Rig fresh;
             rig_defaults(fresh);
             rig.fov[0] = fresh.fov[0];
@@ -703,6 +705,10 @@ void write_state_json() {
     fprintf(f, "  \"pid\": %lu,\n", GetCurrentProcessId());
     fprintf(f, "  \"runtime\": \"%s\",\n", json_escape(g.runtimeName, escName, sizeof(escName)));
     fprintf(f, "  \"system\": \"%s\",\n", json_escape(g.systemName, escName, sizeof(escName)));
+    fprintf(f, "  \"headsetProfile\": \"%s\",\n",
+            json_escape(g.headsetProfile, escName, sizeof(escName)));
+    fprintf(f, "  \"recommendedViews\": [[%u, %u], [%u, %u]],\n", g.recommendedWidth[0],
+            g.recommendedHeight[0], g.recommendedWidth[1], g.recommendedHeight[1]);
     fprintf(f, "  \"uptimeMs\": %llu,\n", static_cast<unsigned long long>(now_ms() - g_startMs));
     fprintf(f, "  \"frame\": %llu,\n", static_cast<unsigned long long>(snap.index));
     fprintf(f, "  \"waitFrames\": %llu,\n", static_cast<unsigned long long>(g_gate.waited.load()));
@@ -711,6 +717,14 @@ void write_state_json() {
     fprintf(f, "  \"frameOpen\": %s,\n", g_gate.open.load() ? "true" : "false");
     fprintf(f, "  \"framesDiscarded\": %u,\n", g_gate.discarded.load());
     fprintf(f, "  \"endsOutOfOrder\": %u,\n", g_gate.outOfOrder.load());
+    fprintf(f, "  \"beginsWithoutWait\": %u,\n", g_gate.beginsWithoutWait.load());
+    fprintf(f, "  \"waitsNotBegun\": %u,\n", g_gate.waitsNotBegun.load());
+    fprintf(f, "  \"imageOrderErrors\": %u,\n", g_gate.imageOrderErrors.load());
+    fprintf(f, "  \"layersRejected\": %u,\n", g_gate.layersRejected.load());
+    {
+        const char* why = g_gate.lastLayerError.load();
+        fprintf(f, "  \"lastLayerError\": \"%s\",\n", why ? why : "");
+    }
     fprintf(f, "  \"sessionState\": \"%s\",\n", session_state_name(snap.state));
     fprintf(f, "  \"sessionRunning\": %s,\n", session_is_running() ? "true" : "false");
     fprintf(f, "  \"actionsAttached\": %s,\n", actions_attached() ? "true" : "false");

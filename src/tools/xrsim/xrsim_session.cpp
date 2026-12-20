@@ -1,6 +1,9 @@
 // bvr_xrsim32: session lifecycle, the session state machine, reference and
 // action spaces, and swapchains.
 //
+// Parts adapted from phunkaeg/xr-sim (MIT License, Copyright (c) 2026 xr-sim contributors),
+// a fork of this simulator: the swapchain image-order and sub-image checks (issue #166).
+//
 // There is exactly one session at a time, which is all the mod or xr_hello32
 // ever creates. Keeping that assumption explicit is what lets the state machine
 // be a handful of plain fields instead of a per-session object graph.
@@ -466,7 +469,7 @@ bool space_pose(const SimSpace& space, const FrameSnapshot& snap, Pose& out, boo
     }
 }
 
-static XrResult impl_LocateSpace(XrSpace space, XrSpace baseSpace, XrTime,
+static XrResult impl_LocateSpace(XrSpace space, XrSpace baseSpace, XrTime time,
                                  XrSpaceLocation* location) noexcept {
     if (!location) return XR_ERROR_VALIDATION_FAILURE;
     SimSpace* a = space_get(space);
@@ -474,7 +477,7 @@ static XrResult impl_LocateSpace(XrSpace space, XrSpace baseSpace, XrTime,
     if (!a || !b) return XR_ERROR_HANDLE_INVALID;
 
     FrameSnapshot snap;
-    snapshot_copy(snap);
+    snapshot_at(time, snap);
 
     Pose pa, pb;
     bool trackedA = true, trackedB = true;
@@ -678,8 +681,12 @@ static XrResult impl_AcquireSwapchainImage(XrSwapchain handle,
     SimSwapchain* sc = swapchain_get(handle);
     if (!sc) return XR_ERROR_HANDLE_INVALID;
     if (!index) return XR_ERROR_VALIDATION_FAILURE;
-    if (sc->acquired) return XR_ERROR_CALL_ORDER_INVALID;
+    if (sc->acquired) {
+        g_gate.imageOrderErrors.fetch_add(1);
+        return XR_ERROR_CALL_ORDER_INVALID;
+    }
     sc->acquired = true;
+    sc->waited = false;
     sc->acquiredIndex = sc->nextIndex;
     sc->nextIndex = (sc->nextIndex + 1) % sc->imageCount;
     ++sc->acquiresThisFrame;
@@ -692,10 +699,14 @@ static XrResult impl_WaitSwapchainImage(XrSwapchain handle,
     std::lock_guard<std::mutex> lock(g_mutex);
     SimSwapchain* sc = swapchain_get(handle);
     if (!sc) return XR_ERROR_HANDLE_INVALID;
-    if (!sc->acquired) return XR_ERROR_CALL_ORDER_INVALID;
+    if (!sc->acquired || sc->waited) {
+        g_gate.imageOrderErrors.fetch_add(1);
+        return XR_ERROR_CALL_ORDER_INVALID;
+    }
     // The mod passes XR_INFINITE_DURATION here. The sim never actually makes an
     // image wait, so this returns immediately - and that is deliberate: an
     // unbounded wait is the one thing this runtime must never do.
+    sc->waited = true;
     return XR_SUCCESS;
 }
 
@@ -704,8 +715,11 @@ static XrResult impl_ReleaseSwapchainImage(XrSwapchain handle,
     std::lock_guard<std::mutex> lock(g_mutex);
     SimSwapchain* sc = swapchain_get(handle);
     if (!sc) return XR_ERROR_HANDLE_INVALID;
-    if (!sc->acquired) return XR_ERROR_CALL_ORDER_INVALID;
-    sc->acquired = false;
+    if (!sc->acquired || !sc->waited) {
+        g_gate.imageOrderErrors.fetch_add(1);
+        return XR_ERROR_CALL_ORDER_INVALID;
+    }
+    sc->acquired = sc->waited = false;
     sc->lastReleased = sc->acquiredIndex;
     sc->everReleased = true;
     sc->releasedOnFrame = static_cast<uint32_t>(g_gate.ended.load() + 1);
@@ -725,6 +739,23 @@ void swapchains_for_each(void (*fn)(uint32_t, const SimSwapchain&, void*), void*
     std::lock_guard<std::mutex> lock(g_mutex);
     for (uint32_t i = 0; i < kMaxSwapchains; ++i)
         if (g_swapchains[i].used) fn(i, g_swapchains[i], user);
+}
+
+XrResult swapchain_check_subimage(const XrSwapchainSubImage& sub, bool checkRect, const char** why) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const SimSwapchain* sc = swapchain_get(sub.swapchain);
+    if (!sc) { *why = "unknown swapchain"; return XR_ERROR_HANDLE_INVALID; }
+    if (!sc->everReleased) { *why = "swapchain never released an image"; return XR_ERROR_LAYER_INVALID; }
+    // Every swapchain here has arraySize 1 (CreateSwapchain refuses the rest).
+    if (sub.imageArrayIndex != 0) { *why = "imageArrayIndex past the array"; return XR_ERROR_LAYER_INVALID; }
+    const XrRect2Di& r = sub.imageRect;
+    if (checkRect && (r.offset.x < 0 || r.offset.y < 0 || r.extent.width <= 0 || r.extent.height <= 0 ||
+                      int64_t(r.offset.x) + r.extent.width > sc->width ||
+                      int64_t(r.offset.y) + r.extent.height > sc->height)) {
+        *why = "imageRect outside the swapchain";
+        return XR_ERROR_SWAPCHAIN_RECT_INVALID;
+    }
+    return XR_SUCCESS;
 }
 
 ID3D11Texture2D* swapchain_last_image(XrSwapchain handle, uint32_t* outW, uint32_t* outH) {
