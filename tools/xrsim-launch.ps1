@@ -22,6 +22,7 @@
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Interactive          # play it: headset view window + mouse and keyboard
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Preview              # the headset view window only
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Runtime steamvr     # answer like the SteamVR shim (formats, spaces, images)
+#   .\tools\xrsim-launch.ps1 -Game bs1 -NoCube             # VDXR without the cube layer, as measured on VD 1.1.0
 [CmdletBinding()]
 param(
     [ValidateSet("bs1", "bs2", "bsi")][string]$Game = "bs1",
@@ -29,6 +30,8 @@ param(
     [ValidateSet("touch", "frame")][string]$Controllers = "touch",
     # Which real runtime the sim answers like: Virtual Desktop's VDXR, or our SteamVR shim (bvr_steamvr32) (issue #184).
     [ValidateSet("vdxr", "steamvr")][string]$Runtime = "vdxr",
+    # No cube layer in the VDXR answer, as the VDXR 1.1.0 measured on a Quest 3 (issue #190).
+    [switch]$NoCube,
     [switch]$Release,
     [switch]$Force,
     [switch]$AllowStale,
@@ -114,6 +117,7 @@ $savedControllers = $env:BVR_XRSIM_CONTROLLERS
 $savedPreview = $env:BVR_XRSIM_PREVIEW
 $savedInput   = $env:BVR_XRSIM_INPUT
 $savedProfile = $env:BVR_XRSIM_RUNTIME
+$savedCube    = $env:BVR_XRSIM_CUBE
 try {
     $env:XR_RUNTIME_JSON = $manifest
     $env:BVR_XRSIM_DIR   = $Dir
@@ -121,6 +125,7 @@ try {
     $env:BVR_XRSIM_PREVIEW = if ($Preview -or $Interactive) { "1" } else { $null }
     $env:BVR_XRSIM_INPUT   = if ($Interactive) { "1" } else { $null }
     $env:BVR_XRSIM_RUNTIME = $Runtime
+    $env:BVR_XRSIM_CUBE   = if ($NoCube) { "0" } else { $null }
     Write-Host "launching $exeName directly with XR_RUNTIME_JSON -> the simulator"
     # -ArgumentList rejects an empty collection, so only pass it when there is
     # something to pass.
@@ -137,6 +142,7 @@ try {
     $env:BVR_XRSIM_PREVIEW = $savedPreview
     $env:BVR_XRSIM_INPUT   = $savedInput
     $env:BVR_XRSIM_RUNTIME = $savedProfile
+    $env:BVR_XRSIM_CUBE   = $savedCube
 }
 
 Start-Sleep -Seconds 5
