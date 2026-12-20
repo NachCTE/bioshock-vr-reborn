@@ -21,6 +21,8 @@
 
 #include "xrsim_internal.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <thread>
 
@@ -46,6 +48,17 @@ uint64_t g_paceRevision = 0;   // bumped by pacing_wake, so a parked wait re-eva
 // The LOCAL space origin in the sim's world frame. `recenter` moves it onto the
 // current head pose, which is what a real runtime does.
 Pose g_localOrigin = pose_identity();
+
+// VDXR moves LOCAL onto the head a moment after the session runs: measured 0.3-0.8 s
+// after the first frame on a Quest 3, with a change event for LOCAL and STAGE (issue #190).
+// Until then LOCAL is wherever the runtime left it. The sim anchors this long after FOCUSED.
+constexpr XrDuration kVdxrAnchorDelay = 300000000;   // 300 ms
+std::atomic<bool> g_anchorPending{false};
+XrTime g_focusedAt = 0;   // wait thread only
+
+// How far past the newest wait (or before the oldest) a locate extrapolates: the
+// prediction limit of a real runtime, which stops predicting beyond about this.
+constexpr XrDuration kPredictHorizon = 100000000;   // 100 ms
 
 XrDuration period_ns() {
     const double hz = (g.pacing.hz > 1.0) ? g.pacing.hz : 1.0;
@@ -109,9 +122,38 @@ void snapshot_copy(FrameSnapshot& out) {
 
 void snapshot_at(XrTime displayTime, FrameSnapshot& out) {
     std::lock_guard<std::mutex> lock(g_snapMutex);
-    for (const FrameSnapshot& s : g_history)
-        if (s.index != 0 && s.displayTime == displayTime) { out = s; return; }
-    out = g_snapshot;
+    // Valid waits, oldest first (the ring is not in order once it wraps).
+    const FrameSnapshot* h[8];
+    int n = 0;
+    for (const FrameSnapshot& s : g_history) {
+        if (s.index == 0) continue;
+        if (s.displayTime == displayTime) { out = s; return; }   // exact: bit-for-bit
+        h[n++] = &s;
+    }
+    if (n < 2 || displayTime <= 0) { out = g_snapshot; return; }
+    std::sort(h, h + n, [](const FrameSnapshot* a, const FrameSnapshot* b) {
+        return a->displayTime < b->displayTime;
+    });
+
+    // Between two waits: interpolate. Outside them: extrapolate the motion of the two
+    // nearest, as a real runtime predicts, capped at kPredictHorizon past the newest
+    // wait (or before the oldest) so a stale time never flings the head away.
+    int lo = 0;
+    while (lo < n - 2 && h[lo + 1]->displayTime < displayTime) ++lo;
+    const FrameSnapshot& a = *h[lo];
+    const FrameSnapshot& b = *h[lo + 1];
+    if (b.displayTime == a.displayTime) { out = b; return; }   // no motion to measure
+    const XrTime t = std::clamp<XrTime>(displayTime, h[0]->displayTime - kPredictHorizon,
+                                        h[n - 1]->displayTime + kPredictHorizon);
+    const float f = static_cast<float>(static_cast<double>(t - a.displayTime) /
+                                       static_cast<double>(b.displayTime - a.displayTime));
+    out = (t > b.displayTime) ? b : (t < a.displayTime ? a : (f < 0.5f ? a : b));
+    out.displayTime = t;
+    out.headWorld = pose_lerp(a.headWorld, b.headWorld, f);
+    for (int i = 0; i < 2; ++i) {
+        out.gripWorld[i] = pose_lerp(a.gripWorld[i], b.gripWorld[i], f);
+        out.aimWorld[i] = pose_lerp(a.aimWorld[i], b.aimWorld[i], f);
+    }
 }
 
 const Rig& committed_rig() { return g_snapshot.rig; }
@@ -122,7 +164,17 @@ void snapshot_set_rig(const Rig& rig) {
     g_snapshot.rig = rig;
 }
 
+void frame_session_begun() {
+    g_anchorPending = !steamvr_profile();
+}
+
 void recenter_local_space() {
+    if (steamvr_profile()) {
+        // The shim's LOCAL is SteamVR's standing space (ovrshim_main.cpp), which a
+        // recenter does not move, and the shim queues no change event.
+        XRSIM_LOG("xrsim: recenter ignored - the SteamVR shim's LOCAL is the standing space");
+        return;
+    }
     std::lock_guard<std::mutex> lock(g_snapMutex);
     // Yaw and position only. Carrying pitch/roll into the origin would tilt the
     // whole world, which no runtime's recenter does.
@@ -133,14 +185,19 @@ void recenter_local_space() {
     XRSIM_LOG("xrsim: recentered LOCAL onto the head (yaw %.1f deg, y %.2f m)", rad2deg(yaw),
               g_localOrigin.p.y);
 
-    XrEventDataBuffer buf{};
-    auto* ev = reinterpret_cast<XrEventDataReferenceSpaceChangePending*>(&buf);
-    ev->type = XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING;
-    ev->referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
-    ev->changeTime = now_xr_time();
-    ev->poseValid = XR_TRUE;
-    ev->poseInPreviousSpace = to_xr(pose_identity());
-    queue_event(buf);
+    // VDXR 1.1.0 on a Quest 3 (issue #190): every recenter queues a change for LOCAL
+    // and one for STAGE, each with poseValid false and an identity pose, so the event
+    // does not say where the origin went.
+    for (XrReferenceSpaceType type : {XR_REFERENCE_SPACE_TYPE_LOCAL, XR_REFERENCE_SPACE_TYPE_STAGE}) {
+        XrEventDataBuffer buf{};
+        auto* ev = reinterpret_cast<XrEventDataReferenceSpaceChangePending*>(&buf);
+        ev->type = XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING;
+        ev->referenceSpaceType = type;
+        ev->changeTime = now_xr_time();
+        ev->poseValid = XR_FALSE;
+        ev->poseInPreviousSpace = to_xr(pose_identity());
+        queue_event(buf);
+    }
 }
 
 void pacing_grant(uint32_t frames) {
@@ -309,6 +366,19 @@ static XrResult impl_WaitFrame(XrSession session, const XrFrameWaitInfo*,
         // Session 54: `focus norender on` models VDXR's measured behaviour -
         // shouldRender held FALSE for the whole not-FOCUSED episode.
         state->shouldRender = session_should_render() ? XR_TRUE : XR_FALSE;
+    }
+
+    if (g_anchorPending) {
+        const XrTime now = now_xr_time();
+        if (current_session_state() != XR_SESSION_STATE_FOCUSED) {
+            g_focusedAt = 0;
+        } else if (g_focusedAt == 0) {
+            g_focusedAt = now;
+        } else if (now - g_focusedAt >= kVdxrAnchorDelay) {
+            g_anchorPending = false;
+            XRSIM_LOG("xrsim: anchoring LOCAL on the head, as VDXR does after start-up");
+            recenter_local_space();
+        }
     }
 
     g_gate.waited.fetch_add(1);

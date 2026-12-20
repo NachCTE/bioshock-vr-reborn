@@ -305,6 +305,7 @@ static XrResult impl_BeginSession(XrSession session, const XrSessionBeginInfo* i
     if (g_running) return XR_ERROR_SESSION_RUNNING;
     if (g_state != XR_SESSION_STATE_READY) return XR_ERROR_SESSION_NOT_READY;
     g_running = true;
+    frame_session_begun();
     set_state_locked(XR_SESSION_STATE_SYNCHRONIZED);
     XRSIM_LOG("xrsim: session running - the app is now paced by the simulated headset");
     return XR_SUCCESS;
@@ -441,7 +442,7 @@ bool space_pose(const SimSpace& space, const FrameSnapshot& snap, Pose& out, boo
         SimAction* act = nullptr;
         if (space.actionIndex < kMaxActions) act = action_get_by_index(space.actionIndex);
         const bool isAim = act && (act->control == VC_POSE_AIM_L || act->control == VC_POSE_AIM_R);
-        if (!snap.rig.handValid[h]) {
+        if (!snap.rig.handValid[h] || snap.rig.controllersAsleep) {
             tracked = false;
             out = pose_identity();
             return false;

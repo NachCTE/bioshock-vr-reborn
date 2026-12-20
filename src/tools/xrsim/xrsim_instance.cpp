@@ -212,6 +212,17 @@ bool steamvr_profile() {
     return s;
 }
 
+// BVR_XRSIM_CUBE=0 drops the cube layer from the VDXR answer. The VDXR 1.1.0 measured on a
+// Quest 3 (issue #190) did not offer it, and the mod put the room under the screen instead.
+static bool cube_offered() {
+    static const bool c = [] {
+        char v[8] = "";
+        GetEnvironmentVariableA("BVR_XRSIM_CUBE", v, sizeof(v));
+        return !steamvr_profile() && strcmp(v, "0") != 0;
+    }();
+    return c;
+}
+
 bool valid_instance(XrInstance h) {
     return h != XR_NULL_HANDLE && handle_type(h) == HT_INSTANCE && g.instanceAlive &&
            handle_gen(h) == g.instanceGen;
@@ -234,8 +245,9 @@ static XrResult impl_EnumerateInstanceExtensionProperties(const char* layerName,
     // would be a lie a test tool has no business telling.
     // As the SteamVR shim (issue #184): D3D11 alone, the one extension
     // ovrshim_main.cpp offers, so the mod takes its no-cube, no-model paths.
-    const char* kExts[6] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME};
-    uint32_t total = steamvr_profile() ? 1 : 2;
+    const char* kExts[6] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    uint32_t total = 1;
+    if (cube_offered()) kExts[total++] = XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME;
     if (!steamvr_profile() && frame_offered()) kExts[total++] = kFrameExtension;
     if (!steamvr_profile() && models_offered())
         for (const char* e : kModelExtensions) kExts[total++] = e;
@@ -274,7 +286,7 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
     for (uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
         if (strcmp(info->enabledExtensionNames[i], XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0)
             d3d11 = true;
-        else if (!steamvr_profile() &&
+        else if (cube_offered() &&
                  strcmp(info->enabledExtensionNames[i], XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME) == 0)
             cube = true;
         else if (!steamvr_profile() && frame_offered() && strcmp(info->enabledExtensionNames[i], kFrameExtension) == 0)

@@ -78,6 +78,19 @@ With `steamvr` the mod puts the room snapshot under the screen as a projection l
 In both, swapchain images are TYPELESS textures as on the real runtimes, so a view the mod creates with a null description fails in the simulator too.
 The sim log says which runtime it answers as on the instance line.
 
+**Where LOCAL starts, and what a recenter does** (issue #190, measured on a Quest 3 with VDXR 1.1.0 on 2026-12-20).
+VDXR hands the first frames a stale LOCAL: in two runs the head read 0.38 m up and 0.55 m forward, then 1.2 m down.
+0.4-0.8 s after the session runs it moves LOCAL onto the head and queues a change event for LOCAL and one for STAGE, each with `poseValid` false and an identity pose.
+From then on the head sits at the LOCAL origin at its own height, not the floor's, with a yaw within a few degrees of the head's.
+A system recenter (holding the Meta button) does the same again, height included: after a crouch the head still read 0.000 m.
+The mod's own recenter (both stick clicks held) does not touch LOCAL.
+The sim copies this under `vdxr`: LOCAL starts at the floor with the head 1.6 m up, and 300 ms after FOCUSED it moves onto the head with the two events.
+Each `recenter` repeats it.
+Under `steamvr` LOCAL stays SteamVR's standing space, the floor in the middle of the play area, and `recenter` changes nothing: the shim never queues the event (`ovrshim_main.cpp`), which is read from the code, not measured.
+
+That VDXR also offered no cube layer, so the mod put the room under the screen as a projection layer.
+`xrsim-launch.ps1 -NoCube` (`BVR_XRSIM_CUBE=0`) answers as VDXR without it; without the switch the sim still offers the cube, which other VDXR versions may have.
+
 It exists because BioShock is 32-bit and essentially nothing ships a 32-bit
 OpenXR runtime - not Meta XR Simulator (x64, for Unity/Unreal editors), not
 OpenXR-Simulator (x64), not `ox` (no D3D11). An OpenXR API layer cannot fill the
@@ -200,7 +213,7 @@ Every command applies at a frame boundary, and a whole batch applies atomically 
 | `head orbit <degPerSec> <ms>` | continuous yaw sweep - the head-coupling instrument |
 | `head height <m>` | eye height only (default 1.6) |
 | `head valid on\|off` | drop tracking; `xrLocateSpace` clears the VALID bits |
-| `recenter` | re-origin LOCAL on the current head pose, and emit the event |
+| `recenter` | re-origin LOCAL on the current head pose and queue the LOCAL and STAGE change events, as VDXR does (2.1). Ignored under `-Runtime steamvr` |
 
 **Hands**
 
@@ -215,8 +228,14 @@ Every command applies at a frame boundary, and a whole batch applies atomically 
 | `hand <h> valid on\|off` | untracked hand; the mod falls back to the view ray |
 | `hand <h> tracking lost\|ok` | the pose stays valid but the TRACKED bits drop, as a controller that lost tracking reports; unlike `valid off` the pose is still delivered |
 | `hands reset` | both back to default, tracking restored |
+| `controllers sleep\|wake` | both controllers drop or return, as when they sleep or are switched off. While asleep `xrGetCurrentInteractionProfile` returns `XR_NULL_PATH`, every action is inactive and the action poses are untracked. The app gets one `XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED` at its next focused `xrSyncActions`, and again on wake |
 
 **Buttons and axes**
+
+The simulator converts across path types as real runtimes do.
+A boolean action bound to a trigger or squeeze value reads pressed from 0.6 and released below 0.4, and holds its state in between.
+A float action bound to a button reads 1.0 while it is down and 0.0 otherwise.
+`changedSinceLastSync` and `isActive` follow the converted value.
 
 | Command | Effect |
 |---|---|
@@ -311,6 +330,7 @@ Written to `%LOCALAPPDATA%\BioshockVR\xrsim\state.json`, atomically replaced, at
 | `eyeSameSwapchain`, `projSubmits`, `projMonoSubmits`, `projStaleSubmits` | Both views on one swapchain (the mono path), and the cumulative classification of every projection submit |
 | `endPhaseMs` | xrEndFrame time minus its displayTime (negative = closed before its slot) |
 | `capNonBlackL/R`, `quadAlphaPct` | The last CAPTURE's per-eye non-black percent, and the first quad layer's alpha coverage - assertable (`@assert capNonBlackL ge 50`) |
+| `controllersAsleep` | True after `controllers sleep`, until `controllers wake` |
 | `head`, `handL`, `handR`, `controls` | The committed rig. Each hand carries `valid` and `tracked` (false after `hand <h> tracking lost`) |
 | `cmdSeq`, `lastCmd`, `lastCmdError`, `errors` | The ack channel |
 | `captureSeq`, `lastCapture` | Capture bookkeeping |
@@ -383,6 +403,14 @@ differences successive hand poses (the wrench swing) saw a hand hold still for a
 and then jump, and the wall clock drifts against `predictedDisplayTime` after a hitch
 (the Dishonored mod measured a slow reach reading 3.1 m/s). A pose and the display time
 it is stamped with now describe the same instant.
+
+**`xrLocateSpace` and `xrLocateViews` answer for the requested time** (issue #186).
+A time equal to a frame's `predictedDisplayTime` returns exactly that frame's poses, so a still rig and the mod's normal calls answer as before.
+A time between two recent frames interpolates the head and both hands (lerp for position, slerp for orientation).
+A time past the newest frame, or before the oldest, extrapolates the motion of the two nearest frames, as a real runtime predicts.
+The extrapolation stops 100 ms past the newest frame (or before the oldest), the order of a real runtime's prediction limit; further than that the pose holds.
+Tracking flags (`head valid`, `hand <h> tracking lost`, the unfocused zero) are unchanged.
+`xrsim-selftest.ps1` checks it through `xr_hello32 --predict`: a still head locates equal one frame ahead, a head yawing at 360 deg/s lands one frame of motion further on.
 
 **`@mod` waits a poll period on purpose.** The mod reads its own `command.txt` at 1 Hz on mtime
 change, so two `@mod` lines in a row overwrite each other and the first is silently lost. Group them
@@ -611,7 +639,6 @@ Checked with `xrsim-manual-check.ps1` in all three games (BS1 in a save, BS2 and
 - The view is a flat window: no lens, no per-eye focus, and the window's refresh rate, not the 72-120 Hz panel. Judder, comfort and world scale still need the headset.
 - The compositor is the sim's own: layer placement, alpha and the tangent maths match OpenXR, but not VDXR's encoder or the Quest's timewarp, so reprojection artifacts do not show.
 - Hand poses come from the mouse, so they have no tremor and no tracking noise; `hand <h> tracking lost` is the only way a hand drops out.
-- Not yet simulated, each on the board: the bool/float binding conversion (#189), locate at a requested time (#186), interaction-profile event timing and controller sleep (#187), and where LOCAL starts on the device (#190).
 
 ---
 
@@ -710,12 +737,9 @@ $a.NonBlackPctL      -gt 50     # something was rendered
     has no DRM. If the process exits within 5 s, that is the first suspect.
 12. **Captures are game-derived content.** They live under `%LOCALAPPDATA%` and
     are never committed - same rule as frame dumps and crash dumps.
-13. **The sim's initial LOCAL origin is at the FLOOR, not the initial eye pose**
-    (OpenXR and VDXR put LOCAL at the initial VIEW pose). A world-locked
-    eye-level quad - the mono cinema screen - therefore renders 1.6 m low at a
-    grazing angle until you send **`recenter`**. Send `recenter` before any
-    quad-pose capture. (Session 38, first mono-quad consumer; sim left as-is
-    for baseline stability, candidate for the healing lane.)
+13. **LOCAL starts at the FLOOR for the first 300 ms after FOCUSED** (2.1), as VDXR's stale start does.
+    The sim then moves it onto the head by itself, so a quad-pose capture needs no `recenter` first.
+    Under `-Runtime steamvr` LOCAL stays at the floor, as the shim's standing space does.
 14. **`idle on <ms>` is persistent** - every xrWaitFrame blocks `<ms>` until
     `idle off`. It is not a one-shot window; a forgotten `idle off` reads as a
     ~0.3 fps XR lane with a healthy 90 fps window.

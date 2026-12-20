@@ -59,6 +59,8 @@ try {
     $env:BVR_XRSIM_CONTROLLERS = $null
     $outS = & $hello --sync 2>&1 | Out-String
     $codeS = $LASTEXITCODE
+    $outPr = & $hello --profile 2>&1 | Out-String
+    $codePr = $LASTEXITCODE
     # A boot headset profile sets the system, the view sizes and the FOV from the first
     # instance on; a bad or missing one fails instance creation.
     $headsetIni = Join-Path $Dir "headset-selftest.ini"
@@ -80,6 +82,8 @@ try {
     $codeMissing = $LASTEXITCODE
     $env:BVR_XRSIM_HEADSET = $null
     Remove-Item $headsetIni -ErrorAction SilentlyContinue
+    $outQ = & $hello --predict 2>&1 | Out-String
+    $codeQ = $LASTEXITCODE
     $outO = & $hello --order 2>&1 | Out-String
     $codeO = $LASTEXITCODE
 } finally {
@@ -121,6 +125,13 @@ if ($codeS -ne 0 -or $outS -notmatch "sync: press changed at frame \d+, steady a
     Fail "action sync: xr_hello32 --sync exited $codeS."
 }
 
+# Boolean on a float path and float on a button convert, the profile event waits for the first
+# focused sync, and controller sleep and wake drop and restore the profile.
+if ($codePr -ne 0 -or $outPr -notmatch "profile: bool on trigger/value") {
+    Write-Host $outPr
+    Fail "profile and conversion: xr_hello32 --profile exited $codePr."
+}
+
 if ($codeP -ne 0 -or $outP -notmatch "system: Selftest HMD" -or
     $outP -notmatch "views: 1832x1920 and 1840x1936 recommended, 4096x4096 and 4096x4096 max" -or
     [double]$stateP.fovDeg.l -ne -52 -or [double]$stateP.fovDeg.u -ne 45) {
@@ -131,6 +142,12 @@ if ($codeBad -ne 1 -or $codeMissing -ne 1) {
     Write-Host $outBad
     Write-Host $outMissing
     Fail "headset profile: a bad ($codeBad) or missing ($codeMissing) profile did not fail instance creation."
+}
+
+# A locate answers for the requested time: still rig equal, moving head extrapolated.
+if ($codeQ -ne 0 -or $outQ -notmatch "predict: still rig") {
+    Write-Host $outQ
+    Fail "locate at a requested time: xr_hello32 --predict exited $codeQ."
 }
 
 # Frame and swapchain call order, an overlapped wait, bad layers and the pace wake.
@@ -157,5 +174,5 @@ if ([int]$s.errors -ne 0) { Fail "the sim recorded $($s.errors) error(s): $($s.l
 if (-not $KeepFiles) { Remove-Item (Join-Path $Dir "command.txt") -ErrorAction SilentlyContinue }
 
 Write-Host ""
-Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors, Touch and Steam Frame controllers, action sync, call order, headset profile." -ForegroundColor Green
+Write-Host "SELFTEST PASS: bvr-xrsim ran $($s.frame) frames, reached $($s.sessionState), 0 errors, Touch and Steam Frame controllers, action sync, path conversion, profile events and controller sleep, call order, locate at a requested time, headset profile." -ForegroundColor Green
 exit 0

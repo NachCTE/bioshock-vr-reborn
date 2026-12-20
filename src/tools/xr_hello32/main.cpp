@@ -11,6 +11,10 @@
 // against the simulator (xrsim-selftest.ps1), whose command file it presses the button with.
 // --sync: check that xrSyncActions samples input: a press shows as one changed sync, and a
 // per-hand sync activates only that hand's actions. Simulator only, like --frame.
+// --profile: check that a boolean on a trigger and a float on a button convert as real runtimes do,
+// that the interaction-profile event comes with the first focused sync and not at attach, and
+// that `controllers sleep` and `wake` drop and restore the profile. Simulator only.
+// --predict: check that a locate answers for the requested time (issue #186).
 // --order: check the frame and swapchain call order, that a wait overlapping the rendered
 // frame leaves its pose alone, that a bad layer is refused and that `pace free` wakes a
 // parked step wait. Simulator only.
@@ -213,6 +217,163 @@ struct SyncProbe {
     }
 };
 
+// Path-type conversion and interaction-profile timing (issues #187 and #189). A boolean on the
+// right trigger, a float on the left X button and a pose on the left grip, on Touch.
+struct ProfileProbe {
+    XrActionSet set = XR_NULL_HANDLE;
+    XrAction boolOnTrigger = XR_NULL_HANDLE;
+    XrAction floatOnButton = XR_NULL_HANDLE;
+    XrAction pose = XR_NULL_HANDLE;
+    int events = 0;          // interaction-profile-changed events seen by the main loop
+    int phase = 0;
+    int phaseFrame = 0;
+    int eventsAtPhase = 0;
+    bool done = false;
+    bool failed = false;
+
+    XrAction make(const char* name, XrActionType type) {
+        XrActionCreateInfo ci{XR_TYPE_ACTION_CREATE_INFO};
+        ci.actionType = type;
+        strcpy_s(ci.actionName, name);
+        strcpy_s(ci.localizedActionName, name);
+        XrAction a = XR_NULL_HANDLE;
+        xrCreateAction(set, &ci, &a);
+        return a;
+    }
+    XrPath profile(XrSession session) {
+        XrInteractionProfileState ps{XR_TYPE_INTERACTION_PROFILE_STATE};
+        xrGetCurrentInteractionProfile(session, path("/user/hand/left"), &ps);
+        return ps.interactionProfile;
+    }
+    bool bind(XrSession session) {
+        XrActionSetCreateInfo si{XR_TYPE_ACTION_SET_CREATE_INFO};
+        strcpy_s(si.actionSetName, "profile_probe");
+        strcpy_s(si.localizedActionSetName, "profile_probe");
+        xrCreateActionSet(g_instance, &si, &set);
+        boolOnTrigger = make("bool_on_trigger", XR_ACTION_TYPE_BOOLEAN_INPUT);
+        floatOnButton = make("float_on_button", XR_ACTION_TYPE_FLOAT_INPUT);
+        pose = make("pose", XR_ACTION_TYPE_POSE_INPUT);
+        const XrActionSuggestedBinding b[] = {
+            {boolOnTrigger, path("/user/hand/right/input/trigger/value")},
+            {floatOnButton, path("/user/hand/left/input/x/click")},
+            {pose, path("/user/hand/left/input/grip/pose")}};
+        const XrResult s = suggest("/interaction_profiles/oculus/touch_controller", b, 3);
+        XrSessionActionSetsAttachInfo ai{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+        ai.countActionSets = 1;
+        ai.actionSets = &set;
+        const XrResult attach = xrAttachSessionActionSets(session, &ai);
+        if (XR_FAILED(s) || XR_FAILED(attach)) {
+            printf("FAIL: profile probe bindings: suggest %d, attach %d\n", (int)s, (int)attach);
+            return false;
+        }
+        // Attached, not yet synced: no event, and no profile bound.
+        if (profile(session) != XR_NULL_PATH) { fail("a profile was bound before any sync"); return true; }
+        return true;
+    }
+    void fail(const char* what) {
+        printf("FAIL: profile: %s\n", what);
+        failed = done = true;
+    }
+    XrActionStateBoolean readBool(XrSession session) {
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+        gi.action = boolOnTrigger;
+        XrActionStateBoolean st{XR_TYPE_ACTION_STATE_BOOLEAN};
+        xrGetActionStateBoolean(session, &gi, &st);
+        return st;
+    }
+    XrActionStateFloat readFloat(XrSession session) {
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+        gi.action = floatOnButton;
+        XrActionStateFloat st{XR_TYPE_ACTION_STATE_FLOAT};
+        xrGetActionStateFloat(session, &gi, &st);
+        return st;
+    }
+    bool poseActive(XrSession session) {
+        XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO};
+        gi.action = pose;
+        XrActionStatePose st{XR_TYPE_ACTION_STATE_POSE};
+        xrGetActionStatePose(session, &gi, &st);
+        return st.isActive == XR_TRUE;
+    }
+    void next(const char* cmd) {
+        ++phase;
+        phaseFrame = 0;
+        eventsAtPhase = events;
+        if (cmd && !sim_command(cmd)) fail("could not write the command file");
+    }
+    // One call per frame after xrEndFrame. Each phase sends a command (or none), then waits up
+    // to 20 frames for its condition, syncing every frame.
+    void step(XrSession session, int) {
+        XrActiveActionSet active{set, XR_NULL_PATH};
+        XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO};
+        si.countActiveActionSets = 1;
+        si.activeActionSets = &active;
+        const XrResult r = xrSyncActions(session, &si);
+        if (phase == 0) {
+            // Until the first focused sync there is no event and no profile.
+            if (r != XR_SUCCESS) {
+                if (events) return fail("a profile-changed event arrived before the first focused sync");
+                return;
+            }
+            if (events) return fail("the event arrived before the first focused sync");
+            next("trigger r 0.8\n");
+            return;
+        }
+        if (r != XR_SUCCESS) return;
+        if (++phaseFrame > 20) {
+            printf("FAIL: profile: phase %d never reached its condition\n", phase);
+            failed = done = true;
+            return;
+        }
+        const XrPath touch = path("/interaction_profiles/oculus/touch_controller");
+        const XrActionStateBoolean b = readBool(session);
+        const XrActionStateFloat f = readFloat(session);
+        switch (phase) {
+        case 1:   // bound -> event once, profile known, a trigger at 0.8 reads as a press
+            if (!b.currentState) return;
+            if (events != 1) return fail("expected exactly one profile-changed event after the first focused sync");
+            if (profile(session) != touch) return fail("no Touch profile after the first focused sync");
+            if (!b.isActive || !b.changedSinceLastSync) return fail("bool on trigger/value: active or changed missing");
+            next("trigger r 0.5\n");
+            return;
+        case 2:   // 0.5 is between the thresholds: it keeps the pressed state
+            if (phaseFrame < 4) return;
+            if (!b.currentState) return fail("bool on trigger/value released at 0.5 (no hysteresis)");
+            next("trigger r 0.2\n");
+            return;
+        case 3:
+            if (b.currentState) return;
+            if (!b.isActive || !b.changedSinceLastSync) return fail("bool on trigger/value: release not reported as a change");
+            if (f.currentState != 0.0f || !f.isActive) return fail("float on a released button is not 0.0 and active");
+            next("btn x down\n");
+            return;
+        case 4:
+            if (f.currentState != 1.0f) return;
+            if (!f.changedSinceLastSync) return fail("float on a button: press not reported as a change");
+            if (!poseActive(session)) return fail("the grip pose is not active while awake");
+            next("controllers sleep\n");
+            return;
+        case 5:   // sleep: a second event, no profile, everything inactive
+            if (events == eventsAtPhase) return;
+            if (events != eventsAtPhase + 1) return fail("sleep queued more than one event");
+            if (profile(session) != XR_NULL_PATH) return fail("a profile is still bound while asleep");
+            if (b.isActive || f.isActive || poseActive(session)) return fail("an action is still active while asleep");
+            next("controllers wake\n");
+            return;
+        case 6:   // wake: a third event, the profile and the held X are back
+            if (events == eventsAtPhase) return;
+            if (events != eventsAtPhase + 1) return fail("wake queued more than one event");
+            if (profile(session) != touch) return fail("the profile did not come back on wake");
+            if (!f.isActive || f.currentState != 1.0f || !poseActive(session)) return fail("actions did not come back on wake");
+            printf("profile: bool on trigger/value (press 0.6, release 0.4), float on a button 0/1, "
+                   "one event at the first focused sync, sleep and wake each null/restore the profile "
+                   "with one event\n");
+            done = true;
+            return;
+        }
+    }
+};
+
 // Runs once, right after xrBeginSession, before the ordinary frame loop.
 struct OrderProbe {
     XrSession session = XR_NULL_HANDLE;
@@ -366,11 +527,97 @@ struct OrderProbe {
     }
 };
 
+// --predict: xrLocateViews answers for the requested time (issue #186). Once the rig sits
+// still, a locate one frame past the last wait equals the wait's own; with the head yawing
+// at a steady rate, it lands one frame of that motion further on.
+// Runs once, right after xrBeginSession. Simulator only.
+struct PredictProbe {
+    XrSession session = XR_NULL_HANDLE;
+    XrSpace local = XR_NULL_HANDLE;
+    XrDuration period = 0;
+
+    XrTime wait() {
+        XrFrameWaitInfo wi{XR_TYPE_FRAME_WAIT_INFO};
+        XrFrameState fs{XR_TYPE_FRAME_STATE};
+        if (XR_FAILED(xrWaitFrame(session, &wi, &fs))) return 0;
+        period = fs.predictedDisplayPeriod;
+        XrFrameBeginInfo bi{XR_TYPE_FRAME_BEGIN_INFO};
+        xrBeginFrame(session, &bi);
+        XrFrameEndInfo ei{XR_TYPE_FRAME_END_INFO};
+        ei.displayTime = fs.predictedDisplayTime;
+        ei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+        xrEndFrame(session, &ei);
+        return fs.predictedDisplayTime;
+    }
+    XrView view(XrTime t) {
+        XrViewLocateInfo li{XR_TYPE_VIEW_LOCATE_INFO};
+        li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+        li.displayTime = t;
+        li.space = local;
+        XrViewState vs{XR_TYPE_VIEW_STATE};
+        XrView v[2] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
+        uint32_t n = 0;
+        xrLocateViews(session, &li, &vs, 2, &n, v);
+        return v[0];
+    }
+    // The angle between two orientations, in degrees.
+    static double angle(const XrQuaternionf& a, const XrQuaternionf& b) {
+        double d = fabs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+        if (d > 1.0) d = 1.0;
+        return 2.0 * acos(d) * 57.29577951308232;
+    }
+
+    bool run(XrSession s) {
+        session = s;
+        XrReferenceSpaceCreateInfo rs{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
+        rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
+        rs.poseInReferenceSpace.orientation.w = 1.0f;
+        xrCreateReferenceSpace(session, &rs, &local);
+
+        sim_command("head rot 0 0 0\n");
+        Sleep(150);
+        for (int i = 0; i < 4; ++i) wait();
+        XrTime t = wait();
+        const double still = angle(view(t).pose.orientation, view(t + period).pose.orientation);
+
+        // A smoothstep move peaks mid-way, where its speed is steady for a few frames.
+        sim_command("head to 0 1.6 0 170 0 0 3000\n");
+        const XrTime t0 = wait();
+        while (wait() - t0 < 1400000000LL) {}   // the move runs on display time
+        t = wait();
+        const double atWait = angle(view(t).pose.orientation, view(t - period).pose.orientation);
+        const double ahead = angle(view(t).pose.orientation, view(t + period).pose.orientation);
+        const double between = angle(view(t).pose.orientation, view(t - period / 2).pose.orientation);
+        const double capped = angle(view(t).pose.orientation, view(t + 30 * period).pose.orientation);
+        sim_command("head rot 0 0 0\n");
+
+        const double perFrame = atWait;   // degrees per frame, measured between two waits
+        bool ok = true;
+        auto expect = [&ok](bool cond, const char* what) {
+            if (!cond) printf("FAIL: predict: %s\n", what);
+            ok = ok && cond;
+        };
+        expect(period > 0, "no frame period");
+        expect(still < 0.001, "a still rig located past the wait moved");
+        expect(perFrame > 0.3 && fabs(ahead - perFrame) < 0.1 * perFrame, "a locate one frame ahead did not extrapolate the motion");
+        expect(fabs(between - perFrame / 2) < 0.1 * perFrame, "a locate between two waits did not interpolate");
+        expect(capped > 6 * perFrame && capped < 12 * perFrame,
+               "a locate far ahead was not bounded by the 100 ms prediction horizon");
+        if (!ok) return false;
+        printf("predict: still rig %.4f deg ahead, moving head %.2f deg per frame (back %.2f, half %.2f), "
+               "30 frames ahead capped at %.1f deg\n", still, ahead, atWait, between, capped);
+        return true;
+    }
+};
+
 int main(int argc, char** argv) {
     const bool frameTest = argc > 1 && strcmp(argv[1], "--frame") == 0;
     const bool syncTest = argc > 1 && strcmp(argv[1], "--sync") == 0;
     const bool orderTest = argc > 1 && strcmp(argv[1], "--order") == 0;
+    const bool profileTest = argc > 1 && strcmp(argv[1], "--profile") == 0;
+    const bool predictTest = argc > 1 && strcmp(argv[1], "--predict") == 0;
     bool orderOk = !orderTest;
+    bool predictOk = !predictTest;
     printf("xr-hello32: 32-bit OpenXR probe (pointer size: %zu bytes)\n\n", sizeof(void*));
 
     // 1. Extensions
@@ -515,6 +762,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     syncProbe.done = !syncTest;
+    ProfileProbe profileProbe;
+    if (profileTest && !profileProbe.bind(session)) {
+        xrDestroyInstance(g_instance);
+        return 1;
+    }
+    profileProbe.done = !profileTest;
 
     // 6. Wait for READY, run a short empty frame loop, shut down
     bool ready = false;
@@ -523,13 +776,15 @@ int main(int argc, char** argv) {
     int frames = 0;
     DWORD start = GetTickCount();
     while (GetTickCount() - start < 15000 && !stopping &&
-           (frames < 60 || !frameOk || !syncProbe.done)) {
+           (frames < 60 || !frameOk || !syncProbe.done || !profileProbe.done)) {
         XrEventDataBuffer ev{XR_TYPE_EVENT_DATA_BUFFER};
         while (xrPollEvent(g_instance, &ev) == XR_SUCCESS) {
             if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
                 auto* sc = reinterpret_cast<XrEventDataSessionStateChanged*>(&ev);
                 if (sc->state == XR_SESSION_STATE_READY) ready = true;
                 if (sc->state == XR_SESSION_STATE_STOPPING) stopping = true;
+            } else if (ev.type == XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED) {
+                ++profileProbe.events;
             }
             ev = {XR_TYPE_EVENT_DATA_BUFFER};
         }
@@ -541,6 +796,7 @@ int main(int argc, char** argv) {
             printf("session running; pumping %d empty frames...\n", 60);
             running = true;
             if (orderTest) orderOk = OrderProbe().run(session);
+            if (predictTest) predictOk = PredictProbe().run(session);
         }
         if (running) {
             XrFrameState fs{XR_TYPE_FRAME_STATE};
@@ -557,6 +813,7 @@ int main(int argc, char** argv) {
             if (frameTest && frames == 30 && !sim_command("btn bumper_l down\n")) break;
             if (syncTest && frames == 30 && !sim_command("btn x down\ntrigger r 0.5\n")) break;
             if (!syncProbe.done) syncProbe.step(session, frames);
+            if (!profileProbe.done) profileProbe.step(session, frames);
             if (!frameOk && probe.pressed(session)) {
                 frameOk = true;
                 XrInteractionProfileState ps{XR_TYPE_INTERACTION_PROFILE_STATE};
@@ -572,7 +829,8 @@ int main(int argc, char** argv) {
         }
     }
 
-    const bool pass = running && frames >= 60 && frameOk && syncProbe.done && !syncProbe.failed && orderOk;
+    const bool pass = running && frames >= 60 && frameOk && syncProbe.done && !syncProbe.failed &&
+                      profileProbe.done && !profileProbe.failed && orderOk && predictOk;
     if (pass) {
         printf("\nFULL PASS: 32-bit OpenXR session ran %d frames on '%s'.\n", frames, ip.runtimeName);
     } else if (!ready) {

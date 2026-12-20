@@ -358,6 +358,14 @@ void apply_line(const char* line) {
         }
         return;
     }
+    if (a.is(0, "controllers")) {
+        // controllers sleep|wake: both controllers drop or come back. The app is told by a
+        // profile-changed event at its next focused sync, as on the device.
+        if (a.is(1, "sleep")) rig.controllersAsleep = true;
+        else if (a.is(1, "wake")) rig.controllersAsleep = false;
+        else set_error("controllers needs sleep or wake, got '%s'", a.s(1));
+        return;
+    }
     if (a.is(0, "hands") && a.is(1, "reset")) {
         Rig fresh;
         rig_defaults(fresh);
@@ -764,6 +772,7 @@ void write_state_json() {
     }
 
     fprintf(f, "  \"controllers\": \"%s\",\n", g.frameControllers ? "frame" : "touch");
+    fprintf(f, "  \"controllersAsleep\": %s,\n", r.controllersAsleep ? "true" : "false");
     fprintf(f, "  \"controls\": {\"a\": %s, \"b\": %s, \"x\": %s, \"y\": %s, \"menu\": %s, "
                "\"clickL\": %s, \"clickR\": %s, \"restL\": %s, \"restR\": %s, "
                "\"bumperL\": %s, \"bumperR\": %s, \"dpadUp\": %s, \"dpadDown\": %s, "
