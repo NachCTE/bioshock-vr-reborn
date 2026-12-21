@@ -24,8 +24,8 @@ p.add_argument("--tris", type=int, default=3000)
 p.add_argument("--units", default="auto", help="mm | in | m | auto (guessed from the longest side)")
 p.add_argument("--tilt", type=float, default=10.0, help="degrees the handle axis (bottom to head) points above -Z in the grip frame: on Touch the grip pose runs along the handle (docs/VERIFICATION.md, aimtrim)")
 p.add_argument("--color", type=float, default=0.03, help="linear grey of the shell")
-p.add_argument("--scale", type=float, default=1.5, help="size on top of the real one (headset check 2026-12-21: the true size read small)")
-p.add_argument("--roll", type=float, default=180.0, help="degrees turned about the grip frame's forward axis (headset check: the face was upside down)")
+p.add_argument("--scale", type=float, default=1.125, help="size on top of the real one (headset checks 2026-12-21: 1.5 was too big, three quarters of it fits)")
+p.add_argument("--yaw", type=float, default=180.0, help="degrees turned about the grip frame's up axis, Y (headset check: it faced the wrong way)")
 p.add_argument("--pitch", type=float, default=70.0, help="degrees the head tips forward and down about +X (headset check)")
 a = p.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
@@ -100,8 +100,8 @@ lean_now = math.atan2(-up.z, up.y)  # angle of the axis from +Y toward -Z
 turn = lean_now - (math.pi / 2 - math.radians(a.tilt))
 R = Matrix.Rotation(turn, 4, "X")
 print("BVR handle axis in source %.1f deg from +Y toward -Z, turning %.1f deg about X" % (math.degrees(lean_now), math.degrees(turn)))
-# Then the headset corrections, in the grip frame: size, roll about Z, head tipped forward (negative about +X).
-P = Matrix.Rotation(math.radians(-a.pitch), 4, "X") @ Matrix.Rotation(math.radians(a.roll), 4, "Z") @ Matrix.Scale(a.scale, 4)
+# Then the headset corrections, in the grip frame: size, turned about Y, head tipped forward (negative about +X).
+P = Matrix.Rotation(math.radians(-a.pitch), 4, "X") @ Matrix.Rotation(math.radians(a.yaw), 4, "Y") @ Matrix.Scale(a.scale, 4)
 T = P @ R @ Matrix.Scale(k, 4) @ Matrix.Translation(-handle_mid)
 
 
