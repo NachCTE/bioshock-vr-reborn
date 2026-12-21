@@ -20,6 +20,7 @@
 #include "research_camera.h"
 #include "dial_input.h"
 #include "button_prompts.h"
+#include "button_icons.h"
 #include "cheats.h"
 #include "screens.h"
 #include "menu_scene.h"
@@ -34,6 +35,8 @@
 #include "core/ui/overlay.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
+#include "core/vr/controller_models.h"
+#include <d3d11.h>
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
@@ -53,6 +56,8 @@ std::atomic<int> g_level{0};
 Preferences g_preferences;
 bool g_loaded=false;
 std::mutex g_mutex;
+std::atomic<ID3D11Device*> g_device{nullptr}; // the game's, for the Controls tab's controller preview
+constexpr uint32_t kPreviewTile = 512; // one controller's square of the picture
 std::string g_profile;
 int g_profileHand=-1;
 std::string g_notice;
@@ -398,7 +403,28 @@ public:
         r.busy=resize::busy();r.status=resize::status();return r;
     }
     void temporal_status() override {temporal::draw_status();}
-    void page_shown(Tab tab) override {if(tab==Tab::HUD) overlay::keep_hud();}
+    void page_shown(Tab tab) override {
+        if(tab==Tab::HUD) overlay::keep_hud();
+        if(tab!=Tab::Controls) vr::controller_models::preview_release_if_idle(0); // not drawn this frame: free it now
+    }
+    bool controller_preview(ControllerPreview& p) override {
+        const auto labels=button_icons::labels();
+        for(const auto& l:labels) p.labels.push_back({l.right,l.main,l.sub});
+        ID3D11Device* device=g_device.load();
+        if(!device) return true;
+        ID3D11DeviceContext* context=nullptr;device->GetImmediateContext(&context);
+        static std::vector<vr::controller_models::Anchor> anchors;
+        if(ID3D11ShaderResourceView* image=vr::controller_models::preview(device,context,kPreviewTile,anchors)) {
+            p.image=static_cast<uint64_t>(reinterpret_cast<uintptr_t>(image));
+            for(size_t i=0;i<p.labels.size() && i<labels.size();++i)
+                for(const auto& a:anchors)
+                    if(labels[i].part && a.hand==(labels[i].right?1:0) && strcmp(a.part,labels[i].part)==0) {
+                        p.labels[i].placed=true;p.labels[i].x=a.x;p.labels[i].y=a.y;
+                    }
+        }
+        context->Release();
+        return true;
+    }
     void diagnostics(Tab tab) override {
         if(tab==Tab::HUD) hud_elements::draw_panel();
         if(tab==Tab::Controls) dial_input::draw_panel();
@@ -438,6 +464,7 @@ public:
 LiveBackend g_backend;
 }
 Backend& live_backend() {return g_backend;}
+void set_device(ID3D11Device* device) {g_device.store(device);}
 void profile_changed(const char* key,int hand) {
     const std::string profile=key?key:"";
     {

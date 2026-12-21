@@ -10,6 +10,7 @@
 #include "core/ui/overlay.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
+#include "core/vr/controller_models.h"
 #include "game/bioshock1r/aim.h"
 #include "game/bioshock1r/body.h"
 #include "game/bioshock1r/bones.h"
@@ -273,6 +274,12 @@ void Bioshock1RAdapter::drawDebugUi() {
 
 void Bioshock1RAdapter::initSettingsUi(ID3D11Device* device) {
     menu::theme::initialize(device);
+    menu::set_device(device); // issue #79: the Controls tab's controller preview
+}
+
+void Bioshock1RAdapter::settingsUiHidden() {
+    menu::theme::release_art();
+    vr::controller_models::preview_release_if_idle(0); // issue #79: the controller preview goes with the panel
 }
 
 bool Bioshock1RAdapter::drawSettingsUi() {

@@ -2666,6 +2666,9 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     const bool rides = uiPause && (menu_scene::active() ||
                                   hud_elements::screen_rides(static_cast<int>(screens::panel_kind())));
     hud_elements::set_riding_screen(rides ? static_cast<int>(screens::panel_kind()) : 0);
+    // The pause menu's "VR settings" button. A sub-page of the pause menu (Load Game) reports Pause too and shows it.
+    bvr::vr::set_menu_button(uiPause && screens::panel_kind() == screens::PanelKind::Pause && !menu_scene::active() &&
+                             !bvr::overlay::visible());
     // The credits, opened from the main menu's scene, are a movie: the flat screen, not the HUD panel. The fade after an
     // entry that loads a level is not: the scene stays in stereo while it runs (#71).
     const bool leavingScene = menu_scene::menu_up() && strstr(screens::top_movie(), "Fadeout");

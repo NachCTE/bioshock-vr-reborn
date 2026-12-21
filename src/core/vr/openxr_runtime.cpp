@@ -249,6 +249,11 @@ std::vector<XrSwapchainImageD3D11KHR> g_overlayImages;
 std::mutex g_overlayPoseMutex;
 bool g_overlayPoseLatched=false;
 float g_overlayPos[3]{},g_overlayQuat[4]{0,0,0,1},g_overlaySize[2]{};
+// 2026-12-21 (issue #79): the panel is a cylinder around the head when the runtime offers
+// XR_KHR_composition_layer_cylinder; g_overlayPos is then the head (the cylinder's centre).
+bool g_cylinderExtEnabled=false;
+bool g_overlayCurved=false;
+float g_overlayCyl[3]{}; // radius, central angle, aspect ratio
 uint32_t g_overlayW=0,g_overlayH=0;
 int64_t g_swapFormat = 0; // the format create_swapchains picked (lazy HUD create)
 std::atomic<float> g_hudDistM{1.30f};
@@ -2617,6 +2622,7 @@ const XrCompositionLayerBaseHeader* room_layer(XrCompositionLayerCubeKHR* cube, 
 
 void destroy_veil(); // the comfort veil, below create_swapchains
 void destroy_hand_screen(); // the hand screen, below build_hand_ref_quad
+void destroy_menu_button(); // the pause menu's button, below ensure_hand_screen
 
 void destroy_hud_swapchain() {
     if (g_hudSwapchain != XR_NULL_HANDLE) {
@@ -2733,6 +2739,7 @@ void destroy_swapchains() {
     destroy_laser();
     destroy_veil();
     destroy_hand_screen();
+    destroy_menu_button();
     destroy_hud_swapchain();
     destroy_overlay_swapchain();
     destroy_cube_swapchain(); // the accumulated cube itself lives on the device and survives
@@ -3245,6 +3252,7 @@ void try_bring_up(IDXGISwapChain* swapchain) {
         teardown_session("create failed");
         return;
     }
+    controller_models::set_session(g_session); // the F10 controller preview loads models without a game menu first
 
     XrReferenceSpaceCreateInfo rsci{XR_TYPE_REFERENCE_SPACE_CREATE_INFO};
     rsci.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
@@ -3528,6 +3536,7 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
     xrEnumerateInstanceExtensionProperties(nullptr, extCount, &extCount, exts.data());
     bool hasD3D11 = false;
     bool hasCube = false;
+    bool hasCylinder = false; // the curved F10 panel; a flat quad without it
     // Steam Frame controllers: without this extension SteamVR emulates Touch.
     const char* kFrameExt = "XR_VALVE_frame_controller_interaction";
     bool hasFrame = false;
@@ -3537,6 +3546,7 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
         if (strcmp(e.extensionName, kFrameExt) == 0) hasFrame = true;
         if (strcmp(e.extensionName, XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0) hasD3D11 = true;
         if (strcmp(e.extensionName, XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME) == 0) hasCube = true;
+        if (strcmp(e.extensionName, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME) == 0) hasCylinder = true;
     }
     if (!hasD3D11) {
         BVR_LOG("xr: [%s] runtime lacks XR_KHR_D3D11_enable", label);
@@ -3545,9 +3555,10 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
 
     // The cube layer (the room snapshot) is optional: enabled when offered, and
     // the feature simply stays off on a runtime without it.
-    const char* enabled[3 + std::size(controller_models::kExtensions)] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    const char* enabled[4 + std::size(controller_models::kExtensions)] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
     uint32_t enabledCount = 1;
     if (hasCube) enabled[enabledCount++] = XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME;
+    if (hasCylinder) enabled[enabledCount++] = XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME;
     if (hasFrame) enabled[enabledCount++] = kFrameExt;
     const bool hasModels = modelExts == std::size(controller_models::kExtensions);
     if (hasModels)
@@ -3561,6 +3572,9 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
     ici.enabledExtensionNames = enabled;
     r = xrCreateInstance(&ici, &g_instance);
     g_cubeExtEnabled = XR_SUCCEEDED(r) && hasCube;
+    g_cylinderExtEnabled = XR_SUCCEEDED(r) && hasCylinder;
+    if (XR_SUCCEEDED(r))
+        BVR_LOG("xr: [%s] F10 panel: %s", label, hasCylinder ? "curved (cylinder layer)" : "flat (no cylinder layer)");
     if (XR_SUCCEEDED(r) && hasModels) controller_models::set_instance(g_instance);
     if (XR_SUCCEEDED(r) && !hasCube)
         BVR_LOG("xr: [%s] runtime lacks XR_KHR_composition_layer_cube - no room snapshot "
@@ -4807,6 +4821,195 @@ static bool ensure_hand_screen() {
     return true;
 }
 
+// ---- 2026-12-21: the pause menu's "VR settings" button (set_menu_button) -------------------------------------------
+// One quad just under the menu's picture, in the picture's own space. Its label is drawn once with GDI into a small
+// two-state atlas (normal on top, hovered below), copied to a swapchain image that then stays the shown one; nothing
+// of it is kept on the CPU, and the swapchain goes 2 s after the button was last shown.
+static constexpr uint32_t kMbW = 512, kMbH = 128; // one state; the atlas stacks two
+static constexpr uint64_t kMenuButtonLeaseMs = 500;
+static constexpr uint64_t kMenuButtonFreeMs = 2000;
+static std::atomic<uint64_t> g_mbShownMs{0};
+static std::atomic<bool> g_mbHover{false};
+static XrSwapchain g_mbSwap = XR_NULL_HANDLE;
+static std::vector<XrSwapchainImageD3D11KHR> g_mbImages;
+static bool g_mbFailed = false;
+static uint64_t g_mbUsedMs = 0;
+
+namespace {
+void destroy_menu_button() {
+    if (g_mbSwap != XR_NULL_HANDLE) xrDestroySwapchain(g_mbSwap);
+    g_mbSwap = XR_NULL_HANDLE;
+    g_mbImages.clear();
+    g_mbFailed = false;
+}
+} // namespace
+
+// Both states, premultiplied 0xAABBGGRR (or the BGRA order): a dark teal rounded plate, a brass border, brass text.
+static void fill_menu_button_atlas(uint32_t* px, bool bgra) {
+    std::vector<uint8_t> cover(static_cast<size_t>(kMbW) * kMbH, 0); // the text's coverage, from GDI
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = kMbW;
+    bi.bmiHeader.biHeight = -static_cast<LONG>(kMbH);
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HDC dc = CreateCompatibleDC(nullptr);
+    HBITMAP dib = dc ? CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    if (dib && bits) {
+        memset(bits, 0, static_cast<size_t>(kMbW) * kMbH * 4);
+        HGDIOBJ oldBmp = SelectObject(dc, dib);
+        HFONT font = CreateFontW(-60, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                 ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Georgia");
+        HGDIOBJ oldFont = SelectObject(dc, font);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(255, 255, 255));
+        RECT rc{0, 0, static_cast<LONG>(kMbW), static_cast<LONG>(kMbH)};
+        DrawTextW(dc, L"VR settings", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        GdiFlush();
+        const auto* src = static_cast<const uint8_t*>(bits); // BGRA; white text, so any channel is the coverage
+        for (size_t i = 0; i < cover.size(); ++i) cover[i] = src[i * 4 + 1];
+        SelectObject(dc, oldFont);
+        DeleteObject(font);
+        SelectObject(dc, oldBmp);
+    }
+    if (dib) DeleteObject(dib);
+    if (dc) DeleteDC(dc);
+
+    for (int s = 0; s < 2; ++s) {
+        const float bg[3] = {s ? 22.0f : 14.0f, s ? 70.0f : 46.0f, s ? 78.0f : 52.0f};
+        const float edge[3] = {s ? 255.0f : 150.0f, s ? 214.0f : 122.0f, s ? 120.0f : 70.0f};
+        const float ink[3] = {s ? 255.0f : 232.0f, s ? 232.0f : 196.0f, s ? 160.0f : 120.0f};
+        const float border = s ? 7.0f : 3.0f;
+        for (uint32_t y = 0; y < kMbH; ++y) {
+            for (uint32_t x = 0; x < kMbW; ++x) {
+                // Signed distance to the rounded plate, 1.5 px in from the atlas edge.
+                const float hx = kMbW * 0.5f - 1.5f, hy = kMbH * 0.5f - 1.5f, r = 26.0f;
+                const float qx = fabsf(x + 0.5f - kMbW * 0.5f) - (hx - r), qy = fabsf(y + 0.5f - kMbH * 0.5f) - (hy - r);
+                const float ox = qx > 0.0f ? qx : 0.0f, oy = qy > 0.0f ? qy : 0.0f;
+                const float d = sqrtf(ox * ox + oy * oy) + (qx > qy ? (qx < 0.0f ? qx : 0.0f) : (qy < 0.0f ? qy : 0.0f)) - r;
+                const float inside = d < -0.5f ? 1.0f : (d > 0.5f ? 0.0f : 0.5f - d);
+                const float rim = d > -border ? 1.0f : (d > -border - 1.0f ? d + border + 1.0f : 0.0f);
+                const float t = cover[static_cast<size_t>(y) * kMbW + x] / 255.0f;
+                float c[3], a = inside * 0.9f; // premultiplied accumulation, plate first
+                for (int k = 0; k < 3; ++k) c[k] = bg[k] * a;
+                for (int k = 0; k < 3; ++k) c[k] = edge[k] * inside * rim + c[k] * (1.0f - inside * rim);
+                a = a * (1.0f - inside * rim) + inside * rim;
+                for (int k = 0; k < 3; ++k) c[k] = ink[k] * t + c[k] * (1.0f - t);
+                a = t + a * (1.0f - t);
+                const uint32_t R = static_cast<uint32_t>(c[0]), G = static_cast<uint32_t>(c[1]), B = static_cast<uint32_t>(c[2]);
+                const uint32_t A = static_cast<uint32_t>(a * 255.0f);
+                px[(s * kMbH + y) * kMbW + x] = A << 24 | (bgra ? R : B) << 16 | G << 8 | (bgra ? B : R);
+            }
+        }
+    }
+}
+
+static bool ensure_menu_button() {
+    if (g_mbFailed || !g_swapFormat || g_session == XR_NULL_HANDLE || !g_device || !g_context) return false;
+    if (g_mbSwap != XR_NULL_HANDLE) return true;
+    const bool bgra = g_swapFormat == DXGI_FORMAT_B8G8R8A8_UNORM || g_swapFormat == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    std::vector<uint32_t> px(static_cast<size_t>(kMbW) * kMbH * 2);
+    fill_menu_button_atlas(px.data(), bgra);
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = kMbW;
+    td.Height = kMbH * 2;
+    td.MipLevels = td.ArraySize = 1;
+    td.Format = static_cast<DXGI_FORMAT>(g_swapFormat);
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    D3D11_SUBRESOURCE_DATA init{px.data(), kMbW * 4, 0};
+    ID3D11Texture2D* tex = nullptr;
+    bool ok = hs_create_swapchain(kMbW, kMbH * 2, &g_mbSwap, &g_mbImages) && SUCCEEDED(g_device->CreateTexture2D(&td, &init, &tex));
+    if (ok) {
+        uint32_t idx = 0;
+        XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+        ok = XR_SUCCEEDED(xrAcquireSwapchainImage(g_mbSwap, &ai, &idx));
+        if (ok) {
+            XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+            wi.timeout = XR_INFINITE_DURATION;
+            ok = XR_SUCCEEDED(xrWaitSwapchainImage(g_mbSwap, &wi)) && idx < g_mbImages.size();
+            if (ok) g_context->CopyResource(g_mbImages[idx].texture, tex);
+            XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+            xrReleaseSwapchainImage(g_mbSwap, &ri);
+        }
+    }
+    if (tex) tex->Release();
+    if (!ok) {
+        BVR_LOG("xr: the menu's VR settings button is unavailable (swapchain or texture creation failed)");
+        destroy_menu_button();
+        g_mbFailed = true;
+        return false;
+    }
+    BVR_LOG("xr: the menu's VR settings button is ready");
+    return true;
+}
+
+// Render thread. The quad under `menu` (same space, same orientation), and whether the menu pointer's beam is on it.
+static uint32_t build_menu_button(const XrCompositionLayerQuad* menu, XrCompositionLayerQuad* out) {
+    g_mbHover.store(false, std::memory_order_relaxed);
+    const uint64_t now = GetTickCount64();
+    const uint64_t shown = g_mbShownMs.load(std::memory_order_relaxed);
+    if (!shown || now - shown >= kMenuButtonLeaseMs || !menu || !g_viewsValid || bvr::overlay::visible()) {
+        if (g_mbSwap != XR_NULL_HANDLE && now - g_mbUsedMs > kMenuButtonFreeMs) destroy_menu_button();
+        return 0;
+    }
+    g_mbUsedMs = now;
+    if (!ensure_menu_button()) return 0;
+
+    const float mw = menu->size.width;
+    const float bw = 0.28f * mw, bh = 0.07f * mw, gap = 0.02f * mw;
+    const float o[4] = {menu->pose.orientation.x, menu->pose.orientation.y, menu->pose.orientation.z, menu->pose.orientation.w};
+    const float up[3] = {0.0f, 1.0f, 0.0f};
+    float down[3];
+    bvr::xrmath::quat_rotate(o[0], o[1], o[2], o[3], up, down);
+    const float drop = menu->size.height * 0.5f + gap + bh * 0.5f;
+    float c[3] = {menu->pose.position.x - down[0] * drop, menu->pose.position.y - down[1] * drop,
+                  menu->pose.position.z - down[2] * drop};
+
+    // The beam against it, as build_menu_pointer does for the picture.
+    bool hover = false;
+    float start[3], q[4];
+    if (input_get_hand_pose(g_menuPointerHand.load(std::memory_order_relaxed), /*aimPose=*/true, start, q)) {
+        const float fwd[3] = {0.0f, 0.0f, -1.0f};
+        float dir[3];
+        bvr::xrmath::quat_rotate(q[0], q[1], q[2], q[3], fwd, dir);
+        float lc[3] = {c[0], c[1], c[2]}, lo[4] = {o[0], o[1], o[2], o[3]};
+        if (menu->space == g_viewSpace) { // head-locked: through the head's pose
+            const XrPosef &l = g_views[0].pose, &r = g_views[1].pose;
+            const float hq[4] = {l.orientation.x, l.orientation.y, l.orientation.z, l.orientation.w};
+            float at[3], turned[4];
+            bvr::xrmath::quat_rotate(hq[0], hq[1], hq[2], hq[3], c, at);
+            bvr::xrmath::quat_mul(hq, o, turned);
+            lc[0] = at[0] + (l.position.x + r.position.x) * 0.5f;
+            lc[1] = at[1] + (l.position.y + r.position.y) * 0.5f;
+            lc[2] = at[2] + (l.position.z + r.position.z) * 0.5f;
+            memcpy(lo, turned, sizeof lo);
+        }
+        const float from[3] = {start[0] - lc[0], start[1] - lc[1], start[2] - lc[2]};
+        float origin[3], d[3], uv[2];
+        bvr::xrmath::quat_rotate(-lo[0], -lo[1], -lo[2], lo[3], from, origin);
+        bvr::xrmath::quat_rotate(-lo[0], -lo[1], -lo[2], lo[3], dir, d);
+        const float height = origin[2];
+        origin[2] -= 1.0f;
+        hover = height > 0.0f && bvr::overlay::quad_pixel(origin, d, {1.0f, bw, bh}, 1, 1, &uv[0], &uv[1]) && uv[0] >= 0.0f &&
+                uv[0] <= 1.0f && uv[1] >= 0.0f && uv[1] <= 1.0f;
+    }
+    g_mbHover.store(hover, std::memory_order_relaxed);
+
+    XrCompositionLayerQuad& b = *out;
+    b = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+    b.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+    b.space = menu->space;
+    b.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+    b.subImage.swapchain = g_mbSwap;
+    b.subImage.imageRect = {{0, hover ? static_cast<int32_t>(kMbH) : 0}, {static_cast<int32_t>(kMbW), static_cast<int32_t>(kMbH)}};
+    b.pose.orientation = menu->pose.orientation;
+    b.pose.position = {c[0], c[1], c[2]};
+    b.size = {bw, bh};
+    return 1;
+}
+
 // Render thread, right after an eye image was captured: cut the camera's cone out of it. `eyeQ` is the orientation
 // the image was rendered with; the layer claims a symmetric fov of tanH x tanV.
 static void hand_screen_cut(ID3D11Texture2D* eyeImage, const XrQuaternionf& eyeQ, float tanH, float tanV) {
@@ -5210,6 +5413,8 @@ void on_present_end(IDXGISwapChain* swapchain) {
     XrCompositionLayerQuad handQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
     XrCompositionLayerQuad hudQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
     XrCompositionLayerQuad overlayQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
+    XrCompositionLayerQuad menuButtonQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
+    XrCompositionLayerCylinderKHR overlayCyl{XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR}; // the same slot, curved
     XrCompositionLayerQuad veilQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
     // The game frame is layer 0; the aim laser(s) add one quad per dot on top -
     // BOTH slots share the kMaxLaserDots budget - then up to two aim dots, the
@@ -6110,6 +6315,10 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                              g_swapFormat};
             layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
         }
+        // The pause menu's "VR settings" button, under the picture and under the beam (F10's layer stays free).
+        const bool buttonRoom = layerCount && layerCount + 2 <= 16 && !g_laserLayersSubmitted.load(std::memory_order_relaxed);
+        if (build_menu_button(buttonRoom ? menuScreen : nullptr, &menuButtonQuad)) // null: hover off, and the idle release
+            layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&menuButtonQuad);
         XrCompositionLayerQuad* quads = laserQuads;
         const int budget = (std::min)(kMaxLaserDots, 16 - 1 - static_cast<int>(layerCount));
         if (g_laserLayersSubmitted.load(std::memory_order_relaxed)) menuScreen = nullptr; // the aim laser has the quads
@@ -6139,9 +6348,15 @@ void on_present_end(IDXGISwapChain* swapchain) {
                         bvr::xrmath::quat_rotate(hp.qx,hp.qy,hp.qz,hp.qw,fwd,f);
                         const float yaw=(f[0]*f[0]+f[2]*f[2]>0.01f)?atan2f(-f[0],-f[2]):0.0f;
                         std::lock_guard<std::mutex> lk(g_overlayPoseMutex);
-                        g_overlayPos[0]=hp.px-sinf(yaw)*geometry.depth;
+                        // Curved: the cylinder's centre is the head, its wall at the panel's depth.
+                        g_overlayCurved=g_cylinderExtEnabled && td.Height>0;
+                        const float ahead=g_overlayCurved?0.0f:geometry.depth;
+                        g_overlayPos[0]=hp.px-sinf(yaw)*ahead;
                         g_overlayPos[1]=hp.py;
-                        g_overlayPos[2]=hp.pz-cosf(yaw)*geometry.depth;
+                        g_overlayPos[2]=hp.pz-cosf(yaw)*ahead;
+                        g_overlayCyl[0]=geometry.depth;
+                        g_overlayCyl[1]=bvr::overlay::cylinder_central_angle(geometry.width,geometry.depth);
+                        g_overlayCyl[2]=td.Height ? static_cast<float>(td.Width)/static_cast<float>(td.Height) : 1.0f;
                         g_overlayQuat[0]=0;g_overlayQuat[1]=sinf(yaw*.5f);g_overlayQuat[2]=0;g_overlayQuat[3]=cosf(yaw*.5f);
                         g_overlaySize[0]=geometry.width;g_overlaySize[1]=geometry.height;
                         g_overlayPoseLatched=true;
@@ -6172,7 +6387,18 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                 overlayQuad.pose.position.z=-geometry.depth;
                                 overlayQuad.size={geometry.width,geometry.height};
                             }
-                            layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&overlayQuad);
+                            if(g_overlayPoseLatched && g_overlayCurved) {
+                                overlayCyl.layerFlags=overlayQuad.layerFlags;
+                                overlayCyl.space=g_space;
+                                overlayCyl.eyeVisibility=XR_EYE_VISIBILITY_BOTH;
+                                overlayCyl.subImage=overlayQuad.subImage;
+                                overlayCyl.pose=overlayQuad.pose;
+                                overlayCyl.radius=g_overlayCyl[0];
+                                overlayCyl.centralAngle=g_overlayCyl[1];
+                                overlayCyl.aspectRatio=g_overlayCyl[2];
+                                layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&overlayCyl);
+                            } else
+                                layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&overlayQuad);
                         }
                     }
                 }
@@ -6615,6 +6841,15 @@ bool overlay_panel_pose(float pos[3], float quat[4], float* width, float* height
     memcpy(quat, g_overlayQuat, sizeof g_overlayQuat);
     if (width) *width = g_overlaySize[0];
     if (height) *height = g_overlaySize[1];
+    return true;
+}
+
+bool overlay_panel_cylinder(float* radius, float* centralAngle, float* aspectRatio) {
+    std::lock_guard<std::mutex> lk(g_overlayPoseMutex);
+    if (!g_overlayPoseLatched || !g_overlayCurved) return false;
+    *radius = g_overlayCyl[0];
+    *centralAngle = g_overlayCyl[1];
+    *aspectRatio = g_overlayCyl[2];
     return true;
 }
 
@@ -7432,6 +7667,15 @@ void request_menu_pointer(int hand) {
     g_menuPointerMs.store(GetTickCount64(), std::memory_order_relaxed);
 }
 
+void set_menu_button(bool shown) {
+    g_mbShownMs.store(shown ? GetTickCount64() : 0, std::memory_order_relaxed);
+}
+
+bool menu_button_hovered() {
+    const uint64_t shown = g_mbShownMs.load(std::memory_order_relaxed);
+    return shown && GetTickCount64() - shown < kMenuButtonLeaseMs && g_mbHover.load(std::memory_order_relaxed);
+}
+
 bool menu_pointer_hit(float* u, float* v) {
     const uint64_t hit = g_menuPointerHit.load(std::memory_order_relaxed);
     if (!hit || GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) >= kMenuPointerLeaseMs) return false;
@@ -7634,6 +7878,7 @@ void draw_debug_ui() {}
 bool get_head_pose(HeadPose&) { return false; }
 bool peek_head_pose(HeadPose&) { return false; }
 bool overlay_panel_pose(float*, float*, float*, float*) { return false; }
+bool overlay_panel_cylinder(float*, float*, float*) { return false; }
 bool get_hand_pose(int, bool, HeadPose&) { return false; }
 void set_hand_offset(int, const float[3]) {}
 void set_comfort_veil(float) {}
@@ -7740,6 +7985,8 @@ bool pair_edge_log() { return false; }
 int sr_last_pop_sign() { return 0; }
 void request_menu_pointer(int) {}
 bool menu_pointer_hit(float*, float*) { return false; }
+void set_menu_button(bool) {}
+bool menu_button_hovered() { return false; }
 void set_laser(const LaserConfig&) {}
 void set_aim_dot(const AimDotConfig&) {}
 void set_hud_quad(float, float, float) {}

@@ -40,6 +40,8 @@ struct IGameAdapter {
     // Additive opt-in: games without a player menu keep their existing overlay.
     virtual void initSettingsUi(ID3D11Device*) {}
     virtual bool drawSettingsUi() { return false; }
+    // The panel just closed (Present thread, the same one that draws it): free what drawSettingsUi loaded.
+    virtual void settingsUiHidden() {}
 
     // Adapter-owned commands from the command.txt seam. core/framework/command
     // calls this BEFORE its own shared vocabulary, so a game can deliberately

@@ -4,6 +4,11 @@ User-facing configuration: the controller map, and the comfort/scale keys that
 have grown alongside it. **The ini is intended to be the source of truth**; the
 F10 panel is intended to become a front-end onto it rather than a parallel store.
 
+BS1 (2026-12-21, issue #79): with the game's pause menu up, a "VR settings" button floats just under the menu's picture.
+Point the menu beam at it (it brightens) and pull the trigger, or press Touch A, to open the F10 panel from inside the headset.
+The press does not reach the menu.
+It also shows on the pause menu's sub-pages (Load Game).
+
 **Today it is not, and the direction of the override is the opposite of what you
 would guess.** A saved `vrpreset.ini` loads *after* this file and wins — see
 [The F10 / ini relationship](#the-f10--ini-relationship-and-why-it-is-not-finished)

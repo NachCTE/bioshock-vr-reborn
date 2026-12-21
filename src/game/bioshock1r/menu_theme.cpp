@@ -305,6 +305,15 @@ static bool Section(const char* label, bool open)
 
 static ImGuiStyle g_savedStyle;
 static float g_savedGlobalScale;
+static ID3D11Device* g_device = nullptr; // kept so the art can come back after release_art()
+static bool g_artReleased = false; // begin() loads it again once, not every frame when a file fails
+static void LoadAllArt() {
+    const HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    LoadArt(g_device,301,g_art);LoadArt(g_device,302,g_banner);
+    LoadArt(g_device,303,g_button);LoadArt(g_device,304,g_selected);
+    LoadArt(g_device,305,g_pipe);LoadArt(g_device,306,g_water);
+    if(SUCCEEDED(com)) CoUninitialize();
+}
 } // namespace
 void initialize(ID3D11Device* device) {
     // The standalone launcher can render several independent ImGui contexts.
@@ -323,13 +332,11 @@ void initialize(ID3D11Device* device) {
     sprintf_s(font,"%s/Fonts/segoeui.ttf",windows);
     if(GetFileAttributesA(font)!=INVALID_FILE_ATTRIBUTES) g_small=io.Fonts->AddFontFromFileTTF(font,14);
     if(!g_small) g_small=g_body;
-    const HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-    LoadArt(device,301,g_art);LoadArt(device,302,g_banner);
-    LoadArt(device,303,g_button);LoadArt(device,304,g_selected);
-    LoadArt(device,305,g_pipe);LoadArt(device,306,g_water);
-    if(SUCCEEDED(com)) CoUninitialize();
+    g_device=device;
+    LoadAllArt();
 }
 void begin(float scale,float textScale) {
+    if(g_artReleased && g_device) {g_artReleased=false;LoadAllArt();} // released while the panel was closed
     g_savedStyle=ImGui::GetStyle();
     g_savedGlobalScale=ImGui::GetIO().FontGlobalScale;
     ImGui::GetIO().FontGlobalScale=1;
@@ -359,4 +366,5 @@ bool slider(const char* id,float* value,float minimum,float maximum,const char* 
 bool section(const char* label){return Section(label,false);}
 float unit(float value){return U(value);}
 bool assets_loaded(){return g_art.texture&&g_banner.texture&&g_button.texture&&g_selected.texture&&g_pipe.texture&&g_water.texture;}
+void release_art(){for(Art* a:{&g_art,&g_banner,&g_button,&g_selected,&g_pipe,&g_water}) *a=Art{};g_artReleased=true;}
 } // namespace bvr::b1r::menu::theme

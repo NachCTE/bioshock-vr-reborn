@@ -15,11 +15,22 @@
 // 2026-12-14: F10 "Button icon style" Stylized takes each icon from the owner's painted art instead (RCDATA 310,
 // assets/ui/icons/buttons-stylized.png, one 128 x 128 cell per button_glyphs::Icon), decoded with WIC at install.
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace bvr::b1r::button_icons {
 
 // Adapter init, after the saved preferences are applied (the mapping is read from them). Parses sharedlibrary.swf
 // and hooks the file reads. False (logged) when the file or the hooks are not there: the game keeps its glyphs.
 bool install();
+
+// What each Touch control does, from the live bindings: the controls screen's labels (issue #79: also the F10
+// Controls tab's controller preview). `part` names the control: trigger, stick, a, b, x, y, menu, grip, thumbrest.
+struct Label {
+    bool right; // the right controller's
+    const char* part;
+    std::string main, sub;
+};
+std::vector<Label> labels();
 
 } // namespace bvr::b1r::button_icons

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 // The HUD's pieces, in hud_elements.cpp's table order: (suffix, F10 label, help).
 // The enum, the F10 rows and the selector's choices are all generated from this.
@@ -160,8 +161,21 @@ struct ResolutionState {
     bool busy = false;
     std::string status;
 };
+// Issue #79: the Controls tab's picture of the player's controllers, with what each control does.
+struct ControllerLabel {
+    bool right; // the right controller's
+    std::string main, sub;
+    bool placed = false; // x, y below point at the control on the picture
+    float x = 0, y = 0;  // 0..1 from the picture's top left
+};
+struct ControllerPreview {
+    uint64_t image = 0; // an ImTextureID: both controllers side by side, twice as wide as high. 0 = no models (text only)
+    std::vector<ControllerLabel> labels;
+};
 struct Backend {
     virtual ~Backend() = default;
+    // False = no preview at all (the offscreen renderer).
+    virtual bool controller_preview(ControllerPreview&) { return false; }
     virtual float read(Setting id, int hand) const = 0;
     // Changes are live; commit is true for a toggle/choice or slider release.
     virtual void edit(Setting id, int hand, float value, bool commit) = 0;
