@@ -8002,6 +8002,8 @@ void fx_actor_follow(const palette::HandXform X[2], const Qts* A, int n, float k
             if (h < 0 || b < 0 || b >= n) continue;
             Skel own;
             if (h == 0 && resolve_skel(a, own)) continue; // a mesh modelled onto the hand: main_hand_meshes_follow
+            // #199: an effect on a left finger bone is placed as vanilla has it (main_hand_meshes_follow).
+            if (h == 0 && in_cluster(b, 0) && b != patterns::kBoneLWrist && !is_right_fx(a)) continue;
             f.bone = b;
             f.hand = h;
             f.right = h == 0 && is_right_fx(a);
@@ -8784,9 +8786,12 @@ struct HandMesh {
     arm_ik::Vec sockP{0.0f, 0.0f, 0.0f}; // the socket in the bone's frame (none: the bone itself)
     arm_ik::Quat sockQ{{0.0f, 0.0f, 0.0f, 1.0f}};
     bool have = false;
+    bool mesh = true;      // false: an effect with no skeleton of its own, never reflected
+    void* cls = nullptr;   // its class and name when found: a freed and reused actor no longer matches
+    int32_t nameIdx = -1;
 };
 struct HandMeshes {
-    HandMesh m[8];
+    HandMesh m[16];
     int n = 0;
     uint64_t scanMs = 0;
 };
@@ -8804,6 +8809,11 @@ void set_relative_rotation(HandMesh& f, const int32_t rot[3]) {
 // Still on `rig`, and its relative place now.
 bool hand_mesh_on(const HandMesh& f, const void* rig, float cur[3]) {
     const uint8_t* a = static_cast<const uint8_t*>(f.actor);
+    void* cls = nullptr;
+    int32_t name = -1;
+    if (!read_n(a + patterns::kUObjectClassOffset, &cls, 4) || cls != f.cls ||
+        !read_n(a + patterns::kUObjectNameIndexOffset, &name, 4) || name != f.nameIdx)
+        return false;
     void* l1 = nullptr;
     void* l2 = nullptr;
     return read_n(a + 0xAC, &l1, 4) && read_n(a + 0xB0, &l2, 4) && (l1 == rig || l2 == rig) &&
@@ -8823,6 +8833,19 @@ void hand_meshes_put_back(HandMeshes& set, const void* rig) {
     }
 }
 
+// 2026-12-21 (#199): WHAT THE PLASMID HAND CARRIES, AS VANILLA. Every actor the game attaches to the bones of the hand
+// that holds the plasmid - a mesh (Hypnotize Big Daddy's ball, Winter Blast's shards) or a particle effect with no
+// skeleton (Electro Bolt 3's finger arcs) - takes its vanilla place and turn on its bone, carried by the drawn hand
+// (hand_meshes_place). On the second hands (gun + plasmid) that is all of them on the left hand's bones and on the gun
+// bone, where the plasmid's held objects hang; they are only moved onto the drawn palm, never turned, so anything off
+// the palm stood beside the hand. On the game's hands the meshes and the finger effects; their hand-bone effects keep
+// fx_actor_follow's palm point. Not the bolt (bolt_follow) nor anything on the cast socket.
+bool is_bolt_fx(const void* a) {
+    for (int s = 0; s < g_boltFxN; ++s)
+        if (g_boltFx[s].actor == a) return true;
+    return is_bolt_hooked(a);
+}
+
 void hand_meshes_scan(HandMeshes& set, void* rig) {
     namespace ik = arm_ik;
     const uint64_t now = GetTickCount64();
@@ -8836,16 +8859,24 @@ void hand_meshes_scan(HandMeshes& set, void* rig) {
         if (still) ++i;
         else set.m[i] = set.m[--set.n];
     }
-    for (int j = 0; j < nl && set.n < 8; ++j) {
+    const bool second = &set == &g_rig2Meshes;
+    for (int j = 0; j < nl && set.n < 16; ++j) {
         bool known = false;
         for (int i = 0; i < set.n; ++i) known = known || set.m[i].actor == linked[j];
         Skel own;
         int32_t nm[2];
-        if (known || linked[j] == g_fxaIgnore.load(std::memory_order_relaxed) || !resolve_skel(linked[j], own) ||
-            own.count <= 0 || !read_n(static_cast<uint8_t*>(linked[j]) + patterns::kActorAttachBoneNameOffset, nm, 8))
+        if (known || linked[j] == g_fxaIgnore.load(std::memory_order_relaxed) ||
+            !read_n(static_cast<uint8_t*>(linked[j]) + patterns::kActorAttachBoneNameOffset, nm, 8))
+            continue;
+        const bool mesh = resolve_skel(linked[j], own) && own.count > 0;
+        if (!mesh && (is_bolt_fx(linked[j]) || (g_sock.fireIdx >= 0 && !memcmp(nm, g_sock.name[g_sock.fireIdx], 8))))
             continue;
         HandMesh f;
         f.actor = linked[j];
+        f.mesh = mesh;
+        if (!read_n(static_cast<uint8_t*>(f.actor) + patterns::kUObjectClassOffset, &f.cls, 4) ||
+            !read_n(static_cast<uint8_t*>(f.actor) + patterns::kUObjectNameIndexOffset, &f.nameIdx, 4))
+            continue;
         f.bone = bone_index_for_name(rig, nm[0], nm[1]);
         for (int s = 0; s < g_sock.count && f.bone < 0; ++s)
             if (!memcmp(g_sock.name[s], nm, 8)) {
@@ -8856,11 +8887,12 @@ void hand_meshes_scan(HandMeshes& set, void* rig) {
                 f.sockP = ik::vec(o);
                 f.sockQ = ik::from_matrix(mat);
             }
-        if (f.bone < 0 || !in_cluster(f.bone, 0)) continue;
+        if (f.bone < 0 || !(in_cluster(f.bone, 0) || (second && f.bone == patterns::kBoneWeaponAttach))) continue;
+        if (!mesh && !second && (f.bone == patterns::kBoneLWrist || is_right_fx(f.actor))) continue;
         set.m[set.n++] = f;
         const wchar_t* cls = patterns::object_class_name(f.actor);
-        BVR_LOG("[hands] hand mesh follow: %ls (%d bones) on bone %d of the %s hands", cls ? cls : L"?", own.count, f.bone,
-                &set == &g_mainMeshes ? "game's" : "second");
+        BVR_LOG("[hands] hand %s follow: %ls (%d bones) on bone %d of the %s hands", mesh ? "mesh" : "effect",
+                cls ? cls : L"?", mesh ? own.count : 0, f.bone, second ? "second" : "game's");
     }
 }
 
@@ -8895,7 +8927,7 @@ void hand_meshes_place(HandMeshes& set, void* rig, const Qts* own, const Qts* sr
             if (!mirror::to_frame(mirror::mirrored_solid(*mx, mirror::from_frame(rot.v, p, one), 0), mq, mp, ms)) continue;
             at = ik::vec(mp);
             rot = ik::normalized(ik::quat(mq));
-            palette::set_hand_mesh_reflection(f.actor);
+            if (f.mesh) palette::set_hand_mesh_reflection(f.actor);
         }
         const ik::Vec drawn = ik::vec(Xh.t) + ik::rotate(cq, (at - ik::vec(Xh.pivot)) * Xh.s);
         const ik::Vec sock2 = ik::vec(own[f.bone].p) + ik::rotate(bq2, f.sockP);
@@ -8972,7 +9004,9 @@ void rig2_place(const palette::HandXform X[2], const Qts* A, float k) {
     }
     hand_meshes_scan(g_rig2Meshes, rig);
     if (const mirror::Basis* mx = h ? palette::mirror_basis() : nullptr; mx || h == 0)
-        hand_meshes_place(g_rig2Meshes, rig, g_rig2Eval, h ? g_rig2Eval : A, X[h], mx, ik::vec(palm.p),
+        // Their own pose for the place on the bone: the drawn left arm is theirs (m4_pose), and their gun bone is not
+        // the game's hands' (which the gun's socket write moves).
+        hand_meshes_place(g_rig2Meshes, rig, g_rig2Eval, g_rig2Eval, X[h], mx, ik::vec(palm.p),
                           fx_palm_drawn(X[h], h, A, k), k / k2);
     // Its cast socket's axes along the right hand's plasmid ray.
     void* inst = nullptr;
