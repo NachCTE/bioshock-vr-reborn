@@ -361,3 +361,19 @@ Unverified in the headset.
   `AttachToBone` alone left the gun unusable.
 
 
+
+## 2026-12-20 - Effects with no skeleton on the second hands (#199)
+
+- **Gun + plasmid left some hand effects beside the hand.** In the headset, on the Fontaine save, Electro Bolt 3's finger arcs showed as loose sparks ahead of the drawn hand.
+  The plasmid is held by the second hands there.
+  They are only moved so that their left palm is the drawn palm; they are never turned with the hand.
+- **What hangs on them.** With Electro Bolt 3 the second hands carry `ElectricFingersGlow`, `ElectricFingersIndex`, `ElectricFingersMiddle`, `ElectricFingersGlowThumb` and `ElectricFingersThumb` on finger bones 9, 12 and 15, and `ElectroBoltHandLight` and `ElectricEquipFX` on the hand bone (6).
+  Hypnotize Big Daddy (`SecurityBeaconAbility`) carries the meshes `BeaconBallFastB` and `BeaconBirthFastB` and `ElectroBoltHandLight`.
+  None of the particle effects has a skeleton of its own.
+- **Only the meshes were followed.** `hand_meshes_follow` placed the actors with a skeleton (the ball, Winter Blast's shards) on the drawn hand, and the game's hands have `fx_actor_follow` for the rest.
+  The second hands' particle effects had nothing.
+  The second hands' scan now takes them too (`hand_meshes_scan(..., effects)`), and they are placed and turned by the same math as the meshes, without the mirror reflection.
+  The bolt is left out, since `bolt_follow` places it, and so is anything on the cast socket.
+- **Simulator, the same save:** with the pistol in the right hand, Electro Bolt 3's sparks sit on the fingertips at two hand places, and the hypnotize ball stays on the palm at two hand turns.
+  Loose blue wisps seen right after a hand moves are world-space particles left behind, and they gather back at the ball within seconds.
+  Whether the ball lags in fast motion in the headset is still open.

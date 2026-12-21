@@ -8784,9 +8784,10 @@ struct HandMesh {
     arm_ik::Vec sockP{0.0f, 0.0f, 0.0f}; // the socket in the bone's frame (none: the bone itself)
     arm_ik::Quat sockQ{{0.0f, 0.0f, 0.0f, 1.0f}};
     bool have = false;
+    bool mesh = true; // false: an effect with no skeleton of its own (Electro Bolt 3's finger arcs), never reflected
 };
 struct HandMeshes {
-    HandMesh m[8];
+    HandMesh m[16];
     int n = 0;
     uint64_t scanMs = 0;
 };
@@ -8823,7 +8824,17 @@ void hand_meshes_put_back(HandMeshes& set, const void* rig) {
     }
 }
 
-void hand_meshes_scan(HandMeshes& set, void* rig) {
+// 2026-12-20 (#199): `effects` also takes the effect actors with no skeleton on the hand's bones. The second hands are
+// only moved so their left palm is the drawn palm, never turned with the hand, so an effect on their fingers or their
+// palm (Electro Bolt 3's finger arcs, Hypnotize Big Daddy's glow) stood where their animated hand is, beside the drawn
+// one. The game's hands have fx_actor_follow for these. Not the bolt: bolt_follow places it.
+bool is_bolt_fx(const void* a) {
+    for (int s = 0; s < g_boltFxN; ++s)
+        if (g_boltFx[s].actor == a) return true;
+    return is_bolt_hooked(a);
+}
+
+void hand_meshes_scan(HandMeshes& set, void* rig, bool effects = false) {
     namespace ik = arm_ik;
     const uint64_t now = GetTickCount64();
     if (now - set.scanMs < 100) return;
@@ -8836,16 +8847,21 @@ void hand_meshes_scan(HandMeshes& set, void* rig) {
         if (still) ++i;
         else set.m[i] = set.m[--set.n];
     }
-    for (int j = 0; j < nl && set.n < 8; ++j) {
+    for (int j = 0; j < nl && set.n < 16; ++j) {
         bool known = false;
         for (int i = 0; i < set.n; ++i) known = known || set.m[i].actor == linked[j];
         Skel own;
         int32_t nm[2];
-        if (known || linked[j] == g_fxaIgnore.load(std::memory_order_relaxed) || !resolve_skel(linked[j], own) ||
-            own.count <= 0 || !read_n(static_cast<uint8_t*>(linked[j]) + patterns::kActorAttachBoneNameOffset, nm, 8))
+        if (known || linked[j] == g_fxaIgnore.load(std::memory_order_relaxed) ||
+            !read_n(static_cast<uint8_t*>(linked[j]) + patterns::kActorAttachBoneNameOffset, nm, 8))
+            continue;
+        const bool mesh = resolve_skel(linked[j], own) && own.count > 0;
+        if (!mesh && (!effects || is_bolt_fx(linked[j]) ||
+                      (g_sock.fireIdx >= 0 && !memcmp(nm, g_sock.name[g_sock.fireIdx], 8))))
             continue;
         HandMesh f;
         f.actor = linked[j];
+        f.mesh = mesh;
         f.bone = bone_index_for_name(rig, nm[0], nm[1]);
         for (int s = 0; s < g_sock.count && f.bone < 0; ++s)
             if (!memcmp(g_sock.name[s], nm, 8)) {
@@ -8859,8 +8875,8 @@ void hand_meshes_scan(HandMeshes& set, void* rig) {
         if (f.bone < 0 || !in_cluster(f.bone, 0)) continue;
         set.m[set.n++] = f;
         const wchar_t* cls = patterns::object_class_name(f.actor);
-        BVR_LOG("[hands] hand mesh follow: %ls (%d bones) on bone %d of the %s hands", cls ? cls : L"?", own.count, f.bone,
-                &set == &g_mainMeshes ? "game's" : "second");
+        BVR_LOG("[hands] hand %s follow: %ls (%d bones) on bone %d of the %s hands", mesh ? "mesh" : "effect",
+                cls ? cls : L"?", mesh ? own.count : 0, f.bone, &set == &g_mainMeshes ? "game's" : "second");
     }
 }
 
@@ -8895,7 +8911,7 @@ void hand_meshes_place(HandMeshes& set, void* rig, const Qts* own, const Qts* sr
             if (!mirror::to_frame(mirror::mirrored_solid(*mx, mirror::from_frame(rot.v, p, one), 0), mq, mp, ms)) continue;
             at = ik::vec(mp);
             rot = ik::normalized(ik::quat(mq));
-            palette::set_hand_mesh_reflection(f.actor);
+            if (f.mesh) palette::set_hand_mesh_reflection(f.actor);
         }
         const ik::Vec drawn = ik::vec(Xh.t) + ik::rotate(cq, (at - ik::vec(Xh.pivot)) * Xh.s);
         const ik::Vec sock2 = ik::vec(own[f.bone].p) + ik::rotate(bq2, f.sockP);
@@ -8970,7 +8986,7 @@ void rig2_place(const palette::HandXform X[2], const Qts* A, float k) {
         }
         return; // the cast socket waits for a sound pose too
     }
-    hand_meshes_scan(g_rig2Meshes, rig);
+    hand_meshes_scan(g_rig2Meshes, rig, true);
     if (const mirror::Basis* mx = h ? palette::mirror_basis() : nullptr; mx || h == 0)
         hand_meshes_place(g_rig2Meshes, rig, g_rig2Eval, h ? g_rig2Eval : A, X[h], mx, ik::vec(palm.p),
                           fx_palm_drawn(X[h], h, A, k), k / k2);
