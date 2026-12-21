@@ -754,17 +754,10 @@ $a.NonBlackPctL      -gt 50     # something was rendered
     focus regain: foreground the game before any capture that must show
     gameplay pixels, and NEVER leave its menu unattended (attract-hang,
     TESTING.md).
-17. **A sim `recenter` sent while the head is YAWED breaks the quad capture**
-    (session 39): with the head at yaw 110 the next `xrsim-shot` read the quad
-    at ~1 covered pixel / meanLuma 0.00 while the game window was full of
-    bright pixels; re-origining with the head at yaw 0 brought the pixels
-    back (falsified both ways). Even then the captured quad sits off-centre
-    at an oblique angle - the capture's layer-vs-view transform after a
-    mid-session `XrEventDataReferenceSpaceChangePending` is suspect (healing
-    lane). Until fixed: recenter the sim only with the head at yaw 0, and use
-    the game WINDOW (`game-shot` + `img-diff`) as the pixel instrument for
-    camera-drive questions - gotcha 9's "the window is the projection source"
-    cuts both ways.
+17. **Fixed (issue #195): a sim `recenter` with the head yawed turned the projection layer away.**
+    The compositor read each projection view pose as a world pose instead of a pose in the layer's space.
+    It did not show while LOCAL stayed at the world origin; since the VDXR start-up anchor (#190) moved
+    LOCAL on every launch, a yawed recenter left the view mostly black. Recenter at any yaw now.
 18. **PowerShell 5.1 turns cmake's stderr deprecation warning into a failure** when
     `build.ps1` re-runs the configure step (any CMakeLists edit): the tool reports
     NativeCommandError / exit 1 while the build actually succeeded (tail says

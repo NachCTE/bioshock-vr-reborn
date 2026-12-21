@@ -729,7 +729,15 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
             // The rotation that carries an eye-space ray into the layer's frame.
             // This is what makes a pose or fov mismatch VISIBLE rather than
             // merely inferable.
-            const Pose layerPose = from_xr(v.pose);
+            // The view pose is in the layer's space, so carry it into the world
+            // through that space: once LOCAL has moved (a recenter, or VDXR's
+            // start-up anchor) the two differ, and reading it as a world pose
+            // turned the picture away from the eye (issue #195).
+            SimSpace* space = space_get(L.space);
+            Pose base = pose_identity();
+            bool tracked = true;
+            if (space) space_pose(*space, sub.snap, base, tracked);
+            const Pose layerPose = pose_mul(base, from_xr(v.pose));
             const Quat qRel = quat_norm(quat_mul(quat_conj(layerPose.q), eyeWorld.q));
             c.qRel[0] = qRel.x; c.qRel[1] = qRel.y; c.qRel[2] = qRel.z; c.qRel[3] = qRel.w;
             c.quadParams[0] = 0.0f;
