@@ -223,6 +223,17 @@ static bool cube_offered() {
     return c;
 }
 
+// BVR_XRSIM_CYLINDER=0 drops the cylinder layer (the curved F10 panel), so the mod's flat
+// fallback can be checked. Not offered as the SteamVR shim, which offers D3D11 alone.
+static bool cylinder_offered() {
+    static const bool c = [] {
+        char v[8] = "";
+        GetEnvironmentVariableA("BVR_XRSIM_CYLINDER", v, sizeof(v));
+        return !steamvr_profile() && strcmp(v, "0") != 0;
+    }();
+    return c;
+}
+
 bool valid_instance(XrInstance h) {
     return h != XR_NULL_HANDLE && handle_type(h) == HT_INSTANCE && g.instanceAlive &&
            handle_gen(h) == g.instanceGen;
@@ -245,9 +256,10 @@ static XrResult impl_EnumerateInstanceExtensionProperties(const char* layerName,
     // would be a lie a test tool has no business telling.
     // As the SteamVR shim (issue #184): D3D11 alone, the one extension
     // ovrshim_main.cpp offers, so the mod takes its no-cube, no-model paths.
-    const char* kExts[6] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    const char* kExts[7] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
     uint32_t total = 1;
     if (cube_offered()) kExts[total++] = XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME;
+    if (cylinder_offered()) kExts[total++] = XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME;
     if (!steamvr_profile() && frame_offered()) kExts[total++] = kFrameExtension;
     if (!steamvr_profile() && models_offered())
         for (const char* e : kModelExtensions) kExts[total++] = e;
@@ -282,6 +294,7 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
 
     bool d3d11 = false;
     bool cube = false;
+    bool cylinder = false;
     bool frame = false;
     for (uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
         if (strcmp(info->enabledExtensionNames[i], XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0)
@@ -289,6 +302,9 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
         else if (cube_offered() &&
                  strcmp(info->enabledExtensionNames[i], XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME) == 0)
             cube = true;
+        else if (cylinder_offered() &&
+                 strcmp(info->enabledExtensionNames[i], XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME) == 0)
+            cylinder = true;
         else if (!steamvr_profile() && frame_offered() && strcmp(info->enabledExtensionNames[i], kFrameExtension) == 0)
             frame = true;
         else if (!steamvr_profile() && models_offered() && std::any_of(std::begin(kModelExtensions), std::end(kModelExtensions), [&](const char* e) {
@@ -306,6 +322,7 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
     g.instanceAlive = true;
     g.d3d11Enabled = d3d11;
     g.cubeEnabled = cube;
+    g.cylinderEnabled = cylinder;
     g.frameControllers = frame;
     *out = static_cast<XrInstance>(make_handle(HT_INSTANCE, 0, g.instanceGen));
 

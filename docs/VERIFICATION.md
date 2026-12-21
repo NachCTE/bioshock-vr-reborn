@@ -91,6 +91,11 @@ Under `steamvr` LOCAL stays SteamVR's standing space, the floor in the middle of
 That VDXR also offered no cube layer, so the mod put the room under the screen as a projection layer.
 `xrsim-launch.ps1 -NoCube` (`BVR_XRSIM_CUBE=0`) answers as VDXR without it; without the switch the sim still offers the cube, which other VDXR versions may have.
 
+The sim also offers `XR_KHR_composition_layer_cylinder`, which the mod uses for the curved F10 panel.
+A shot lists that layer with `"type": "cylinder"`, its `radiusM`, `centralAngleDeg`, `aspectRatio`, `orient` and `pose` (the cylinder's centre, the head when F10 opened).
+The compositor draws it as a 32-column strip, so the eye capture shows the curve.
+`xrsim-launch.ps1 -NoCylinder` (`BVR_XRSIM_CYLINDER=0`) withholds the extension, and the panel must then come back as a flat `quad`.
+
 It exists because BioShock is 32-bit and essentially nothing ships a 32-bit
 OpenXR runtime - not Meta XR Simulator (x64, for Unity/Unreal editors), not
 OpenXR-Simulator (x64), not `ox` (no D3D11). An OpenXR API layer cannot fill the
