@@ -55,6 +55,8 @@ bool get_head_pose(HeadPose& out);
 // camera drive. get_head_pose records "what the game thread consumed" for the
 // submitted-vs-consumed audit; a second caller would corrupt that instrument.
 bool peek_head_pose(HeadPose& out);
+// The F10 panel's world pose (same space as the poses above), latched while it is open. False when closed.
+bool overlay_panel_pose(float pos[3], float quat[4], float* width, float* height);
 
 // --- M6: controller poses for decoupled aim ---------------------------------
 // Latest predicted GRIP pose of a hand (0 = left, 1 = right), located at the

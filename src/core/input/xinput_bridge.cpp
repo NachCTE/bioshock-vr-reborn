@@ -374,6 +374,14 @@ Gamepad compose_synthetic(uint64_t now) {
         out.rx = 0;
         out.ry = 0;
     }
+    // A clicks the panel and B closes it (issue #79), so the game sees neither while it is up, nor until both are
+    // released after it closes: B held past the close must not reach the game as a fresh press.
+    static bool s_eatFaces = false;
+    // The bits Touch A and B send (BS1 remaps them, e.g. B is the jump bit), not the XInput A and B bits.
+    const uint16_t faces = static_cast<uint16_t>(pad_button_bit(PadButton::A) | pad_button_bit(PadButton::B));
+    if (bvr::overlay::visible() && bvr::overlay::pad_drive()) s_eatFaces = true;
+    else if (!(out.buttons & faces)) s_eatFaces = false;
+    if (s_eatFaces) out.buttons &= static_cast<uint16_t>(~faces);
     return out;
 }
 

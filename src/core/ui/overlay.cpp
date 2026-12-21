@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <windows.h>
 #include <d3d11.h>
+#include <Xinput.h> // button masks only
 
 #include <imgui.h>
 #include <imgui_internal.h> // SetActiveID: the slider tweak path, see kTweak below
@@ -199,12 +200,23 @@ void InjectControllerPointer() {
         if(io.DisplaySize.x>0 && io.DisplaySize.y>0) {
             w=static_cast<unsigned>(io.DisplaySize.x);h=static_cast<unsigned>(io.DisplaySize.y);
         }
-        if (fwd > 0.05f && tanH > 0.0f && tanV > 0.0f && w && h) {
+        // A world-space panel can sit off to the side of the head, so it skips the head-forward gate.
+        float cp[3],cq[4],pw=0,ph=0;
+        const bool latched=g_separateLayer.load(std::memory_order_relaxed) && bvr::vr::overlay_panel_pose(cp,cq,&pw,&ph);
+        if ((latched || fwd > 0.05f) && tanH > 0.0f && tanV > 0.0f && w && h) {
             if(g_separateLayer.load(std::memory_order_relaxed)) {
                 const float delta[3]={aim.px-head.px,aim.py-head.py,aim.pz-head.pz};
                 float origin[3];rotate_by_conj(&head.qx,delta,origin);
                 float depth=0;bvr::vr::get_hud_quad(&depth,nullptr,nullptr);
-                haveRay=quad_pixel(origin,d,quad_geometry(depth,tanH,tanV),w,h,&px,&py);
+                if(latched) {
+                    // World-space panel: the ray in its own frame, its plane moved from z=0 to z=-1.
+                    const float rel[3]={aim.px-cp[0],aim.py-cp[1],aim.pz-cp[2]};
+                    float o[3],dl[3];
+                    rotate_by_conj(cq,rel,o);rotate_by_conj(cq,dirWorld,dl);
+                    o[2]-=1.0f;
+                    haveRay=quad_pixel(o,dl,{1.0f,pw,ph},w,h,&px,&py);
+                } else
+                    haveRay=quad_pixel(origin,d,quad_geometry(depth,tanH,tanV),w,h,&px,&py);
             } else {
                 const float ndcX = (d[0] / fwd) / tanH;
                 const float ndcY = (d[1] / fwd) / tanV;
@@ -307,7 +319,15 @@ void InjectControllerPointer() {
     // ~50% of travel, well past any resting noise. The published XR pad still
     // carries the real trigger - the game-facing suppression happens downstream
     // in compose_synthetic, precisely so this read still works.
-    io.AddMouseButtonEvent(0, pad.rt > 128);
+    // A clicks like the trigger; B closes the panel on its press (issue #79). The game never sees either while the
+    // panel is up (xinput_bridge compose_synthetic).
+    const uint16_t aBit = bvr::input::pad_button_bit(bvr::input::PadButton::A);
+    const uint16_t bBit = bvr::input::pad_button_bit(bvr::input::PadButton::B); // the bits Touch A and B send, as mapped
+    io.AddMouseButtonEvent(0, pad.rt > 128 || (aBit && (pad.buttons & aBit)));
+    static bool s_bWas = false;
+    const bool b = bBit && (pad.buttons & bBit) != 0;
+    if (b && !s_bWas) set_visible(false);
+    s_bWas = b;
 }
 
 // ---- window-geometry probe (2026-08-22) -----------------------------------
@@ -571,7 +591,7 @@ void on_present(IDXGISwapChain* swapchain) {
     }
     g_visibleApplied.store(g_visible, std::memory_order_relaxed);
 
-    if (!g_visible) return;
+    if (!g_visible) {g_canvas.clear();return;} // the canvas comes back on the next open
 
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
