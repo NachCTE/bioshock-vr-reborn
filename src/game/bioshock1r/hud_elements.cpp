@@ -493,6 +493,38 @@ void fill_full_view(const vr::HudElementFrame& f, vr::HudElementPlan* out) {
     q.heightM = 3.2f;
 }
 
+// #204: the fade over the main menu's scene. The live capture holds the menu under the fade, so put whole over the
+// view it showed the menu full view until the fade grew dark. Instead the menu stays on its screen with the capture
+// core kept before the fade (no fade in it), and over everything one quad shows a few texels of the live capture's
+// corner, where nothing but the full-frame fade draws, stretched over the view: the world and the menu darken alike.
+// False = no screen parked, no room or no kept capture: the caller puts the whole capture over the view as before.
+constexpr uint32_t kFadeSample = 4; // texels from the capture's corner, clear of any menu art
+bool fade_over_menu(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out) {
+    static bool s_logged = false;
+    if (maxQuads < 3 || !menu_scene::active() || !g_screenPark.valid || f.texW < 2 * kFadeSample ||
+        f.texH < 2 * kFadeSample || !hudel::build_screen_plan(&g_screenPark, f, out))
+        return false;
+    out->quad[0].cornerFrac = bvr::cube_snapshot::screen_corner();
+    main_menu(f, maxQuads - 1, out);
+    out->hold = out->hide = false; // the fade's texels are this capture's
+    out->keptY = f.texH + out->stripH;
+    out->stripH += f.texH;
+    out->useKept = true;
+    vr::HudElementQuad& menu = out->quad[out->quads - 1]; // main_menu puts the plate first, the menu last
+    menu.rect[1] += out->keptY;
+    menu.rect[3] += out->keptY;
+    static vr::HudElementPlan s_fade; // render thread only; too big for the stack frame
+    fill_full_view(f, &s_fade);
+    vr::HudElementQuad& fade = out->quad[out->quads++] = s_fade.quad[0]; // last: over the menu and the plate
+    fade.rect[0] = fade.rect[1] = kFadeSample / 2;
+    fade.rect[2] = fade.rect[3] = kFadeSample / 2 + kFadeSample;
+    if (!s_logged) {
+        s_logged = true;
+        BVR_LOG("[hudel] the menu's fade: the menu on its screen (kept capture), the fade's corner over the view");
+    }
+    return true;
+}
+
 // ---- The provider (render thread, once per present) -------------------------
 bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out) {
     if (g_dumpRequest.exchange(false, std::memory_order_relaxed)) {
@@ -516,7 +548,7 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         g_wasFullView = fullView;
     }
     if (fullView && maxQuads >= 1) {
-        fill_full_view(f, out);
+        if (!fade_over_menu(f, maxQuads, out)) fill_full_view(f, out);
         return true;
     }
 
@@ -547,7 +579,10 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
             out->quad[0].cornerFrac = bvr::cube_snapshot::screen_corner();
             out->foregroundOver = true; // the hands in front of the screen, as they are in front of the world
         }
-        if (active && scene) main_menu(f, maxQuads, out);
+        if (active && scene) {
+            main_menu(f, maxQuads, out);
+            out->keepCapture = !out->hold && !out->hide; // the menu without the fade, for fade_over_menu (#204)
+        }
     } else {
         // The wheel on screen. From the game's own HUD calls when they are arriving
         // (wheel_state): open from OpenWeaponMenu/OpenAbilityMenu to RBReleased/LBReleased,
