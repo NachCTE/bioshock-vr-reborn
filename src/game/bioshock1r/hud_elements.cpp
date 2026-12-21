@@ -267,6 +267,9 @@ std::atomic<int> g_riding{0}; // the PanelKind riding the HUD now, 0 = none
 // drawn into the HUD movie, so the whole capture goes into the world like a machine's screen while it is up.
 std::atomic<bool> g_photoCard{false};
 bool g_wasPhotoCard = false;
+// The fade after a main-menu entry that loads a level (Fadeout.swf, camera.cpp): the whole capture over the whole view.
+std::atomic<bool> g_fullView{false};
+bool g_wasFullView = false;
 
 // Render thread only (the provider).
 hudel::WorldPark g_park, g_screenPark;
@@ -477,6 +480,19 @@ void dump_hud(ID3D11DeviceContext* ctx, ID3D11Texture2D* tex) {
     BVR_LOG("[hudel] HUD dump %s: %ls (.bmp, _boxes.bmp, .txt) - %ux%u", ok ? "written" : "INCOMPLETE", base, W, H);
 }
 
+// The whole capture on one VIEW quad 1 m ahead, 3.2 m square: past +-58 degrees, wider than any headset's half-angles
+// (the Quest 3's are about 49 and 50), so its edges never show. A full-frame fade has no shape to keep, so the
+// capture's aspect is not.
+void fill_full_view(const vr::HudElementFrame& f, vr::HudElementPlan* out) {
+    out->quads = 1;
+    vr::HudElementQuad& q = out->quad[0];
+    q.rect[0] = 0; q.rect[1] = 0; q.rect[2] = f.texW; q.rect[3] = f.texH;
+    q.local = false;
+    q.pos[0] = 0.0f; q.pos[1] = 0.0f; q.pos[2] = -1.0f;
+    q.widthM = 3.2f;
+    q.heightM = 3.2f;
+}
+
 // ---- The provider (render thread, once per present) -------------------------
 bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out) {
     if (g_dumpRequest.exchange(false, std::memory_order_relaxed)) {
@@ -491,6 +507,19 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
     // the whole capture is the menu, so no pieces. On the panel that is the
     // single head-locked quad core already draws; in the world, one quad parked
     // where the head looked when the menu opened.
+    // The fade after a main-menu entry: one head-locked quad, larger than the field of view, with the whole capture.
+    // The pieces would cut the full-frame fade into the HUD's rectangles, and the panel is a small screen; this
+    // way the fade covers the view in both eyes, a layer over the live stereo scene (#71).
+    const bool fullView = g_fullView.load(std::memory_order_relaxed);
+    if (fullView != g_wasFullView) {
+        BVR_LOG("[hudel] the menu's fade %s", fullView ? "covers the whole view" : "is over");
+        g_wasFullView = fullView;
+    }
+    if (fullView && maxQuads >= 1) {
+        fill_full_view(f, out);
+        return true;
+    }
+
     const int riding = g_riding.load(std::memory_order_relaxed);
     if (riding != g_wasRiding) {
         g_screenPark.valid = false;
@@ -691,6 +720,7 @@ bool screen_rides(int panelKind) {
 
 void set_riding_screen(int panelKind) { g_riding.store(panelKind, std::memory_order_relaxed); }
 void set_photo_card(bool up) { g_photoCard.store(up, std::memory_order_relaxed); }
+void set_full_view(bool on) { g_fullView.store(on, std::memory_order_relaxed); }
 
 bool world_screen_up() {
     const int riding = g_riding.load(std::memory_order_relaxed);

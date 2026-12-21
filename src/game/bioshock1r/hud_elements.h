@@ -30,6 +30,7 @@ void set_plasmid_in_hand(bool plasmid);   // aim.cpp, on every held-item change
 bool screen_rides(int panelKind);
 void set_riding_screen(int panelKind);    // 0 = none
 void set_photo_card(bool up);
+void set_full_view(bool on);               // the menu's fade: the whole capture over the whole view (#71)
 bool world_screen_up();                   // a menu or the grading card is a screen in the world now             // 2026-12-16: the research photo's grading card, shown in the world
 bool hide_backdrop();                     // F10 HUD > Menus > Hide the blurred backdrop
 
