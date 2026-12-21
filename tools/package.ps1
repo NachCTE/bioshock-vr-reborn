@@ -70,6 +70,9 @@ Copy-Item "$bin\bvr_steamvr32.dll" $stage
 Copy-Item $ovrDll $stage
 Copy-Item "$repo\README.md" "$stage\README.txt"
 Copy-Item "$repo\docs\TROUBLESHOOTING.md" "$stage\TROUBLESHOOTING.txt"
+# The controller models drawn when the runtime has none (CC BY-SA 4.0: the attribution file ships with them).
+foreach ($n in "controller_left.glb", "controller_right.glb") { Copy-Item "$repo\assets\models\controllers\$n" $stage }
+Copy-Item "$repo\assets\models\controllers\ATTRIBUTION.md" "$stage\CONTROLLER-MODELS-ATTRIBUTION.txt"
 foreach ($n in @("vrpreset.ini", "hands.ini", "weapons.ini", "menu-settings.ini", "BioshockVR.ini", "HOW-TO-USE.txt")) {
     Copy-Item "$repo\release\preset-bs1\$n" "$stage\preset-bs1\$n"
 }

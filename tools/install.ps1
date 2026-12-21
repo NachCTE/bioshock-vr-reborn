@@ -87,6 +87,11 @@ if (Test-Path (Join-Path $dlss "bvr_dlss_host64.exe")) {
     }
     Write-Host "Installed the DLSS helper (bvr_dlss\bvr_dlss_host64.exe + nvngx_dlss.dll)"
 }
+# The controller models beside the mod DLL (optional: without them the mod draws its procedural ones).
+$models = Join-Path $repo "assets\models\controllers"
+foreach ($n in "controller_left.glb", "controller_right.glb", "ATTRIBUTION.md") {
+    if (Test-Path (Join-Path $models $n)) { Copy-Item (Join-Path $models $n) (Join-Path $GamePath $n) -Force }
+}
 if ($linked) { & (Join-Path $PSScriptRoot "switch-build.ps1") $build -GamePath $GamePath }
 Write-Host "Installed $config build to $GamePath"
 switch ($Game) {

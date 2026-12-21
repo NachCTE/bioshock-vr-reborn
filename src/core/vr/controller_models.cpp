@@ -285,6 +285,16 @@ void measure(Asset& a) {
     }
     for (size_t n = 0; n < a.nodePoints.size(); ++n)
         for (int k = 0; k < 3 && a.nodePoints[n]; ++k) a.nodeAt[n * 3 + k] /= static_cast<float>(a.nodePoints[n]);
+    for (size_t n = 0; n < a.nodePoints.size(); ++n) { // an empty node (our own models' anchors) stands where it is
+        if (a.nodePoints[n]) continue;
+        float world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, next[16];
+        for (int i = static_cast<int>(n); i >= 0; i = a.model.nodes[i].parent) {
+            glb::multiply(a.model.nodes[i].local, world, next);
+            memcpy(world, next, sizeof world);
+        }
+        memcpy(&a.nodeAt[n * 3], world + 12, 3 * sizeof(float));
+        a.nodePoints[n] = 1;
+    }
     if (points.empty()) return;
     float lo[3], hi[3];
     memcpy(lo, points.data(), sizeof lo);
@@ -381,13 +391,47 @@ std::unique_ptr<Asset> g_builtin[2];
 bool g_usingBuiltin = false;
 int g_saidSource = -1; // what the log last heard: 0 the runtime's models, 1 ours
 
+// controller_left.glb / controller_right.glb beside the mod DLL (assets/models/controllers, CC BY-SA 4.0): the better model.
+bool load_file(const Frame& f, Asset& a, int hand) {
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&load_file), &self))
+        return false;
+    wchar_t path[MAX_PATH];
+    if (!GetModuleFileNameW(self, path, MAX_PATH)) return false;
+    wchar_t* slash = wcsrchr(path, L'\\');
+    if (!slash) return false;
+    wcscpy_s(slash + 1, path + MAX_PATH - slash - 1, hand ? L"controller_right.glb" : L"controller_left.glb");
+    const HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    std::vector<uint8_t> file;
+    DWORD got = 0;
+    if (GetFileSizeEx(h, &size) && size.QuadPart > 0 && size.QuadPart < (16 << 20)) {
+        file.resize(static_cast<size_t>(size.QuadPart));
+        if (!ReadFile(h, file.data(), static_cast<DWORD>(file.size()), &got, nullptr) || got != file.size()) file.clear();
+    }
+    CloseHandle(h);
+    std::string error = "unreadable";
+    if (file.empty() || !glb::parse(file.data(), file.size(), a.model, error)) {
+        BVR_LOG("xr: controller models: %ls refused: %s", path, error.c_str());
+        a.model = glb::Model{};
+        return false;
+    }
+    upload(f, a, "file");
+    return a.ok;
+}
+
 void use_builtin(const Frame& f) {
     for (int hand = 0; hand < 2; ++hand) {
         if (!g_builtin[hand]) {
             g_builtin[hand] = std::make_unique<Asset>();
             try {
-                g_builtin[hand]->model = builtin_controller::make(hand);
-                upload(f, *g_builtin[hand], "our own");
+                if (!load_file(f, *g_builtin[hand], hand)) {
+                    g_builtin[hand] = std::make_unique<Asset>(); // a refused file leaves nothing behind
+                    g_builtin[hand]->model = builtin_controller::make(hand);
+                    upload(f, *g_builtin[hand], "our own");
+                }
             } catch (const std::bad_alloc&) {
                 BVR_LOG("xr: controller models: not enough memory for our own model");
             }

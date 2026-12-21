@@ -106,8 +106,10 @@ glb::Model make(int hand) {
     glb::Model m;
     const float side = hand ? 1.0f : -1.0f;
     // Built as the right controller; lathe() mirrors the left one. The handle runs down and back from the fist.
-    const V3 down = norm({0, -0.55f, 1.0f}), top = down * -0.035f;
-    const V3 up = norm({0, 1.0f, 0.35f}), back = norm(cross({1, 0, 0}, up)), front = back * -1.0f;
+    // On a Touch controller the grip pose runs along the handle: its axis lies along -Z, a little up (2026-12-21, headset report:
+    // the old 60 degree lean drew the handle pointing up when the controller pointed forward).
+    const V3 down = norm({0, -0.17f, 0.98f}), top = down * -0.035f;
+    const V3 up = norm({0, 0.98f, 0.17f}), back = norm(cross({1, 0, 0}, up)), front = back * -1.0f;
     const V3 head = {0, 0.028f, -0.040f};
 
     const int body = add_node(m, "body");
