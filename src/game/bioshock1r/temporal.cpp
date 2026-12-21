@@ -57,9 +57,10 @@ std::atomic<int> g_quality{1};   // index into kRatios
 const float kRatios[5] = {1.3f, 1.5f, 1.72f, 2.0f, 3.0f};
 const char* const kQualityNames[5] = {"Ultra Quality", "Quality", "Balanced", "Performance", "Ultra Performance"};
 std::atomic<int> g_model{0};
-// NVSDK_NGX_DLSS_Hint_Render_Preset values: K, J, M, E.
-const int kModelPresets[4] = {11, 10, 13, 5};
-const char* const kModelNames[4] = {"Transformer K", "Transformer J", "Transformer 2 M", "Fast CNN (E)"};
+const int kModels = 6;   // tgpu::dlss_preset maps them to NVIDIA's presets
+const char* const kModelNames[kModels] = {"Transformer K", "Transformer J", "Transformer 2 M", "Fast CNN (E / F)",
+                                          "Transformer 2 L", "NVIDIA's pick per mode"};
+std::atomic<float> g_sharpen{0.5f};      // after DLSS / DLAA; 0 = off
 std::atomic<bool> g_afw{false};
 std::atomic<bool> g_afwTint{false};
 std::atomic<bool> g_afwStale{true};
@@ -251,6 +252,8 @@ EyeStore g_store[2];
 tgpu::TemporalGpu g_guides;
 tgpu::TaaGpu g_taa;
 afw::WarpGpu g_warp;
+tgpu::SharpenGpu g_sharpenGpu;
+int g_stillPresents = 0;     // consecutive rebuilds with both controllers still
 bool g_freshValid = false;   // this present's image is a rebuild source
 bool g_freshShown = false;   // this present showed an image (the held eye can be written)
 int g_freshEye = 0;
@@ -370,6 +373,33 @@ void stop_client() {
         g_client.stop();
         set_why("off");
         g_cstate.store(kIdle);
+        g_cthreadDone.store(true, std::memory_order_release);
+    }).detach();
+}
+
+// NGX feature creation takes long enough to drop frames, so it runs on the worker; both eyes
+// at once, since they always share a size. The plain copy shows meanwhile.
+void build_features(const BuildKey& want) {
+    if (!g_cthreadDone.load(std::memory_order_acquire)) return;
+    g_cstate.store(kStarting);
+    set_why("building the DLSS features");
+    g_cthreadDone.store(false, std::memory_order_release);
+    std::thread([want]() {
+        bool ok = true;
+        for (int e = 0; ok && e < 2; ++e) {
+            char why[256] = "";
+            g_built[e] = BuildKey{};
+            ok = g_client.build(e, want.w, want.h, want.ow, want.oh, want.fmt, want.preset, why, sizeof(why));
+            if (ok) {
+                g_built[e] = want;
+            } else {
+                BVR_LOG("[dlss] eye %d build refused: %s - normal copy until `dlss retry`", e, why);
+                set_why("build refused: %s", why);
+            }
+        }
+        if (ok) set_why("ready on %s", g_client.adapter());
+        g_resetEpoch.fetch_add(1);   // new features have no history
+        g_cstate.store(ok ? kUp : kFailed);
         g_cthreadDone.store(true, std::memory_order_release);
     }).detach();
 }
@@ -1106,7 +1136,8 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
     bool guidesOk = false;
     char why[256] = "";
     const DXGI_FORMAT srcFmt = typed_of(([&] { D3D11_TEXTURE2D_DESC d = {}; f.src->GetDesc(&d); return d.Format; })());
-    const BuildKey want{f.srcW, f.srcH, f.dstW, f.dstH, srcFmt, kModelPresets[g_model.load() & 3]};
+    const BuildKey want{f.srcW, f.srcH, f.dstW, f.dstH, srcFmt,
+                        tgpu::dlss_preset(g_model.load(), g_quality.load(), f.srcW == f.dstW && f.srcH == f.dstH)};
     // DLSS's request goes out before the guides are made: the helper records its work meanwhile.
     bool begun = false;
     if (depthOk && camOk && dlss_running() && g_built[eye] == want) {
@@ -1204,23 +1235,9 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
         // runs as DLAA rather than doing nothing (the seventh run: "DLSS didn't seem to work").
         const bool sizeOk = mode == kSr ? (f.dstW >= f.srcW && f.dstH >= f.srcH) : (f.dstW == f.srcW && f.dstH == f.srcH);
         if (g_cstate.load() == kUp && guidesOk && sizeOk) {
-            BuildKey& have = g_built[eye];
-            bool built = have == want;
-            if (!built) {
-                g_client.cancel(ctx, eye);   // (nothing begun unless a setting changed inside this image)
-                begun = false;
-                char bwhy[256] = "";
-                if (g_client.build(eye, f.srcW, f.srcH, f.dstW, f.dstH, want.fmt, want.preset, bwhy, sizeof(bwhy))) {
-                    have = want;
-                    built = true;
-                    hist = false;   // a new feature has no history
-                } else {
-                    BVR_LOG("[dlss] eye %d build refused: %s - normal copy until `dlss retry`", eye, bwhy);
-                    set_why("build refused: %s", bwhy);
-                    g_cstate.store(kFailed);
-                }
-            }
-            if (built) {
+            if (!(g_built[eye] == want)) {
+                build_features(want);   // (nothing is begun: begin() needs the same match)
+            } else {
                 bvr::dlss::EyeInputs in;
                 in.color = f.src;
                 in.depth = g_guides.dlss_depth();
@@ -1240,7 +1257,18 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
                 bvr::frame_pacing::dlss(g_client.stats.uploadMsLast[eye], g_client.stats.replyMsLast[eye],
                     g_client.stats.waitMsLast[eye], g_client.stats.gpuMsLast[eye]);
                 if (evaluated) {
-                    ctx->CopyResource(f.dst, g_client.output_texture(eye));
+                    ID3D11Texture2D* image = g_client.output_texture(eye);
+                    const float sharpen = g_sharpen.load(std::memory_order_relaxed);
+                    if (sharpen > 0.0f) {
+                        char swhy[256] = "";
+                        if (g_sharpenGpu.run(g_dev, ctx, g_client.output(eye), f.dstW, f.dstH, sharpen, swhy, sizeof(swhy)))
+                            image = g_sharpenGpu.out();
+                        else {
+                            static bool logged = false;
+                            if (!logged) { logged = true; BVR_LOG("[dlss] sharpening failed: %s", swhy); }
+                        }
+                    }
+                    ctx->CopyResource(f.dst, image);
                     written = true;
                     ++g_tally.dlss;
                     ++g_life.dlssFrames;
@@ -1790,8 +1818,13 @@ void handle_command(const char* verb, const char* args) {
             BVR_LOG("[dlss] super resolution output: %s", g_outW.load() ? "overridden" : "the headset's recommended size");
             if (g_outW.load()) BVR_LOG("[dlss] super resolution output %ux%u", g_outW.load(), g_outH.load());
         } else if (word(args, "model")) {
-            g_model.store(atoi(args + 5) & 3);
-            BVR_LOG("[dlss] model %s (preset %d)", kModelNames[g_model.load()], kModelPresets[g_model.load()]);
+            const int m = atoi(args + 5);
+            if (m >= 0 && m < kModels) g_model.store(m);
+            BVR_LOG("[dlss] model %s", kModelNames[g_model.load()]);
+        } else if (word(args, "sharpen")) {
+            const float v = (float)atof(args + 7);
+            if (v >= 0.0f && v <= 1.0f) g_sharpen.store(v);
+            BVR_LOG("[dlss] sharpening %.2f", g_sharpen.load());
         } else if (word(args, "audit")) {
             g_audit.store(strstr(args, "on") != nullptr);
             BVR_LOG("[temporal] vector audit %s", g_audit.load() ? "on" : "off");
@@ -1833,7 +1866,7 @@ void handle_command(const char* verb, const char* args) {
                     g_probeOn.load() ? "on" : "off");
         } else {
             BVR_LOG("[dlss] mode %s, quality %s, model %s, helper: %s | audit %s near %.1f far %.0f body %.2f m "
-                    "| usage: dlss on|dlaa|sr|taa|off|retry|quality <0-4>|output <w>x<h>|auto|model <0-3>|audit on|off|"
+                    "| usage: dlss on|dlaa|sr|taa|off|retry|quality <0-4>|output <w>x<h>|auto|model <0-5>|sharpen <0-1>|audit on|off|"
                     "near <uu>|far <uu>|body <m>|fgbias on|off|handmv on|off|handr <full m> <zero m>|"
                     "taaweight <0.02-1>",
                     mode_name(g_mode.load()),
@@ -1905,6 +1938,9 @@ float menu_read(menu::Setting id) {
         case S::Upscaler: return (float)g_mode.load();
         case S::DlssQuality: return (float)g_quality.load();
         case S::DlssModel: return (float)g_model.load();
+        case S::DlssSharpen: return g_sharpen.load();
+        case S::AfwHandFollow: return g_afwHandFollow.load() ? 1.0f : 0.0f;
+        case S::AfwStillShade: return g_afwStillShade.load() ? 1.0f : 0.0f;
         case S::OutputWidth: return (float)g_outW.load();
         case S::OutputHeight: return (float)g_outH.load();
         case S::TemporalTaa: return g_mode.load()==kTaa?1.f:0.f;
@@ -1931,7 +1967,10 @@ bool menu_write(menu::Setting id, float value) {
                 if(g_mode.load()==kSr) g_resolutionSerial.fetch_add(1);
             }
             return true;
-        case S::DlssModel: g_model.store(v & 3); return true;
+        case S::DlssModel: if (v < 0 || v >= kModels) return false; g_model.store(v); return true;
+        case S::DlssSharpen: if (!(value >= 0.0f && value <= 1.0f)) return false; g_sharpen.store(value); return true;
+        case S::AfwHandFollow: g_afwHandFollow.store(v != 0); return true;
+        case S::AfwStillShade: g_afwStillShade.store(v != 0); return true;
         case S::OutputWidth: case S::OutputHeight:
             if(v<0 || v>8192) return false;
             (id==S::OutputWidth?g_outW:g_outH).store(static_cast<uint32_t>(v));

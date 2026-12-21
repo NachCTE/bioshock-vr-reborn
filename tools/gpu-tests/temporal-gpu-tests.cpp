@@ -704,5 +704,34 @@ int main() {
               "no hand, a hand beyond the radius, or a zero weight: the previous vectors exactly",
               "beyond %.9f, none %.9f, weight 0 %.9f", beyondDiff, noneDiff, weightDiff);
     }
+    // Sharpening: an edge gains contrast, flat colour and amount 0 do not change, nothing leaves
+    // the neighbourhood's own range by more than the kernel allows.
+    {
+        const uint32_t W = 32, H = 16;
+        std::vector<uint32_t> img((size_t)W * H);
+        for (uint32_t y = 0; y < H; ++y) for (uint32_t x = 0; x < W; ++x) {
+            const uint32_t v = x < W / 2 ? 90u : 150u;
+            img[(size_t)y * W + x] = 0xFF000000u | v | (v << 8) | (v << 16);
+        }
+        ID3D11Texture2D* t = make_tex(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_BIND_SHADER_RESOURCE, img.data(), W * 4);
+        ID3D11ShaderResourceView* s = srv_of(t);
+        tg::SharpenGpu sharp;
+        char swhy[256] = "";
+        const bool ok0 = sharp.run(dev, ctx, s, W, H, 0.0f, swhy, sizeof(swhy));
+        const auto off = readback(sharp.out());
+        const bool ok1 = sharp.run(dev, ctx, s, W, H, 1.0f, swhy, sizeof(swhy));
+        const auto on = readback(sharp.out());
+        const auto at = [&](const std::vector<float>& v, uint32_t x) { return v[((size_t)(H / 2) * W + x) * 4] * 255.0f; };
+        check(ok0 && ok1, "sharpening runs", "%s", swhy);
+        check(std::fabs(at(off, W / 2 - 1) - 90) < 0.6f && std::fabs(at(off, W / 2) - 150) < 0.6f, "amount 0 is the image itself", "");
+        check(at(on, W / 2 - 1) < 86 && at(on, W / 2) > 154, "an edge gains contrast", "%.1f / %.1f from 90 / 150",
+              at(on, W / 2 - 1), at(on, W / 2));
+        check(std::fabs(at(on, 2) - 90) < 0.6f && std::fabs(at(on, 0) - 90) < 0.6f && std::fabs(at(on, W - 1) - 150) < 0.6f,
+              "flat colour is unchanged, at the borders too", "");
+        sharp.shutdown(); rel(s); rel(t);
+        check(tg::dlss_preset(0, 1, false) == 11 && tg::dlss_preset(3, 1, true) == 6 && tg::dlss_preset(3, 1, false) == 5 &&
+              tg::dlss_preset(5, 1, false) == 11 && tg::dlss_preset(5, 3, false) == 13 && tg::dlss_preset(5, 4, false) == 12 &&
+              tg::dlss_preset(5, 4, true) == 11, "the model list maps to NVIDIA's presets", "");
+    }
     return finish("temporal-gpu");
 }

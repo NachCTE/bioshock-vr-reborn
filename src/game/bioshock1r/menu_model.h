@@ -68,7 +68,7 @@ enum class Setting {
     HandsArmsSize, ShoulderBarForward, ShoulderBarRight, ShoulderBarUp, ShoulderWidth, WeaponFollowsHands,
     HandPitch, HandYaw, HandRoll, HandGripForward, HandGripRight, HandGripUp,
     UpperArmLength, ForearmLength, ShowArms,
-    Upscaler, DlssQuality, DlssModel, StereoMethod, AfwTint, TemporalAudit,
+    Upscaler, DlssQuality, DlssModel, DlssSharpen, StereoMethod, AfwTint, TemporalAudit,
     PlasmidFxAlong, PlasmidFxAcross, PlasmidFxOut, PlasmidBeamDown,
     AfwRebuild, AfwHandGain, AfwHandsMask, AfwHandFollow, AfwStillShade, HandDepthProbe,
     OutputWidth, OutputHeight, TemporalTaa, HandMotionVectors, BarrelOrigin, BarrelAim, LaserInImage,
