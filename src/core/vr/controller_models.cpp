@@ -804,15 +804,16 @@ bool preview_target(ID3D11Device* d, uint32_t tile) {
     return true;
 }
 
-// A camera at `eye` looking at `at`, +y up, and the projection: column-major, column vectors.
-void look_at(const float eye[3], const float at[3], float out[16]) {
+// A camera at `eye` looking at `at` with `up` up, and the projection: column-major, column vectors.
+void look_at(const float eye[3], const float at[3], float out[16], const float up[3]) {
     float f[3], r[3], u[3];
     for (int i = 0; i < 3; ++i) f[i] = at[i] - eye[i];
     const float fl = hypotf(hypotf(f[0], f[1]), f[2]);
     for (float& v : f) v /= fl;
-    r[0] = -f[2], r[1] = 0.0f, r[2] = f[0]; // f x up
-    const float rl = hypotf(r[0], r[2]);
-    r[0] /= rl, r[2] /= rl;
+    r[0] = f[1] * up[2] - f[2] * up[1], r[1] = f[2] * up[0] - f[0] * up[2], r[2] = f[0] * up[1] - f[1] * up[0]; // f x up
+    float rl = hypotf(hypotf(r[0], r[1]), r[2]);
+    if (rl < 1e-4f) r[0] = 1.0f, r[1] = r[2] = 0.0f, rl = 1.0f; // looking straight along up
+    r[0] /= rl, r[1] /= rl, r[2] /= rl;
     u[0] = r[1] * f[2] - r[2] * f[1], u[1] = r[2] * f[0] - r[0] * f[2], u[2] = r[0] * f[1] - r[1] * f[0];
     const float view[16] = {r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0,
                             -(r[0] * eye[0] + r[1] * eye[1] + r[2] * eye[2]), -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]),
@@ -861,7 +862,30 @@ void preview_render(ID3D11DeviceContext* c, const Model* byHand[2], std::vector<
         const float away = 1.05f * a.radius / sinf(atanf(kViewTan));
         const float side = hand ? 1.0f : -1.0f, len = hypotf(hypotf(kViewFrom[0], kViewFrom[1]), kViewFrom[2]);
         for (int i = 0; i < 3; ++i) k.eye[i] = a.centre[i] + away * (i ? kViewFrom[i] : side * kViewFrom[0]) / len;
-        look_at(k.eye, a.centre, k.viewProj);
+        // A model that marks its stick, two face buttons, trigger and grip (ours does) is shown face on, whatever way its file
+        // turns it: from the trigger through the face, a little toward the head, the head up (grip to face).
+        float up[3] = {0.0f, 1.0f, 0.0f}, target[3] = {a.centre[0], a.centre[1], a.centre[2]};
+        const int ns = part_node(a, kPartNames[1]), nt = part_node(a, kPartNames[0]), ng = part_node(a, kPartNames[7]);
+        int n1 = part_node(a, kPartNames[2]), n2 = part_node(a, kPartNames[3]); // A, B
+        if (n1 < 0 || n2 < 0) n1 = part_node(a, kPartNames[4]), n2 = part_node(a, kPartNames[5]); // X, Y
+        if (ns >= 0 && nt >= 0 && ng >= 0 && n1 >= 0 && n2 >= 0) {
+            float face[3], view[3], head[3], vl = 0.0f, d = 0.0f, hl = 0.0f;
+            for (int i = 0; i < 3; ++i) {
+                face[i] = (a.nodeAt[ns * 3 + i] + a.nodeAt[n1 * 3 + i] + a.nodeAt[n2 * 3 + i]) / 3.0f;
+                view[i] = face[i] - a.nodeAt[nt * 3 + i], vl += view[i] * view[i];
+            }
+            vl = sqrtf(vl);
+            for (int i = 0; i < 3; ++i) view[i] /= vl, head[i] = face[i] - a.nodeAt[ng * 3 + i], d += head[i] * view[i];
+            for (int i = 0; i < 3; ++i) head[i] -= d * view[i], hl += head[i] * head[i];
+            hl = sqrtf(hl);
+            if (vl > 1e-4f && hl > 1e-4f) {
+                float el = 0.0f;
+                for (int i = 0; i < 3; ++i) up[i] = head[i] / hl, view[i] += 0.25f * up[i], el += view[i] * view[i];
+                el = sqrtf(el);
+                for (int i = 0; i < 3; ++i) k.eye[i] = face[i] + 0.5f * away * view[i] / el, target[i] = face[i]; // closer: the face fills it
+            }
+        }
+        look_at(k.eye, target, k.viewProj, up);
         k.gamma = 1.0f; // UNORM target
         for (const glb::Primitive& p : a.model.primitives) {
             float world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, next[16];
@@ -875,6 +899,8 @@ void preview_render(ID3D11DeviceContext* c, const Model* byHand[2], std::vector<
             ID3D11ShaderResourceView* image = p.image >= 0 ? a.images[p.image] : nullptr;
             memcpy(k.world, world, sizeof k.world);
             memcpy(k.color, p.color, sizeof k.color);
+            if (!image) // an untextured dark shell (ours) reads black on the dark panel: lifted, here only
+                for (int i = 0; i < 3; ++i) k.color[i] = (std::min)(1.0f, k.color[i] * 4.0f + 0.04f);
             k.textured = image ? 1.0f : 0.0f;
             c->UpdateSubresource(g_constants, 0, nullptr, &k, 0, 0);
             const UINT stride = sizeof(glb::Vertex), offset = 0;

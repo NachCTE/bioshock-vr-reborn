@@ -7,8 +7,9 @@
 # one mirrored. Empty nodes mark the controls (thumbstick, button_a/b or button_x/y, system or menu, trigger, grip, thumbrest):
 # controller_models.cpp points the F10 preview's label lines at them.
 #
-# The anchors are placed from the SOURCE model's axes (the Printables "Meta Quest 3 right controller" STL: face on +Z, handle
-# down -Y, millimetres); another model needs its own ANCHORS (STL space, mm) and --tilt/--units. Exported in glTF space as is.
+# The anchors are placed from the SOURCE model's axes (the Printables "Meta Quest 3 right controller" STL: face on +Z, the HEAD
+# at -Y and the handle toward +Y, millimetres; the transform below was tuned in a headset around that); another model needs
+# its own ANCHORS (STL space, mm) and --tilt/--units. Exported in glTF space as is.
 import argparse
 import math
 import sys
@@ -31,8 +32,9 @@ a = p.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
 # Where each control is in the SOURCE model, mm (x, y); z is taken from the surface (see surface_z).
 # face controls sit on the +Z face; trigger / grip are measured on the side.
-FACE = {"thumbstick": (12, -23), "button_a": (-9.6, -29), "button_b": (1.6, -41), "system": (17, -41), "thumbrest": (-20, -33)}
-TRIGGER_XY = (-8, -68)
+# Read off a face-on orthographic render of the STL (mm, +Z face; the head is at -Y in this file).
+FACE = {"thumbstick": (-12.5, -81), "button_a": (-1.2, -64.5), "button_b": (9.3, -77), "system": (15, -98), "thumbrest": (25, -68)}
+TRIGGER_XY = (3.5, -38)
 
 
 def import_stl():
@@ -88,10 +90,10 @@ def surface_z(xy, radius=4.0):
 
 
 anchors = {n: Vector((xy[0], xy[1], surface_z(xy))) for n, xy in FACE.items()}
-tr = [v for v in vs if (v.x - TRIGGER_XY[0]) ** 2 + (v.y - TRIGGER_XY[1]) ** 2 < 5 ** 2]
+tr = [v for v in vs if (v.x - TRIGGER_XY[0]) ** 2 + (v.y - TRIGGER_XY[1]) ** 2 < 5 ** 2 and v.z < 0]  # the back, not the face
 anchors["trigger"] = mean(tr) if tr else Vector((TRIGGER_XY[0], TRIGGER_XY[1], 0))
-gband = [v for v in vs if ymin + 0.2 * size.y < v.y < ymin + 0.5 * size.y]
-anchors["grip"] = Vector((min(v.x for v in gband), handle_mid.y, handle_mid.z))  # palm side of the handle
+gband = [v for v in vs if ymax - 0.4 * size.y < v.y < ymax - 0.1 * size.y]  # the handle (toward +Y in this file)
+anchors["grip"] = Vector((min(v.x for v in gband), mean(gband).y, mean(gband).z))  # palm side of the handle
 
 # STL space -> grip frame: scale, move the handle's middle to the origin, then turn about X until the handle axis (bottom to head)
 # points forward along -Z (a little up), as the grip pose of a Touch controller runs along its handle.
