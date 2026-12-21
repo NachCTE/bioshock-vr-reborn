@@ -10,6 +10,7 @@
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/hud_elements.h"
+#include "game/bioshock1r/mem_probe.h"
 #include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
 #include "core/gfx/hud_capture.h"
@@ -420,6 +421,7 @@ static void update_map(const void* pc) {
     if (wcscmp(name, g_map) != 0) {
         wcscpy_s(g_map, name);
         BVR_LOG("[b1r] screens: map = %ls", g_map);
+        mem_probe::on_map(g_map);
     }
 }
 

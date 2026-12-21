@@ -245,6 +245,10 @@ std::vector<XrSwapchainImageD3D11KHR> g_hudImages;
 uint32_t g_hudSwapW = 0, g_hudSwapH = 0;
 XrSwapchain g_overlaySwapchain=XR_NULL_HANDLE;
 std::vector<XrSwapchainImageD3D11KHR> g_overlayImages;
+// The F10 panel's world pose, latched when it opens (frame-submit thread writes, the pointer reads on Present).
+std::mutex g_overlayPoseMutex;
+bool g_overlayPoseLatched=false;
+float g_overlayPos[3]{},g_overlayQuat[4]{0,0,0,1},g_overlaySize[2]{};
 uint32_t g_overlayW=0,g_overlayH=0;
 int64_t g_swapFormat = 0; // the format create_swapchains picked (lazy HUD create)
 std::atomic<float> g_hudDistM{1.30f};
@@ -6127,6 +6131,22 @@ void on_present_end(IDXGISwapChain* swapchain) {
             }
             const auto geometry=bvr::overlay::quad_geometry(g_hudDistM.load(),tanH,tanV);
             if(geometry.depth>0) {
+                // Latch once per opening: in front of the head, upright, facing it. Stays put until F10 closes.
+                if(!g_overlayPoseLatched) {
+                    HeadPose hp{};
+                    if(peek_head_pose(hp)) {
+                        const float fwd[3]={0,0,-1};float f[3];
+                        bvr::xrmath::quat_rotate(hp.qx,hp.qy,hp.qz,hp.qw,fwd,f);
+                        const float yaw=(f[0]*f[0]+f[2]*f[2]>0.01f)?atan2f(-f[0],-f[2]):0.0f;
+                        std::lock_guard<std::mutex> lk(g_overlayPoseMutex);
+                        g_overlayPos[0]=hp.px-sinf(yaw)*geometry.depth;
+                        g_overlayPos[1]=hp.py;
+                        g_overlayPos[2]=hp.pz-cosf(yaw)*geometry.depth;
+                        g_overlayQuat[0]=0;g_overlayQuat[1]=sinf(yaw*.5f);g_overlayQuat[2]=0;g_overlayQuat[3]=cosf(yaw*.5f);
+                        g_overlaySize[0]=geometry.width;g_overlaySize[1]=geometry.height;
+                        g_overlayPoseLatched=true;
+                    }
+                }
                 if(g_overlaySwapchain==XR_NULL_HANDLE || g_overlayW!=td.Width || g_overlayH!=td.Height)
                     create_overlay_swapchain(td.Width,td.Height);
                 if(g_overlaySwapchain!=XR_NULL_HANDLE) {
@@ -6139,18 +6159,34 @@ void on_present_end(IDXGISwapChain* swapchain) {
                         const bool released=XR_SUCCEEDED(xrReleaseSwapchainImage(g_overlaySwapchain,&ri));
                         if(ready && released) {
                             overlayQuad.layerFlags=XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
-                            overlayQuad.space=g_viewSpace;overlayQuad.eyeVisibility=XR_EYE_VISIBILITY_BOTH;
+                            overlayQuad.space=g_overlayPoseLatched?g_space:g_viewSpace;
+                            overlayQuad.eyeVisibility=XR_EYE_VISIBILITY_BOTH;
                             overlayQuad.subImage.swapchain=g_overlaySwapchain;
                             overlayQuad.subImage.imageRect={{0,0},{static_cast<int32_t>(td.Width),static_cast<int32_t>(td.Height)}};
-                            overlayQuad.pose.orientation.w=1;
-                            overlayQuad.pose.position.z=-geometry.depth;
-                            overlayQuad.size={geometry.width,geometry.height};
+                            if(g_overlayPoseLatched) {
+                                overlayQuad.pose.orientation={g_overlayQuat[0],g_overlayQuat[1],g_overlayQuat[2],g_overlayQuat[3]};
+                                overlayQuad.pose.position={g_overlayPos[0],g_overlayPos[1],g_overlayPos[2]};
+                                overlayQuad.size={g_overlaySize[0],g_overlaySize[1]};
+                            } else {
+                                overlayQuad.pose.orientation.w=1;
+                                overlayQuad.pose.position.z=-geometry.depth;
+                                overlayQuad.size={geometry.width,geometry.height};
+                            }
                             layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&overlayQuad);
                         }
                     }
                 }
             }
         }
+    }
+
+    // F10 closed: forget the panel's pose and give its swapchain back (rebuilt on the next open).
+    if(!bvr::overlay::layer_texture()) {
+        if(g_overlayPoseLatched) {
+            std::lock_guard<std::mutex> lk(g_overlayPoseMutex);
+            g_overlayPoseLatched=false;
+        }
+        if(g_overlaySwapchain!=XR_NULL_HANDLE) destroy_overlay_swapchain();
     }
 
     XrFrameEndInfo fei{XR_TYPE_FRAME_END_INFO};
@@ -6569,6 +6605,16 @@ bool get_head_pose(HeadPose& out) {
     g_consumedHeadQuat[2].store(out.qz, std::memory_order_relaxed);
     g_consumedHeadQuat[3].store(out.qw, std::memory_order_relaxed);
     g_consumedHeadCount.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
+bool overlay_panel_pose(float pos[3], float quat[4], float* width, float* height) {
+    std::lock_guard<std::mutex> lk(g_overlayPoseMutex);
+    if (!g_overlayPoseLatched) return false;
+    memcpy(pos, g_overlayPos, sizeof g_overlayPos);
+    memcpy(quat, g_overlayQuat, sizeof g_overlayQuat);
+    if (width) *width = g_overlaySize[0];
+    if (height) *height = g_overlaySize[1];
     return true;
 }
 
@@ -7587,6 +7633,7 @@ void pair_probe(PairProbe*) {}
 void draw_debug_ui() {}
 bool get_head_pose(HeadPose&) { return false; }
 bool peek_head_pose(HeadPose&) { return false; }
+bool overlay_panel_pose(float*, float*, float*, float*) { return false; }
 bool get_hand_pose(int, bool, HeadPose&) { return false; }
 void set_hand_offset(int, const float[3]) {}
 void set_comfort_veil(float) {}
