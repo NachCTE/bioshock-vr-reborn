@@ -597,6 +597,9 @@ The game's own window shows one eye and no quad layer, so this window is the one
 It is drawn at most 60 times a second from the capture targets (`capture size` sets its resolution) and never waits, so it cannot pace the game.
 It never takes focus and is owned by the game window, so `Process.MainWindowHandle` still finds the game and the game does not pause.
 F9 (or `preview both|left|right`) cycles both eyes, the left eye and the right eye.
+F11 (or `preview full|window`, or `xrsim-launch.ps1 -Fullscreen`) puts it full screen on the game's monitor at the view's aspect, borderless and still owned, so the game keeps the focus.
+A legend of the controls, read from the loaded keymap, sits in the view's top-left corner: a separate click-through window owned by the preview, so it is never in the eye images or a capture.
+F1 (or `preview legend [off]`) shows and hides it; it is on by default.
 Closing it hides it; `preview on` brings it back.
 
 **The rig.**
@@ -621,6 +624,8 @@ The window title says whether the rig is on and what the mouse is driving.
 | hold Q / E + G + mouse | roll the hand | |
 | I J K L, O / U | walk the body in the room, up / down | |
 | F7, F6 | recenter, put the head and hands back | |
+| F11 | headset view full screen / windowed | |
+| F1 | controls legend on / off | |
 
 A hand starts hooked to the head, as in every script.
 Grabbing it unhooks it at the pose it showed, and from then on it stays in the room like a real controller; F6 or `hands reset` hooks it back.
@@ -752,17 +757,10 @@ $a.NonBlackPctL      -gt 50     # something was rendered
     focus regain: foreground the game before any capture that must show
     gameplay pixels, and NEVER leave its menu unattended (attract-hang,
     TESTING.md).
-17. **A sim `recenter` sent while the head is YAWED breaks the quad capture**
-    (session 39): with the head at yaw 110 the next `xrsim-shot` read the quad
-    at ~1 covered pixel / meanLuma 0.00 while the game window was full of
-    bright pixels; re-origining with the head at yaw 0 brought the pixels
-    back (falsified both ways). Even then the captured quad sits off-centre
-    at an oblique angle - the capture's layer-vs-view transform after a
-    mid-session `XrEventDataReferenceSpaceChangePending` is suspect (healing
-    lane). Until fixed: recenter the sim only with the head at yaw 0, and use
-    the game WINDOW (`game-shot` + `img-diff`) as the pixel instrument for
-    camera-drive questions - gotcha 9's "the window is the projection source"
-    cuts both ways.
+17. **Fixed (issue #195): a sim `recenter` with the head yawed turned the projection layer away.**
+    The compositor read each projection view pose as a world pose instead of a pose in the layer's space.
+    It did not show while LOCAL stayed at the world origin; since the VDXR start-up anchor (#190) moved
+    LOCAL on every launch, a yawed recenter left the view mostly black. Recenter at any yaw now.
 18. **PowerShell 5.1 turns cmake's stderr deprecation warning into a failure** when
     `build.ps1` re-runs the configure step (any CMakeLists edit): the tool reports
     NativeCommandError / exit 1 while the build actually succeeded (tail says

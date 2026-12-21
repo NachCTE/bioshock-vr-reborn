@@ -208,6 +208,7 @@ the parts that are actually fixed.
 | `docs/port-candidates/` | **BS1 behaviours BS2/Infinite have never been tested with**, one file each with the exact one-line opt-in. Add a file in the same commit as any core default only one game opts into |
 | `docs/CONTROLS.md` | **Controller config**: `BioshockVR.ini` reference, which keys are live vs planned, hardware notes that decide the d-pad modifier |
 | `docs/VERIFICATION.md` | **Verification catalog**: intent -> tool -> command -> how to read the result. The simulated OpenXR runtime, the command seam, screenshots, img-diff, frame dumps, record/replay - and what still needs a human in the headset |
+| `docs/SIMULATOR.md` | **The simulator, hands-on**: the launch closest to the headset, the mouse-and-keyboard controls, full screen, the keymap |
 | `docs/RELEASING.md` | **Releases**: the GitHub Actions build, the nightly builds, hand-cut releases, and the repo settings they need |
 | `docs/TOOLS.md` | **The tool catalog, by question**: the local tool file, static RE, game content, host tests, running-process diagnostics, debug programs. Check it before deriving anything |
 | `docs/IDA_WORKFLOW.md` | **Headless IDA**: staging each game's exe, the md5 provenance check, the one-question script shape (RVAs, per-game anchors), where IDA sits in the order of work, traps |

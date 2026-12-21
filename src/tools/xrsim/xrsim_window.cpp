@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <share.h>
 #include <thread>
 
@@ -46,6 +47,9 @@ std::atomic<bool> g_wantPreview{false};
 std::atomic<bool> g_wantInput{false};
 std::atomic<bool> g_reloadKeymap{false};
 std::atomic<int> g_eyeMode{0};          // 0 both, 1 left, 2 right
+std::atomic<bool> g_wantFull{false};    // the preview fills the game's monitor (F11)
+std::atomic<bool> g_wantLegend{true};   // the controls legend over the preview (F1)
+std::atomic<bool> g_legendDirty{true};  // the bindings changed: rebuild the legend text
 std::atomic<HWND> g_hwnd{nullptr};      // the preview window, while it exists
 std::atomic<bool> g_previewShown{false};
 // Off: synthetic input (SendInput, the harness) always passes through. On: it
@@ -132,6 +136,10 @@ const char* const kDefaultKeymap =
     "toggle=F8\n"
     "; preview: both eyes / left / right\n"
     "preview_cycle=F9\n"
+    "; the preview window full screen on the game's monitor, and back\n"
+    "preview_full=F11\n"
+    "; the controls legend over the preview window\n"
+    "legend=F1\n"
     "\n[mouse]\n"
     "look_deg_per_count=0.12\ninvert_y=0\nhand_m_per_count=0.0008\nwheel_m=0.03\n"
     "\n[move]\n"
@@ -206,6 +214,7 @@ void load_keymap() {
     read_value(path, "mouse", "wheel_m", v, sizeof(v));            p.wheelMeters = static_cast<float>(atof(v));
     read_value(path, "move", "head_m_per_s", v, sizeof(v));        p.headMetersPerSec = static_cast<float>(atof(v));
     g_params = p;
+    g_legendDirty.store(true);
     XRSIM_LOG("xrsim: keymap loaded (look %.3f deg/count, walk %.2f m/s)", p.lookDegPerCount,
               p.headMetersPerSec);
 }
@@ -254,6 +263,8 @@ bool key_event_locked(int vk, bool down) {
         if (down && !g_in.down[a]) {
             if (manual_action_momentary(a)) ++g_in.presses[a];
             if (a == MA_PREVIEW_CYCLE) g_eyeMode.store((g_eyeMode.load() + 1) % 3);
+            if (a == MA_PREVIEW_FULL) g_wantFull.store(!g_wantFull.load());
+            if (a == MA_LEGEND) g_wantLegend.store(!g_wantLegend.load());
         }
         g_in.down[a] = down;
     }
@@ -521,6 +532,215 @@ void update_title(HWND h) {
     if (wcscmp(cur, t) != 0) SetWindowTextW(h, t);
 }
 
+// --- the controls legend (issue #196) ---------------------------------------------
+//
+// A small window owned by the preview, over its top-left corner: GDI text on a dark
+// panel, layered for transparency and click-through, never activated. It is a window
+// of its own, so it is never part of the eye images or an xrsim-shot capture.
+
+const wchar_t* kLegendClass = L"bvr_xrsim_legend";
+HWND g_legend = nullptr;            // window thread only
+std::wstring g_legendText;          // window thread only
+
+// A bound key's name as a person reads it.
+std::wstring key_label(int vk) {
+    switch (vk) {
+    case VK_LBUTTON: return L"Mouse L";
+    case VK_RBUTTON: return L"Mouse R";
+    case VK_MBUTTON: return L"Mouse middle";
+    case VK_XBUTTON1: return L"Mouse 4";
+    case VK_XBUTTON2: return L"Mouse 5";
+    case VK_LSHIFT: return L"L Shift";
+    case VK_RSHIFT: return L"R Shift";
+    case VK_LCONTROL: return L"L Ctrl";
+    case VK_RCONTROL: return L"R Ctrl";
+    default: break;
+    }
+    wchar_t b[24];
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) { swprintf_s(b, L"%c", vk); return b; }
+    if (vk >= VK_F1 && vk <= VK_F24) { swprintf_s(b, L"F%d", vk - VK_F1 + 1); return b; }
+    for (const KeyName& k : kKeyNames) {
+        if (k.vk != vk) continue;
+        std::wstring s;
+        for (const char* p = k.name; *p; ++p)   // SPACE -> Space
+            s += static_cast<wchar_t>(p == k.name ? *p : tolower(static_cast<unsigned char>(*p)));
+        return s;
+    }
+    swprintf_s(b, L"0x%02X", vk);
+    return b;
+}
+
+// Every key bound to an action, "Z / Mouse 4"; "-" when none. Under g_inMutex.
+std::wstring keys_of_locked(int action) {
+    std::wstring s;
+    for (int i = 0; i < kMaxBinds; ++i) {
+        if (!g_binds[action][i]) continue;
+        if (!s.empty()) s += L" / ";
+        s += key_label(g_binds[action][i]);
+    }
+    return s.empty() ? L"-" : s;
+}
+
+std::wstring build_legend() {
+    std::lock_guard<std::mutex> lock(g_inMutex);
+    auto k = [](int a) { return keys_of_locked(a); };
+    auto four = [&](int a, int b, int c, int d) { return k(a) + L" " + k(b) + L" " + k(c) + L" " + k(d); };
+    struct Row { const wchar_t* label; std::wstring keys; };
+    const Row rows[] = {
+        {L"HEADSET AND STICKS", L""},
+        {L"Look", L"Mouse"},
+        {L"Left stick (walk)", four(MA_STICK_L_UP, MA_STICK_L_LEFT, MA_STICK_L_DOWN, MA_STICK_L_RIGHT)},
+        {L"Right stick (turn)", four(MA_STICK_R_UP, MA_STICK_R_LEFT, MA_STICK_R_DOWN, MA_STICK_R_RIGHT)},
+        {L"Walk in the room", four(MA_HEAD_FORWARD, MA_HEAD_LEFT, MA_HEAD_BACK, MA_HEAD_RIGHT)},
+        {L"Head up / down", k(MA_HEAD_UP) + L" / " + k(MA_HEAD_DOWN)},
+        {L"", L""},
+        {L"BUTTONS", L""},
+        {L"Trigger L / R", k(MA_TRIGGER_L) + L"  |  " + k(MA_TRIGGER_R)},
+        {L"Grip L / R", k(MA_GRIP_L) + L"  |  " + k(MA_GRIP_R)},
+        {L"A B X Y", four(MA_BTN_A, MA_BTN_B, MA_BTN_X, MA_BTN_Y)},
+        {L"Menu", k(MA_MENU)},
+        {L"Stick click L / R", k(MA_CLICK_L) + L"  |  " + k(MA_CLICK_R)},
+        {L"", L""},
+        {L"HANDS", L""},
+        {L"Turn hand L / R", L"hold " + k(MA_HAND_L) + L" / " + k(MA_HAND_R) + L" + mouse"},
+        {L"Push / pull hand", L"hold hand key + wheel"},
+        {L"Move hand", L"hold hand key + " + k(MA_HAND_MOVE) + L" + mouse"},
+        {L"Roll wrist", L"hold hand key + " + k(MA_HAND_ROLL) + L" + mouse"},
+        {L"", L""},
+        {L"SIMULATOR", L""},
+        {L"Recenter", k(MA_RECENTER)},
+        {L"Head and hands back", k(MA_RESET)},
+        {L"Mouse/keys on/off", k(MA_TOGGLE)},
+        {L"Eyes: both/left/right", k(MA_PREVIEW_CYCLE)},
+        {L"Full screen", k(MA_PREVIEW_FULL)},
+        {L"This legend", k(MA_LEGEND)},
+    };
+    std::wstring t;
+    wchar_t line[160];
+    for (const Row& r : rows) {
+        if (r.keys.empty()) swprintf_s(line, L"%s\n", r.label);
+        else swprintf_s(line, L"  %-22s %s\n", r.label, r.keys.c_str());
+        t += line;
+    }
+    if (!t.empty()) t.pop_back();
+    return t;
+}
+
+HFONT legend_font() {
+    static HFONT f = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                 CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
+    return f;
+}
+
+LRESULT CALLBACK legend_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+    case WM_NCHITTEST:
+        return HTTRANSPARENT;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        RECT c;
+        GetClientRect(h, &c);
+        HBRUSH bg = CreateSolidBrush(RGB(16, 16, 20));
+        FillRect(dc, &c, bg);
+        DeleteObject(bg);
+        SelectObject(dc, legend_font());
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(230, 220, 190));
+        RECT t = c;
+        InflateRect(&t, -10, -8);
+        DrawTextW(dc, g_legendText.c_str(), -1, &t, DT_LEFT | DT_TOP | DT_NOPREFIX);
+        EndPaint(h, &ps);
+        return 0;
+    }
+    default:
+        return DefWindowProcW(h, msg, wp, lp);
+    }
+}
+
+// Show, place and refresh the legend to follow the preview. Hidden with the preview.
+void update_legend(HWND preview, bool previewShown) {
+    const bool want = previewShown && g_wantLegend.load() && !IsIconic(preview);
+    if (!want) {
+        if (g_legend && IsWindowVisible(g_legend)) ShowWindow(g_legend, SW_HIDE);
+        return;
+    }
+    if (!g_legend || GetWindow(g_legend, GW_OWNER) != preview) {
+        if (g_legend) DestroyWindow(g_legend);
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = legend_proc;
+        wc.hInstance = this_module();
+        wc.lpszClassName = kLegendClass;
+        RegisterClassExW(&wc);   // fails harmlessly when already registered
+        g_legend = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                                   kLegendClass, L"xrsim controls", WS_POPUP, 0, 0, 10, 10, preview, nullptr,
+                                   wc.hInstance, nullptr);
+        if (!g_legend) return;
+        SetLayeredWindowAttributes(g_legend, 0, 210, LWA_ALPHA);
+        g_legendDirty.store(true);
+    }
+    if (g_legendDirty.exchange(false)) {
+        g_legendText = build_legend();
+        HDC dc = GetDC(g_legend);
+        SelectObject(dc, legend_font());
+        RECT r{0, 0, 0, 0};
+        DrawTextW(dc, g_legendText.c_str(), -1, &r, DT_CALCRECT | DT_NOPREFIX);
+        ReleaseDC(g_legend, dc);
+        SetWindowPos(g_legend, nullptr, 0, 0, r.right + 20, r.bottom + 16,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(g_legend, nullptr, FALSE);
+    }
+    POINT origin{12, 12};
+    ClientToScreen(preview, &origin);
+    RECT cur;
+    GetWindowRect(g_legend, &cur);
+    if (cur.left != origin.x || cur.top != origin.y || !IsWindowVisible(g_legend))
+        SetWindowPos(g_legend, nullptr, origin.x, origin.y, 0, 0,
+                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+// Full screen is a borderless window over the game's monitor, at the largest size that
+// keeps the view's aspect, centred: the swapchain stretches, so a wrong aspect would
+// squash the eyes. It stays owned and never activated, so the game keeps the focus.
+void apply_fullscreen(HWND h) {
+    static bool s_full = false;
+    static int s_eye = -1;
+    static RECT s_windowed{};
+    const bool want = g_wantFull.load();
+    const int eye = g_eyeMode.load();
+    if (want == s_full && (!want || eye == s_eye)) return;
+    if (want) {
+        if (!s_full) GetWindowRect(h, &s_windowed);
+        MONITORINFO mi{sizeof(mi)};
+        HWND owner = GetWindow(h, GW_OWNER);
+        GetMonitorInfoW(MonitorFromWindow(owner ? owner : h, MONITOR_DEFAULTTONEAREST), &mi);
+        const RECT& m = mi.rcMonitor;
+        const LONG mw = m.right - m.left, mh = m.bottom - m.top;
+        LONG w = mw, ht = static_cast<LONG>(mw / view_aspect());
+        if (ht > mh) { ht = mh; w = static_cast<LONG>(mh * view_aspect()); }
+        SetWindowLongW(h, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowPos(h, nullptr, m.left + (mw - w) / 2, m.top + (mh - ht) / 2, w, ht,
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    } else {
+        SetWindowLongW(h, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        // Back to the windowed size, its height refitted to the eye mode now shown.
+        RECT frame{0, 0, 0, 0};
+        AdjustWindowRectEx(&frame, WS_OVERLAPPEDWINDOW, FALSE, WS_EX_NOACTIVATE);
+        const LONG w = s_windowed.right - s_windowed.left;
+        const LONG ch = static_cast<LONG>((w - (frame.right - frame.left)) / view_aspect());
+        SetWindowPos(h, nullptr, s_windowed.left, s_windowed.top, w, ch + (frame.bottom - frame.top),
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    s_full = want;
+    s_eye = eye;
+    XRSIM_LOG("xrsim: preview %s", want ? "full screen" : "windowed");
+}
+
 void reconcile() {
     if (g_reloadKeymap.exchange(false)) load_keymap();
 
@@ -555,7 +775,11 @@ void reconcile() {
         if (wantPreview && !shown) ShowWindow(h, SW_SHOWNOACTIVATE);
         if (!wantPreview && shown) ShowWindow(h, SW_HIDE);
         g_previewShown.store(wantPreview);
-        if (wantPreview) update_title(h);
+        if (wantPreview) {
+            apply_fullscreen(h);
+            update_title(h);
+        }
+        update_legend(h, wantPreview);
     }
 }
 
@@ -574,6 +798,9 @@ void thread_proc() {
     }
     hooks_stop();
     g_previewShown.store(false);
+    if (g_legend) DestroyWindow(g_legend);
+    g_legend = nullptr;
+    UnregisterClassW(kLegendClass, this_module());
     if (HWND h = g_hwnd.exchange(nullptr)) {
         ShowWindow(h, SW_HIDE);
         DestroyWindow(h);
@@ -607,6 +834,7 @@ void window_start() {
     }
     if (env_on("BVR_XRSIM_PREVIEW")) g_wantPreview.store(true);
     if (env_on("BVR_XRSIM_INPUT")) g_wantInput.store(true);
+    if (env_on("BVR_XRSIM_PREVIEW_FULL")) g_wantFull.store(true);
     if (g_wantPreview.load() || g_wantInput.load()) ensure_thread();
 }
 
@@ -637,6 +865,8 @@ void window_set_preview(bool on) {
     if (on) ensure_thread();
 }
 void window_set_eye(int mode) { g_eyeMode.store(mode % 3); }
+void window_set_full(bool on) { g_wantFull.store(on); }
+void window_set_legend(bool on) { g_wantLegend.store(on); }
 void window_set_input(bool on) {
     g_wantInput.store(on);
     if (on) ensure_thread();

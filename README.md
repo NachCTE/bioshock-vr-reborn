@@ -163,6 +163,7 @@ Every change is checked in the simulator before it goes to the headset.
 `xrsim-launch.ps1` options:
 
 - `-Interactive` opens a "xrsim headset view" window with both eyes and every layer, and turns the mouse and keyboard into the headset and both controllers.
+- `-Fullscreen` puts that window full screen on the game's monitor.
 - `-Preview` opens that window without the mouse-and-keyboard rig.
 - `-Runtime vdxr|steamvr` answers like Virtual Desktop's VDXR (default) or like the SteamVR shim, which offer the mod different formats, spaces and layers.
 - `-Controllers touch|frame` presents Quest Touch (default) or Steam Frame controllers.
@@ -172,7 +173,7 @@ Every change is checked in the simulator before it goes to the headset.
 
 **Playing with mouse and keyboard** (`-Interactive`).
 Keep the game window focused and play there.
-F8 turns the rig off and on, F9 cycles both eyes, left eye and right eye.
+F8 turns the rig off and on, F9 cycles both eyes, left eye and right eye, F11 puts the view full screen.
 
 | Input | Controls |
 |---|---|
@@ -188,11 +189,14 @@ F8 turns the rig off and on, F9 cycles both eyes, left eye and right eye.
 | hold Q / E + G + mouse | roll the hand |
 | I J K L, O / U | walk in the room, up / down |
 | F7, F6 | recenter, put the head and hands back |
+| F11 | headset view full screen or windowed |
+| F1 | controls legend on or off |
 
 Keys and mouse speeds live in `%LOCALAPPDATA%\BioshockVR\xrsim\keymap.ini`.
 `.\tools\xrsim-manual-check.ps1` drives the rig end to end and checks it.
 
 The simulator does not replace the headset for comfort, judder, lens warp or world scale.
+The hands-on guide, with the settings closest to the headset, is [docs/SIMULATOR.md](docs/SIMULATOR.md).
 The full catalog of what it checks, its commands and its limits is [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Build from source
