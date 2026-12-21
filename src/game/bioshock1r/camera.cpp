@@ -29,6 +29,7 @@
 #include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/hands.h"
+#include "game/bioshock1r/attach_census.h"
 #include "game/bioshock1r/input_drive.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/room_capture.h"
@@ -311,6 +312,9 @@ std::atomic<float>    g_lastFov{0.0f};
 // happens on the game thread inside the detour, where `this` is alive.
 std::atomic<void*>    g_playerController{nullptr};
 std::atomic<void*>    g_lastViewActor{nullptr}; // *view_actor out-param (the pawn)
+// #154 `vrhelmet f r u`: UU added to the Head riders, in the view frame. -9 forward was set in the headset
+// (2026-12-21): at the flat offset the visor sat too close to the eye. Game thread.
+float g_helmetOff[3] = {-9.0f, 0.0f, 0.0f};
 
 // Foreground lens match (session 15): the renderer consumes the PC's
 // ForegroundFovAngle (patterns.h kPcForegroundFovOffset) EVERY FRAME; writing
@@ -835,6 +839,9 @@ void apply_command(const char* cmd, const char* args) {
 #endif
     } else if (strcmp(cmd, "vraim") == 0) {
         aim::handle_command(args); // M6 decoupled aim; logs its own echoes
+    } else if (strcmp(cmd, "vrhelmet") == 0) {
+        sscanf_s(args ? args : "", "%f %f %f", &g_helmetOff[0], &g_helmetOff[1], &g_helmetOff[2]);
+        BVR_LOG("[head] helmet offset %.1f forward, %.1f right, %.1f up (UU)", g_helmetOff[0], g_helmetOff[1], g_helmetOff[2]);
     } else if (strcmp(cmd, "vrcam") == 0) {
         research_camera::handle_command(args); // 2026-12-15 the research camera in the hand; logs its own echoes
     } else if (strcmp(cmd, "vrcontact") == 0) {
@@ -1474,6 +1481,93 @@ void menu_pause(void* pc, void* pawn, bool gameplay) {
 
 // eventPlayerCalcView is __thiscall; __fastcall with a dummy EDX slot is
 // register/stack/cleanup-identical and works as a plain free function.
+// #154: the player's Head actor carries what is worn over the face (the Big Daddy suit's helmet, Sci_Poverlay, in the
+// Proving Grounds). Each tick the game puts Head on CalcFirstPersonView, the flat view: the body's yaw and the
+// controller's pitch, no headset pose, so the helmet hung in front of where the flat face would be. Here, after the
+// tick and before the render, Head goes on the headset's centre eye; its attachments follow it. Game thread.
+bool rdn(const void* p, void* out, size_t n) {
+    __try { memcpy(out, p, n); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+bool wrn(void* p, const void* in, size_t n) {
+    __try { memcpy(p, in, n); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+// An actor's Location and Rotation, as a UE position and quaternion.
+bool actor_pose(void* a, float loc[3], float q[4]) {
+    int32_t r[3];
+    if (!rdn(static_cast<uint8_t*>(a) + patterns::kActorLocOffset, loc, 12) ||
+        !rdn(static_cast<uint8_t*>(a) + patterns::kActorLocOffset + 12, r, 12))
+        return false;
+    ue_rot_to_quat(FRotator{r[0], r[1], r[2]}, q);
+    return true;
+}
+
+// SetLocation refuses Head and its riders, so their Location and Rotation are written in place: the offset each
+// rider had from Head when first seen, laid on the centre eye. The game writes them back on its next tick.
+void place_head(void* pawn, const FVector& eye, const FRotator& view) {
+    struct Rider { void* actor; float relLoc[3]; float relQ[4]; };
+    static Rider s_riders[4];
+    static int s_count = 0;
+    static void* s_head = nullptr;
+    static ULONGLONG s_scanMs = 0;
+    static int32_t s_headOff = 0, s_baseOff = 0;
+    if (!s_headOff) s_headOff = script::property_offset(pawn, L"Head");
+    void* head = nullptr;
+    if (s_headOff <= 0 || !rdn(static_cast<uint8_t*>(pawn) + s_headOff, &head, 4) || !head) return;
+    if (!s_baseOff) s_baseOff = script::property_offset(head, L"Base");
+    float hl[3], hq[4], hqi[4];
+    if (s_baseOff <= 0 || !actor_pose(head, hl, hq)) return;
+    bvr::xrmath::quat_conj(hq, hqi);
+    const ULONGLONG now = GetTickCount64();
+    if (head != s_head || now - s_scanMs >= 1000) { // who rides Head now; a new one's offset is taken as the game left it
+        Rider found[4];
+        int n = 0;
+        void** actors = nullptr;
+        int num = 0;
+        void* hands = hands::hands_actor();
+        if (hands && attach_census::level_actors(hands, &actors, &num))
+            for (int i = 0; i < num && n < 4; ++i) {
+                void* base = nullptr;
+                if (!actors[i] || !rdn(static_cast<uint8_t*>(actors[i]) + s_baseOff, &base, 4) || base != head) continue;
+                bool known = false;
+                for (int k = 0; k < s_count && head == s_head; ++k)
+                    if (s_riders[k].actor == actors[i]) { found[n] = s_riders[k]; known = true; }
+                float al[3], aq[4];
+                if (!known) {
+                    if (!actor_pose(actors[i], al, aq)) continue;
+                    found[n].actor = actors[i];
+                    const float d[3] = {al[0] - hl[0], al[1] - hl[1], al[2] - hl[2]};
+                    bvr::xrmath::quat_rotate(hqi[0], hqi[1], hqi[2], hqi[3], d, found[n].relLoc);
+                    bvr::xrmath::quat_mul(hqi, aq, found[n].relQ);
+                    BVR_LOG("[head] '%S' rides the player's Head: now on the headset's view",
+                            patterns::object_class_name(actors[i]));
+                }
+                ++n;
+            }
+        for (int k = 0; k < n; ++k) s_riders[k] = found[k];
+        s_count = n;
+        s_head = head;
+        s_scanMs = now;
+    }
+    float vq[4];
+    ue_rot_to_quat(view, vq);
+    for (int k = 0; k < s_count; ++k) {
+        const Rider& h = s_riders[k];
+        void* base = nullptr; // gone since the last scan: leave it alone
+        if (!rdn(static_cast<uint8_t*>(h.actor) + s_baseOff, &base, 4) || base != head) continue;
+        float off[3], q[4];
+        const float rel[3] = {h.relLoc[0] + g_helmetOff[0], h.relLoc[1] + g_helmetOff[1], h.relLoc[2] + g_helmetOff[2]};
+        bvr::xrmath::quat_rotate(vq[0], vq[1], vq[2], vq[3], rel, off);
+        bvr::xrmath::quat_mul(vq, h.relQ, q);
+        const FRotator r = ue_quat_to_rot(q);
+        const float loc[3] = {eye.x + off[0], eye.y + off[1], eye.z + off[2]};
+        const int32_t rot[3] = {r.pitch, r.yaw, r.roll};
+        wrn(static_cast<uint8_t*>(h.actor) + patterns::kActorLocOffset, loc, 12);
+        wrn(static_cast<uint8_t*>(h.actor) + patterns::kActorLocOffset + 12, rot, 12);
+    }
+}
+
 void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
                                FVector* loc, FRotator* rot) {
     // 2026-12-15: the research camera's photo asks for the view (CalculatePhoto, patterns.h): the camera in the hand
@@ -2089,6 +2183,9 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // and logged on transition - the harness's generic "in gameplay"
         // signal (boot.ps1 watches for this line; any save, any level).
         bvr::input::publish_vr_gameplay(vrDrove && strictGameplay);
+        if (vrDrove && strictGameplay && loc && rot && fc.viewActor) // #154: the helmet on the headset's view
+            place_head(fc.viewActor, FVector{loc->x - aerEyeTranslation.x, loc->y - aerEyeTranslation.y,
+                                                    loc->z - aerEyeTranslation.z}, *rot);
 
         // Session 31: the swing-to-attack gate. A swing composes a full right
         // trigger, so the ONE thing that must never happen is a pulse reaching a

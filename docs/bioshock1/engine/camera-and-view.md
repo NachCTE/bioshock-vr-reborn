@@ -341,3 +341,15 @@ If the prompt appears that way and not otherwise, the servo has stalled - it
 fails open to the plain kill, and a frozen engine pitch is invisible until
 something the engine owns aims with it.
 
+
+## The player's Head actor and the Big Daddy helmet (2026-12-21, #154)
+
+The pawn's `Head` property is an actor the game moves each tick through `Head.UpdateLocationAndRotation`, which takes its pose from `PlayerController.CalcFirstPersonView`.
+That is the flat view: the pawn's eye and the control rotation, with no headset pose in it.
+Whatever is attached to `Head` rides that flat pose; in the Proving Grounds that is the Big Daddy suit's helmet overlay, class `Sci_Poverlay`, based on `Head` about 1 UU in front of it.
+In the headset the helmet therefore hung where the flat face would be, so turning or leaning the head looked out of it.
+`SetLocation` returns false on both `Head` and the helmet (measured in 7-Gauntlet), so `camera.cpp` `place_head` writes the riders' `Location` and `Rotation` in place after the tick and before the render.
+Each rider keeps the offset from `Head` it had when first seen, moved 9 UU back, laid on the headset's centre eye; the game writes the flat pose back on its next tick.
+The 9 UU was set in the headset with `vrhelmet <forward> <right> <up>`; at the flat offset the visor sat too close to the eye.
+The riders are found once a second by their `Base`, through the level's actor list.
+Checked in the stereo simulator on 7-Gauntlet: the visor stays centred with the head turned 25 degrees, pitched 35 degrees and moved 20 cm forward.
