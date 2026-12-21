@@ -377,3 +377,8 @@ Unverified in the headset.
 - **Simulator, the same save:** with the pistol in the right hand, Electro Bolt 3's sparks sit on the fingertips at two hand places, and the hypnotize ball stays on the palm at two hand turns.
   Loose blue wisps seen right after a hand moves are world-space particles left behind, and they gather back at the ball within seconds.
   Whether the ball lags in fast motion in the headset is still open.
+- **Without a gun the finger arcs sat in the palm.** In the next headset run the effects followed the hand but stood in the wrong place.
+  Most of that run was in plasmid mode, where the game's own hands hold the plasmid and `fx_actor_follow` places their effects.
+  It put every effect on a left-hand bone at the tuned palm point, so Electro Bolt 3's arcs on the index, middle and thumb bones all gathered in the palm.
+  An effect on a finger bone now goes to that finger of the drawn hand, with its own relative; effects on the hand bone keep the tuned palm point.
+  A temporary probe in the simulator measured the second hands' effects 0.0-0.2 cm from their drawn points, except on the frame an effect is attached again (10-16 cm, one frame).
