@@ -515,6 +515,14 @@ The planner builds each hand group for a physical side: the back of the wrist, t
 Read by role, the left group jumped to the right controller on a hand-over and was built there as a left wrist, out of place.
 `hud_elements.cpp` now gives the planner the poses by controller while the roles are swapped, so every piece stays on the wrist it was placed on whichever hand holds the gun.
 Checked in the headset by the tester.
+
+The boss fight's needle meter (#203, 2026-12-21).
+The HUD movie's `NeedleHolder` (HUDPC.swf, placed at 289,154 on the 1280x720 stage) holds the title, four vials (`AH_Coin_Unlit` from sharedlibrary.swf at half scale) and a plate, about 106..471 x 122..203.
+The script shows and hides it with the HUD movie calls `ShowNeedleMeter` / `HideNeedleMeter` (ShockHUD), which reach the call routine `wheel_state.cpp` hooks; a save loaded in the fight sends `ShowNeedleMeter` again.
+It sits inside the EVE box and its hand margin, and Escort (the Little Sister's health) draws in the same place, so it is its own row (`Needles`), active only while shown.
+An edge or hand group used to own every overlap with a panel row; a row with `overGroups` set now owns by priority even then, so the meter stays whole on the panel and is carved from the watch.
+Its region is two columns: left of x 200 it starts at y 139, below the EVE gauge's cog spikes, which the simulator showed past the gauge's columns.
+Checked in the simulator at the headset's render size and in the headset by the tester.
 ### The movie's fscommands, and the wheels' hand swap (2026-10-16, tools\ida\fc1/fc2)
 
 gameswf implements `fscommand(cmd, args)` as `getURL("FSCommand:<cmd>", args)`: the action

@@ -421,6 +421,23 @@ int main() {
               "screen plan is the whole capture, world-locked");
     }
 
+    {   // #203: a panel row with overGroups owns its overlap with a hand group by priority
+        auto put_back = [&](bool over) {
+            table(els, 10);
+            els[1].anchor = kHandL; // EVE: 100..180 x 100..140, on a hand
+            els[1].priority = 5;
+            els[2].rect[0] = 0.06f; els[2].rect[1] = 0.06f; // the needles: overlap EVE, stay on the panel
+            els[2].priority = 4;
+            els[2].overGroups = over;
+            WorldPark park;
+            build_plan(els, 10, hand, &park, frame(), 8, &plan, &st);
+            int back = 0; // copies inside the capture: an overlap put back on the panel
+            for (int i = 0; i < plan.copies; ++i) back += plan.copy[i].dstY < 2000;
+            return back * 10 + plan.postClears;
+        };
+        check(put_back(false) == 0, "a hand group keeps its overlap by default", put_back(false), 0);
+        check(put_back(true) == 11, "overGroups: put back on the panel, carved from the hand", put_back(true), 11);
+    }
     printf("hud-elements: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }
