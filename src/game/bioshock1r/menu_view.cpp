@@ -343,9 +343,9 @@ void draw(Backend& backend,ViewState& state,const ViewOptions& options) {
         ImGui::Dummy(ImVec2(0,theme::unit(3)));
         theme::rule();
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(theme::unit(10),theme::unit(4)));
-        if(ImGui::BeginTable("top",3,ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("recenter",0,.30f);ImGui::TableSetupColumn("height",0,.40f);
-            ImGui::TableSetupColumn("level",0,.30f);
+        if(ImGui::BeginTable("top",4,ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("recenter",0,.25f);ImGui::TableSetupColumn("height",0,.35f);
+            ImGui::TableSetupColumn("level",0,.22f);ImGui::TableSetupColumn("close",0,.18f);
             ImGui::TableNextRow();ImGui::TableSetColumnIndex(0);
             if(theme::button("Recenter",ImVec2(-1,0))) backend.action(Action::Recenter);
             record("Recenter");ImGui::TableSetColumnIndex(1);
@@ -391,6 +391,10 @@ void draw(Backend& backend,ViewState& state,const ViewOptions& options) {
                 }
                 ImGui::EndPopup();
             }
+            // Closes the panel from inside it, for players without the stick chord or B in mind.
+            ImGui::TableSetColumnIndex(3);
+            if(theme::button("Close",ImVec2(-1,0))) backend.action(Action::Close);
+            record("Close");
             ImGui::EndTable();
         }
         const int tabCount=level==Level::Debug?10:8;

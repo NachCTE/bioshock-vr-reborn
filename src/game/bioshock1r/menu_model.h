@@ -154,7 +154,7 @@ struct Context {
     std::string profile;
     std::string notice;
 };
-enum class Action { Recenter, RecenterScreen, SaveDebugDefaults, RetrySave, ResetMenuOverrides };
+enum class Action { Recenter, RecenterScreen, SaveDebugDefaults, RetrySave, ResetMenuOverrides, Close };
 struct ResolutionState {
     uint32_t referenceW = 0, referenceH = 0;
     uint32_t renderW = 0, renderH = 0, outputW = 0, outputH = 0;

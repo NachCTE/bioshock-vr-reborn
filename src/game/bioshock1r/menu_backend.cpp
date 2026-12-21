@@ -529,6 +529,7 @@ void tick() {
         if(action==Action::Recenter) camera::menu_recenter();
         if(action==Action::RecenterScreen) vr::release_screen_anchor();
         if(action==Action::RetrySave) save=true;
+        if(action==Action::Close) overlay::set_visible(false);
         if(action==Action::SaveDebugDefaults) {
             std::size_t count;const auto* all=specs(count);const auto ctx=g_backend.context();
             for(std::size_t i=0;i<count;++i) if(all[i].level==Level::Debug && visible(all[i],Level::Debug,ctx)) {
