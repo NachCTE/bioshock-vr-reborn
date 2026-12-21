@@ -8023,6 +8023,10 @@ void fx_actor_follow(const palette::HandXform X[2], const Qts* A, int n, float k
             if (h < 0 || b < 0 || b >= n) continue;
             Skel own;
             if (h == 0 && resolve_skel(a, own)) continue; // a mesh modelled onto the hand: main_hand_meshes_follow
+            // #199: an effect on a left FINGER bone (Electro Bolt 3's arcs on the thumb, index and middle) is placed as
+            // vanilla has it, on its finger and turned with the drawn hand, by main_hand_meshes_follow: its beams then
+            // meet in the palm as authored. The palm point here gathered them in one spot, unturned.
+            if (h == 0 && is_finger_bone(b) && !is_right_fx(a)) continue;
             f.bone = b;
             f.hand = h;
             f.right = h == 0 && is_right_fx(a);
@@ -8031,9 +8035,7 @@ void fx_actor_follow(const palette::HandXform X[2], const Qts* A, int n, float k
             const wchar_t* an = patterns::fname_text(f.name[0]);
             BVR_LOG("[bones] effect follow: %ls on '%ls' (bone %d%s, relative %.2f %.2f %.2f) -> %s", cls ? cls : L"?",
                     an ? an : L"?", b, f.viaSocket ? ", a socket" : "", f.rel0[0], f.rel0[1], f.rel0[2],
-                    h == 1 ? "carried with the drawn right hand"
-                    : b != patterns::kBoneLWrist && b != kBoneHead && !f.viaSocket ? "its finger of the drawn hand"
-                                                                                    : "the tuned palm point");
+                    h == 0 ? "the tuned palm point" : "carried with the drawn right hand");
         }
     }
     for (int r = 0; r < g_fxaN; ++r) {
@@ -8057,12 +8059,6 @@ void fx_actor_follow(const palette::HandXform X[2], const Qts* A, int n, float k
         if (h == 0 && f.right && g_rightPalmValid) {
             // 2026-10-25: a right-hand cast's effect on a left-hand bone: the drawn right palm.
             target = g_rightPalm;
-        } else if (h == 0 && b != patterns::kBoneLWrist && b != kBoneHead && !f.viaSocket) {
-            // 2026-12-20 (#199): an effect on a FINGER bone (Electro Bolt 3's arcs on the index, middle and thumb)
-            // stays on that finger of the drawn hand; the tuned palm point below put all of them in the palm.
-            const ik::Vec pGame = ik::vec(A[b].p) + ik::rotate(bq, ik::vec(f.rel0));
-            target = ik::vec(X[0].t) + ik::rotate(cq, (pGame - ik::vec(X[0].pivot)) * X[0].s) +
-                     hand_fx_offset(X[0], 0, A, k, 0);
         } else if (h == 0) {
             // The plasmid effects: the tuned palm point, each keeping its own small offset when it is
             // a hand-relative one (the smoke's 0/2/-2, IceShards' socket) - a head-bone socket's
@@ -8922,6 +8918,8 @@ void hand_meshes_scan(HandMeshes& set, void* rig, bool effects = false) {
                              hands::current_holdable(&held) && !held && script::get_bool(f.actor, L"bHidden", &hidden) &&
                              !hidden;
         if (f.bone < 0 || (!in_cluster(f.bone, 0) && !gunBone)) continue;
+        // On the game's hands only the finger effects come here; the rest is fx_actor_follow's (the palm point).
+        if (!mesh && &set == &g_mainMeshes && (!is_finger_bone(f.bone) || is_right_fx(f.actor))) continue;
         f.gunBone = gunBone;
         if (gunBone) {
             // The gun bone is the one the gun's socket write moves, so a relative on it does not land where the pose
@@ -9015,7 +9013,7 @@ void main_hand_meshes_follow(const palette::HandXform X[2], const Qts* A, float 
         hand_meshes_put_back(g_mainMeshes, g_m4.actor);
         return;
     }
-    hand_meshes_scan(g_mainMeshes, g_m4.actor);
+    hand_meshes_scan(g_mainMeshes, g_m4.actor, true);
     hand_meshes_place(g_mainMeshes, g_m4.actor, A, A, X[0], nullptr, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, 1.0f, k);
 }
 
