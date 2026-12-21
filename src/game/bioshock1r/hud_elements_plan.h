@@ -59,6 +59,7 @@ struct ElementCfg {
     float scale = 1.0f;
     int priority = 0;     // lower owns an overlap
     bool active = true;   // false = the row does not exist this frame (game state)
+    bool overGroups = false; // owns its overlaps by priority even with a hand or edge group (#203)
 };
 struct HandCfg {
     float widthM = 0.22f; // Dishonored's tuned wrist panel
@@ -452,7 +453,9 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
             if (side[p] && side[q] == side[p] && gone[q]) continue; // same block, same pixels
             // An edge group owns what it overlaps of the centre: the ammo or plasmid name runs into
             // the subtitles' box, and a name cut in two reads worse than a rare long subtitle.
-            if (side[p] && !side[q]) continue;
+            // A row with overGroups set still owns by priority: the boss fight's needles sit inside the EVE box, and
+            // its margin, so EVE on a hand took the meter's top to the watch and cut it out of the panel (#203).
+            if (side[p] && !side[q] && !els[q].overGroups) continue;
             bool any = false;
             for (int a = 0; a < nReg[p]; ++a)
                 for (int b = 0; b < nReg[q]; ++b) {

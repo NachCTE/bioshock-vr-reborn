@@ -26,7 +26,8 @@
     X(Money, "Money and ADAM", "The dollar and ADAM counters, right edge.")                       \
     X(AudioLog, "Audio log", "The playing audio log or radio speaker, bottom right.")             \
     X(Escort, "Little Sister and gatherer", "The escorted Little Sister's health and the gatherer meter, under the bars.") \
-    X(Timers, "Challenge timers", "The challenge room timers, left.")
+    X(Timers, "Challenge timers", "The challenge room timers, left.")                              \
+    X(Needles, "Boss fight needles", "The ADAM needles of the last boss fight, under the bars. Shown only while the fight shows them.")
 #define BVR_HUD_ENUM_ANCHOR(n, label, help) HudEl##n,
 #define BVR_HUD_ENUM_PLACE(n, label, help) HudX##n, HudY##n, HudScale##n,
 

@@ -2,6 +2,7 @@
 #include "wheel_mirror.h"
 #include "swap_hold.h"
 #include "patterns.h"
+#include "hud_elements.h"
 #include "research_camera.h"
 #include "menu_version.h"
 #include "core/util/log.h"
@@ -135,6 +136,7 @@ void __cdecl detour(void* movie, const char* method, const char* fmt, ...) {
     bool drop = false;
     __try {
         drop = research_camera::drop_hud_call(method) && is_hud(movie);
+        if (is_hud(movie)) hud_elements::note_hud_call(method);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         drop = false;
     }

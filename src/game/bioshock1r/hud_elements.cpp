@@ -39,7 +39,7 @@ using S = menu::Setting;
 // rows that exist only in a game state - the ammo holder and the plasmid gear
 // share one slot and SetActiveHands shows one or the other; the wheel is the
 // HandsIcons radial, live while a bumper is held.
-enum RowState { kAlways, kWeaponInHand, kPlasmidInHand, kWheelOpen };
+enum RowState { kAlways, kWeaponInHand, kPlasmidInHand, kWheelOpen, kNeedleMeter };
 struct Row {
     const char* key; float rect[4]; int priority; RowState state;
     const float (*parts)[4] = nullptr; int nParts = 0; // columns, for a piece that is not a rectangle
@@ -146,6 +146,11 @@ const float kEveParts[][4] = {
 };
 constexpr int kEveCount = static_cast<int>(sizeof kEveParts / sizeof kEveParts[0]);
 
+const float kNeedleParts[][4] = {
+    {106.0f / 1280, 139.0f / 720, 200.0f / 1280, 205.0f / 720},
+    {200.0f / 1280, 122.0f / 720, 473.0f / 1280, 205.0f / 720},
+};
+
 const Row kRows[] = {
     // The bars end where the movie's own clips do at their longest (healthBar 55..413,
     // bioAmmoBar 111..400 across every frame): x 0.325. The first headset run had them to
@@ -175,6 +180,14 @@ const Row kRows[] = {
     {"AudioLog",  {0.800f, 0.700f, 1.000f, 0.930f}, 11, kAlways},        // rightBox.logHolder
     {"Escort",    {0.045f, 0.195f, 0.315f, 0.285f}, 12, kAlways},        // GathererHealth (64..398 x 144..202)
     {"Timers",    {0.030f, 0.440f, 0.320f, 0.690f}, 13, kAlways},        // flipTimer
+    // #203: NeedleHolder (HUDPC.swf, placed at 289,154 on the 1280x720 stage): the title text, the four vials
+    // (AH_Coin_Unlit at half scale, 60 px) and the plate, 106..471 x 122..203, two pixels spare at the sides.
+    // Below the EVE bar (it ends at y 121.6) but inside the EVE box, whose copy took the top of the meter onto the
+    // watch. A lower number than Health and EVE owns that overlap; only while the fight shows it, as Escort (the
+    // Little Sister's health) is drawn in the same place.
+    // Two columns: the EVE gauge's cog runs down to y 138 and its spikes past x 115 (seen in the simulator), so left of
+    // x 200 the meter starts below it (the vials at 143); the title (centred, about 214..364) takes the rest from y 122.
+    {"Needles",   {0.08281f, 0.16944f, 0.36953f, 0.28472f}, 4, kNeedleMeter, kNeedleParts, 2}, // NeedleHolder.NeedleMeter
 };
 constexpr int kCount = static_cast<int>(sizeof kRows / sizeof kRows[0]);
 #define BVR_HUD_NAME(n, label, help) label,
@@ -195,6 +208,7 @@ std::atomic<bool> g_handFollowHand{false};
 std::atomic<bool> g_repark{false}, g_dumpRequest{false};
 std::atomic<bool> g_hideBackdrop{true}; // camera.cpp gates core's backdrop skip on it
 std::atomic<bool> g_plasmidInHand{false};
+std::atomic<bool> g_needles{false}; // the boss fight's needle meter is shown (#203)
 // The Menus rows: 0 flat screen (as before), 1 the HUD panel, 2 the world;
 // indexed by screens::PanelKind (Pause 1, Map 2, Machine 3).
 std::atomic<int> g_screenAnchor[5] = {0, 2, 2, 2, 2}; // by PanelKind: 1 pause, 2 map, 3 machines, 4 other
@@ -650,8 +664,10 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
                 case kWeaponInHand: cfg[i].active = !plasmid; break;
                 case kPlasmidInHand: cfg[i].active = plasmid; break;
                 case kWheelOpen: cfg[i].active = wheel; break;
+                case kNeedleMeter: cfg[i].active = g_needles.load(std::memory_order_relaxed); break;
                 default: cfg[i].active = true; break;
             }
+            cfg[i].overGroups = kRows[i].state == kNeedleMeter;
         }
         // The hand dial: the ring where the grip was pressed, facing you, the item name
         // above it where the game puts it, the button line hidden. The pose is the one the
@@ -770,6 +786,14 @@ bool screen_rides(int panelKind) {
 
 void set_riding_screen(int panelKind) { g_riding.store(panelKind, std::memory_order_relaxed); }
 void set_photo_card(bool up) { g_photoCard.store(up, std::memory_order_relaxed); }
+void note_hud_call(const char* method) {
+    if (!method || (method[0] != 'S' && method[0] != 'H' && method[0] != 'I')) return;
+    bool on;
+    if (!strcmp(method, "ShowNeedleMeter")) on = true;
+    else if (!strcmp(method, "HideNeedleMeter") || !strcmp(method, "InitializeMovie")) on = false;
+    else return;
+    if (g_needles.exchange(on, std::memory_order_relaxed) != on) BVR_LOG("[hudel] the boss fight's needles %s", on ? "are shown" : "are hidden");
+}
 void set_full_view(bool on) { g_fullView.store(on, std::memory_order_relaxed); }
 
 bool world_screen_up() {
