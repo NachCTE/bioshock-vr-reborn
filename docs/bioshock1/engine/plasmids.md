@@ -361,3 +361,18 @@ Unverified in the headset.
   `AttachToBone` alone left the gun unusable.
 
 
+
+## 2026-12-21 - What the plasmid hand carries, as vanilla (#199)
+
+- **The defect.** With a gun and a plasmid at once, the plasmid's effects did not sit on the drawn left hand as in the flat game.
+  `hand_meshes_place` placed only actors with a skeleton of their own on the second hands, and only those on the left hand's bones.
+  Effects with no skeleton (Electro Bolt 3's finger arcs, its hand light) and Hypnotize Big Daddy's held ball `BeaconBallLoop` (attached on `R_Grip`, the gun bone 43) were only moved with the second hands onto the drawn palm, never turned, so anything off the palm stood beside the hand.
+  On the game's hands (no gun) `fx_actor_follow` put every left-hand effect on the tuned palm point, unturned, so the finger arcs met in one spot.
+- **The rule.** Every actor attached to a bone of the plasmid hand takes its vanilla place and turn on that bone, carried by the drawn hand, with no per-plasmid case.
+  On the second hands: meshes and effects on the left hand's bones and on the gun bone, evaluated on the second hands' own pose.
+  On the game's hands: meshes and the effects on the left finger bones; effects on the hand bone keep the tuned palm point.
+  Not the bolt (`bolt_follow`), nor anything on the cast socket.
+  A found actor is dropped when its class or name no longer match (the actor was freed and its memory reused).
+- **Simulator.** Electro Bolt 3's arcs join the thumb, index and middle at two hand turns, with and without a gun.
+  With a gun, the hypnotize ball sits in the palm at two hand turns and after two weapon switches.
+  Without a gun the ball still stands at its flat-screen place beside the hand; that is not part of this change.
