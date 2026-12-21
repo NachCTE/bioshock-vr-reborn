@@ -376,3 +376,6 @@ Unverified in the headset.
 - **Simulator.** Electro Bolt 3's arcs join the thumb, index and middle at two hand turns, with and without a gun.
   With a gun, the hypnotize ball sits in the palm at two hand turns and after two weapon switches.
   Without a gun the ball still stands at its flat-screen place beside the hand; that is not part of this change.
+- **Two hands on the gun (2026-12-21, #205).** While the left hand holds the gun (the two-handed grip, a manual reload), the second hands' left arm is not drawn: the game's left hand is the one on the gun (`g_gpLeftDrawn` false).
+  What hangs on the second hands' left bones was still drawn, placed from the controller, so the plasmid's hand effects floated beside the gun.
+  `rig2_effects_hide` hides them for as long as that lasts (vanilla shows no plasmid effect with a gun held) and shows again only the actors it hid, while they are still the same actors on the second hands.

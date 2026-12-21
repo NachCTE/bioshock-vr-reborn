@@ -8820,6 +8820,39 @@ bool hand_mesh_on(const HandMesh& f, const void* rig, float cur[3]) {
            read_n(a + kActorAttachRelativeOffset, cur, 12);
 }
 
+// 2026-12-21 (#205): while the left hand is on the gun (two-handed, a manual reload) the second hands' left arm is not
+// drawn - the game's left hand holds the gun - but what hangs on their left bones (the plasmid's hand effects) still
+// drew, placed from the controller, floating beside the gun. Hidden for as long as that lasts, as vanilla shows no
+// plasmid effect with a gun held; only what this hid is shown again, and only while it is still the same actor.
+void rig2_effects_hide(bool hide, const void* rig) {
+    static void* s_hid[16] = {};
+    static int s_n = 0;
+    float cur[3];
+    if (hide && rig) {
+        for (int i = 0; i < g_rig2Meshes.n; ++i) {
+            const HandMesh& f = g_rig2Meshes.m[i];
+            bool hidden = true;
+            if (!f.actor || !hand_mesh_on(f, rig, cur) || !script::get_bool(f.actor, L"bHidden", &hidden) || hidden)
+                continue;
+            bool known = false;
+            for (int j = 0; j < s_n; ++j) known = known || s_hid[j] == f.actor;
+            if (known || s_n >= 16) continue;
+            script::set_bool(f.actor, L"bHidden", true);
+            s_hid[s_n++] = f.actor;
+        }
+        return;
+    }
+    if (!s_n) return;
+    for (int i = 0; i < g_rig2Meshes.n; ++i) {
+        const HandMesh& f = g_rig2Meshes.m[i];
+        for (int j = 0; j < s_n; ++j)
+            if (f.actor && s_hid[j] == f.actor && rig && hand_mesh_on(f, rig, cur))
+                script::set_bool(f.actor, L"bHidden", false);
+    }
+    BVR_LOG("[hands2] the plasmid hand's %d effect(s) shown again (the left hand left the gun)", s_n);
+    s_n = 0;
+}
+
 // The game's own place back, where it is still the one written.
 void hand_meshes_put_back(HandMeshes& set, const void* rig) {
     for (int i = 0; i < set.n; ++i) {
@@ -10512,6 +10545,7 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         g_gpLeftDrawn = gp && second_hands::actor() && !two_hand::held() && !manual_reload::active() &&
                         !manual_reload::hand_closed_on_part() && !manual_reload::dragging();
         palette::set_second_draws_left(g_gpLeftDrawn);
+        rig2_effects_hide(gp && second_hands::actor() && !g_gpLeftDrawn, second_hands::actor());
         g_gpRightDrawn = gpR && second_hands::actor() && !two_hand::held() && !manual_reload::active() &&
                          !manual_reload::hand_closed_on_part() && !manual_reload::dragging();
         palette::set_second_gun_right(g_gpRightDrawn);
