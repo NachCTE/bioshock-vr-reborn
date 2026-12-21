@@ -508,6 +508,13 @@ The boxes were too big: the bar clips reach stage x 413 at most (`healthBar` 55.
 rows now end at 0.325 instead of 0.594. Clip bounds are no use for the rest - most clips park
 off-screen in some frame - so the other rows wait for in-game dumps.
 
+
+The pieces on a hand are placed on a physical wrist (#202, 2026-12-21).
+Core's hand slots are roles, 0 the plasmid hand and 1 the gun hand, and handing the gun over swaps which controller fills them (`openxr_input.cpp`, `left_handed`).
+The planner builds each hand group for a physical side: the back of the wrist, the reading direction, the forearm from that shoulder and that wrist's own placement.
+Read by role, the left group jumped to the right controller on a hand-over and was built there as a left wrist, out of place.
+`hud_elements.cpp` now gives the planner the poses by controller while the roles are swapped, so every piece stays on the wrist it was placed on whichever hand holds the gun.
+Checked in the headset by the tester.
 ### The movie's fscommands, and the wheels' hand swap (2026-10-16, tools\ida\fc1/fc2)
 
 gameswf implements `fscommand(cmd, args)` as `getURL("FSCommand:<cmd>", args)`: the action
