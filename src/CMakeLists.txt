@@ -91,6 +91,8 @@ add_library(bioshockvr SHARED
     game/bioshock1r/menu_logo.h
     game/bioshock1r/menu_scene.cpp
     game/bioshock1r/menu_scene.h
+    game/bioshock1r/mem_probe.cpp
+    game/bioshock1r/mem_probe.h
     game/bioshock1r/menu_pointer.cpp
     game/bioshock1r/menu_pointer.h
     game/bioshock1r/room_capture.cpp

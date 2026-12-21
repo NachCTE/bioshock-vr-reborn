@@ -21,6 +21,7 @@
 #include "game/bioshock1r/menu_blur.h"
 #include "game/bioshock1r/menu_pointer.h"
 #include "game/bioshock1r/menu_scene.h"
+#include "game/bioshock1r/mem_probe.h"
 #include "game/bioshock1r/wheel_state.h"
 #include "game/bioshock1r/research_camera.h"
 #include "game/bioshock1r/camera_render.h"
@@ -248,6 +249,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     camera_render::init(image);   // 2026-12-16: the research camera drawn by the mod
     menu_pointer::install(image); // the controllers as the menus' mouse
     menu_scene::install(image);  // the level keeps running behind the main menu
+    mem_probe::start();          // issue #79: address-space peak per map, logged as [memprobe]
     menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)
     dial_input::init();       // pick from those wheels with the hand (F10 > Controls; on by default)
     // 2026-12-12 (the headset: menus cut to a see-through circle were hard to read): BS1's flat screen is solid with

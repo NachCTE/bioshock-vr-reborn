@@ -366,6 +366,13 @@ command is accepted and nothing crashes"; the overlay's `laser: ready | N dot
 layer(s) submitted` line and the log's `xr: aim laser live` are the real
 evidence, and both need a headset.
 
+## Address-space peak per map (issue #79)
+
+The log line `[memprobe] left <map>: peak N MB; entering <map>, now N MB of N MB` is written each time the map name changes.
+The name changes while the next map is still loading, so the peak is reported when a map is left and covers that map's load and its play.
+To measure one load, load the map, wait for it to settle, then load another: the `left` line names the first map's peak.
+Compare runs with the VR menu on and off, on the same map sequence (Continue from the main menu).
+
 ## Automated in-game testing (no human in the loop)
 
 - **Command seam**: the mod polls `%LOCALAPPDATA%\BioshockVR\command.txt` at 1 Hz on the game
