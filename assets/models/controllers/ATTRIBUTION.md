@@ -12,9 +12,9 @@ They are loaded at run time from beside the mod DLL; they are not part of the DL
 
 ## Changes made
 
-- Scaled from millimetres to metres.
+- Scaled from millimetres to metres, then enlarged by half again.
 - Decimated from 20000 to about 3000 triangles.
-- Reoriented to the OpenXR grip pose frame, with the origin in the middle of the handle.
+- Reoriented to the OpenXR grip pose frame, with the origin in the middle of the handle, then turned to match the hand in a headset.
 - Mirrored across X for the left hand (`controller_left.glb`).
 - Textures dropped; one dark material.
 - Empty anchor nodes added (thumbstick, buttons, trigger, grip, thumbrest) for the settings panel's labels.
