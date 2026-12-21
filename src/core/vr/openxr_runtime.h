@@ -781,6 +781,12 @@ struct HudElementPlan {
     bool foregroundOver = false;
     bool hold = false;            // the quads show the image of the last present again, not this capture
     bool hide = false;            // make the image, show none of the quads (a menu whose first frames are not complete)
+    // 2026-12-21 (BS1 #204): keep this capture in a texture of core's own (keepCapture), or copy the last kept
+    // capture whole into the image at row keptY (useKept; the provider sizes stripH for it). Copied after the
+    // pieces, before postClear and the rounded corners. A capture of another size is never copied.
+    bool keepCapture = false;
+    bool useKept = false;
+    uint32_t keptY = 0;
     // The provider's own picture, written into the strip last (premultiplied, 4 bytes a pixel, no gaps). Null = none.
     const uint32_t* picture = nullptr;
     uint32_t pictureW = 0, pictureH = 0, pictureY = 0;

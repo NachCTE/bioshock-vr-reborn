@@ -240,6 +240,7 @@ std::atomic<uint32_t> g_screenAnchors{0}; // how many times a screen was placed
 // hud_capture is copied into its own swapchain and composited head-locked
 // (g_viewSpace) during stereo gameplay. Sliders persist via vrpreset.ini.
 XrSwapchain g_hudSwapchain = XR_NULL_HANDLE;
+ID3D11Texture2D* g_hudKept = nullptr; // a provider's kept capture (HudElementPlan::keepCapture), render thread
 std::vector<XrSwapchainImageD3D11KHR> g_hudImages;
 uint32_t g_hudSwapW = 0, g_hudSwapH = 0;
 XrSwapchain g_overlaySwapchain=XR_NULL_HANDLE;
@@ -2621,6 +2622,7 @@ void destroy_hud_swapchain() {
     for (auto* rtv : g_hudImageRtvs)
         if (rtv) rtv->Release();
     g_hudImageRtvs.clear();
+    if (g_hudKept) { g_hudKept->Release(); g_hudKept = nullptr; }
     g_hudImages.clear();
     g_hudSwapW = g_hudSwapH = 0;
 }
@@ -5004,6 +5006,24 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
                 continue; // a box outside either image is a D3D error, not a picture
             D3D11_BOX box{c.src[0], c.src[1], 0, c.src[2], c.src[3], 1};
             g_context->CopySubresourceRegion(img, 0, c.dstX, c.dstY, 0, hudTex, 0, &box);
+        }
+        // The kept capture: shown from the strip, then (re)kept from this one.
+        D3D11_TEXTURE2D_DESC kd{};
+        if (g_hudKept) g_hudKept->GetDesc(&kd);
+        const bool keptFits = g_hudKept && kd.Width == hd.Width && kd.Height == hd.Height && kd.Format == hd.Format;
+        if (plan.useKept && keptFits && plan.keptY >= hd.Height && plan.keptY + hd.Height <= imgH)
+            g_context->CopySubresourceRegion(img, 0, 0, plan.keptY, 0, g_hudKept, 0, nullptr);
+        if (plan.keepCapture) {
+            if (g_hudKept && !keptFits) { g_hudKept->Release(); g_hudKept = nullptr; }
+            if (!g_hudKept) {
+                D3D11_TEXTURE2D_DESC d = hd;
+                d.Usage = D3D11_USAGE_DEFAULT;
+                d.BindFlags = 0;
+                d.CPUAccessFlags = 0;
+                d.MiscFlags = 0;
+                if (FAILED(g_device->CreateTexture2D(&d, nullptr, &g_hudKept))) g_hudKept = nullptr;
+            }
+            if (g_hudKept) g_context->CopyResource(g_hudKept, hudTex);
         }
         // AFTER the copies: carve out of a piece what another piece owns.
         clear_rects(plan.postClear, plan.postClears);

@@ -1520,6 +1520,12 @@ since the last frame before the stop cannot be known in advance. The credits' fl
 The fade itself is a full-frame movie drawn into the HUD capture.
 Cut into the HUD's pieces, or on the menu's small screen, it showed as a framed square with holes where the pieces were carved.
 While it is up the capture goes whole onto one head-locked quad 1 m ahead and 3.2 m square, past the field of view in every direction, so the fade covers the view in both eyes over the live stereo scene (`hud_elements::set_full_view`).
+The capture holds the menu under the fade, so put whole over the view it showed the menu full view until the fade grew dark (#204).
+Now the menu stays on its world screen, drawn from a copy of the capture core keeps on each menu frame before the fade (`HudElementPlan::keepCapture` / `useKept`).
+Over it and the plate, the head-locked quad shows only a 4-texel square from the live capture's top-left corner, where nothing but the full-frame fade draws, so the world and the menu darken alike.
+The menu holds still on its screen while the fade runs.
+Without a parked screen, a kept capture or room for three quads, the whole capture goes over the view as before.
+Checked in the headset by the tester, 2026-12-21.
 
 **What pauses the world under a menu.** `LevelInfo.Pauser` is null under this menu. `ULevel::IsPaused` (RVA `0x54FF40`,
 reached from the level's vtable) has a second test: the GUI controller has any active movie other than the HUD and the
