@@ -9,6 +9,8 @@
 
 #include "core/gfx/glb.h"
 #include "core/gfx/room_codec.h"
+#include "core/vr/builtin_controller.h"
+#include "core/vr/openxr_runtime.h"
 #include "core/util/log.h"
 
 #include <openxr/openxr_platform.h>
@@ -283,6 +285,16 @@ void measure(Asset& a) {
     }
     for (size_t n = 0; n < a.nodePoints.size(); ++n)
         for (int k = 0; k < 3 && a.nodePoints[n]; ++k) a.nodeAt[n * 3 + k] /= static_cast<float>(a.nodePoints[n]);
+    for (size_t n = 0; n < a.nodePoints.size(); ++n) { // an empty node (our own models' anchors) stands where it is
+        if (a.nodePoints[n]) continue;
+        float world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, next[16];
+        for (int i = static_cast<int>(n); i >= 0; i = a.model.nodes[i].parent) {
+            glb::multiply(a.model.nodes[i].local, world, next);
+            memcpy(world, next, sizeof world);
+        }
+        memcpy(&a.nodeAt[n * 3], world + 12, 3 * sizeof(float));
+        a.nodePoints[n] = 1;
+    }
     if (points.empty()) return;
     float lo[3], hi[3];
     memcpy(lo, points.data(), sizeof lo);
@@ -295,6 +307,8 @@ void measure(Asset& a) {
     for (size_t i = 0; i < points.size(); i += 3)
         a.radius = (std::max)(a.radius, hypotf(hypotf(points[i] - a.centre[0], points[i + 1] - a.centre[1]), points[i + 2] - a.centre[2]));
 }
+
+void upload(const Frame& f, Asset& a, const char* source);
 
 // The file of `model`, read once per session and kind of controller.
 Asset* load_asset(const Frame& f, XrRenderModelEXT model) {
@@ -341,6 +355,13 @@ Asset* load_asset(const Frame& f, XrRenderModelEXT model) {
             if (a.model.nodes[i].name == n.uniqueName) at = static_cast<int>(i);
         a.animated.push_back(at);
     }
+    upload(f, a, "from the runtime");
+    BVR_LOG("xr: controller model file: %zu bytes", file.size());
+    return &a;
+}
+
+// The model's buffers and pictures to the GPU; its vertices, indices and pictures are dropped after.
+void upload(const Frame& f, Asset& a, const char* source) {
     glb::Model& m = a.model;
     a.vertices = make_buffer(f, D3D11_BIND_VERTEX_BUFFER, m.vertices.data(), m.vertices.size() * sizeof(glb::Vertex));
     a.indices = make_buffer(f, D3D11_BIND_INDEX_BUFFER, m.indices.data(), m.indices.size() * sizeof(uint32_t));
@@ -350,12 +371,11 @@ Asset* load_asset(const Frame& f, XrRenderModelEXT model) {
     for (size_t i = 0; i < m.images.size(); ++i) a.images.push_back(used[i] ? make_image(f, m.images[i]) : nullptr);
     measure(a);
     a.ok = a.vertices && a.indices && a.radius > 0.0f;
-    BVR_LOG("xr: controller model ready: %zu bytes, %zu vertices, %zu meshes, %zu moving parts", file.size(), m.vertices.size(),
+    BVR_LOG("xr: controller model ready (%s): %zu vertices, %zu meshes, %zu moving parts", source, m.vertices.size(),
             m.primitives.size(), a.animated.size());
     m.vertices = {};
     m.indices = {};
     m.images = {};
-    return &a;
 }
 
 void forget_models() {
@@ -366,18 +386,83 @@ void forget_models() {
     g_models.clear();
 }
 
+// Our own model (builtin_controller.h), one per hand, while the runtime offers none.
+std::unique_ptr<Asset> g_builtin[2];
+bool g_usingBuiltin = false;
+int g_saidSource = -1; // what the log last heard: 0 the runtime's models, 1 ours
+
+// controller_left.glb / controller_right.glb beside the mod DLL (assets/models/controllers, CC BY-SA 4.0): the better model.
+bool load_file(const Frame& f, Asset& a, int hand) {
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&load_file), &self))
+        return false;
+    wchar_t path[MAX_PATH];
+    if (!GetModuleFileNameW(self, path, MAX_PATH)) return false;
+    wchar_t* slash = wcsrchr(path, L'\\');
+    if (!slash) return false;
+    wcscpy_s(slash + 1, path + MAX_PATH - slash - 1, hand ? L"controller_right.glb" : L"controller_left.glb");
+    const HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    std::vector<uint8_t> file;
+    DWORD got = 0;
+    if (GetFileSizeEx(h, &size) && size.QuadPart > 0 && size.QuadPart < (16 << 20)) {
+        file.resize(static_cast<size_t>(size.QuadPart));
+        if (!ReadFile(h, file.data(), static_cast<DWORD>(file.size()), &got, nullptr) || got != file.size()) file.clear();
+    }
+    CloseHandle(h);
+    std::string error = "unreadable";
+    if (file.empty() || !glb::parse(file.data(), file.size(), a.model, error)) {
+        BVR_LOG("xr: controller models: %ls refused: %s", path, error.c_str());
+        a.model = glb::Model{};
+        return false;
+    }
+    upload(f, a, "file");
+    return a.ok;
+}
+
+void use_builtin(const Frame& f) {
+    for (int hand = 0; hand < 2; ++hand) {
+        if (!g_builtin[hand]) {
+            g_builtin[hand] = std::make_unique<Asset>();
+            try {
+                if (!load_file(f, *g_builtin[hand], hand)) {
+                    g_builtin[hand] = std::make_unique<Asset>(); // a refused file leaves nothing behind
+                    g_builtin[hand]->model = builtin_controller::make(hand);
+                    upload(f, *g_builtin[hand], "our own");
+                }
+            } catch (const std::bad_alloc&) {
+                BVR_LOG("xr: controller models: not enough memory for our own model");
+            }
+        }
+        Model m;
+        m.asset = g_builtin[hand].get();
+        m.hand = hand;
+        g_models.push_back(m);
+    }
+    g_usingBuiltin = true;
+    if (g_saidSource != 1) BVR_LOG("xr: controller models: the runtime offers none, drawing our own");
+    g_saidSource = 1;
+}
+
 void refresh(const Frame& f) {
     const uint64_t now = GetTickCount64();
-    if (!g_stale && (!g_models.empty() || now < g_nextTryMs)) return;
+    // Ours stand in until the runtime has some: it is asked again every kRetryMs.
+    if (!g_stale && ((!g_models.empty() && !(g_usingBuiltin && g_have)) || now < g_nextTryMs)) return;
     g_stale = false;
     g_nextTryMs = now + kRetryMs;
     forget_models();
+    g_usingBuiltin = false;
     const XrInteractionRenderModelIdsEnumerateInfoEXT ei{XR_TYPE_INTERACTION_RENDER_MODEL_IDS_ENUMERATE_INFO_EXT};
     uint32_t n = 0;
-    if (XR_FAILED(p_xrEnumerateInteractionRenderModelIdsEXT(f.session, &ei, 0, &n, nullptr)) || !n) return;
+    if (!g_have || XR_FAILED(p_xrEnumerateInteractionRenderModelIdsEXT(f.session, &ei, 0, &n, nullptr)) || !n)
+        return use_builtin(f);
     std::vector<XrRenderModelIdEXT> ids(n, XR_NULL_RENDER_MODEL_ID_EXT);
-    if (XR_FAILED(p_xrEnumerateInteractionRenderModelIdsEXT(f.session, &ei, n, &n, ids.data()))) return;
+    if (XR_FAILED(p_xrEnumerateInteractionRenderModelIdsEXT(f.session, &ei, n, &n, ids.data()))) return use_builtin(f);
     ids.resize(n);
+    if (g_saidSource != 0) BVR_LOG("xr: controller models: the runtime's");
+    g_saidSource = 0;
     for (size_t idIndex = 0; idIndex < ids.size(); ++idIndex) {
         const XrRenderModelIdEXT id = ids[idIndex];
         Model m;
@@ -412,6 +497,10 @@ void refresh(const Frame& f) {
             BVR_LOG("xr: controller models: not enough memory for a model");
         }
         g_models.push_back(m);
+    }
+    if (std::none_of(g_models.begin(), g_models.end(), [](const Model& m) { return m.asset && m.asset->ok; })) {
+        forget_models(); // listed but unusable: ours, and the runtime is asked again later
+        use_builtin(f);
     }
 }
 
@@ -506,7 +595,13 @@ void collect(const Frame& f, Model& m, std::vector<Part>& parts, std::vector<Bal
     if (!m.asset || !m.asset->ok) return; // load_asset said why
     XrSpaceLocation at{XR_TYPE_SPACE_LOCATION};
     constexpr XrSpaceLocationFlags kValid = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
-    const XrResult located = m.space == XR_NULL_HANDLE ? XR_ERROR_HANDLE_INVALID : xrLocateSpace(m.space, f.space, f.time, &at);
+    XrResult located = m.space == XR_NULL_HANDLE ? XR_ERROR_HANDLE_INVALID : xrLocateSpace(m.space, f.space, f.time, &at);
+    HeadPose grip{};
+    if (!m.handle && m.hand >= 0 && get_hand_pose_raw(m.hand, false, grip)) { // ours sits on the grip pose (LOCAL, the layers' space)
+        at.pose = {{grip.qx, grip.qy, grip.qz, grip.qw}, {grip.px, grip.py, grip.pz}};
+        at.locationFlags = kValid;
+        located = XR_SUCCESS;
+    }
     const bool placed = XR_SUCCEEDED(located) && (at.locationFlags & kValid) == kValid;
     if (!placed) {
         if (m.said != 0)
@@ -709,15 +804,16 @@ bool preview_target(ID3D11Device* d, uint32_t tile) {
     return true;
 }
 
-// A camera at `eye` looking at `at`, +y up, and the projection: column-major, column vectors.
-void look_at(const float eye[3], const float at[3], float out[16]) {
+// A camera at `eye` looking at `at` with `up` up, and the projection: column-major, column vectors.
+void look_at(const float eye[3], const float at[3], float out[16], const float up[3]) {
     float f[3], r[3], u[3];
     for (int i = 0; i < 3; ++i) f[i] = at[i] - eye[i];
     const float fl = hypotf(hypotf(f[0], f[1]), f[2]);
     for (float& v : f) v /= fl;
-    r[0] = -f[2], r[1] = 0.0f, r[2] = f[0]; // f x up
-    const float rl = hypotf(r[0], r[2]);
-    r[0] /= rl, r[2] /= rl;
+    r[0] = f[1] * up[2] - f[2] * up[1], r[1] = f[2] * up[0] - f[0] * up[2], r[2] = f[0] * up[1] - f[1] * up[0]; // f x up
+    float rl = hypotf(hypotf(r[0], r[1]), r[2]);
+    if (rl < 1e-4f) r[0] = 1.0f, r[1] = r[2] = 0.0f, rl = 1.0f; // looking straight along up
+    r[0] /= rl, r[1] /= rl, r[2] /= rl;
     u[0] = r[1] * f[2] - r[2] * f[1], u[1] = r[2] * f[0] - r[0] * f[2], u[2] = r[0] * f[1] - r[1] * f[0];
     const float view[16] = {r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0,
                             -(r[0] * eye[0] + r[1] * eye[1] + r[2] * eye[2]), -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]),
@@ -766,7 +862,30 @@ void preview_render(ID3D11DeviceContext* c, const Model* byHand[2], std::vector<
         const float away = 1.05f * a.radius / sinf(atanf(kViewTan));
         const float side = hand ? 1.0f : -1.0f, len = hypotf(hypotf(kViewFrom[0], kViewFrom[1]), kViewFrom[2]);
         for (int i = 0; i < 3; ++i) k.eye[i] = a.centre[i] + away * (i ? kViewFrom[i] : side * kViewFrom[0]) / len;
-        look_at(k.eye, a.centre, k.viewProj);
+        // A model that marks its stick, two face buttons, trigger and grip (ours does) is shown face on, whatever way its file
+        // turns it: from the trigger through the face, a little toward the head, the head up (grip to face).
+        float up[3] = {0.0f, 1.0f, 0.0f}, target[3] = {a.centre[0], a.centre[1], a.centre[2]};
+        const int ns = part_node(a, kPartNames[1]), nt = part_node(a, kPartNames[0]), ng = part_node(a, kPartNames[7]);
+        int n1 = part_node(a, kPartNames[2]), n2 = part_node(a, kPartNames[3]); // A, B
+        if (n1 < 0 || n2 < 0) n1 = part_node(a, kPartNames[4]), n2 = part_node(a, kPartNames[5]); // X, Y
+        if (ns >= 0 && nt >= 0 && ng >= 0 && n1 >= 0 && n2 >= 0) {
+            float face[3], view[3], head[3], vl = 0.0f, d = 0.0f, hl = 0.0f;
+            for (int i = 0; i < 3; ++i) {
+                face[i] = (a.nodeAt[ns * 3 + i] + a.nodeAt[n1 * 3 + i] + a.nodeAt[n2 * 3 + i]) / 3.0f;
+                view[i] = face[i] - a.nodeAt[nt * 3 + i], vl += view[i] * view[i];
+            }
+            vl = sqrtf(vl);
+            for (int i = 0; i < 3; ++i) view[i] /= vl, head[i] = face[i] - a.nodeAt[ng * 3 + i], d += head[i] * view[i];
+            for (int i = 0; i < 3; ++i) head[i] -= d * view[i], hl += head[i] * head[i];
+            hl = sqrtf(hl);
+            if (vl > 1e-4f && hl > 1e-4f) {
+                float el = 0.0f;
+                for (int i = 0; i < 3; ++i) up[i] = head[i] / hl, view[i] += 0.25f * up[i], el += view[i] * view[i];
+                el = sqrtf(el);
+                for (int i = 0; i < 3; ++i) k.eye[i] = face[i] + 0.5f * away * view[i] / el, target[i] = face[i]; // closer: the face fills it
+            }
+        }
+        look_at(k.eye, target, k.viewProj, up);
         k.gamma = 1.0f; // UNORM target
         for (const glb::Primitive& p : a.model.primitives) {
             float world[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, next[16];
@@ -780,6 +899,8 @@ void preview_render(ID3D11DeviceContext* c, const Model* byHand[2], std::vector<
             ID3D11ShaderResourceView* image = p.image >= 0 ? a.images[p.image] : nullptr;
             memcpy(k.world, world, sizeof k.world);
             memcpy(k.color, p.color, sizeof k.color);
+            if (!image) // an untextured dark shell (ours) reads black on the dark panel: lifted, here only
+                for (int i = 0; i < 3; ++i) k.color[i] = (std::min)(1.0f, k.color[i] * 4.0f + 0.04f);
             k.textured = image ? 1.0f : 0.0f;
             c->UpdateSubresource(g_constants, 0, nullptr, &k, 0, 0);
             const UINT stride = sizeof(glb::Vertex), offset = 0;
@@ -820,7 +941,7 @@ void set_instance(XrInstance instance) {
 void on_changed() { g_stale = true; }
 
 uint32_t draw(const Frame& f, const XrCompositionLayerBaseHeader** out, uint32_t room) {
-    if (!g_have || g_failed || !f.device || !f.context || room < 2) return 0;
+    if (g_failed || !f.device || !f.context || room < 2) return 0;
     g_session = f.session;
     g_format = f.format;
     refresh(f);
@@ -842,6 +963,19 @@ uint32_t draw(const Frame& f, const XrCompositionLayerBaseHeader** out, uint32_t
     uint32_t n = 0;
     constexpr XrViewStateFlags kValid = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
     if (XR_FAILED(xrLocateViews(f.session, &li, &vs, 2, &n, views)) || n != 2 || (vs.viewStateFlags & kValid) != kValid) return 0;
+    // Fewer layers left than controllers (a busy menu): one window around all of them. Every window draws every part, so a
+    // controller without a window of its own only showed where it crossed another's (2026-12-21, headset report).
+    const auto fit = (std::min)(kMaxShown, room / 2);
+    if (fit > 0 && balls.size() > static_cast<size_t>(fit)) {
+        Ball all{{}, 0.0f};
+        for (const Ball& b : balls)
+            for (int i = 0; i < 3; ++i) all.at[i] += b.at[i] / static_cast<float>(balls.size());
+        for (const Ball& b : balls) {
+            const float dx = b.at[0] - all.at[0], dy = b.at[1] - all.at[1], dz = b.at[2] - all.at[2];
+            all.radius = (std::max)(all.radius, sqrtf(dx * dx + dy * dy + dz * dz) + b.radius);
+        }
+        balls.assign(1, all);
+    }
     for (const Ball& b : balls) {
         Window w;
         if (windows.size() < (std::min)(kMaxShown, room / 2) && make_window(b, views, w)) windows.push_back(w);
@@ -877,7 +1011,9 @@ uint32_t draw(const Frame& f, const XrCompositionLayerBaseHeader** out, uint32_t
 }
 
 void release() {
-    if (g_have) forget_models();
+    forget_models(); // ours have no handles
+    g_builtin[0].reset(), g_builtin[1].reset();
+    g_usingBuiltin = false;
     g_assets.clear();
     g_images.clear();
     if (g_swapchain != XR_NULL_HANDLE) xrDestroySwapchain(g_swapchain);
@@ -894,7 +1030,7 @@ void set_session(XrSession session) { g_session = session; }
 ID3D11ShaderResourceView* preview(ID3D11Device* device, ID3D11DeviceContext* context, uint32_t tile,
                                   std::vector<Anchor>& anchors) {
     anchors.clear();
-    if (!g_have || g_session == XR_NULL_HANDLE || !device || !context || !tile) return nullptr;
+    if (g_session == XR_NULL_HANDLE || !device || !context || !tile) return nullptr;
     std::lock_guard<std::mutex> lock(g_pvMutex);
     g_pvUsedMs = GetTickCount64();
     const Frame f{g_session, XR_NULL_HANDLE, 0, device, context, g_format};

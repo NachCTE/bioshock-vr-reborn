@@ -63,6 +63,8 @@ add_library(bioshockvr SHARED
     core/vr/apilayer_guard.h
     core/vr/controller_models.cpp
     core/vr/controller_models.h
+    core/vr/builtin_controller.cpp
+    core/vr/builtin_controller.h
     core/vr/openxr_input.cpp
     core/vr/openxr_input.h
     core/vr/openxr_runtime.cpp
