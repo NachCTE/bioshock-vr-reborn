@@ -112,8 +112,28 @@ bool backbuffer_dims(unsigned* w, unsigned* h) { *w=stub::renderW;*h=stub::rende
 namespace bvr::overlay {
 bool visible() { return stub::overlayVisible; }
 } // namespace bvr::overlay
+// The draw tap's other riders (the reflected gun, the hands' depth, the research camera): idle here.
+namespace bvr::b1r::hand_contact {
+void before_draw(ID3D11DeviceContext*) {}
+void after_draw(ID3D11DeviceContext*) {}
+bool depth_on() { return false; }
+}
+namespace bvr::b1r::gun_flip {
+void on_draw(ID3D11DeviceContext*, unsigned) {}
+void on_boundary(ID3D11DeviceContext*) {}
+}
+namespace bvr::b1r::camera_render {
+void before_draw(ID3D11DeviceContext*, unsigned) {}
+void on_clear(ID3D11DepthStencilView*, unsigned) {}
+void after_draw(ID3D11DeviceContext*, unsigned) {}
+}
+namespace bvr::b1r::bones { void arm_pose_capture(const wchar_t*, unsigned, int) {} }
+namespace bvr::b1r::handback { float tracked(int, uint64_t) { return 0.0f; } }
+namespace bvr::vr { void provide_room_depth(ID3D11ShaderResourceView*, float) {} }
 namespace bvr::frame_inspector {
 void set_draw_tap(const DrawTap* t) { stub::tap = t; }
+void request_state_changes() {}
+const StateChanges& state_changes() { static StateChanges none; return none; }   // no hooks: read every draw
 ScopedSuppress::ScopedSuppress() {}
 ScopedSuppress::~ScopedSuppress() {}
 } // namespace bvr::frame_inspector
