@@ -228,10 +228,14 @@ int frame_sign(bool stereoView) {
         scenedraw::request_stereo_only(false);
         BVR_LOG("[stereo] SequentialReentry was switched on again - off while %s is on", kNames[m]);
     }
+    // Some builds ask for the camera again after the commit: it is still this frame's eye.
+    if (render_view_committed() && scenedraw::in_gameplay_build()) return g_renderSign;
     return stereoView ? g_nextSign : 0;
 }
 
-void begin_render_build() { g_renderSign = 0; }
+bool g_committed = false;   // this build's render view has its eye (game thread)
+void begin_render_build() { g_renderSign = 0; g_committed = false; }
+bool render_view_committed() { return g_committed; }
 
 int current_sign() {
     return g_method.load(std::memory_order_relaxed) == kBoth ? 0 : g_renderSign;
@@ -289,6 +293,8 @@ void pair_lock(void* site, FVector* loc, FRotator* rot, int sign) {
 }
 
 void commit_render_view(int sign) {
+    if (g_committed) return;   // one frame, one eye, however often the build asks
+    g_committed = true;
     g_renderSign = sign;
     const int m = g_method.load(std::memory_order_relaxed);
     if (m == kBoth) return;

@@ -1649,10 +1649,11 @@ static void note_grips(const FrameContext& ctx, uint64_t now, CamRec& c) {
     }
 }
 
-void note_camera(int eyeSign, const FVector& loc, const FRotator& rot, const FrameContext* tracking) {
+void note_camera(int eyeSign, const FVector& loc, const FRotator& rot, const FrameContext* tracking, bool again) {
     if (!active()) return;
     const uint64_t now = GetTickCount64();
     std::lock_guard<std::mutex> lk(g_camMutex);
+    if (again && g_buildCounter) --g_buildCounter; else again = false;
     const uint64_t b = ++g_buildCounter;
     CamRec& c = g_cams[b % kCamRing];
     c.build = b; c.sign = eyeSign; c.loc = loc; c.rot = rot; c.stampMs = now;
@@ -1671,6 +1672,7 @@ void note_camera(int eyeSign, const FVector& loc, const FRotator& rot, const Fra
         c.tracking = afw::TrackingFrame{};
         for (int h = 0; h < 2; ++h) { c.grip[h] = tgpu::GripPose{}; c.gripWeight[h] = 0.0f; }
     }
+    if (again) return;   // this image is queued already
     if (g_afw.load(std::memory_order_relaxed)) {
         tgpu::Params depth;
         depth.nearUu = g_nearUu.load(); depth.farUu = g_farUu.load();

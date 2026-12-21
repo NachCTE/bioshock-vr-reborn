@@ -51,6 +51,11 @@ int frame_sign(bool stereoView);
 // scripted/menu build without CalcView must not substitute a retained gameplay camera.
 void begin_render_build();
 
+// This build's CalcView already committed its eye. The engine calls CalcView more than once in
+// some gameplay builds (measured 2026-12-21: about 110 calls for 90 builds), and each extra
+// call used to advance the eye and queue an image that was never presented.
+bool render_view_committed();
+
 // The eye committed by THIS build's CalcView, with no side effect. The player-scene
 // constructor runs afterwards, when frame_sign() already describes the NEXT frame.
 // Returns 0 before a commit, for mono, or with an alternate-eye method off.

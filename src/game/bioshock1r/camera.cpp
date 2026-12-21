@@ -2491,7 +2491,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // calls are movement/AI/audio consumers, not frames): the camera this frame renders
         // with, after every offset; then the frame is tagged and the eye advances.
         if (loc && rot && scenedraw::in_gameplay_build()) {
-            temporal::note_camera(aerSignApplied, *loc, *rot, &temporalFrame);
+            temporal::note_camera(aerSignApplied, *loc, *rot, &temporalFrame,
+                                  alt_eye::render_view_committed());
             const float proofWorldEye[3] = {loc->x,loc->y,loc->z};
             native_proof::note_eye(aerSignApplied, 2*eye_half_separation_uu(), proofWorldEye);
             alt_eye::commit_render_view(aerSignApplied);
