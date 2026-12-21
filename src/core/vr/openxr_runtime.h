@@ -57,6 +57,8 @@ bool get_head_pose(HeadPose& out);
 bool peek_head_pose(HeadPose& out);
 // The F10 panel's world pose (same space as the poses above), latched while it is open. False when closed.
 bool overlay_panel_pose(float pos[3], float quat[4], float* width, float* height);
+// True while that panel is curved (a cylinder layer); its pose is then the cylinder's centre.
+bool overlay_panel_cylinder(float* radius, float* centralAngle, float* aspectRatio);
 
 // --- M6: controller poses for decoupled aim ---------------------------------
 // Latest predicted GRIP pose of a hand (0 = left, 1 = right), located at the
@@ -681,6 +683,13 @@ void set_laser(const LaserConfig& cfg);
 void request_menu_pointer(int hand);
 // Where the beam met the picture at the last submitted frame: 0..1 from its top left corner. False = it missed.
 bool menu_pointer_hit(float* u, float* v);
+
+// A "VR settings" button under the menu picture, for a menu that rides a quad (BS1's pause menu). The adapter says every
+// frame whether to show it (it goes 500 ms after the last `true`); the beam of the menu pointer's hand is its pointer.
+// Nothing happens in a game that never calls this. Its texture is made on first use and freed 2 s after it was last shown.
+void set_menu_button(bool shown);
+// The beam is on the button at the last submitted frame (the adapter turns the trigger or A into the click).
+bool menu_button_hovered();
 
 // --- Session 29: the aim dot -----------------------------------------------
 // One quad on the ray the BULLET uses, not on a reconstruction of it.

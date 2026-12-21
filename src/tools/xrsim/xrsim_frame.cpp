@@ -523,6 +523,21 @@ static XrResult impl_EndFrame(XrSession session, const XrFrameEndInfo* info) noe
             dst.pose = q->pose;
             dst.size = q->size;
             dst.sub = q->subImage;
+        } else if (base->type == XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR && g.cylinderEnabled) {
+            // The curved F10 panel: a section of a vertical cylinder around pose, centred on its -Z.
+            const auto* c = reinterpret_cast<const XrCompositionLayerCylinderKHR*>(base);
+            const char* why = nullptr;
+            const XrResult r = swapchain_check_subimage(c->subImage, true, &why);
+            if (XR_FAILED(r)) return reject(i, r, why);
+            if (!(c->radius >= 0) || !(c->centralAngle >= 0 && c->centralAngle <= 6.2832f) ||
+                !(c->aspectRatio > 0))
+                return reject(i, XR_ERROR_VALIDATION_FAILURE, "cylinder layer with a bad radius, angle or aspect ratio");
+            dst.eyeVisibility = c->eyeVisibility;
+            dst.pose = c->pose;
+            dst.sub = c->subImage;
+            dst.radius = c->radius;
+            dst.centralAngle = c->centralAngle;
+            dst.aspectRatio = c->aspectRatio;
         } else if (base->type == XR_TYPE_COMPOSITION_LAYER_CUBE_KHR && g.cubeEnabled) {
             // The room snapshot: a cubemap at infinity, orientation only.
             const auto* c = reinterpret_cast<const XrCompositionLayerCubeKHR*>(base);

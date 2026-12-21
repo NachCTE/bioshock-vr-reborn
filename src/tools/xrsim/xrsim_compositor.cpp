@@ -46,7 +46,7 @@ cbuffer Constants : register(b0) {
     float4 rectMax;     // xy = uv max
     float4 qRel;        // rotation from eye space into layer space
     float4x4 mvp;       // quad pass only
-    float4 quadParams;  // x = pass (0 projection, 1 quad), y = flipY
+    float4 quadParams;  // x = pass (0 projection, 1 quad, 2 cylinder); cylinder: y radius, z angle, w height
 };
 
 struct VSOut {
@@ -71,6 +71,14 @@ VSOut VSMain(uint vid : SV_VertexID) {
         float2 uv = float2((vid << 1) & 2, vid & 2);
         o.uv = uv;
         o.pos = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+    } else if (quadParams.x > 1.5) {
+        // Cylinder section: a strip of 32 columns (the Draw call's count), centred on the layer's -Z.
+        float u = (float)(vid >> 1) / 32.0;
+        float row = (float)(vid & 1);
+        float a = (u - 0.5) * quadParams.z;
+        o.uv = float2(u, row);
+        o.pos = mul(float4(quadParams.y * sin(a), (0.5 - row) * quadParams.w,
+                           -quadParams.y * cos(a), 1.0), mvp);
     } else {
         // Unit quad in the layer's local plane, transformed by mvp.
         float2 c = float2((vid == 1 || vid == 3) ? 1.0 : -1.0,
@@ -807,9 +815,11 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
             continue;
         }
 
-        // --- quad layer ---
+        // --- quad layer (and the cylinder, which only swaps the shape the vertex shader makes) ---
         ID3D11ShaderResourceView* srv = typed_srv(tex, L.sub.swapchain);
         if (!srv) continue;
+        const bool cylinder = L.type == XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR;
+        if (cylinder) stats[li].kind = "cylinder";
 
         SimSpace* space = space_get(L.space);
         Pose base = pose_identity();
@@ -817,12 +827,15 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
         if (space) space_pose(*space, sub.snap, base, tracked);
         const Pose quadWorld = pose_mul(base, from_xr(L.pose));
 
-        // Corners are +/-1 in the shader, so scale by the HALF extent.
+        // Corners are +/-1 in the shader, so scale by the HALF extent. The cylinder's
+        // vertices are already in meters, so its model matrix is the pose alone.
         Mat4 model = mat4_identity();
         {
             const Quat q = quadWorld.q;
-            const Vec3 rx = quat_rotate(q, Vec3{L.size.width * 0.5f, 0.0f, 0.0f});
-            const Vec3 ry = quat_rotate(q, Vec3{0.0f, L.size.height * 0.5f, 0.0f});
+            const float sx = cylinder ? 1.0f : L.size.width * 0.5f;
+            const float sy = cylinder ? 1.0f : L.size.height * 0.5f;
+            const Vec3 rx = quat_rotate(q, Vec3{sx, 0.0f, 0.0f});
+            const Vec3 ry = quat_rotate(q, Vec3{0.0f, sy, 0.0f});
             const Vec3 rz = quat_rotate(q, Vec3{0.0f, 0.0f, 1.0f});
             model.m[0][0] = rx.x; model.m[0][1] = rx.y; model.m[0][2] = rx.z;
             model.m[1][0] = ry.x; model.m[1][1] = ry.y; model.m[1][2] = ry.z;
@@ -838,7 +851,12 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
         tangents(eyeFov, c.eyeTan);
         uv_rect(L.sub, tw, th, c.rectMin, c.rectMax);
         memcpy(c.mvp, mvp.m, sizeof(c.mvp));
-        c.quadParams[0] = 1.0f;
+        c.quadParams[0] = cylinder ? 2.0f : 1.0f;
+        if (cylinder) {
+            c.quadParams[1] = L.radius;
+            c.quadParams[2] = L.centralAngle;
+            c.quadParams[3] = L.radius * L.centralAngle / L.aspectRatio;
+        }
         set_constants(c);
 
         ID3D11BlendState* blend = g_blendOff;
@@ -850,7 +868,7 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
         g_ctx->PSSetShader(g_psQuad, nullptr, 0);
         g_ctx->PSSetShaderResources(0, 1, &srv);
         g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-        g_ctx->Draw(4, 0);
+        g_ctx->Draw(cylinder ? 2 * (32 + 1) : 4, 0); // 32 columns: the shader's divisor
         srv->Release();
 
         // A coarse on-screen estimate. It only has to answer "is this layer in
@@ -1031,10 +1049,18 @@ std::string build_json(const SimSubmission& sub, const std::vector<LayerStat>& s
                       src_json(st.src[0], sb0, sizeof(sb0)), src_json(st.src[1], sb1, sizeof(sb1)),
                       (i + 1 < sub.layerCount) ? "," : "");
         } else {
-            sprintf_s(buf, "    {\"i\": %u, \"type\": \"%s\", \"space\": \"%s\", "
+            const bool cyl = L.type == XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR;
+            char shape[160] = "";
+            if (cyl)
+                sprintf_s(shape, "\"radiusM\": %.4f, \"centralAngleDeg\": %.3f, \"aspectRatio\": %.4f, "
+                                 "\"orient\": [%.4f, %.4f, %.4f, %.4f], ",
+                          L.radius, rad2deg(L.centralAngle), L.aspectRatio, L.pose.orientation.x,
+                          L.pose.orientation.y, L.pose.orientation.z, L.pose.orientation.w);
+            sprintf_s(buf, "    {\"i\": %u, \"type\": \"%s\", \"space\": \"%s\", %s"
                            "\"sizeM\": [%.4f, %.4f], \"pose\": [%.4f, %.4f, %.4f], "
                            "\"premultiplied\": %s, \"pixelsCoveredL\": %u, \"pixelsCoveredR\": %u, \"src\": [%s, %s]}%s\n",
-                      i, L.type == XR_TYPE_COMPOSITION_LAYER_CUBE_KHR ? "cube" : "quad", spaceName,
+                      i, L.type == XR_TYPE_COMPOSITION_LAYER_CUBE_KHR ? "cube" : cyl ? "cylinder" : "quad",
+                      spaceName, shape,
                       L.size.width, L.size.height, L.pose.position.x,
                       L.pose.position.y, L.pose.position.z,
                       (L.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) ? "true"
@@ -1310,7 +1336,8 @@ void compositor_on_end_frame(const SimSubmission& sub, bool capture) {
                           "l/r/u/d %.1f/%.1f/%.1f/%.1f deg) - COMPOSITOR fault",
                           eye == 0 ? "L" : "R", s.nonBlackPct, li,
                           L.type == XR_TYPE_COMPOSITION_LAYER_PROJECTION ? "projection"
-                          : L.type == XR_TYPE_COMPOSITION_LAYER_CUBE_KHR ? "cube" : "quad",
+                          : L.type == XR_TYPE_COMPOSITION_LAYER_CUBE_KHR ? "cube"
+                          : L.type == XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR ? "cylinder" : "quad",
                           s.imageIndex, s.releasedOnFrame, qn, rad2deg(f.angleLeft),
                           rad2deg(f.angleRight), rad2deg(f.angleUp), rad2deg(f.angleDown));
                 named = true;

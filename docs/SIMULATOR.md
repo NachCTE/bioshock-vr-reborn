@@ -26,6 +26,7 @@ It does not replace the headset for lens distortion, judder, comfort, world scal
 | `-Interactive` | Opens the headset view and turns the mouse and keyboard into the headset and both controllers |
 | `-Fullscreen` | The headset view fills the game's monitor; F11 switches back and forth |
 | `-NoCube` | The Virtual Desktop measured on 2026-12-20 (VDXR 1.1.0) offers no cube layer, so the mod draws the room under the screen; this does the same |
+| `-NoCylinder` | Not part of the headset-like launch: withholds the cylinder layer, so the F10 panel is drawn flat, as on a runtime without it |
 | `-RenderSize 3012x3122` | The eye image size the mod used with that Quest 3; without it the sim renders 1024x1024 so test runs are fast |
 | `-FpsCap 0` | No frame cap on the game's desktop window; the default is 10 |
 

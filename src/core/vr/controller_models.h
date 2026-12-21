@@ -6,9 +6,11 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 struct ID3D11Device;
 struct ID3D11DeviceContext;
+struct ID3D11ShaderResourceView;
 
 #ifdef BVR_WITH_OPENXR
 #include <openxr/openxr.h>
@@ -37,6 +39,24 @@ uint32_t draw(const Frame& frame, const XrCompositionLayerBaseHeader** out, uint
 
 // Before the session is destroyed.
 void release();
+
+// Issue #79: both controllers in a still picture for a settings panel (the F10 Controls tab), from above and behind as
+// in the hands, the left one in the left half. On the present thread with the game's device, like draw().
+// The session comes from set_session (after xrCreateSession) or from the last draw().
+void set_session(XrSession session);
+// The controls the preview can point at; a runtime's file may name only some of them, or none.
+inline constexpr const char* kPreviewParts[] = {"trigger", "stick", "a", "b", "x", "y", "menu", "grip", "thumbrest"};
+struct Anchor {
+    int hand; // 0 left, 1 right
+    const char* part; // from kPreviewParts
+    float x, y; // in the picture, 0..1 from its top left
+};
+// The picture (owned here, `tile` x `tile` per controller) and the anchors the file has. Null with no session, no
+// models yet (asleep controllers, a runtime without the extension) or no GPU memory: the caller shows text only.
+ID3D11ShaderResourceView* preview(ID3D11Device* device, ID3D11DeviceContext* context, uint32_t tile,
+                                  std::vector<Anchor>& anchors);
+// Frees the picture when no preview() came for `idleMs`. Any thread.
+void preview_release_if_idle(uint64_t idleMs);
 
 } // namespace bvr::vr::controller_models
 #endif

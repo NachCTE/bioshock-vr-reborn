@@ -112,6 +112,7 @@ struct Globals {
     uint32_t instanceGen = 0;
     bool d3d11Enabled = false;
     bool cubeEnabled = false; // XR_KHR_composition_layer_cube was enabled on the instance
+    bool cylinderEnabled = false; // XR_KHR_composition_layer_cylinder was enabled on the instance
     // The app enabled kFrameExtension, so the rig's controllers are Steam Frame ones.
     // Without it they stay Touch, which is what SteamVR emulates for such an app.
     bool frameControllers = false;
@@ -289,8 +290,9 @@ struct SimLayer {
     XrEyeVisibility eyeVisibility = XR_EYE_VISIBILITY_BOTH;
     uint32_t viewCount = 0;
     XrCompositionLayerProjectionView views[2] = {};
-    XrPosef pose{};             // quad: the pose; cube: the orientation only
+    XrPosef pose{};             // quad/cylinder: the pose; cube: the orientation only
     XrExtent2Df size{};
+    float radius = 0, centralAngle = 0, aspectRatio = 0; // cylinder only
     XrSwapchainSubImage sub{};  // quad: the sub-image; cube: the swapchain and array index
 };
 

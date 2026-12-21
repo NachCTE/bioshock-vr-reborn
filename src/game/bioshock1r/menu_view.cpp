@@ -166,8 +166,47 @@ void resolution_controls(Backend& backend,ViewState& state) {
     record("SetResolution",disabled);ImGui::EndDisabled();
     theme::note(r.status.c_str());
 }
+// Issue #79: both controllers side by side, each control's job in a column on its outer side, a line to the control.
+void controller_preview(Backend& backend) {
+    ControllerPreview p;
+    if(!backend.controller_preview(p) || !section("Your controllers")) return;
+    ImDrawList* dl=ImGui::GetWindowDrawList();
+    const float W=ImGui::GetContentRegionAvail().x,col=W*.26f,pad=ImGui::GetStyle().ItemSpacing.x;
+    const ImVec2 o=ImGui::GetCursorScreenPos();
+    const ImVec2 img(o.x+col,o.y);const float iw=W-2*col,ih=iw*.5f;
+    if(p.image) dl->AddImage(ImTextureRef(static_cast<ImTextureID>(p.image)),img,ImVec2(img.x+iw,img.y+ih));
+    else theme::note("Your controllers show here once the headset's runtime provides their models (wake both controllers).");
+    float bottom=p.image?ih:ImGui::GetItemRectMax().y-o.y;
+    const ImU32 text=ImGui::GetColorU32(ImGuiCol_Text),dim=ImGui::GetColorU32(ImGuiCol_TextDisabled),line=ImGui::GetColorU32(ImGuiCol_SliderGrab);
+    const float gap=ImGui::GetTextLineHeight()*.35f,wrap=col-pad;
+    for(int side=0;side<2;++side) {
+        std::vector<const ControllerLabel*> list;
+        for(const auto& l:p.labels) if(l.right==(side==1)) list.push_back(&l);
+        // Top to bottom by where each control is, so the lines do not cross; the unplaced ones last.
+        std::stable_sort(list.begin(),list.end(),[&](const ControllerLabel* a,const ControllerLabel* b) {
+            return (a->placed && p.image)!=(b->placed && p.image)?(a->placed && p.image):a->y<b->y;});
+        const float x=side?img.x+iw+pad:o.x;
+        float y=p.image?0:bottom+gap;
+        for(const ControllerLabel* l:list) {
+            const ImVec2 ms=ImGui::CalcTextSize(l->main.c_str(),nullptr,false,wrap),ss=ImGui::CalcTextSize(l->sub.c_str(),nullptr,false,wrap);
+            const bool linked=l->placed && p.image;
+            const float h=ms.y+ss.y;
+            if(linked) y=std::max(y,l->y*ih-h*.5f);
+            dl->AddText(nullptr,0,ImVec2(x,o.y+y),text,l->main.c_str(),nullptr,wrap);
+            dl->AddText(nullptr,0,ImVec2(x,o.y+y+ms.y),dim,l->sub.c_str(),nullptr,wrap);
+            if(linked) {
+                const ImVec2 at(img.x+l->x*iw,img.y+l->y*ih),end(side?x-pad*.5f:x+wrap+pad*.5f,o.y+y+ms.y*.5f);
+                dl->AddLine(end,at,line,1.5f);dl->AddCircleFilled(at,3.f,line);
+            }
+            y+=h+gap;
+        }
+        bottom=std::max(bottom,y);
+    }
+    ImGui::Dummy(ImVec2(W,bottom-(ImGui::GetCursorScreenPos().y-o.y)));
+}
 void draw_page(Backend& backend,ViewState& state,Level level,const Context& context) {
     backend.page_shown(state.tab);
+    if(state.tab==Tab::Controls) controller_preview(backend);
     if(state.tab==Tab::Hands || (state.tab==Tab::IK && context.handMode<4) || state.tab==Tab::Aim || state.tab==Tab::HUD) hand_selector(state,context);
     std::size_t count=0;const Spec* all=specs(count);
     std::vector<std::string> sections;
@@ -304,9 +343,9 @@ void draw(Backend& backend,ViewState& state,const ViewOptions& options) {
         ImGui::Dummy(ImVec2(0,theme::unit(3)));
         theme::rule();
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(theme::unit(10),theme::unit(4)));
-        if(ImGui::BeginTable("top",3,ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("recenter",0,.30f);ImGui::TableSetupColumn("height",0,.40f);
-            ImGui::TableSetupColumn("level",0,.30f);
+        if(ImGui::BeginTable("top",4,ImGuiTableFlags_SizingStretchProp)) {
+            ImGui::TableSetupColumn("recenter",0,.25f);ImGui::TableSetupColumn("height",0,.35f);
+            ImGui::TableSetupColumn("level",0,.22f);ImGui::TableSetupColumn("close",0,.18f);
             ImGui::TableNextRow();ImGui::TableSetColumnIndex(0);
             if(theme::button("Recenter",ImVec2(-1,0))) backend.action(Action::Recenter);
             record("Recenter");ImGui::TableSetColumnIndex(1);
@@ -352,6 +391,10 @@ void draw(Backend& backend,ViewState& state,const ViewOptions& options) {
                 }
                 ImGui::EndPopup();
             }
+            // Closes the panel from inside it, for players without the stick chord or B in mind.
+            ImGui::TableSetColumnIndex(3);
+            if(theme::button("Close",ImVec2(-1,0))) backend.action(Action::Close);
+            record("Close");
             ImGui::EndTable();
         }
         const int tabCount=level==Level::Debug?10:8;

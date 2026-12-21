@@ -24,6 +24,7 @@
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Interactive -Fullscreen   # the headset view full screen (F11 toggles)
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Runtime steamvr     # answer like the SteamVR shim (formats, spaces, images)
 #   .\tools\xrsim-launch.ps1 -Game bs1 -NoCube             # VDXR without the cube layer, as measured on VD 1.1.0
+#   .\tools\xrsim-launch.ps1 -Game bs1 -NoCylinder         # no cylinder layer: the F10 panel falls back to a flat quad
 [CmdletBinding()]
 param(
     [ValidateSet("bs1", "bs2", "bsi")][string]$Game = "bs1",
@@ -33,6 +34,8 @@ param(
     [ValidateSet("vdxr", "steamvr")][string]$Runtime = "vdxr",
     # No cube layer in the VDXR answer, as the VDXR 1.1.0 measured on a Quest 3 (issue #190).
     [switch]$NoCube,
+    # No cylinder layer, so the mod's flat F10 panel fallback can be checked.
+    [switch]$NoCylinder,
     [switch]$Release,
     [switch]$Force,
     [switch]$AllowStale,
@@ -122,6 +125,7 @@ $savedInput   = $env:BVR_XRSIM_INPUT
 $savedFull    = $env:BVR_XRSIM_PREVIEW_FULL
 $savedProfile = $env:BVR_XRSIM_RUNTIME
 $savedCube    = $env:BVR_XRSIM_CUBE
+$savedCyl     = $env:BVR_XRSIM_CYLINDER
 try {
     $env:XR_RUNTIME_JSON = $manifest
     $env:BVR_XRSIM_DIR   = $Dir
@@ -131,6 +135,7 @@ try {
     $env:BVR_XRSIM_PREVIEW_FULL = if ($Fullscreen) { "1" } else { $null }
     $env:BVR_XRSIM_RUNTIME = $Runtime
     $env:BVR_XRSIM_CUBE   = if ($NoCube) { "0" } else { $null }
+    $env:BVR_XRSIM_CYLINDER = if ($NoCylinder) { "0" } else { $null }
     Write-Host "launching $exeName directly with XR_RUNTIME_JSON -> the simulator"
     # -ArgumentList rejects an empty collection, so only pass it when there is
     # something to pass.
@@ -149,6 +154,7 @@ try {
     $env:BVR_XRSIM_PREVIEW_FULL = $savedFull
     $env:BVR_XRSIM_RUNTIME = $savedProfile
     $env:BVR_XRSIM_CUBE   = $savedCube
+    $env:BVR_XRSIM_CYLINDER = $savedCyl
 }
 
 Start-Sleep -Seconds 5

@@ -213,8 +213,13 @@ void InjectControllerPointer() {
                     const float rel[3]={aim.px-cp[0],aim.py-cp[1],aim.pz-cp[2]};
                     float o[3],dl[3];
                     rotate_by_conj(cq,rel,o);rotate_by_conj(cq,dirWorld,dl);
-                    o[2]-=1.0f;
-                    haveRay=quad_pixel(o,dl,{1.0f,pw,ph},w,h,&px,&py);
+                    CylinderGeometry cyl;
+                    if(bvr::vr::overlay_panel_cylinder(&cyl.radius,&cyl.centralAngle,&cyl.aspectRatio))
+                        haveRay=cylinder_pixel(o,dl,cyl,w,h,&px,&py); // curved: centred on the head
+                    else {
+                        o[2]-=1.0f;
+                        haveRay=quad_pixel(o,dl,{1.0f,pw,ph},w,h,&px,&py);
+                    }
                 } else
                     haveRay=quad_pixel(origin,d,quad_geometry(depth,tanH,tanV),w,h,&px,&py);
             } else {
@@ -591,7 +596,11 @@ void on_present(IDXGISwapChain* swapchain) {
     }
     g_visibleApplied.store(g_visible, std::memory_order_relaxed);
 
-    if (!g_visible) {g_canvas.clear();return;} // the canvas comes back on the next open
+    if (!g_visible) {
+        // The canvas and the game's menu art come back on the next open.
+        if (g_canvas.texture()) {g_canvas.clear();if(auto* adapter=game::adapter()) adapter->settingsUiHidden();}
+        return;
+    }
 
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();

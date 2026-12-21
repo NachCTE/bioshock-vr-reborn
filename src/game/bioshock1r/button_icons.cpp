@@ -334,6 +334,7 @@ struct Callout {
     float row;     // the label's line height (displayed pixels of the 1440 x 1080 screen; bitmap rows are the same)
     bool right;    // the label column: false = left of the left controller, true = right of the right one
     std::string main, sub;
+    const char* part = nullptr; // the control (button_icons.h labels()), for the F10 controller preview's lines
 };
 
 // Where each control sits on the art (measured with the art at 1920 x 1080) and each label's row. The rows keep each
@@ -371,6 +372,8 @@ std::vector<Callout> callouts() {
         {1245, 360, 550, true, does(PadButton::A), "A BUTTON"},
         {1135, 580, 640, true, does(PadButton::GripR), "GRIP"},
     };
+    static const char* const kParts[] = {"trigger", "stick", "y", "menu", "x", "grip", "trigger", "stick", "b", "a", "grip"};
+    for (size_t i = 0; i < std::size(kParts); ++i) cs[i].part = kParts[i];
     if (swap) { // MOVE and TURN trade controllers
         std::swap(cs[1].main, cs[7].main);
         std::swap(cs[1].sub, cs[7].sub);
@@ -382,7 +385,7 @@ std::vector<Callout> callouts() {
         const size_t grip = onLeft ? 5 : 10;
         const float row = cs[grip].row;
         cs[grip].row = 720;
-        cs.push_back({onLeft ? 782.0f : 1140.0f, 380, row, !onLeft, "CHANGE AMMO", "THUMBREST + " + ammo});
+        cs.push_back({onLeft ? 782.0f : 1140.0f, 380, row, !onLeft, "CHANGE AMMO", "THUMBREST + " + ammo, "thumbrest"});
     } else if (mod == 3) {
         cs[5].sub += "  -  HOLD + " + ammo + ": AMMO";
     }
@@ -848,6 +851,12 @@ bool install() {
     BVR_LOG("[icons] %zu glyph(s) ready to replace:%s", g_patches.size(), summary.c_str());
     g_controls = std::async(std::launch::async, controls_patches).share();
     return true;
+}
+
+std::vector<Label> labels() {
+    std::vector<Label> out;
+    for (const Callout& c : callouts()) out.push_back({c.right, c.part, c.main, c.sub});
+    return out;
 }
 
 } // namespace bvr::b1r::button_icons

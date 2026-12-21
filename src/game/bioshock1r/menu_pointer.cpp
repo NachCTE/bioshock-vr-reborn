@@ -115,6 +115,25 @@ bool filter_pad(bvr::input::PadOverride* pad) {
     if ((pad->buttons & kDpad) || abs(pad->lx) > kStick || abs(pad->ly) > kStick)
         g_stick.store(true, std::memory_order_relaxed);
     bool changed = false;
+    // The "VR settings" button under the pause menu (set_menu_button): a pull or A that starts on it opens F10 and goes
+    // no further. The game's A is its menu confirm, so it is eaten too, until let go.
+    {
+        static bool s_wasPressed = false, s_eat = false;
+        const uint16_t aBit = bvr::input::pad_button_bit(bvr::input::PadButton::A);
+        const bool pressed = pad->lt >= kPress || pad->rt >= kPress || (pad->buttons & aBit);
+        if (pressed && !s_wasPressed && bvr::vr::menu_button_hovered()) {
+            BVR_LOG("[menuptr] VR settings button pressed - opening F10");
+            bvr::overlay::set_visible(true);
+            s_eat = true;
+        }
+        if (!pressed) s_eat = false;
+        s_wasPressed = pressed;
+        if (s_eat || bvr::vr::menu_button_hovered()) {
+            pad->lt = pad->rt = 0;
+            pad->buttons = static_cast<uint16_t>(pad->buttons & ~aBit);
+            changed = true;
+        }
+    }
     for (int h = 0; h < 2; ++h) {
         uint8_t& t = (h == 1) != pad->leftHanded ? pad->rt : pad->lt; // the triggers are by role, the hands are not
         const bool pulled = t >= (s_pulled[h] ? kRelease : kPress);

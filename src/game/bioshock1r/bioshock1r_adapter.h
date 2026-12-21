@@ -14,6 +14,7 @@ public:
     void drawDebugUi() override;
     void initSettingsUi(ID3D11Device* device) override;
     bool drawSettingsUi() override;
+    void settingsUiHidden() override;
     bool handleCommand(const char* cmd, const char* args) override;
 };
 
