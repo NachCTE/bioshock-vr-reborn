@@ -598,6 +598,8 @@ It is drawn at most 60 times a second from the capture targets (`capture size` s
 It never takes focus and is owned by the game window, so `Process.MainWindowHandle` still finds the game and the game does not pause.
 F9 (or `preview both|left|right`) cycles both eyes, the left eye and the right eye.
 F11 (or `preview full|window`, or `xrsim-launch.ps1 -Fullscreen`) puts it full screen on the game's monitor at the view's aspect, borderless and still owned, so the game keeps the focus.
+A legend of the controls, read from the loaded keymap, sits in the view's top-left corner: a separate click-through window owned by the preview, so it is never in the eye images or a capture.
+F1 (or `preview legend [off]`) shows and hides it; it is on by default.
 Closing it hides it; `preview on` brings it back.
 
 **The rig.**
@@ -623,6 +625,7 @@ The window title says whether the rig is on and what the mouse is driving.
 | I J K L, O / U | walk the body in the room, up / down | |
 | F7, F6 | recenter, put the head and hands back | |
 | F11 | headset view full screen / windowed | |
+| F1 | controls legend on / off | |
 
 A hand starts hooked to the head, as in every script.
 Grabbing it unhooks it at the pose it showed, and from then on it stays in the room like a real controller; F6 or `hands reset` hooks it back.

@@ -624,7 +624,8 @@ void apply_line(const char* line) {
         else if (a.is(1, "right")) window_set_eye(2);
         else if (a.is(1, "full")) window_set_full(true);
         else if (a.is(1, "window")) window_set_full(false);
-        else set_error("preview needs on, off, both, left, right, full or window");
+        else if (a.is(1, "legend")) window_set_legend(!a.is(2, "off"));
+        else set_error("preview needs on, off, both, left, right, full, window or legend [off]");
         return;
     }
     if (a.is(0, "input") && a.is(1, "injected")) {

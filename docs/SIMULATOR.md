@@ -45,6 +45,7 @@ Close the game when you are done.
 ## Controls
 
 Keep the **game window** focused and play there: the game pauses while it is not in front.
+The headset view shows these controls in its top-left corner, read from your keymap; F1 hides or shows them.
 The headset view never takes the focus, so clicking or looking at it is safe.
 
 ### Headset and sticks
@@ -94,6 +95,7 @@ F6 hooks both hands back to the head.
 | F8 | mouse-and-keyboard control on / off; off, the mouse and keys are the game's again |
 | F9 | the headset view shows both eyes, the left eye or the right eye |
 | F11 | the headset view full screen on the game's monitor, or back to a window |
+| F1 | the controls legend in the corner of the headset view, on or off |
 | F7 | recenter, as holding the Meta button does |
 | F6 | head and hands back to where they started |
 
@@ -122,6 +124,7 @@ Mouse look follows the cursor's motion, so Windows pointer acceleration applies;
 .\tools\xrsim-cmd.ps1 "preview on"          # open the headset view
 .\tools\xrsim-cmd.ps1 "preview full"        # full screen ("preview window" to go back)
 .\tools\xrsim-cmd.ps1 "preview left"        # one eye ("both", "right")
+.\tools\xrsim-cmd.ps1 "preview legend off"  # hide the controls legend ("preview legend" shows it)
 .\tools\xrsim-cmd.ps1 "input on"            # mouse-and-keyboard control
 .\tools\xrsim-cmd.ps1 "recenter"            # recenter as Virtual Desktop does
 .\tools\xrsim-cmd.ps1 "head rot 30 0 0"     # turn the head 30 degrees

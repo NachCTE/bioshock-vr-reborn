@@ -190,6 +190,7 @@ F8 turns the rig off and on, F9 cycles both eyes, left eye and right eye, F11 pu
 | I J K L, O / U | walk in the room, up / down |
 | F7, F6 | recenter, put the head and hands back |
 | F11 | headset view full screen or windowed |
+| F1 | controls legend on or off |
 
 Keys and mouse speeds live in `%LOCALAPPDATA%\BioshockVR\xrsim\keymap.ini`.
 `.\tools\xrsim-manual-check.ps1` drives the rig end to end and checks it.

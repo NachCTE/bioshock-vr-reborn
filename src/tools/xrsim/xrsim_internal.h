@@ -255,6 +255,7 @@ void window_detach_thread_at_process_exit();   // DllMain, process termination o
 void window_set_preview(bool on);
 void window_set_eye(int mode);                 // 0 both, 1 left, 2 right
 void window_set_full(bool on);                 // the preview full screen on the game's monitor
+void window_set_legend(bool on);               // the controls legend over the preview
 void window_set_input(bool on);
 void window_reload_keymap();
 void window_accept_injected(bool on);          // synthetic input drives the rig too (tests)

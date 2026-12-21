@@ -50,6 +50,7 @@ enum ManualAction : uint8_t {
     MA_TOGGLE,                     // manual input on/off (handled in the hook)
     MA_PREVIEW_CYCLE,              // both eyes / left / right
     MA_PREVIEW_FULL,               // the preview window full screen / back
+    MA_LEGEND,                     // the controls legend over the preview on / off
     MA_COUNT
 };
 
@@ -73,6 +74,7 @@ inline const char* manual_action_name(int a) {
         "toggle",
         "preview_cycle",
         "preview_full",
+        "legend",
     };
     return (a >= 0 && a < MA_COUNT) ? kNames[a] : "";
 }
@@ -80,7 +82,7 @@ inline const char* manual_action_name(int a) {
 // Momentary actions fire once per press; everything else is a held state.
 inline bool manual_action_momentary(int a) {
     return a == MA_RECENTER || a == MA_RESET || a == MA_TOGGLE || a == MA_PREVIEW_CYCLE ||
-           a == MA_PREVIEW_FULL;
+           a == MA_PREVIEW_FULL || a == MA_LEGEND;
 }
 
 // The tuning knobs, all overridable from keymap.ini [mouse] / [move].
