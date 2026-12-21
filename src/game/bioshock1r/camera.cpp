@@ -1424,6 +1424,7 @@ void poll_command_file(uint64_t now) {
     if (!f) return;
     char line[256];
     while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;   // the last word of a line must compare equal without it
         char cmd[32];
         int consumed = 0;
         if (sscanf_s(line, "%31s%n", cmd, static_cast<unsigned>(sizeof cmd), &consumed) != 1)
