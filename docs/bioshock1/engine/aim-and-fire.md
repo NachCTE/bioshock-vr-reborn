@@ -907,7 +907,7 @@ The trace is a thin ray, while the projectile has a body, so a shot that grazes 
 Both lasers are drawn over the finished image (the in-image pass after the frame, the XR quads in the compositor), so nothing can hide a dot behind the gun.
 The launcher's barrel covers the first stretch of the path, and the dots there showed on top of it.
 
-**Simulator trap: a zero view rotation.** The weapon fire seam tells the rotation out-param apart by value, and an all-zero slot reads as unused.
-In the simulator the player starts looking exactly along +X with zero pitch, so the engine's rotation is (0,0,0), only the hand origin is substituted, and every shot flies along +X.
-Turn the player with the stick before testing aim.
+**A zero view rotation (fixed 2026-12-21, #162).** The fire seams tell their out-params apart by value, and an all-zero slot reads as unused.
+A view looking exactly along +X with zero pitch (the simulator's start) gives an all-zero rotator, so only the hand origin was substituted and every shot flew along +X.
+`substitute()` now treats an all-zero out-param B as the rotator, since B is the fire rotator in both the weapon and the ability signature.
 `vraim arc` logs the current path: gravity, start, end, point count and length.

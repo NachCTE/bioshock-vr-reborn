@@ -696,7 +696,12 @@ bool substitute(Slot& slot, Hand h, float* const* out, int count) {
         if (!out[i]) continue;
         float cur[3];
         if (!read12(out[i], cur)) continue;
-        switch (classify_slot(cur)) {
+        SlotKind kind = classify_slot(cur);
+        // Out-param B (index 1) is the fire rotator in both signatures
+        // (aim-and-fire.md). An all-zero B is a view looking exactly along +X
+        // with zero pitch, not an unused slot, so it still takes our rotation.
+        if (kind == kUnused && i == 1) kind = kRotator;
+        switch (kind) {
             case kRotator: {
                 int32_t curInt[3];
                 memcpy(curInt, cur, sizeof curInt);
