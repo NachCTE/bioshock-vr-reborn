@@ -191,6 +191,15 @@ ID3D11Texture2D* g_worldTex = nullptr;   // identity of the surface the world pa
 // it a separate (foreground) pass. Without a clear it is more of the world - a shadow or
 // reflection pass on another surface split it - and is folded into the world copy.
 bool g_worldCleared = false;
+// The one copy still owed for the current pass. The engine leaves and re-enters the world surface
+// ~10 times per eye; its depth is complete until something clears it, so it is copied once, at
+// that clear or at the eye's present, not at every segment end (each copy is the full eye).
+struct Pending { Capture* to = nullptr; ID3D11Texture2D* src = nullptr; };   // src holds a reference
+Pending g_pending;
+void drop_copy() {
+    rel(g_pending.src);
+    g_pending = Pending{};
+}
 bool g_haveFg = false;
 uint32_t g_fgDraws = 0;
 // The passes of the current interval (diagnostics: logged with the 5 s line).
@@ -268,7 +277,10 @@ std::atomic<int> g_cstate{kIdle};
 std::atomic<bool> g_cthreadDone{true};
 std::mutex g_whyMutex;
 std::string g_why = "off";
-struct BuildKey { uint32_t w = 0, h = 0, ow = 0, oh = 0; DXGI_FORMAT fmt = DXGI_FORMAT_UNKNOWN; int preset = -1; };
+struct BuildKey { uint32_t w = 0, h = 0, ow = 0, oh = 0; DXGI_FORMAT fmt = DXGI_FORMAT_UNKNOWN; int preset = -1;
+    bool operator==(const BuildKey& o) const {
+        return w == o.w && h == o.h && ow == o.ow && oh == o.oh && fmt == o.fmt && preset == o.preset;
+    } };
 BuildKey g_built[2];
 bool g_srOutputSet = false;
 uint32_t g_srAskedW = 0, g_srAskedH = 0;   // the output size last asked of core
@@ -459,6 +471,7 @@ void new_interval_if_presented() {
     const uint64_t pc = bvr::d3d11_hook::present_count();
     if (pc == g_intervalPresent) return;
     g_intervalPresent = pc;
+    drop_copy();
     g_bestDraws = 0;
     g_haveDepth = false;
     g_haveFg = false;
@@ -491,35 +504,46 @@ void copy_depth(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, ID3D11Texture2D*
     rel(dsv);
 }
 
+void owe_copy(Capture& to, ID3D11Texture2D* src) {
+    src->AddRef();
+    drop_copy();
+    g_pending = {&to, src};
+}
+
+// Makes the owed copy. The surface may be bound: copy_depth detaches it then.
+void pay_copy(ID3D11DeviceContext* ctx) {
+    if (!g_pending.src) return;
+    copy_depth(ctx, g_pending.to->tex, g_pending.src, true);
+    ++g_depthCopies;
+    ++g_life.depthCopies;
+    drop_copy();
+}
+
 // Ends the current segment. The pass with the most draws so far is the world and is kept.
 // A later segment on the SAME surface is either more of the world (no depth clear between:
 // the copy is refreshed, so it holds everything drawn so far) or, after the world's depth
 // was cleared, the foreground - the arms and the weapon - kept beside it.
-void end_segment(ID3D11DeviceContext* ctx, bool bound) {
+void end_segment() {
     char kind = '-';
     const bool onWorld = g_seg.tex && g_haveDepth && g_seg.tex == g_worldTex;
     if (onWorld && !g_worldCleared && g_seg.draws > 0) {
-        copy_depth(ctx, g_world.tex, g_seg.tex, bound);
+        owe_copy(g_world, g_seg.tex);
         g_bestDraws += g_seg.draws;
-        ++g_depthCopies;
-        ++g_life.depthCopies;
         kind = 'w';
     } else if (onWorld && g_worldCleared && g_seg.draws > 0 && ensure_capture(g_fg, g_seg.tex)) {
-        copy_depth(ctx, g_fg.tex, g_seg.tex, bound);
+        owe_copy(g_fg, g_seg.tex);
         g_haveFg = true;
         g_fgDraws += g_seg.draws;
         kind = 'F';
     } else if (g_seg.tex && g_seg.draws >= kMinWorldDraws && g_seg.draws >= g_bestDraws &&
                ensure_capture(g_world, g_seg.tex)) {
-        copy_depth(ctx, g_world.tex, g_seg.tex, bound);
+        owe_copy(g_world, g_seg.tex);
         g_bestDraws = g_seg.draws;
         g_haveDepth = true;
         g_haveFg = false;   // a foreground from before this world pass is not its foreground
         g_fgDraws = 0;
         g_worldCleared = false;
         g_worldTex = g_seg.tex;
-        ++g_depthCopies;
-        ++g_life.depthCopies;
         kind = 'W';
     }
     if (g_seg.tex && g_seg.draws && g_passCount < 12) g_passes[g_passCount++] = {g_seg.draws, kind};
@@ -527,15 +551,17 @@ void end_segment(ID3D11DeviceContext* ctx, bool bound) {
 }
 
 void unjitter(ID3D11DeviceContext* ctx);   // below, with the jitter
+bvr::frame_inspector::StateChanges g_seen;   // what the last scene draw saw (zeroed at every pass boundary)
 
 void tap_setrt(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv) {
     gun_flip::on_boundary(ctx);
     unjitter(ctx);   // the next pass (the tonemap, the HUD) is not the scene
+    g_seen = {};
     if (!active() || !g_dev) return;
     new_interval_if_presented();
     ID3D11Texture2D* t = texture_of(dsv);
     if (t && t == g_seg.tex) { rel(t); return; }   // an RTV-only rebind: one continuous pass
-    end_segment(ctx, false);                         // the old surface is no longer bound
+    end_segment();
     rel(g_seg.tex);
     g_seg = Segment{};
     if (t && qualifies(dsv, t)) g_seg.tex = t; else rel(t);
@@ -678,11 +704,17 @@ void bias_draw(ID3D11DeviceContext* ctx) {
     for (auto*& x : s) rel(x);
 }
 
+uint64_t g_seenPresent = 0;
+
 void tap_draw(ID3D11DeviceContext* ctx) {
     if (!g_seg.tex) return;
     ++g_seg.draws;
-    jitter_draw(ctx);
-    bias_draw(ctx);
+    // Reading the state back costs ~0.25 us per call, ~2000 draws a frame pair: only when it changed.
+    const auto& now = bvr::frame_inspector::state_changes();
+    const uint64_t pc = bvr::d3d11_hook::present_count();
+    if (pc != g_seenPresent) { g_seen = {}; g_seenPresent = pc; }
+    if (!now.viewports || now.viewports != g_seen.viewports) { jitter_draw(ctx); g_seen.viewports = now.viewports; }
+    if (!now.samplers || now.samplers != g_seen.samplers) { bias_draw(ctx); g_seen.samplers = now.samplers; }
     if ((bvr::d3d11_hook::present_count() & 7) != 0) return;
     D3D11_VIEWPORT vp = {};
     UINT n = 1;
@@ -733,7 +765,8 @@ void tap_clear(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv, unsigned f
     new_interval_if_presented();
     ID3D11Texture2D* t = texture_of(dsv);
     if (!t) return;
-    if (t == g_seg.tex) end_segment(ctx, true);   // keep the pass this clear is about to erase
+    if (t == g_seg.tex) end_segment();
+    if (t == g_pending.src) pay_copy(ctx);   // keep the pass this clear is about to erase
     if (g_haveDepth && t == g_worldTex) {
         g_worldCleared = true;
         if (g_passCount < 12) g_passes[g_passCount++] = {0, '|'};
@@ -807,11 +840,12 @@ void log_maybe(uint64_t now) {
     char dl[256] = "";
     if (g_mode.load() == kDlaa || g_mode.load() == kSr) {
         const auto& st = g_client.stats;
-        _snprintf_s(dl, _TRUNCATE, " | DLSS %s: evaluate GPU %.2f/%.2f ms, round trip %.2f/%.2f ms (L/R) | jittered %llu "
+        _snprintf_s(dl, _TRUNCATE, " | DLSS %s: evaluate GPU %.2f/%.2f ms, round trip %.2f/%.2f ms (L/R; last upload %.2f, reply %.2f) | jittered %llu "
                     "images, texture LOD bias %.2f",
                     why_now().c_str(),
                     st.gpuN[0] ? st.gpuMsSum[0] / st.gpuN[0] : -1.0, st.gpuN[1] ? st.gpuMsSum[1] / st.gpuN[1] : -1.0,
                     st.frames[0] ? st.cpuMsSum[0] / st.frames[0] : -1.0, st.frames[1] ? st.cpuMsSum[1] / st.frames[1] : -1.0,
+                    st.uploadMsLast[1], st.replyMsLast[1],
                     (unsigned long long)g_life.jitteredFrames, g_biasOf);
     }
     BVR_LOG("[temporal] 5 s: eye frames %llu (L %llu R %llu): dlss %llu, taa %llu, plain %llu, no depth %llu, no camera %llu, "
@@ -880,7 +914,8 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
     // THIS present (d3d11_hook counts at the detour's head), so the interval being closed
     // is the one that began at the previous count; the next one begins now.
     const uint64_t pc = bvr::d3d11_hook::present_count();
-    if (g_seg.tex && g_seg.draws) end_segment(ctx, true);
+    if (g_seg.tex && g_seg.draws) end_segment();
+    if (g_intervalPresent + 1 == pc) pay_copy(ctx); else drop_copy();
     unjitter(ctx);
     // The jitter this image was drawn with (none if no scene draw took it).
     const bool jittered = g_jit.interval + 1 == pc && (g_jit.dx != 0.0f || g_jit.dy != 0.0f);
@@ -987,6 +1022,18 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
     }
     bool guidesOk = false;
     char why[256] = "";
+    const DXGI_FORMAT srcFmt = typed_of(([&] { D3D11_TEXTURE2D_DESC d = {}; f.src->GetDesc(&d); return d.Format; })());
+    const BuildKey want{f.srcW, f.srcH, f.dstW, f.dstH, srcFmt, kModelPresets[g_model.load() & 3]};
+    // DLSS's request goes out before the guides are made: the helper records its work meanwhile.
+    bool begun = false;
+    if (depthOk && camOk && dlss_running() && g_built[eye] == want) {
+        bvr::dlss::EyeInputs in;
+        in.bias = (fgOk || g_squeezeHi > g_squeezeLo) && g_fgBias.load() ? f.src : nullptr;   // only "set or not" is read
+        in.reset = !hist;
+        in.jitterX = jx;
+        in.jitterY = jy;
+        begun = g_client.begin(eye, in);
+    }
     if (depthOk && camOk) {
         guidesOk = g_guides.run(g_dev, ctx, g_world.srv, fgOk ? g_fg.srv : nullptr, gp, why, sizeof(why));
         if (!guidesOk) {
@@ -1074,15 +1121,13 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
         // runs as DLAA rather than doing nothing (the seventh run: "DLSS didn't seem to work").
         const bool sizeOk = mode == kSr ? (f.dstW >= f.srcW && f.dstH >= f.srcH) : (f.dstW == f.srcW && f.dstH == f.srcH);
         if (g_cstate.load() == kUp && guidesOk && sizeOk) {
-            const DXGI_FORMAT cf = typed_of(([&] { D3D11_TEXTURE2D_DESC d = {}; f.src->GetDesc(&d); return d.Format; })());
-            const int preset = kModelPresets[g_model.load() & 3];
-            BuildKey want{f.srcW, f.srcH, f.dstW, f.dstH, cf, preset};
             BuildKey& have = g_built[eye];
-            bool built = have.w == want.w && have.h == want.h && have.ow == want.ow && have.oh == want.oh &&
-                         have.fmt == want.fmt && have.preset == want.preset;
+            bool built = have == want;
             if (!built) {
+                g_client.cancel(ctx, eye);   // (nothing begun unless a setting changed inside this image)
+                begun = false;
                 char bwhy[256] = "";
-                if (g_client.build(eye, f.srcW, f.srcH, f.dstW, f.dstH, cf, preset, bwhy, sizeof(bwhy))) {
+                if (g_client.build(eye, f.srcW, f.srcH, f.dstW, f.dstH, want.fmt, want.preset, bwhy, sizeof(bwhy))) {
                     have = want;
                     built = true;
                     hist = false;   // a new feature has no history
@@ -1107,6 +1152,7 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
                 g_outOverRender = (float)f.dstW / (float)f.srcW;
                 if (jittered) ++g_life.jitteredFrames;
                 char ewhy[256] = "";
+                begun = false;
                 const bool evaluated = g_client.evaluate(ctx, eye, in, ewhy, sizeof(ewhy));
                 bvr::frame_pacing::dlss(g_client.stats.uploadMsLast[eye], g_client.stats.replyMsLast[eye],
                     g_client.stats.waitMsLast[eye], g_client.stats.gpuMsLast[eye]);
@@ -1123,6 +1169,8 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
             }
         }
     }
+
+    if (begun) g_client.cancel(ctx, eye);   // no evaluate followed: release the helper's queue
 
     // 5. The plain path, when AFW needs this eye's image kept anyway.
     if (!written && g_afw.load()) {
@@ -1484,6 +1532,7 @@ void arm_draw_tap() {
 }
 
 void init() {
+    bvr::frame_inspector::request_state_changes();
     BVR_LOG("[temporal] DLSS/DLAA and alternate frame warp available (both off; F10 Display, `dlss`, `afw`)");
 }
 

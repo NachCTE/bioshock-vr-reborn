@@ -1279,6 +1279,22 @@ void write_dump() {
             static_cast<unsigned>(g_events.size()), static_cast<unsigned>(g_resources.size()));
 }
 
+// ---- opt-in state change counters (request_state_changes) -------------------
+bool g_wantStateChanges = false;
+StateChanges g_stateChanges;
+using PSSetSamplersFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11SamplerState* const*);
+using RSSetViewportsFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, const D3D11_VIEWPORT*);
+PSSetSamplersFn g_origPSSetSamplers = nullptr;
+RSSetViewportsFn g_origRSSetViewports = nullptr;
+void STDMETHODCALLTYPE PSSetSamplersDetour(ID3D11DeviceContext* ctx, UINT start, UINT n, ID3D11SamplerState* const* s) {
+    if (!foreign(ctx) && !++g_stateChanges.samplers) g_stateChanges.samplers = 1;   // 0 means "no hook"
+    g_origPSSetSamplers(ctx, start, n, s);
+}
+void STDMETHODCALLTYPE RSSetViewportsDetour(ID3D11DeviceContext* ctx, UINT n, const D3D11_VIEWPORT* vp) {
+    if (!foreign(ctx) && !++g_stateChanges.viewports) g_stateChanges.viewports = 1;
+    g_origRSSetViewports(ctx, n, vp);
+}
+
 // ---- context vtable slots ---------------------------------------------------
 
 struct Slot {
@@ -1286,9 +1302,14 @@ struct Slot {
     void* detour;
     void** original;
     const char* name;
+    bool stateOnly = false; // hooked only after request_state_changes()
     void* target = nullptr; // the function currently hooked for this slot
 };
 Slot g_slots[] = {
+    {10, reinterpret_cast<void*>(&PSSetSamplersDetour),
+     reinterpret_cast<void**>(&g_origPSSetSamplers), "PSSetSamplers", true},
+    {44, reinterpret_cast<void*>(&RSSetViewportsDetour),
+     reinterpret_cast<void**>(&g_origRSSetViewports), "RSSetViewports", true},
     {12, reinterpret_cast<void*>(&DrawIndexedDetour),
      reinterpret_cast<void**>(&g_origDrawIndexed), "DrawIndexed"},
     {13, reinterpret_cast<void*>(&DrawDetour), reinterpret_cast<void**>(&g_origDraw), "Draw"},
@@ -1422,10 +1443,11 @@ bool install(void** ctxVtable, ID3D11DeviceContext* gameContext) {
 
     int hooked = 0;
     for (Slot& s : g_slots) {
+        if (s.stateOnly && !g_wantStateChanges) continue;
         MH_STATUS status = prepare_slot(s, ctxVtable[s.index]);
         if (status == MH_OK) status = MH_EnableHook(s.target);
         if (status == MH_OK) {
-            ++hooked;
+            if (!s.stateOnly) ++hooked;
         } else {
             BVR_LOG("[gfx] inspector hook %s FAILED: %s", s.name, MH_StatusToString(status));
         }
@@ -1497,6 +1519,9 @@ bool replay_draw(ID3D11DeviceContext* ctx, const DrawArgs& a) {
 void set_draw_observer(const DrawObserver* observer) {
     g_observer.store(observer, std::memory_order_release);
 }
+
+void request_state_changes() { g_wantStateChanges = true; }
+const StateChanges& state_changes() { return g_stateChanges; }
 
 void set_draw_tap(const DrawTap* tap) {
     g_drawTap.store(tap, std::memory_order_release);
