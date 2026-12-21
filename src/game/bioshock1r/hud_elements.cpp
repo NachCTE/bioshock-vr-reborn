@@ -688,7 +688,22 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
                 hand.off[hh][k] = g_handPlace[hh][k].load(std::memory_order_relaxed);
                 hand.rotDeg[hh][k] = g_handPlace[hh][3 + k].load(std::memory_order_relaxed);
             }
-        active = hudel::build_plan(cfg, kCount, hand, &g_park, f, maxQuads, out, &st,
+        // #202: core's hand slots are roles (0 the plasmid hand, 1 the gun hand), and handing the gun over swaps
+        // which controller fills them. The planner's hand groups are the physical wrists (the side of the watch,
+        // the forearm from that shoulder, each wrist's own placement), so give it the poses by controller: a piece
+        // stays on the wrist it was placed on whichever hand holds the gun.
+        static vr::HudElementFrame s_phys; // render thread only
+        const vr::HudElementFrame* pf = &f;
+        if (bvr::input::left_handed()) {
+            s_phys = f;
+            for (int h = 0; h < 2; ++h) {
+                s_phys.handValid[h] = f.handValid[1 - h];
+                memcpy(s_phys.hand[h], f.hand[1 - h], sizeof s_phys.hand[h]);
+                memcpy(s_phys.handQ[h], f.handQ[1 - h], sizeof s_phys.handQ[h]);
+            }
+            pf = &s_phys;
+        }
+        active = hudel::build_plan(cfg, kCount, hand, &g_park, *pf, maxQuads, out, &st,
                                    g_spread.load(std::memory_order_relaxed), g_spreadY.load(std::memory_order_relaxed));
     }
     QueryPerformanceCounter(&t1);
