@@ -2576,6 +2576,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // The load stops the world on a frame of its own and brings up the flat screen for its board: the scene's last stereo
     // frame stays under it, and under the credits, instead of the room.
     bvr::vr::hold_stereo(menu_scene::menu_up());
+    // The fade covers the whole view in both eyes, one layer over the scene, not the HUD's pieces (#71).
+    hud_elements::set_full_view(leavingScene);
     // The paused game's blurred backdrop (F10 HUD > Menus): skipped while a menu
     // the player opened or a weapon/plasmid wheel is up, so the world shows behind.
     menu_blur::set_suppressed(hud_elements::hide_backdrop() && (uiPause || wheel_state::open_kind() >= 0));

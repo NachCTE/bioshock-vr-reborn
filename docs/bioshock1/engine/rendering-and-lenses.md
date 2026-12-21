@@ -1517,6 +1517,9 @@ in the simulator 1.4-8 s after the fade came up, and in one New Game run no ster
 The flat screen comes up for the loading board, as on any load. Under it the scene's last stereo pair stays in place of the
 room snapshot (`bvr::vr::hold_stereo`, on while the scene's menu is up): a pair is kept every 0.2 s while the menu stands,
 since the last frame before the stop cannot be known in advance. The credits' flat screen stands on the same pair.
+The fade itself is a full-frame movie drawn into the HUD capture.
+Cut into the HUD's pieces, or on the menu's small screen, it showed as a framed square with holes where the pieces were carved.
+While it is up the capture goes whole onto one head-locked quad 1 m ahead and 3.2 m square, past the field of view in every direction, so the fade covers the view in both eyes over the live stereo scene (`hud_elements::set_full_view`).
 
 **What pauses the world under a menu.** `LevelInfo.Pauser` is null under this menu. `ULevel::IsPaused` (RVA `0x54FF40`,
 reached from the level's vtable) has a second test: the GUI controller has any active movie other than the HUD and the
