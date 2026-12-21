@@ -893,6 +893,19 @@ uint32_t draw(const Frame& f, const XrCompositionLayerBaseHeader** out, uint32_t
     uint32_t n = 0;
     constexpr XrViewStateFlags kValid = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
     if (XR_FAILED(xrLocateViews(f.session, &li, &vs, 2, &n, views)) || n != 2 || (vs.viewStateFlags & kValid) != kValid) return 0;
+    // Fewer layers left than controllers (a busy menu): one window around all of them. Every window draws every part, so a
+    // controller without a window of its own only showed where it crossed another's (2026-12-21, headset report).
+    const auto fit = (std::min)(kMaxShown, room / 2);
+    if (fit > 0 && balls.size() > static_cast<size_t>(fit)) {
+        Ball all{{}, 0.0f};
+        for (const Ball& b : balls)
+            for (int i = 0; i < 3; ++i) all.at[i] += b.at[i] / static_cast<float>(balls.size());
+        for (const Ball& b : balls) {
+            const float dx = b.at[0] - all.at[0], dy = b.at[1] - all.at[1], dz = b.at[2] - all.at[2];
+            all.radius = (std::max)(all.radius, sqrtf(dx * dx + dy * dy + dz * dz) + b.radius);
+        }
+        balls.assign(1, all);
+    }
     for (const Ball& b : balls) {
         Window w;
         if (windows.size() < (std::min)(kMaxShown, room / 2) && make_window(b, views, w)) windows.push_back(w);
