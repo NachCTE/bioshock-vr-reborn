@@ -69,6 +69,12 @@ struct Source {
     // mask texels use this camera; the world keeps cam. Fresh remains native.
     bool foregroundCameraValid = false;
     tgpu::Camera foregroundCam;
+    // Held only: each controller's rigid move from this image to the fresh one, in the shape
+    // tgpu::hand_motion(fresh grip, held grip, weight) gives (cur = the grip in THIS image).
+    // Masked texels near a grip follow it, full within handFullUu and not at all beyond
+    // handZeroUu, where foregroundCam alone carries them. Needs Params::refine.
+    tgpu::Params::HandMotion hand[2];
+    float handFullUu = 0.0f, handZeroUu = 0.0f;
 };
 
 struct Params {
@@ -78,7 +84,9 @@ struct Params {
     bool refine = true;             // native per-pixel solve; false = the original mesh compose
     float edgeRel = 0.04f;          // a cell whose depths differ by more is a discontinuity
     float edgeAbsUu = 1.5f;
-    float staleRel = 0.03f;         // A is stale where B's depth exceeds A's point by more
+    // A is stale where B's depth exceeds A's point by more. 0.015: Dishonored's replays found a
+    // walking character doubled at 0.03, and 0.015 no worse on still scenes.
+    float staleRel = 0.015f;
     float staleAbsUu = 2.0f;
     float nearerRel = 0.03f;        // B wins where it is nearer than A by more than this
     float skyUu = 100000.0f;        // where depth 0 (sky) is placed
@@ -98,6 +106,9 @@ struct Params {
     // The hands from the fresh eye only, by the sources' masks (the header). Off, or with no
     // mask bound, every texel is world geometry (the control).
     bool handsFromFresh = true;
+    // Both controllers are still: a hand texel both eyes confirm keeps the held eye's own
+    // shading. A highlight depends on the viewpoint, so the fresh eye's would alternate.
+    bool stillHands = false;
     // The hands' own lens: BS1 draws the foreground with its own FOV (camera.cpp's lens match
     // writes it), so a hand texel at image position x sits at tangent x * tanH * fgTanGain, not
     // x * tanH. Dishonored's guide 9.5 (its AfwForegroundGain, measured 0.911 there): a hand

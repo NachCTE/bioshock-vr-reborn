@@ -70,7 +70,7 @@ enum class Setting {
     UpperArmLength, ForearmLength, ShowArms,
     Upscaler, DlssQuality, DlssModel, StereoMethod, AfwTint, TemporalAudit,
     PlasmidFxAlong, PlasmidFxAcross, PlasmidFxOut, PlasmidBeamDown,
-    AfwRebuild, AfwHandGain, AfwHandsMask, HandDepthProbe,
+    AfwRebuild, AfwHandGain, AfwHandsMask, AfwHandFollow, AfwStillShade, HandDepthProbe,
     OutputWidth, OutputHeight, TemporalTaa, HandMotionVectors, BarrelOrigin, BarrelAim, LaserInImage,
     ReloadPlace, ReloadGunMotion, ReloadJoin, GunRecoil,
     // The HUD pieces (hud_elements.cpp): one anchor each, in the element table's order,

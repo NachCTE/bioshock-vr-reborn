@@ -36,7 +36,7 @@ cbuffer W : register(b0) {
     float4 dims;            // source depth w, h, cells x, cells y
     float4 othDims;         // other depth w, h, stale test on, discontinuity absolute (uu)
     float4 compose;         // nearer ratio, tint, use A, use B
-    float4 outDims;         // w, h
+    float4 outDims;         // w, h, HDR world, still hands (compose)
     float4 fg;              // hand depth gain, band (uu): nearer depth is read as depth / gain;
                             // z: the first vertex of this draw band (SV_VertexID restarts at 0);
                             // w: the hands' tangent gain (their lens over the world's)
@@ -48,7 +48,26 @@ cbuffer W : register(b0) {
     float4 fgSrcFwd;
     float4 fgSrcRight;
     float4 fgSrcUp;
+    float4 handFromW[2];    // xyz each grip in the source image (uu), w its weight (0 = none)
+    float4 handTo[2];       // xyz the grip now; [0].w full weight within (uu), [1].w none beyond
+    float4 handM[6];        // per hand, the rows of R_now * R_source^T
 };
+
+// Where a source hand point is now: `held` as its image drew it, `base` after locomotion.
+// The nearer controller moves it rigidly, fading to `base` up the arm.
+float3 hand_follow(float3 held, float3 base) {
+    float best = 1e9;
+    int i = -1;
+    [unroll] for (int n = 0; n < 2; ++n) {
+        const float d = distance(held, handFromW[n].xyz);
+        if (handFromW[n].w > 0.0f && d < best) { best = d; i = n; }
+    }
+    if (i < 0) return base;
+    const float k = handFromW[i].w * (1.0f - saturate((best - handTo[0].w) / max(handTo[1].w - handTo[0].w, 1e-3f)));
+    const float3 r = held - handFromW[i].xyz;
+    return lerp(base, float3(dot(handM[i * 3].xyz, r), dot(handM[i * 3 + 1].xyz, r),
+                             dot(handM[i * 3 + 2].xyz, r)) + handTo[i].xyz, k);
+}
 
 Texture2D<float> srcZ : register(t0);
 Texture2D<float4> srcC : register(t1);
@@ -115,6 +134,9 @@ V vsmesh(uint vid0 : SV_VertexID) {
     const float3 sl = fgv ? fgSrcLoc.xyz : srcLocSky.xyz;
     float3 d = sf + sr * (x * srcFwdTanH.w * lens) + su * (y * srcRightTanV.w * lens);
     float3 w = sl + d * z;
+    if (fgv)
+        w = hand_follow(srcLocSky.xyz + (srcFwdTanH.xyz + srcRightTanV.xyz * (x * srcFwdTanH.w * lens) +
+                                         srcUpGrid.xyz * (y * srcRightTanV.w * lens)) * z, w);
     float3 q = w - tgtLocFar.xyz;
     float tz = dot(q, tgtFwdTanH.xyz);
     if (tz < 0.5f) return o;
@@ -283,7 +305,11 @@ Candidate map_source(bool a,float2 s,float2 target) {
     const float lens=c.hand ? fg.w : 1.0f;
     const float2 ndc=s*float2(2,-2)+float2(-1,1);
     const float3 ray=sf.xyz+sr.xyz*(ndc.x*sf.w*lens)+su.xyz*(ndc.y*sr.w*lens);
-    c.world=sl.xyz+ray*source_z(a,s);
+    const float sz=source_z(a,s);
+    c.world=sl.xyz+ray*sz;
+    if(a && c.hand)
+        c.world=hand_follow(srcLocSky.xyz+(srcFwdTanH.xyz+srcRightTanV.xyz*(ndc.x*sf.w*lens)+
+                                           srcUpGrid.xyz*(ndc.y*sr.w*lens))*sz,c.world);
     const float3 q=c.world-tgtLocFar.xyz;
     c.z=dot(q,tgtFwdTanH.xyz);
     if(c.z>0.5f && all(s>=0) && all(s<=1)) {
@@ -328,6 +354,18 @@ Candidate refine_seed(bool a,float2 target,float2 seed,float signedSeedZ) {
         if(z>0.5f && all(hint>=0) && all(hint<=1) && source_hand(true,hint)) {
             Candidate h=refine_source(true,target,hint);
             if(h.hand && h.err<=1.5f && (best.err>1.5f || !best.hand || h.z<best.z)) best=h;
+        }
+    }
+    if(a && max(handFromW[0].w,handFromW[1].w)>0.0f && (best.err>1.5f || !best.hand)) {
+        // The same at the edge of a hand its controller moved, where that hint starts too far
+        // off: continue the hand seed next to this one, which already carries the motion.
+        const int2 sp=min(int2(target*dims.zw),int2(dims.zw)-1);
+        const int2 N[4]={int2(2,0),int2(-2,0),int2(0,2),int2(0,-2)};
+        [loop] for(int k=0;k<4;++k) {
+            const int2 q=clamp(sp+N[k],int2(0,0),int2(dims.zw)-1);
+            if(lzA.Load(int3(q,0)).y<0.5f) continue;
+            Candidate h=refine_source(true,target,saturate(colA.Load(int3(q,0)).xy+float2(sp-q)/dims.zw));
+            if(h.hand && h.err<=1.5f) {best=h;break;}
         }
     }
     const float2 texel=1.0f/source_dims(a);
@@ -398,7 +436,11 @@ float4 refined_compose(float4 pos) {
     const bool goodA=a.err<=1.5f && !stale && (!worldOnly || !a.hand);
     const bool goodB=b.err<=1.5f && (!worldOnly || !b.hand);
     bool chooseA=false;float2 uv=target;int cls=-1;
-    if(goodB && b.hand) {uv=b.uv;cls=4;}
+    if(goodB && b.hand) {
+        // Same surface in both eyes and nothing moved: keep this eye's own highlights.
+        chooseA=outDims.w>0.5f && goodA && a.hand && abs(a.z-b.z)<=b.z*0.01f+0.5f;
+        uv=chooseA?a.uv:b.uv;cls=chooseA?0:4;
+    }
     else if(goodA && goodB) {
         chooseA=!(b.z<a.z*(1.0f-compose.x));
         uv=chooseA?a.uv:b.uv;cls=chooseA?0:1;
@@ -539,10 +581,21 @@ struct alignas(16) CB {
     float fg[4];   // hand depth gain, band (uu)
     float maskFlags[4], refineFlags[4];
     float fgSrcLoc[4], fgSrcFwd[4], fgSrcRight[4], fgSrcUp[4];
+    float handFromW[2][4], handTo[2][4], handM[6][4];
 };
-static_assert(sizeof(CB) == 23 * 16, "CB layout");
+static_assert(sizeof(CB) == 33 * 16, "CB layout");
 
 void set4(float* d, const float* s, float w) { d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = w; }
+
+void set_hands(CB& cb, const Source& s, const Params& p) {
+    if (!p.refine || s.handZeroUu <= 0.0f) return;   // the mesh-only control stays as it was
+    for (int h = 0; h < 2; ++h) {
+        const auto& m = s.hand[h];
+        set4(cb.handFromW[h], m.cur, m.valid ? m.weight : 0.0f);
+        set4(cb.handTo[h], m.prev, h ? s.handZeroUu : s.handFullUu);
+        for (int r = 0; r < 3; ++r) set4(cb.handM[h * 3 + r], m.m + r * 3, 0.0f);
+    }
+}
 
 const float kFarUu = 400000.0f;   // z-buffer encoding range (the sky sits at skyUu < this)
 
@@ -735,6 +788,7 @@ bool WarpGpu::mesh(ID3D11DeviceContext* ctx, const Source& src, const Source& ot
     const auto& fgCam = src.foregroundCameraValid ? src.foregroundCam : src.cam;
     set4(cb.fgSrcLoc, fgCam.loc, src.foregroundCameraValid ? 1.0f : 0.0f); set4(cb.fgSrcFwd, fgCam.fwd, 0);
     set4(cb.fgSrcRight, fgCam.right, 0); set4(cb.fgSrcUp, fgCam.up, 0);
+    set_hands(cb, src, p);
     set4(cb.tgtLocFar, p.target.loc, kFarUu);
     set4(cb.tgtFwdTanH, p.target.fwd, p.target.tanH);
     set4(cb.tgtRightTanV, p.target.right, p.target.tanV);
@@ -830,6 +884,7 @@ bool WarpGpu::run(ID3D11Device* dev, ID3D11DeviceContext* ctx, const Source& hel
     const auto& fgCam = held.foregroundCameraValid ? held.foregroundCam : held.cam;
     set4(cb.fgSrcLoc,fgCam.loc,held.foregroundCameraValid?1.0f:0.0f);set4(cb.fgSrcFwd,fgCam.fwd,0);
     set4(cb.fgSrcRight,fgCam.right,0);set4(cb.fgSrcUp,fgCam.up,0);
+    set_hands(cb,held,p);
     set4(cb.tgtLocFar,p.target.loc,kFarUu);
     set4(cb.tgtFwdTanH,p.target.fwd,p.target.tanH);
     set4(cb.tgtRightTanV,p.target.right,p.target.tanV);
@@ -850,6 +905,7 @@ bool WarpGpu::run(ID3D11Device* dev, ID3D11DeviceContext* ctx, const Source& hel
     cb.compose[0] = p.nearerRel; cb.compose[1] = p.tint ? 1.0f : 0.0f;
     cb.compose[2] = haveA ? 1.0f : 0.0f; cb.compose[3] = haveB ? 1.0f : 0.0f;
     cb.outDims[0] = (float)p.w; cb.outDims[1] = (float)p.h; cb.outDims[2] = p.hdrWorld ? 1.0f : 0.0f;
+    cb.outDims[3] = p.stillHands ? 1.0f : 0.0f;
     cb.maskFlags[3] = p.handsFromFresh ? 1.0f : 0.0f;
     D3D11_MAPPED_SUBRESOURCE m = {};
     if (FAILED(ctx->Map(cb_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { put(why, cap, "map"); return false; }

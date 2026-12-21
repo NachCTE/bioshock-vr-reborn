@@ -64,6 +64,8 @@ std::atomic<bool> g_afw{false};
 std::atomic<bool> g_afwTint{false};
 std::atomic<bool> g_afwStale{true};
 std::atomic<bool> g_afwRefine{true};
+std::atomic<bool> g_afwHandFollow{true};   // the held eye's own hands follow the controllers
+std::atomic<bool> g_afwStillShade{true};   // and keep their own highlights while both are still
 std::atomic<int> g_afwGrid{2};
 // Crash isolation (2026-10-10: the driver crashed 5-11 s into AFW twice; a 30 s offline soak
 // of the rebuild did not): off = AlternateEye with the held eye left to the compositor.
@@ -1476,6 +1478,11 @@ void dump_tick(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf, const Eye
     fprintf(meta, "held.foregroundCameraValid=%d\n", (int)A.foregroundCameraValid);
     if (A.foregroundCameraValid) meta_camera(meta, "held.foregroundCam", A.foregroundCam);
     meta_camera(meta, "target.cam", p.target);
+    for (int h = 0; h < 2; ++h) {   // each image's grips: tools/gpu-tests has the rule they feed
+        const tgpu::GripPose &a = Hs.grip[h], &g = F.grip[h];
+        fprintf(meta, "held.grip%d=%d %.2f %.3f %.3f %.3f\n", h, a.valid, Hs.gripWeight[h], a.loc[0], a.loc[1], a.loc[2]);
+        fprintf(meta, "fresh.grip%d=%d %.2f %.3f %.3f %.3f\n", h, g.valid, F.gripWeight[h], g.loc[0], g.loc[1], g.loc[2]);
+    }
     _snwprintf_s(path, MAX_PATH, _TRUNCATE, L"%s_fresh.raw", base);       dump_texture(ctx, F.out, path, meta, "fresh.color");
     _snwprintf_s(path, MAX_PATH, _TRUNCATE, L"%s_fresh_depth.raw", base); dump_texture(ctx, B.valid ? F.lz : nullptr, path, meta, "fresh.depth");
     _snwprintf_s(path, MAX_PATH, _TRUNCATE, L"%s_fresh_mask.raw", base);  dump_texture(ctx, F.hmValid ? F.hm : nullptr, path, meta, "fresh.mask");
@@ -1519,6 +1526,30 @@ int held_rebuild(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf) {
     A.foregroundCameraValid = afw::transport_foreground_camera(
         Hs.cam, Hs.tracking, F.tracking, A.foregroundCam);
     afw::Params p;
+    {
+        // The controllers' own motion between the two images, as the DLSS vectors take it.
+        float ws = 0.0f;
+        camera::get_recenter_state(nullptr, nullptr, &ws);
+        if (ws <= 1.0f) ws = 100.0f;
+        A.handFullUu = g_handFullM.load() * ws;
+        A.handZeroUu = (std::max)(g_handZeroM.load() * ws, A.handFullUu + 1.0f);
+        bool still = true;
+        for (int h = 0; h < 2; ++h) {
+            const tgpu::GripPose &a = Hs.grip[h], &b = F.grip[h];
+            const float weight = (std::min)(Hs.gripWeight[h], F.gripWeight[h]);
+            float move = 0.0f, turn = 0.0f;
+            for (int i = 0; i < 3; ++i) {
+                move += (b.loc[i] - a.loc[i]) * (b.loc[i] - a.loc[i]);
+                turn += (b.fwd[i] - a.fwd[i]) * (b.fwd[i] - a.fwd[i]) + (b.up[i] - a.up[i]) * (b.up[i] - a.up[i]);
+            }
+            const bool ok = A.valid && a.valid && b.valid && move < 200.0f * 200.0f;   // else a recenter or a load
+            if (ok && g_afwHandFollow.load()) A.hand[h] = tgpu::hand_motion(b, a, weight);
+            // About 6 cm/s and 12 deg/s at 90 Hz, Dishonored's limits; a hand the game drives is never still.
+            still = still && ok && weight >= 0.999f && move < 0.0007f * 0.0007f * ws * ws && turn < 1.2e-5f;
+        }
+        g_stillPresents = still ? (std::min)(g_stillPresents + 1, 100) : 0;
+        p.stillHands = g_afwStillShade.load() && g_stillPresents >= 6;
+    }
     p.w = hf.w; p.h = hf.h;
     p.target = F.cam;
     // The held eye at this instant: the fresh camera moved across by the eye separation.
@@ -1827,6 +1858,14 @@ void handle_command(const char* verb, const char* args) {
                     g_afwLensGain.load() > 0.0f ? g_afwLensGain.load() : camera::foreground_lens_gain(),
                     camera::foreground_lens_gain());
         }
+        else if (word(args, "handfollow")) {
+            g_afwHandFollow.store(strstr(args, "off") == nullptr);
+            BVR_LOG("[afw] the held eye's hands follow the controllers: %s", g_afwHandFollow.load() ? "on" : "OFF");
+        }
+        else if (word(args, "stillshade")) {
+            g_afwStillShade.store(strstr(args, "off") == nullptr);
+            BVR_LOG("[afw] still hands keep each eye's own shading: %s", g_afwStillShade.load() ? "on" : "OFF");
+        }
         else if (word(args, "refine")) {
             if(word(args+6+((args[6]==' ')?1:0),"off")) g_afwRefine.store(false);
             else if(word(args+6+((args[6]==' ')?1:0),"on")) g_afwRefine.store(true);
@@ -1852,7 +1891,7 @@ void handle_command(const char* verb, const char* args) {
         } else {
             BVR_LOG("[afw] %s, rebuild %s, refine %s, grid %d, stale test %d, tint %d, hands from the fresh eye %d, hand depth gain "
                     "%.2f under %.0f uu, eye queue underruns %llu resyncs %llu | usage: afw on|off|rebuild on|off|tint on|off|"
-                    "refine on|off|mask on|off|stale on|off|grid <1-8>|fggain <x>|fgband <uu>|dump [n]",
+                    "refine on|off|handfollow on|off|stillshade on|off|mask on|off|stale on|off|grid <1-8>|fggain <x>|fgband <uu>|dump [n]",
                     g_afw.load() ? "ON" : "off", g_afwRebuild.load() ? "on" : "OFF", g_afwRefine.load() ? "on" : "OFF", g_afwGrid.load(), (int)g_afwStale.load(),
                     (int)g_afwTint.load(), (int)g_afwMask.load(), g_afwFgGain.load(), g_afwFgBand.load(),
                     (unsigned long long)g_fifoUnderruns, (unsigned long long)g_fifoResyncs);
