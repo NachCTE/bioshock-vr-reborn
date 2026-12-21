@@ -9,6 +9,8 @@
 
 #include "core/gfx/glb.h"
 #include "core/gfx/room_codec.h"
+#include "core/vr/builtin_controller.h"
+#include "core/vr/openxr_runtime.h"
 #include "core/util/log.h"
 
 #include <openxr/openxr_platform.h>
@@ -296,6 +298,8 @@ void measure(Asset& a) {
         a.radius = (std::max)(a.radius, hypotf(hypotf(points[i] - a.centre[0], points[i + 1] - a.centre[1]), points[i + 2] - a.centre[2]));
 }
 
+void upload(const Frame& f, Asset& a, const char* source);
+
 // The file of `model`, read once per session and kind of controller.
 Asset* load_asset(const Frame& f, XrRenderModelEXT model) {
     const XrRenderModelPropertiesGetInfoEXT pgi{XR_TYPE_RENDER_MODEL_PROPERTIES_GET_INFO_EXT};
@@ -341,6 +345,13 @@ Asset* load_asset(const Frame& f, XrRenderModelEXT model) {
             if (a.model.nodes[i].name == n.uniqueName) at = static_cast<int>(i);
         a.animated.push_back(at);
     }
+    upload(f, a, "from the runtime");
+    BVR_LOG("xr: controller model file: %zu bytes", file.size());
+    return &a;
+}
+
+// The model's buffers and pictures to the GPU; its vertices, indices and pictures are dropped after.
+void upload(const Frame& f, Asset& a, const char* source) {
     glb::Model& m = a.model;
     a.vertices = make_buffer(f, D3D11_BIND_VERTEX_BUFFER, m.vertices.data(), m.vertices.size() * sizeof(glb::Vertex));
     a.indices = make_buffer(f, D3D11_BIND_INDEX_BUFFER, m.indices.data(), m.indices.size() * sizeof(uint32_t));
@@ -350,12 +361,11 @@ Asset* load_asset(const Frame& f, XrRenderModelEXT model) {
     for (size_t i = 0; i < m.images.size(); ++i) a.images.push_back(used[i] ? make_image(f, m.images[i]) : nullptr);
     measure(a);
     a.ok = a.vertices && a.indices && a.radius > 0.0f;
-    BVR_LOG("xr: controller model ready: %zu bytes, %zu vertices, %zu meshes, %zu moving parts", file.size(), m.vertices.size(),
+    BVR_LOG("xr: controller model ready (%s): %zu vertices, %zu meshes, %zu moving parts", source, m.vertices.size(),
             m.primitives.size(), a.animated.size());
     m.vertices = {};
     m.indices = {};
     m.images = {};
-    return &a;
 }
 
 void forget_models() {
@@ -366,18 +376,49 @@ void forget_models() {
     g_models.clear();
 }
 
+// Our own model (builtin_controller.h), one per hand, while the runtime offers none.
+std::unique_ptr<Asset> g_builtin[2];
+bool g_usingBuiltin = false;
+int g_saidSource = -1; // what the log last heard: 0 the runtime's models, 1 ours
+
+void use_builtin(const Frame& f) {
+    for (int hand = 0; hand < 2; ++hand) {
+        if (!g_builtin[hand]) {
+            g_builtin[hand] = std::make_unique<Asset>();
+            try {
+                g_builtin[hand]->model = builtin_controller::make(hand);
+                upload(f, *g_builtin[hand], "our own");
+            } catch (const std::bad_alloc&) {
+                BVR_LOG("xr: controller models: not enough memory for our own model");
+            }
+        }
+        Model m;
+        m.asset = g_builtin[hand].get();
+        m.hand = hand;
+        g_models.push_back(m);
+    }
+    g_usingBuiltin = true;
+    if (g_saidSource != 1) BVR_LOG("xr: controller models: the runtime offers none, drawing our own");
+    g_saidSource = 1;
+}
+
 void refresh(const Frame& f) {
     const uint64_t now = GetTickCount64();
-    if (!g_stale && (!g_models.empty() || now < g_nextTryMs)) return;
+    // Ours stand in until the runtime has some: it is asked again every kRetryMs.
+    if (!g_stale && ((!g_models.empty() && !(g_usingBuiltin && g_have)) || now < g_nextTryMs)) return;
     g_stale = false;
     g_nextTryMs = now + kRetryMs;
     forget_models();
+    g_usingBuiltin = false;
     const XrInteractionRenderModelIdsEnumerateInfoEXT ei{XR_TYPE_INTERACTION_RENDER_MODEL_IDS_ENUMERATE_INFO_EXT};
     uint32_t n = 0;
-    if (XR_FAILED(p_xrEnumerateInteractionRenderModelIdsEXT(f.session, &ei, 0, &n, nullptr)) || !n) return;
+    if (!g_have || XR_FAILED(p_xrEnumerateInteractionRenderModelIdsEXT(f.session, &ei, 0, &n, nullptr)) || !n)
+        return use_builtin(f);
     std::vector<XrRenderModelIdEXT> ids(n, XR_NULL_RENDER_MODEL_ID_EXT);
-    if (XR_FAILED(p_xrEnumerateInteractionRenderModelIdsEXT(f.session, &ei, n, &n, ids.data()))) return;
+    if (XR_FAILED(p_xrEnumerateInteractionRenderModelIdsEXT(f.session, &ei, n, &n, ids.data()))) return use_builtin(f);
     ids.resize(n);
+    if (g_saidSource != 0) BVR_LOG("xr: controller models: the runtime's");
+    g_saidSource = 0;
     for (size_t idIndex = 0; idIndex < ids.size(); ++idIndex) {
         const XrRenderModelIdEXT id = ids[idIndex];
         Model m;
@@ -412,6 +453,10 @@ void refresh(const Frame& f) {
             BVR_LOG("xr: controller models: not enough memory for a model");
         }
         g_models.push_back(m);
+    }
+    if (std::none_of(g_models.begin(), g_models.end(), [](const Model& m) { return m.asset && m.asset->ok; })) {
+        forget_models(); // listed but unusable: ours, and the runtime is asked again later
+        use_builtin(f);
     }
 }
 
@@ -506,7 +551,13 @@ void collect(const Frame& f, Model& m, std::vector<Part>& parts, std::vector<Bal
     if (!m.asset || !m.asset->ok) return; // load_asset said why
     XrSpaceLocation at{XR_TYPE_SPACE_LOCATION};
     constexpr XrSpaceLocationFlags kValid = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
-    const XrResult located = m.space == XR_NULL_HANDLE ? XR_ERROR_HANDLE_INVALID : xrLocateSpace(m.space, f.space, f.time, &at);
+    XrResult located = m.space == XR_NULL_HANDLE ? XR_ERROR_HANDLE_INVALID : xrLocateSpace(m.space, f.space, f.time, &at);
+    HeadPose grip{};
+    if (!m.handle && m.hand >= 0 && get_hand_pose_raw(m.hand, false, grip)) { // ours sits on the grip pose (LOCAL, the layers' space)
+        at.pose = {{grip.qx, grip.qy, grip.qz, grip.qw}, {grip.px, grip.py, grip.pz}};
+        at.locationFlags = kValid;
+        located = XR_SUCCESS;
+    }
     const bool placed = XR_SUCCEEDED(located) && (at.locationFlags & kValid) == kValid;
     if (!placed) {
         if (m.said != 0)
@@ -820,7 +871,7 @@ void set_instance(XrInstance instance) {
 void on_changed() { g_stale = true; }
 
 uint32_t draw(const Frame& f, const XrCompositionLayerBaseHeader** out, uint32_t room) {
-    if (!g_have || g_failed || !f.device || !f.context || room < 2) return 0;
+    if (g_failed || !f.device || !f.context || room < 2) return 0;
     g_session = f.session;
     g_format = f.format;
     refresh(f);
@@ -877,7 +928,9 @@ uint32_t draw(const Frame& f, const XrCompositionLayerBaseHeader** out, uint32_t
 }
 
 void release() {
-    if (g_have) forget_models();
+    forget_models(); // ours have no handles
+    g_builtin[0].reset(), g_builtin[1].reset();
+    g_usingBuiltin = false;
     g_assets.clear();
     g_images.clear();
     if (g_swapchain != XR_NULL_HANDLE) xrDestroySwapchain(g_swapchain);
@@ -894,7 +947,7 @@ void set_session(XrSession session) { g_session = session; }
 ID3D11ShaderResourceView* preview(ID3D11Device* device, ID3D11DeviceContext* context, uint32_t tile,
                                   std::vector<Anchor>& anchors) {
     anchors.clear();
-    if (!g_have || g_session == XR_NULL_HANDLE || !device || !context || !tile) return nullptr;
+    if (g_session == XR_NULL_HANDLE || !device || !context || !tile) return nullptr;
     std::lock_guard<std::mutex> lock(g_pvMutex);
     g_pvUsedMs = GetTickCount64();
     const Frame f{g_session, XR_NULL_HANDLE, 0, device, context, g_format};
