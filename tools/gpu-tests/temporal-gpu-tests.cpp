@@ -306,6 +306,35 @@ int main() {
         }
         check(ok && wrong == 0 && worstHand < 1e-3 && worstWorld < 2e-3, "foreground: hands mask and depth, world untouched",
               "%s %zu hand px, %zu wrong, worst hand %.1e, worst world %.1e", why, nHand, wrong, worstHand, worstWorld);
+        // Drawn into the scene's own depth, with half of it behind a wall: only the half the
+        // scene really shows is the hands.
+        {
+            auto scene2 = rw.raw;
+            size_t shown = 0;
+            for (uint32_t y = H / 2; y < H / 2 + 40; ++y)
+                for (uint32_t x = W / 2; x < W / 2 + 50; ++x) {
+                    const bool front = x < W / 2 + 25;
+                    scene2[(size_t)y * W + x] = front ? fg[(size_t)y * W + x] : (float)device_depth(20.0, kNear, kFar);
+                    shown += front;
+                }
+            ID3D11Texture2D* st = make_tex(W, H, DXGI_FORMAT_R32_FLOAT, D3D11_BIND_SHADER_RESOURCE, scene2.data(), W * 4);
+            ID3D11ShaderResourceView* ss = srv_of(st);
+            p.foregroundInScene = true;
+            t3.run(dev, ctx, ss, fs, p, why, sizeof(why));
+            const auto m2 = readback(t3.hands());
+            const auto z2 = readback(t3.linear_z());
+            size_t marked = 0, bad = 0;
+            for (uint32_t y = 0; y < H; ++y) for (uint32_t x = 0; x < W; ++x) {
+                const size_t i = (size_t)y * W + x;
+                const bool want = fg[i] < 1.0f && x < W / 2 + 25;
+                marked += m2[i] > 0.5f;
+                bad += (m2[i] > 0.5f) != want || (fg[i] < 1.0f && !want && std::fabs(z2[i] - 20.0) > 0.05);
+            }
+            check(marked == shown && bad == 0, "hands at true depth: marked where seen, not where a wall hides them",
+                  "%zu of %zu, %zu wrong", marked, shown, bad);
+            p.foregroundInScene = false;
+            rel(ss); rel(st);
+        }
         p.haveForeground = false;
         t3.run(dev, ctx, ws, nullptr, p, why, sizeof(why));
         const auto hm0 = readback(t3.hands());

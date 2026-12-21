@@ -113,7 +113,7 @@ namespace bvr::overlay {
 bool visible() { return stub::overlayVisible; }
 } // namespace bvr::overlay
 // The draw tap's other riders (the reflected gun, the hands' depth, the research camera): idle here.
-namespace bvr::b1r::hand_contact {
+namespace bvr::b1r::hand_contact { bool drew_hands() { return false; }
 void before_draw(ID3D11DeviceContext*) {}
 void after_draw(ID3D11DeviceContext*) {}
 bool depth_on() { return false; }

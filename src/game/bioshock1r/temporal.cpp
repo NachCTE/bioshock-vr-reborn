@@ -786,7 +786,83 @@ void tap_clear(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv, unsigned f
 
 // 2026-10-25: a reflected gun's draws cull the other face (gun_flip.cpp needs each draw's index count).
 unsigned g_tapIndexCount = 0; // the draw tap_after follows (render thread)
-void tap_draw_args(ID3D11DeviceContext* ctx, unsigned indexCount, unsigned /*startIndex*/, int /*baseVertex*/) {
+unsigned g_tapStart = 0;
+int g_tapBase = 0;
+
+// 2026-12-21: which pixels are the hands. Since they are drawn at true depth (hand_contact.h) no
+// depth range marks them, so each of their depth-writing draws is repeated, depth only, into a
+// surface of our own; the guides compare it with the scene's (Params::foregroundInScene).
+struct HandDepth {
+    ID3D11Texture2D* tex = nullptr;
+    ID3D11DepthStencilView* dsv = nullptr;
+    ID3D11ShaderResourceView* srv = nullptr;
+    ID3D11DepthStencilState* state = nullptr;
+    uint32_t w = 0, h = 0;
+    bool failed = false;
+    uint64_t interval = ~0ull;   // the present interval it holds
+} g_handDepth;
+
+bool ensure_hand_depth(ID3D11DeviceContext* ctx, uint32_t w, uint32_t h) {
+    HandDepth& d = g_handDepth;
+    if (d.w == w && d.h == h) return !d.failed;
+    rel(d.srv); rel(d.dsv); rel(d.tex);
+    d.w = w; d.h = h;
+    ID3D11Device* dev = nullptr;
+    ctx->GetDevice(&dev);
+    D3D11_TEXTURE2D_DESC td = {};
+    td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1; td.SampleDesc.Count = 1;
+    td.Format = DXGI_FORMAT_R24G8_TYPELESS;   // the scene's own depth format, so equal means equal
+    td.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+    D3D11_DEPTH_STENCIL_VIEW_DESC dd = {};
+    dd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; dd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    D3D11_SHADER_RESOURCE_VIEW_DESC sd = {};
+    sd.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    sd.Texture2D.MipLevels = 1;
+    D3D11_DEPTH_STENCIL_DESC st = {};
+    st.DepthEnable = TRUE; st.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL; st.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+    d.failed = FAILED(dev->CreateTexture2D(&td, nullptr, &d.tex)) ||
+               FAILED(dev->CreateDepthStencilView(d.tex, &dd, &d.dsv)) ||
+               FAILED(dev->CreateShaderResourceView(d.tex, &sd, &d.srv)) ||
+               (!d.state && FAILED(dev->CreateDepthStencilState(&st, &d.state)));
+    rel(dev);
+    BVR_LOG("[temporal] hands mask surface %ux%u %s", w, h, d.failed ? "could NOT be made" : "ready");
+    return !d.failed;
+}
+
+void repeat_hand_draw(ID3D11DeviceContext* ctx) {
+    if (!active() || !hand_contact::drew_hands() || !g_seg.tex || !g_expectW || !g_tapIndexCount) return;
+    bvr::frame_inspector::ScopedSuppress suppress;
+    ID3D11DepthStencilState* ds = nullptr;
+    UINT ref = 0;
+    ctx->OMGetDepthStencilState(&ds, &ref);
+    D3D11_DEPTH_STENCIL_DESC desc = {};
+    if (ds) ds->GetDesc(&desc);
+    const bool writes = !ds || (desc.DepthEnable && desc.DepthWriteMask == D3D11_DEPTH_WRITE_MASK_ALL);
+    if (writes && ensure_hand_depth(ctx, g_expectW, g_expectH)) {
+        const uint64_t pc = bvr::d3d11_hook::present_count();
+        if (g_handDepth.interval != pc) {
+            ctx->ClearDepthStencilView(g_handDepth.dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
+            g_handDepth.interval = pc;
+        }
+        ID3D11RenderTargetView* rtv[8] = {};
+        ID3D11DepthStencilView* dsv = nullptr;
+        ID3D11PixelShader* ps = nullptr;
+        ctx->OMGetRenderTargets(8, rtv, &dsv);
+        ctx->PSGetShader(&ps, nullptr, nullptr);   // (the game's shaders use no class instances)
+        ctx->OMSetRenderTargets(0, nullptr, g_handDepth.dsv);
+        ctx->OMSetDepthStencilState(g_handDepth.state, 0);
+        ctx->PSSetShader(nullptr, nullptr, 0);
+        ctx->DrawIndexed(g_tapIndexCount, g_tapStart, g_tapBase);
+        ctx->PSSetShader(ps, nullptr, 0);
+        ctx->OMSetRenderTargets(8, rtv, dsv);
+        ctx->OMSetDepthStencilState(ds, ref);
+        for (auto*& r : rtv) rel(r);
+        rel(dsv); rel(ps);
+    }
+    rel(ds);
+}
+void tap_draw_args(ID3D11DeviceContext* ctx, unsigned indexCount, unsigned startIndex, int baseVertex) {
+    g_tapStart = startIndex; g_tapBase = baseVertex;
     camera_render::before_draw(ctx, indexCount);
     g_tapIndexCount = indexCount;
     gun_flip::on_draw(ctx, indexCount);
@@ -796,6 +872,7 @@ void tap_draw_args(ID3D11DeviceContext* ctx, unsigned indexCount, unsigned /*sta
 // 2026-12-16: the research camera is drawn after a hands draw, with the hands' state still bound.
 void tap_after(ID3D11DeviceContext* ctx) {
     camera_render::after_draw(ctx, g_tapIndexCount);
+    repeat_hand_draw(ctx);
     hand_contact::after_draw(ctx);
 }
 
@@ -944,7 +1021,10 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
     g_intervalPresent = pc;
     ++g_life.eyeFrames;
     if (!depthOk) { ++g_tally.noDepth; ++g_depthMisses; ++g_life.noDepth; }
-    if (fgOk) ++g_tally.hands;
+    // The hands' own draws, when they share the scene's depth.
+    const bool handOk = depthOk && !fgOk && g_handDepth.srv && g_handDepth.interval + 1 == pc &&
+                        g_handDepth.w == f.srcW && g_handDepth.h == f.srcH;
+    if (fgOk || handOk) ++g_tally.hands;
 
     // 2. The camera this image was rendered with.
     CamRec cam{};
@@ -982,7 +1062,8 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
         if (!(ws > 1.0f)) ws = 100.0f;
     }
     gp.bodyUu = g_bodyM.load() * ws;
-    gp.haveForeground = fgOk;
+    gp.haveForeground = fgOk || handOk;
+    gp.foregroundInScene = handOk;
     gp.squeezeLo = g_squeezeLo;
     gp.squeezeHi = g_squeezeHi;
     gp.cur = tc;
@@ -1028,14 +1109,14 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
     bool begun = false;
     if (depthOk && camOk && dlss_running() && g_built[eye] == want) {
         bvr::dlss::EyeInputs in;
-        in.bias = (fgOk || g_squeezeHi > g_squeezeLo) && g_fgBias.load() ? f.src : nullptr;   // only "set or not" is read
+        in.bias = (fgOk || handOk || g_squeezeHi > g_squeezeLo) && g_fgBias.load() ? f.src : nullptr;   // only "set or not" is read
         in.reset = !hist;
         in.jitterX = jx;
         in.jitterY = jy;
         begun = g_client.begin(eye, in);
     }
     if (depthOk && camOk) {
-        guidesOk = g_guides.run(g_dev, ctx, g_world.srv, fgOk ? g_fg.srv : nullptr, gp, why, sizeof(why));
+        guidesOk = g_guides.run(g_dev, ctx, g_world.srv, fgOk ? g_fg.srv : handOk ? g_handDepth.srv : nullptr, gp, why, sizeof(why));
         if (!guidesOk) {
             static bool logged = false;
             if (!logged) { logged = true; BVR_LOG("[temporal] guides failed: %s", why); }
@@ -1051,7 +1132,7 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
 
     // The hands mask is worth binding when something is in it: a foreground pass, or the
     // viewmodel's squeezed depth range (BS1's case - the guides mark it from the raw depth).
-    const bool maskOk = guidesOk && (fgOk || g_squeezeHi > g_squeezeLo);
+    const bool maskOk = guidesOk && (fgOk || handOk || g_squeezeHi > g_squeezeLo);
 
     // This eye's input as a texture of our own: TAA reads it, the audit and the probe keep it.
     const int mode = g_mode.load();

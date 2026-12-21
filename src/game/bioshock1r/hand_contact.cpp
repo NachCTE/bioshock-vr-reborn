@@ -221,6 +221,7 @@ void after_draw(ID3D11DeviceContext* ctx) {
     g_savedCount = 0;
 }
 
+bool drew_hands() { return g_savedCount != 0; }
 bool depth_on() { return g_depth.load(std::memory_order_relaxed); }
 
 // ---- contact -------------------------------------------------------------------------------------

@@ -144,7 +144,7 @@ void csmain(uint3 id : SV_DispatchThreadID) {
     if (sizeFlags.w > 0.5f) {
         float fr = fgDepth.Load(int3(id.xy, 0));
         float fc = sizeFlags.z > 0.5f ? 1.0f - fr : fr;
-        if (fc < 1.0f) { raw = fr; hand = 1.0f; }
+        if (fc < 1.0f && (sizeFlags.w < 1.5f || abs(fr - raw) < 1.2e-7f)) { raw = fr; hand = 1.0f; }
     }
     hands[id.xy] = hand;
     float conv = sizeFlags.z > 0.5f ? 1.0f - raw : raw;
@@ -637,6 +637,7 @@ bool TemporalGpu::run(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11ShaderR
     CB cb = {};
     fill(cb, p);
     if (!fgDepth) cb.sizeFlags[3] = 0.0f;
+    else if (p.haveForeground && p.foregroundInScene) cb.sizeFlags[3] = 2.0f;
     D3D11_MAPPED_SUBRESOURCE m = {};
     if (FAILED(ctx->Map(cb_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { put(why, cap, "map"); return false; }
     memcpy(m.pData, &cb, sizeof(cb));

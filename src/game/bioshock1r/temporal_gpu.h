@@ -68,6 +68,10 @@ struct Params {
     bool historyValid = false;    // false: motion is zero
     float bodyUu = 0.0f;          // nearer than this: rotation-only vectors (0 = off)
     bool haveForeground = false;  // run()'s fgDepth holds the foreground pass's depth
+    // The foreground shares the scene's depth at its true distance, and fgDepth holds its draws
+    // alone, repeated: a pixel is the foreground's where both hold the same depth (elsewhere the
+    // world hides it, or the draw left that pixel out).
+    bool foregroundInScene = false;
     // A viewport depth range [lo, hi) some draws were squeezed into (a first-person viewmodel
     // kept in front of the world by drawing it into depth 0..0.1, say): device depth inside it
     // is re-expanded to 0..1 before it is linearised. hi <= lo = off. The world cannot land
