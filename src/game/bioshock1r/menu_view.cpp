@@ -169,7 +169,9 @@ void resolution_controls(Backend& backend,ViewState& state) {
 // Issue #79: both controllers side by side, each control's job in a column on its outer side, a line to the control.
 void controller_preview(Backend& backend) {
     ControllerPreview p;
-    if(!backend.controller_preview(p) || !section("Your controllers")) return;
+    if(!backend.controller_preview(p)) return;
+    ImGui::SetNextItemOpen(true,ImGuiCond_Once); // the picture is what the tab opens on
+    if(!section("Your controllers")) return;
     ImDrawList* dl=ImGui::GetWindowDrawList();
     const float W=ImGui::GetContentRegionAvail().x,col=W*.26f,pad=ImGui::GetStyle().ItemSpacing.x;
     const ImVec2 o=ImGui::GetCursorScreenPos();
