@@ -382,3 +382,12 @@ Unverified in the headset.
   It put every effect on a left-hand bone at the tuned palm point, so Electro Bolt 3's arcs on the index, middle and thumb bones all gathered in the palm.
   An effect on a finger bone now goes to that finger of the drawn hand, with its own relative; effects on the hand bone keep the tuned palm point.
   A temporary probe in the simulator measured the second hands' effects 0.0-0.2 cm from their drawn points, except on the frame an effect is attached again (10-16 cm, one frame).
+- **Hypnotize Big Daddy's held ball, without a gun.** The ball that stays in the hand is `BeaconBallLoop`, not the equip meshes `BeaconBallFastB` and `BeaconBirthFastB` (those are destroyed after the equip).
+  The game attaches it to the game's hands on `R_Grip`, the gun bone (43).
+  The mod's socket write moves that bone for the gun, so a relative written against the pose's bone 43 landed about 25 cm above the drawn hand.
+  Writing its Location, or its relative while it is off a bone, did not move it either.
+  With no gun in the game's hands and the ball not hidden, it is now moved onto `Bip01_L_Hand` (`DetachFromBone`, `AttachToBone`, as `bolt_move` does) and placed on the tuned palm point.
+  If that attach fails, it goes back onto the bone the game used.
+  In the simulator it then sits in the palm at two hand places.
+  To reproduce, switch to another plasmid first and then back to Hypnotize Big Daddy, or the ball does not update.
+- **Tester offsets.** F10 Hands > Finger effects and Held plasmid (cm, in the drawn hand's frame, default 0) move the finger effects and what the hand holds, for tuning in the headset.

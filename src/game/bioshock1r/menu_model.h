@@ -68,6 +68,7 @@ enum class Setting {
     UpperArmLength, ForearmLength, ShowArms,
     Upscaler, DlssQuality, DlssModel, StereoMethod, AfwTint, TemporalAudit,
     PlasmidFxAlong, PlasmidFxAcross, PlasmidFxOut, PlasmidBeamDown,
+    FingerFxAlong, FingerFxAcross, FingerFxOut, HeldFxAlong, HeldFxAcross, HeldFxOut,
     AfwRebuild, AfwHandGain, AfwHandsMask, HandDepthProbe,
     OutputWidth, OutputHeight, TemporalTaa, HandMotionVectors, BarrelOrigin, BarrelAim, LaserInImage,
     ReloadPlace, ReloadGunMotion, ReloadJoin, GunRecoil,

@@ -94,6 +94,10 @@ float raw_read(Setting id,int hand) {
         case S::PlasmidFxAlong: case S::PlasmidFxAcross: case S::PlasmidFxOut:
             bones::plasmid_fx_cm(&a,&b,&c);return id==S::PlasmidFxAlong?a:id==S::PlasmidFxAcross?b:c;
         case S::PlasmidBeamDown: return bones::plasmid_beam_down_deg();
+        case S::FingerFxAlong: case S::FingerFxAcross: case S::FingerFxOut:
+            return bones::hand_fx_cm(0,static_cast<int>(id)-static_cast<int>(S::FingerFxAlong));
+        case S::HeldFxAlong: case S::HeldFxAcross: case S::HeldFxOut:
+            return bones::hand_fx_cm(1,static_cast<int>(id)-static_cast<int>(S::HeldFxAlong));
         case S::ShoulderBarForward: case S::ShoulderBarRight: case S::ShoulderBarUp: case S::ShoulderWidth: {
             float width; bones::m4_shoulders(&a,&b,&c,&width);
             return id==S::ShoulderBarForward?a:id==S::ShoulderBarRight?b:id==S::ShoulderBarUp?c:width;
@@ -220,6 +224,10 @@ bool raw_write(Setting id,int hand,float value) {
             bones::plasmid_fx_cm(&a,&b,&c);
             bones::set_plasmid_fx_cm(id==S::PlasmidFxAlong?value:a,id==S::PlasmidFxAcross?value:b,id==S::PlasmidFxOut?value:c);break;
         case S::PlasmidBeamDown: bones::set_plasmid_beam_down_deg(value); break;
+        case S::FingerFxAlong: case S::FingerFxAcross: case S::FingerFxOut:
+            bones::set_hand_fx_cm(0,static_cast<int>(id)-static_cast<int>(S::FingerFxAlong),value);break;
+        case S::HeldFxAlong: case S::HeldFxAcross: case S::HeldFxOut:
+            bones::set_hand_fx_cm(1,static_cast<int>(id)-static_cast<int>(S::HeldFxAlong),value);break;
         case S::ShoulderBarForward: case S::ShoulderBarRight: case S::ShoulderBarUp: case S::ShoulderWidth: {
             float width; bones::m4_shoulders(&a,&b,&c,&width);
             bones::set_m4_shoulders(id==S::ShoulderBarForward?value:a,id==S::ShoulderBarRight?value:b,
