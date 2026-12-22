@@ -20,6 +20,90 @@ Rules:
 - No game-derived content in the repo. No decompiled UnrealScript, no extracted assets, no
   RenderDoc captures. Findings are summarized here; disassembly stays in the gitignored scratchpad.
 
+## Legacy Edition port (2026-12-22)
+
+**Target build: the 2026-12 Legacy Edition update**, 20,787,480 bytes, PE timestamp `0x6AF67D46`, SizeOfImage `0x014BB000`, checksum `0x013D6FA7`, Steam build 26635214.
+The mod's constants are for this build only.
+**The rest of this file quotes the 2022-05-11 build (`0x627BE455`)** unless a section says otherwise; translate an RVA through the table below.
+
+The game was rebuilt with a newer compiler, so every RVA moved and most prologues changed shape.
+**ASLR is now ON** (DllCharacteristics `0x8140`), so an absolute address in the code is relocated at load.
+A pinned prologue must stop before the first one, such as the push of an SEH handler.
+
+**Method.** The 2022 exe was not available, so nothing here is a byte match between two builds.
+Each function was found again from a name or a structure on the new exe alone:
+
+- The native function table (`tools/ue3-natives.py`, 2663 natives) gives each exec thunk by name, and the thunk's tail gives the implementation.
+- `FindFunctionChecked` is the function that references the "Failed to find function" string; `FindFunction` and both `ProcessEvent` bodies follow from it and from vtable slot `+0x7C`.
+- The import table gives the XInput slot (ordinal 2).
+- A census of direct calls to `GetPlayerViewPoint` gives the view consumers: 14, the same count as in 2022.
+- The render chain was read down from the viewport draw to the scene draw body and its one `GetPlayerViewPoint` call.
+
+| What | 2022 | Legacy Edition |
+|---|---|---|
+| `GetPlayerViewPoint` implementation / thunk | `0x1E10C0` / `0x129280` | `0x3931F0` / `0x30DBC0` |
+| `XGetPlayerFloatingViewPoint` thunk | `0x1292C0` | `0x317EF0` |
+| `GetBaseAimRotation` thunk | `0x12BF30` | `0x30C130` |
+| `CalcFOV` thunk | `0x4FC060` | `0x669D10` |
+| `XGetWeaponStartTraceLocation` implementation | `0x5344A0` | `0x6D7150` |
+| `StartSubtleFidget` implementation / thunk | `0x51BA00` / `0x503750` | `0x68A3C0` / `0x679DE0` |
+| `ResetSubtleFidget` | `0x51B6C0` | `0x67EBC0` |
+| Anim request post, outer / inner / float | `0x5CEF00` / `0x5CED00` / `0x5CEF50` | `0x73FE00` / `0x73FB60` / `0x73FEB0` |
+| `PlayAnimActionByName` | `0x5D1520` | `0x7404B0` |
+| `GetAnimActionPlayer` | `0x7033C0` | `0x87B4D0` |
+| `SetTimer` | `0x249D60` | `0x400B30` |
+| Fidget timer FName | `0xFFEC50` | `0x136496C` |
+| `UObject::ProcessEvent` / `AActor::ProcessEvent` | `0xCFE70` / `0x19A150` | `0x27A920` / `0x368240` |
+| `FindFunctionChecked` / `FindFunction` | `0xD1090` / `0xD1030` | `0x256AC0` / `0x256A70` |
+| `XInputGetState` import slot | `0xCD4814` | `0xED162C` |
+| `GNames` Data / Num / Max | `0xF9DFEC` / `F0` / `F4` | `0x13001B0` / `B4` / `B8` |
+| Scene draw body | `0x26A3E0` | `0x3EA040` |
+| Viewport client vtable / its slot 2 | `0xDE6FC8` / `0x6F1360` | `0xFBD93C` / `0x868170` |
+| Viewport draw | `0x1FDE30` | `0x38D1B0` |
+| Return address: client draw dispatch | `0x1FE05F` | `0x38D266` |
+| Return address: gameplay tick into the viewport draw | `0x206309` | `0x3A4F09` |
+| Return address: scene build into `GetPlayerViewPoint` | `0x26B499` | `0x3EB127` |
+| `XSkeletalMeshComponent` vtable | `0xDEA648` | `0xFC08D4` |
+| Attachment updater (slot 43) | `0x2A1B20` | `0x44E0C0` |
+
+The view consumers, by return address:
+
+| Role | 2022 | Legacy Edition |
+|---|---|---|
+| Denied; also the USE consumer | `0x1E13DC` | `0x3ABBFA` |
+| Denied | `0x22587F` | `0x3CE2B3` |
+| Denied | `0x5EA483` | `0x757D3A` |
+| Denied | `0x5B2C8C` | `0x723DAB` |
+| Denied | `0x59C87D` | `0x6FE663` |
+| Denied (inside `GetBaseAimRotation`) | `0x244CF4` | `0x3F1AD6` |
+| Denied | `0x52F301` | `0x69510A` |
+| Denied (inside `XGetWeaponStartTraceLocation`) | `0x5344E8` | `0x6D718B` |
+| Denied | `0x61C289` | `0x787505` |
+| Denied | `0x5F9A94` | `0x7668B6` |
+| Never deny | `0x1E1367` | `0x3ABB95` |
+| Exonerated | `0x203E73` | `0x3905F5` |
+
+The pairing of `0x5B2C8C`, `0x59C87D`, `0x61C289` and `0x5F9A94` rests on link order and on how many callers each function has.
+All four are in the denied set, so a swap between them changes nothing.
+
+What changed in shape:
+
+- Slot 2 of the viewport client vtable was a jump to the scene draw body; it is now a wrapper that calls the body and then draws extra text. The mod hooks neither.
+- The attachment updater's plain `ret` is at `+0x44F`, past the old scan bound, so the install check scans `0x480` bytes.
+- The viewport draw has five direct callers; the live census says `0x3A4F09` is the gameplay one.
+
+**Not ported:** the three effect probe addresses (`kEffectUpdateRva`, `kEffectTickRva`, `kEffectRecStampGlobalRva`) are 0.
+Session 51 exonerated that lane, it ships off, and the prologue check refuses to arm it.
+
+**Struct offsets.** Every offset that the functions above read is unchanged.
+
+**Verified live in the simulator:**
+
+- The build gate passes, all hooks install, and `bsireflect selftest` reports 15 passed, 0 failed, including `GNames[0]`, the `UObject` name offset and the class fixpoint.
+- Stereo at the main menu scene: 90 draws/s, 90 second draws/s, 180 presents/s and 90 camera replays/s, all through caller `0x3A4F09`.
+- The lens decoder reads tanH 0.7673 / tanV 0.4316 natively and 1.4281 / 0.8033 with `bsifov set 110`, the 2022 values, so the camera's FOV fields did not move.
+- A simulated head turn turns the scene, and the HUD reaches its quad.
+
 ## The policy gate (user directive, carried from BS2)
 
 **BioShock Infinite is not bound by BS1's or BS2's methods.** Much of the BS1 machinery - the
@@ -82,7 +166,7 @@ These are not style preferences. Each one is a bug that shipped.
   corrupts the stack silently. Disassemble and read the first `ret` before hooking anything new.
 - No em dashes anywhere in this repo (PowerShell 5.1 parse errors and log/UI mojibake).
 
-## PE identity (verified 2026-07-31, session 34, read-only)
+## PE identity (2022 build, verified 2026-07-31, session 34, read-only)
 
 | field | value | note |
 |---|---|---|

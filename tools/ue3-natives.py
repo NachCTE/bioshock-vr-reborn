@@ -16,7 +16,7 @@
 # to code. `natives` lists the table; `vtable` dumps a vtable's slots.
 #
 # EVERY RUN VERIFIES FIRST. It re-derives a pair Infinite's ENGINE_NOTES already
-# publishes (APlayerControllerexecGetPlayerViewPoint -> thunk RVA 0x129280) and refuses
+# publishes (APlayerControllerexecGetPlayerViewPoint -> thunk RVA 0x30DBC0) and refuses
 # to print anything if it does not come back. A route that cannot reproduce a known
 # answer is not evidence about a new one. A build with no published pair is refused.
 #
@@ -59,6 +59,8 @@ find_pattern = _dr.find_pattern
 KNOWN = {
     0x627BE455: ("BioShock Infinite (Steam, 2022-05-11)",
                  "APlayerControllerexecGetPlayerViewPoint", 0x129280),
+    0x6AF67D46: ("BioShock Infinite (Steam, Legacy Edition, 2026-12)",
+                 "APlayerControllerexecGetPlayerViewPoint", 0x30DBC0),
 }
 
 

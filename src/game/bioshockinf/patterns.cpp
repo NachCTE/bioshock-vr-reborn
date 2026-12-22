@@ -55,14 +55,6 @@ bool resolve(const bvr::pattern_scan::ProcessImage& image, Symbols& out) {
     g_imageSize = image.size;
 
     BVR_LOG("[bsi] main module: base %p size 0x%zX", image.base, image.size);
-    // ASLR is off on this exe, so the base is expected to be the link-time one.
-    // A different base is not fatal (every constant is an RVA) but it means an
-    // assumption from I0 has changed, and that is worth one line.
-    if (reinterpret_cast<uintptr_t>(image.base) != kExpectedImageBase) {
-        BVR_LOG("[bsi] NOTE: image base is %p, not the expected 0x%08X - this build is rebased "
-                "(ASLR on?). RVAs still apply; absolute addresses from ENGINE_NOTES do not.",
-                image.base, kExpectedImageBase);
-    }
 
     // Build gate FIRST, so everything logged after it is read in the right light.
     const bvr::module_id::Fingerprint host = bvr::module_id::host_exe();
@@ -82,8 +74,8 @@ bool resolve(const bvr::pattern_scan::ProcessImage& image, Symbols& out) {
         BVR_LOG("[bsi]   expected: pe-timestamp 0x%08X size-of-image 0x%08X bytes %llu",
                 kHostTimeDateStamp, kHostSizeOfImage,
                 static_cast<unsigned long long>(kHostFileBytes));
-        BVR_LOG("[bsi] Every offset this adapter hardcodes was derived from the 2022-05-11");
-        BVR_LOG("[bsi] Steam build. Applying them to a different binary is how a mod corrupts");
+        BVR_LOG("[bsi] Every offset this adapter hardcodes was derived from the 2026-12");
+        BVR_LOG("[bsi] Legacy Edition Steam build. Applying them to a different binary is how a mod corrupts");
         BVR_LOG("[bsi] a game rather than failing to work, so they stand down and the game");
         BVR_LOG("[bsi] stays fully playable. The log, overlay and command seam are unaffected.");
         BVR_LOG("[bsi] If you are on another storefront or a newer patch, please send this log");
@@ -92,7 +84,7 @@ bool resolve(const bvr::pattern_scan::ProcessImage& image, Symbols& out) {
     }
 
     // READ-ONLY probe of the I0 camera seam. No hook, no write, no scan - this
-    // only turns "the disk image says 0x1E10C0 is a function" into "the LIVE
+    // only turns "the disk image says the RVA is a function" into "the LIVE
     // image has these bytes there", which is the cheapest possible head start
     // for DR-I2 and cannot destabilise anything. Nothing else consumes the RVA
     // this milestone.

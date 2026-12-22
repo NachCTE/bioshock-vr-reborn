@@ -168,10 +168,7 @@ void BioshockInfAdapter::drawDebugUi() {
         ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
                            "host build NOT RECOGNISED - addresses stand down");
     }
-    ImGui::Text("image: %p size 0x%zX%s", s.imageBase, s.imageSize,
-                reinterpret_cast<uintptr_t>(s.imageBase) == patterns::kExpectedImageBase
-                    ? " (fixed base, ASLR off)"
-                    : " (REBASED)");
+    ImGui::Text("image: %p size 0x%zX", s.imageBase, s.imageSize);
     if (s.viewPointReadable) {
         ImGui::Text("GetPlayerViewPoint RVA 0x%X: %02X %02X %02X %02X %02X %02X %02X %02X "
                     "(read-only probe)",

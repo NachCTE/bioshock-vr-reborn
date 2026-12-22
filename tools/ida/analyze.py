@@ -16,7 +16,7 @@ import idaapi, idautils, idc, ida_auto, ida_bytes, ida_funcs, ida_hexrays, ida_n
 KNOWN = {
     "bs1": ("ProcessEvent",       0x375140, "558BEC8B81F8000000"),
     "bs2": ("ProcessEvent",       0x37A7E0, "558BEC8B810C010000"),
-    "bsi": ("GetPlayerViewPoint", 0x1E10C0, "558BEC83E4F081ECA4000000"),
+    "bsi": ("GetPlayerViewPoint", 0x3931F0, "558BEC83E4F081EC98000000"),
 }
 
 OUT_PATH = os.environ.get("BVR_IDA_OUT")
