@@ -1,13 +1,16 @@
-The bundled BioShock Infinite calibration (v0.8.0)
+The bundled BioShock Infinite calibration (v1.4.0)
 ==================================================
 
-You do NOT need this file for a fresh install: BioShock Infinite's
-calibration (camera, cutscene handling, HUD panel, input defaults) is
-built into the mod DLL itself. Install the two DLLs into
-  ...\steamapps\common\BioShock Infinite\Binaries\Win32\
-and play.
+A fresh install NEEDS this file: without it BioShock Infinite starts on a
+flat screen, with stereo and head tracking off.
 
-This file is the author's tuned baseline, for two cases only:
+1. Install the mod DLLs into
+     ...\steamapps\common\BioShock Infinite\Binaries\Win32\
+2. Copy vrpreset.ini into
+     %LOCALAPPDATA%\BioshockVR\bsi\
+   (create the folder if it does not exist) and start the game.
+
+Two more uses:
 
 1. You changed settings in-game, pressed SAVE, and want to get back to
    the shipped tuning: copy vrpreset.ini into
