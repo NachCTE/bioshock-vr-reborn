@@ -82,6 +82,8 @@ Unless a line names another game, it is BioShock Remastered.
 1. Download a zip from the [releases](https://github.com/NachCTE/bioshock-vr-reborn/releases).
    Releases are named `vX.Y.Z`; nightly builds (`nightly-<date>`) carry the latest `main` and are marked as prereleases.
 2. Copy the DLLs into the game's folder from the table above: `xinput1_3.dll` and `bioshockvr.dll`, plus `bvr_steamvr32.dll` and `openvr_api.dll` for SteamVR or Steam Link.
+   Copy `controller_left.glb` and `controller_right.glb` beside them: they are the controllers drawn in the menus when the runtime has no models.
+   **BioShock Infinite:** also copy `preset-bsi\vrpreset.ini` to `%LOCALAPPDATA%\BioshockVR\bsi\`, or it starts on a flat screen.
 3. If you use itsloopyo's head-tracking mod, remove or back up its `xinput1_3.dll` first.
    Both mods use the same file and cannot coexist.
 4. Start the headset side:
