@@ -103,6 +103,13 @@ Session 51 exonerated that lane, it ships off, and the prologue check refuses to
 - Stereo at the main menu scene: 90 draws/s, 90 second draws/s, 180 presents/s and 90 camera replays/s, all through caller `0x3A4F09`.
 - The lens decoder reads tanH 0.7673 / tanV 0.4316 natively and 1.4281 / 0.8033 with `bsifov set 110`, the 2022 values, so the camera's FOV fields did not move.
 - A simulated head turn turns the scene, and the HUD reaches its quad.
+- In a loaded save (raffle square, pistol and Possession): the rig resolves (43 bones, both arm chains), the hands follow the controllers, the aim and the shot origin are substituted, shots spend ammo, the Vigor leaves the left hand and spends salts, the weapon names resolve and the crosshair is hidden.
+- The live caller census shows 12 view consumers and every one is in the table above. The scene build fires once per draw. `0x757D3A` did not fire in that session.
+
+The sleeve still stretches when a hand moves away from its authored place, because there is no arm IK yet (issue #124); `bsihands arms hide` avoids it.
+
+**The HUD redirect follows stereo, not the session.** Core adds the HUD quad to projection frames only.
+The redirect used to engage with any live session, so with stereo off every menu was drawn to a texture nobody showed: the brightness and terms screens looked like a black or frozen game.
 
 ## The policy gate (user directive, carried from BS2)
 
