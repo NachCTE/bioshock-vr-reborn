@@ -26,8 +26,10 @@ measures 8,875 names, 623 imports, 11,647 exports, 654 classes.
 | import | FName classPackage, FName className, i32 package, FName objectName |
 | export | cidx class, cidx super, i32 package, i32 (0), FName objectName, u64 flags, cidx serialSize, cidx serialOffset (only when size > 0), u32 (0 or 1) |
 
-- The tables sit at the **end** of the file, in the order names, imports, exports, and each ends
-  exactly where the next begins. The reader checks that: a layout change fails loudly.
+- As cooked, the tables sit at the **end** of the file, in the order names, imports, exports, and each ends exactly where the next begins.
+- **TFC Installer (texture mods) breaks that**: it writes its new data between the imports and the exports and moves the exports to the new end of the file.
+  Measured 2026-12-22 on `2-Fisheries.bsm`: 211,162,207 bytes became 837,257,186, with 626,094,836 bytes between the two tables; the export count and the camera mesh's bytes did not change.
+  Read each table at its own offset from the summary, and read only the table. The readers still refuse a table that runs into the next one.
 - Object references are UE2 package indices: 0 none, > 0 export `i-1`, < 0 import `-i-1`.
 - **Traps that cost time**: names are not ANSI and their flags are 8 bytes, and imports/exports
   are variable-length rows, not fixed 24-byte records. Both were wrong on the first pass.

@@ -13,9 +13,10 @@ The format, as measured on BioShock Remastered's ContentBaked\\pc\\Maps\\*.bsm
             FName objectName, u64 flags, cidx serialSize, [cidx serialOffset
             when size > 0], u32 (0 or 1)
 
-The tables sit at the END of the file, in the order names, imports, exports, and
-each ends exactly where the next begins - the reader checks that, so a layout
-change is a loud failure rather than garbage.
+The tables come in the order names, imports, exports, and none may run into the
+next - the reader checks that, so a layout change is a loud failure rather than
+garbage. As cooked they sit back to back at the END of the file; TFC Installer
+(texture mods) puts new data between the imports and the exports.
 
 Object references are UE2 "package indices": 0 none, > 0 export i-1, < 0 import -i-1.
 
@@ -59,7 +60,7 @@ class Package:
             pkg = struct.unpack_from("<i", d, o)[0]; o += 4
             onm, o = self.fname(o)
             self.imports.append({"class_package": cpk, "class": cnm, "package": pkg, "name": onm})
-        if o != eo:
+        if o > eo:
             raise PackageError("import table ends at 0x%X, export table starts at 0x%X" % (o, eo))
         self.exports = []
         o = eo
@@ -77,7 +78,7 @@ class Package:
             self.exports.append({"index": i, "class_ref": cls, "super_ref": sup, "package": pkg,
                                  "unknown": unk, "name": onm, "flags": flags, "size": size,
                                  "offset": off, "tail": tail})
-        if o != len(d):
+        if o > len(d):
             raise PackageError("export table ends at 0x%X, file ends at 0x%X" % (o, len(d)))
 
     # -- primitives ---------------------------------------------------------
