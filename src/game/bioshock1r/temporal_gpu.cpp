@@ -144,7 +144,7 @@ void csmain(uint3 id : SV_DispatchThreadID) {
     if (sizeFlags.w > 0.5f) {
         float fr = fgDepth.Load(int3(id.xy, 0));
         float fc = sizeFlags.z > 0.5f ? 1.0f - fr : fr;
-        if (fc < 1.0f) { raw = fr; hand = 1.0f; }
+        if (fc < 1.0f && (sizeFlags.w < 1.5f || abs(fr - raw) < 1.2e-7f)) { raw = fr; hand = 1.0f; }
     }
     hands[id.xy] = hand;
     float conv = sizeFlags.z > 0.5f ? 1.0f - raw : raw;
@@ -637,6 +637,7 @@ bool TemporalGpu::run(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11ShaderR
     CB cb = {};
     fill(cb, p);
     if (!fgDepth) cb.sizeFlags[3] = 0.0f;
+    else if (p.haveForeground && p.foregroundInScene) cb.sizeFlags[3] = 2.0f;
     D3D11_MAPPED_SUBRESOURCE m = {};
     if (FAILED(ctx->Map(cb_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { put(why, cap, "map"); return false; }
     memcpy(m.pData, &cb, sizeof(cb));
@@ -761,6 +762,62 @@ bool TaaGpu::run(ID3D11Device* dev, ID3D11DeviceContext* ctx, int eye, ID3D11Sha
     }
     cur_[eye] = wr;
     valid_[eye] = true;
+    return true;
+}
+
+// ---- sharpening -----------------------------------------------------------------------------
+
+void SharpenGpu::shutdown() { rel(uav_); rel(out_); rel(cb_); rel(cs_); w_ = h_ = 0; }
+
+bool SharpenGpu::run(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* src, uint32_t w, uint32_t h,
+                     float amount, char* why, size_t cap) {
+    if (!src || !w || !h) { put(why, cap, "sharpen input"); return false; }
+    if (!cs_) {
+        const char* body = R"(
+cbuffer P : register(b0) { float4 p; };   // w, h, amount
+Texture2D<float4> src : register(t0);
+RWTexture2D<unorm float4> dst : register(u0);
+[numthreads(8, 8, 1)] void cssharp(uint3 id : SV_DispatchThreadID) {
+    const int2 hi = int2(p.xy) - 1, q = int2(id.xy);
+    if (any(q > hi)) return;
+    const float3 c = src.Load(int3(q, 0)).rgb;
+    const float3 a = src.Load(int3(q.x, max(q.y - 1, 0), 0)).rgb, b = src.Load(int3(max(q.x - 1, 0), q.y, 0)).rgb;
+    const float3 d = src.Load(int3(min(q.x + 1, hi.x), q.y, 0)).rgb, e = src.Load(int3(q.x, min(q.y + 1, hi.y), 0)).rgb;
+    const float3 mn = min(min(min(a, b), min(d, e)), c), mx = max(max(max(a, b), max(d, e)), c);
+    const float3 w = sqrt(saturate(min(mn, 1.0f - mx) / max(mx, 1e-5f))) * (-0.2f * p.z);
+    dst[q] = float4(saturate((c + (a + b + d + e) * w) / (1.0f + 4.0f * w)), 1.0f);
+})";
+        if (!compile(dev, body, "cssharp", &cs_, why, cap, false)) return false;
+    }
+    if (!cb_) {
+        D3D11_BUFFER_DESC bd = {};
+        bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_DYNAMIC;
+        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        if (FAILED(dev->CreateBuffer(&bd, nullptr, &cb_))) { put(why, cap, "sharpen state"); return false; }
+    }
+    if (w != w_ || h != h_ || !uav_) {
+        rel(uav_); rel(out_);
+        D3D11_TEXTURE2D_DESC d = {};
+        d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        if (FAILED(dev->CreateTexture2D(&d, nullptr, &out_)) ||
+            FAILED(dev->CreateUnorderedAccessView(out_, nullptr, &uav_))) {
+            put(why, cap, "sharpen output %ux%u", w, h);
+            return false;
+        }
+        w_ = w; h_ = h;
+    }
+    const float c[4] = {(float)w, (float)h, amount < 0.0f ? 0.0f : amount > 1.0f ? 1.0f : amount, 0};
+    D3D11_MAPPED_SUBRESOURCE m = {};
+    if (FAILED(ctx->Map(cb_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { put(why, cap, "map"); return false; }
+    memcpy(m.pData, c, sizeof(c));
+    ctx->Unmap(cb_, 0);
+    SavedCs saved(ctx);
+    ctx->CSSetShader(cs_, nullptr, 0);
+    ctx->CSSetConstantBuffers(0, 1, &cb_);
+    ctx->CSSetShaderResources(0, 1, &src);
+    ctx->CSSetUnorderedAccessViews(0, 1, &uav_, nullptr);
+    ctx->Dispatch((w + 7) / 8, (h + 7) / 8, 1);
     return true;
 }
 

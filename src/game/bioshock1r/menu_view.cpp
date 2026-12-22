@@ -48,7 +48,7 @@ void send(Backend& backend,const Spec& s,int hand,float value,bool commit) {
 }
 void control(Backend& backend,const Spec& s,int hand) {
     const int upscaler = static_cast<int>(backend.read(Setting::Upscaler,-1));
-    if((s.id==Setting::DlssQuality || s.id==Setting::DlssModel) && upscaler!=1 && upscaler!=2) return;
+    if((s.id==Setting::DlssQuality || s.id==Setting::DlssModel || s.id==Setting::DlssSharpen) && upscaler!=1 && upscaler!=2) return;
     if(s.condition==Condition::Snap && !backend.read(Setting::SnapTurn,0)) return;
     if(s.condition==Condition::Smooth && backend.read(Setting::SnapTurn,0)) return;
     const int readHand=s.scope==Scope::Global?-1:(hand<0?1:hand);

@@ -1424,6 +1424,7 @@ void poll_command_file(uint64_t now) {
     if (!f) return;
     char line[256];
     while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;   // the last word of a line must compare equal without it
         char cmd[32];
         int consumed = 0;
         if (sscanf_s(line, "%31s%n", cmd, static_cast<unsigned>(sizeof cmd), &consumed) != 1)
@@ -2490,7 +2491,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // calls are movement/AI/audio consumers, not frames): the camera this frame renders
         // with, after every offset; then the frame is tagged and the eye advances.
         if (loc && rot && scenedraw::in_gameplay_build()) {
-            temporal::note_camera(aerSignApplied, *loc, *rot, &temporalFrame);
+            temporal::note_camera(aerSignApplied, *loc, *rot, &temporalFrame,
+                                  alt_eye::render_view_committed());
             const float proofWorldEye[3] = {loc->x,loc->y,loc->z};
             native_proof::note_eye(aerSignApplied, 2*eye_half_separation_uu(), proofWorldEye);
             alt_eye::commit_render_view(aerSignApplied);

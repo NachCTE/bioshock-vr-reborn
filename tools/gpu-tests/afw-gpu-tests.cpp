@@ -1,4 +1,4 @@
-// gpu-test-sources: src/game/bioshock1r/afw_gpu.cpp
+// gpu-test-sources: src/game/bioshock1r/afw_gpu.cpp src/game/bioshock1r/temporal_gpu.cpp
 // The alternate frame warp's held-eye rebuild (game/bioshock1r/afw_gpu) against a
 // ray-traced truth. One AlternateEye step: the LEFT eye's image is a frame old, the RIGHT
 // eye was just rendered; between them the player walked, turned and the hand moved.
@@ -510,6 +510,52 @@ int main() {
                     walkingA.foregroundCameraValid=true;
                     if(!warp.run(dev,ctx,walkingA,walkingB,q,why,sizeof(why))) return 1;
                     check(worldControl==readback(warp.out()),"foreground transport leaves world reprojection unchanged","yaw %.2f",yaw);
+                }
+                // The controller carries the cylinder 3 uu sideways between the images. The strip
+                // only A can see has to move with it: B has no pixel of it to give.
+                {
+                    const auto stepC=draw(b,W,H,-3,radius,4),stepZ=draw(b,DW,DH,-3,radius,1);
+                    const auto want=draw(a,W,H,-3,radius,4);
+                    Gpu gs;af::Source S=source_of(gs,stepC.image,W,H,stepZ.image,DW,DH,b);
+                    auto* st=make_tex(DW,DH,DXGI_FORMAT_R8_UNORM,D3D11_BIND_SHADER_RESOURCE,stepZ.mask.data(),DW);
+                    auto* ss=srv_of(st);S.mask=ss;
+                    tg::GripPose was,now;was.valid=now.valid=true;
+                    was.loc[0]=now.loc[0]=45;now.loc[1]=-3;
+                    auto wrong=[&](float weight,float zeroUu,bool refine) {
+                        af::Source H0=A;H0.hand[1]=tg::hand_motion(now,was,weight);
+                        H0.handFullUu=35;H0.handZeroUu=zeroUu;
+                        af::Params q=p;q.refine=refine;
+                        if(!warp.run(dev,ctx,H0,S,q,why,sizeof(why))) return (size_t)W*H;
+                        const auto out=readback(warp.out());size_t n=0;
+                        for(size_t i=0;i<(size_t)W*H;++i)
+                            if(i%W<W/2 && (want.image.rgba[i]&255)<40 && out[i*4]>.35f) ++n;   // the side B cannot see
+                        return n;
+                    };
+                    const size_t left=wrong(0,60,true),followed=wrong(1,60,true);
+                    check(left>50 && followed<left*.25,"held-only foreground follows its controller",
+                          "%zu bright holes, left-behind control %zu",followed,left);
+                    check(wrong(1,0,true)==left,"no radius: the hands stay as they were","");
+                    check(wrong(1,60,false)==wrong(0,60,false),"the mesh-only control ignores the controllers","");
+                    rel(ss);rel(st);
+                }
+                // The same still cylinder, shaded differently in each eye (a highlight).
+                {
+                    Render lit=ca.image;
+                    for(auto& px:lit.rgba) if((px&255)<40) px=0xFF000060u;   // A's own shade
+                    Gpu gl;af::Source L=source_of(gl,lit,W,H,za.image,DW,DH,a);L.mask=mas;
+                    auto own=[&](const af::Source& fresh,bool still) {
+                        af::Params q=p;q.stillHands=still;
+                        if(!warp.run(dev,ctx,L,fresh,q,why,sizeof(why))) return (size_t)0;
+                        const auto out=readback(warp.out());size_t n=0;
+                        for(size_t i=0;i<(size_t)W*H;++i)
+                            if((lit.rgba[i]&0xFFFFFF)==0x60u && out[i*4]>.3f && out[i*4+1]<.1f) ++n;
+                        return n;
+                    };
+                    size_t area1=0;for(auto px:lit.rgba) area1+=(px&0xFFFFFF)==0x60u;
+                    const size_t on=own(B,true),off=own(B,false),gone=own(M,true);
+                    check(on>area1*.9 && off<area1*.35 && gone<area1*.05,
+                          "a still hand keeps the held eye's shading; a moved one does not",
+                          "%zu of %zu still, %zu moving rule, %zu after it left",on,area1,off,gone);
                 }
                 rel(ms);rel(mt);
             }

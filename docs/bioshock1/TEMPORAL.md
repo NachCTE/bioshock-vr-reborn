@@ -901,3 +901,81 @@ sub-pixel samples to rebuild detail from, and the textures kept the render size'
 - **Simulator check (Quality):** every DLSS image was jittered, with the LOD bias at -0.58. The eye images stayed
   aligned and the HUD did not move. Gradient energy rose about 3% on the 1032x1104 capture, which is downsampled
   from 3012x3122. The headset check is still to do.
+
+## 2026-12-21: the cost DLSS added outside its own evaluate
+
+**The report:** DLAA cost about 30% of the frame rate and Quality about 10%.
+
+**What limits the frame.** In the simulator with `pace turbo`, at 3012x3122 per eye on an RTX 5070 Ti, the test save ran at about 12.6 ms per frame pair with the GPU about half busy.
+That scene is limited by the CPU, so a smaller render saves no time there, and any time DLSS adds on the CPU is a net loss.
+Super Resolution can only raise the frame rate where the GPU is the limit.
+
+**What was wasted, and the fix.**
+
+- **Depth copies.** The engine leaves and re-enters the world's depth surface about 10 times per eye, and each segment end copied the whole surface.
+  The copy is now owed (`owe_copy`) and made once (`pay_copy`), at the clear that would erase it or at the eye's present.
+- **State reads.** The jitter and the LOD bias read the viewports and samplers back on every scene draw.
+  They now read only after a change, counted by two opt-in hooks (`frame_inspector::request_state_changes`: `PSSetSamplers`, `RSSetViewports`).
+  Without the hooks they read on every draw, as before.
+- **The helper's answer.** The request was sent after the inputs were copied, and the present thread waited about 0.16 ms per eye for the answer.
+  `Client::begin` now sends it before the guides are made, so the helper records its work meanwhile. The input fence still orders the GPU work.
+  An image that ends without an evaluate must call `Client::cancel`, or the helper's queue stays blocked.
+
+| Mode | Before | After |
+|---|---|---|
+| Off | 12.6-12.9 ms | 12.3-13.2 ms |
+| Quality, Transformer K | 14.2 ms | 12.8-12.9 ms |
+| DLAA, Transformer K | 15.6 ms | 12.9-14.0 ms |
+
+Each figure is a 4-5 s average, and runs differ by several tenths of a millisecond.
+Leave about 5 s after a mode that changes the render size: measured 2.5 s after the change, Quality read 14.5-15.1 ms.
+The headset check is still to do.
+
+**The command seam** kept the newline of each `command.txt` line, so `dlss dlaa`, `dlss off` and every other bare last word were not recognised. The line is now trimmed.
+
+## 2026-12-21: compared with Dishonored VR 1.0.4, and two faults found on the way
+
+**The comparison.** Both mods use the same helper, the same NGX flags and the same two-source rebuild.
+Ours sends the DLSS request earlier, copies the depth once, biases texture LOD and carries hand motion into the vectors, so it stays.
+Taken over from theirs: the items under "Added" below.
+Left out:
+
+- Their own spacewarp (MSW): about 800 lines, off by default there, and their headset notes still report ghosting on stick turns.
+- Block-matched object motion for DLSS: off by default there, with no headset verdict in their docs.
+- The FSR path and the depth layer sent to the runtime.
+
+**Fault 1: nothing marked the hands since 2026-12-14.**
+The hands mask came from the viewmodel's squeezed depth range [0, 0.010).
+Drawing the hands at true depth (`hand_contact.cpp`, on by default) removed that range, so the mask was empty.
+The DLSS bias mask, the hand motion vectors and every AFW hand rule were silently off.
+Each depth-writing hands draw is now repeated, depth only, into a surface of our own (`repeat_hand_draw`).
+A pixel belongs to the hands where that surface and the scene hold the same depth (`Params::foregroundInScene`), so a wall in front of a hand is not marked.
+The `[temporal] 5 s` line's "with a hands pass" must equal its "eye frames"; it was 0.
+
+**Fault 2: AFW showed some images to the wrong eye.**
+In the test save the engine called CalcView about 110 times for 90 gameplay builds per second.
+Each extra call advanced the eye and queued an image that was never presented, so the queue named the wrong eye and camera until the drift resync, about 8 times a second.
+A build now commits its eye once (`alt_eye::render_view_committed`), and a repeated call replaces the record.
+Checked with the hand moved 10 cm back and forth: before, 3 of 10 captured images carried another build's eye or camera; after, 0 of 10, with no resync in the measuring run.
+
+**Added.**
+
+| What | Control | Default |
+|---|---|---|
+| Sharpening after DLSS and DLAA (CAS weighting) | F10 Sharpening, `dlss sharpen <0-1>` | 0.5 |
+| Models: Transformer 2 L, NVIDIA's pick per mode; the CNN choice uses preset F for DLAA | F10 Model, `dlss model <0-5>` | K |
+| DLSS features are built on the worker, so a mode or size change no longer blocks the present thread | - | on |
+| AFW: the rebuilt eye's own hands follow the controllers | F10 Debug, `afw handfollow on\|off` | on |
+| AFW: with both controllers still, the rebuilt eye keeps its own reflections on the weapon | F10 Debug, `afw stillshade on\|off` | on |
+| AFW stale test tolerance 0.015 (was 0.03) | - | on |
+
+**Cost.** Simulator, `pace turbo`, 3000x3108 per eye, RTX 5070 Ti, 4 s averages.
+
+| Mode | Presents per second | Displayed frames per second |
+|---|---|---|
+| Both eyes, DLAA K, sharpening 0 | 160 | 80 |
+| Both eyes, DLAA K, sharpening 0.5 | 162 | 81 |
+| AFW, DLAA K | about 117 | about 117 |
+| AFW, no DLSS | 130 | 130 |
+
+**Not headset-tested.** AFW's still-weapon rule and the 0.015 tolerance are checked in the synthetic suite only.

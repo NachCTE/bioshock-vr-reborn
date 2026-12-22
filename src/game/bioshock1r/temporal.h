@@ -38,9 +38,10 @@ void arm_draw_tap();
 // Game thread, CalcView of the RENDER VIEW only (scenedraw::in_gameplay_build - one per
 // frame; the engine's other CalcView calls are not frames): the FINAL camera of the image
 // being made (after every offset). eyeSign: -1 left, +1 right, 0 mono. Under AFW each call
-// also names the image for the eye source, in presentation order.
+// also names the image for the eye source, in presentation order. `again`: a repeated call of
+// the build already noted, so it replaces that record.
 void note_camera(int eyeSign, const bvr::ue::FVector& loc, const bvr::ue::FRotator& rot,
-                 const FrameContext* tracking = nullptr);
+                 const FrameContext* tracking = nullptr, bool again = false);
 
 // Game thread (alt_eye.h owns the stereo method): arms or disarms AFW's core seams - the
 // AlternateEye path, the eye source and the held-eye rebuild.

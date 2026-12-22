@@ -45,6 +45,7 @@ struct Client::Eye {
     ID3D11Fence* out = nullptr;
     HANDLE inShared = nullptr, outShared = nullptr;
     uint64_t value = 0;
+    bool begun = false;   // `value` was sent and its answer not read yet
     uint32_t w = 0, h = 0, ow = 0, oh = 0;
     DXGI_FORMAT color = DXGI_FORMAT_UNKNOWN;
     uint64_t bytes = 0;
@@ -291,6 +292,36 @@ bool Client::build(int e, uint32_t w, uint32_t h, uint32_t ow, uint32_t oh, DXGI
     return true;
 }
 
+bool Client::begin(int e, const EyeInputs& in) {
+    Eye* eye = (running_ && (e == 0 || e == 1)) ? eyes_[e] : nullptr;
+    if (!eye || !eye->ready || eye->begun) return false;
+    const uint64_t v = ++eye->value;
+    Frame f = {};
+    f.eye = (uint32_t)e; f.value = v; f.reset = (in.reset || v == 1) ? 1u : 0u;
+    f.jitterX = in.jitterX; f.jitterY = in.jitterY;
+    f.mvScaleX = (float)eye->w; f.mvScaleY = (float)eye->h;
+    f.sharpness = in.sharpness;
+    f.useBias = in.bias ? 1u : 0u;
+    uint8_t msg[1 + sizeof(Frame)] = {TagFrame};   // one write: the helper wakes once
+    memcpy(msg + 1, &f, sizeof(f));
+    if (!send(msg, sizeof(msg), kFrameMs)) { fail("eye %d frame %llu: the pipe is broken", e, (unsigned long long)v); return false; }
+    eye->begun = true;
+    return true;
+}
+
+void Client::cancel(ID3D11DeviceContext* ctx, int e) {
+    Eye* eye = (running_ && (e == 0 || e == 1)) ? eyes_[e] : nullptr;
+    if (!eye || !eye->begun) return;
+    eye->begun = false;
+    ID3D11DeviceContext4* c4 = nullptr;
+    FrameAck ack = {};
+    bool ok = SUCCEEDED(ctx->QueryInterface(__uuidof(ID3D11DeviceContext4), (void**)&c4)) && c4 &&
+              SUCCEEDED(c4->Signal(eye->in, eye->value));
+    if (ok) { ctx->Flush(); ok = recv(&ack, sizeof(ack), kFrameMs) && ack.value == eye->value; }
+    rel(c4);
+    if (!ok) fail("eye %d: a cancelled image was not answered", e);
+}
+
 bool Client::evaluate(ID3D11DeviceContext* ctx, int e, const EyeInputs& in, char* why, size_t cap) {
     if (!running_) { put(why, cap, "helper not running"); return false; }
     Eye* eye = (e == 0 || e == 1) ? eyes_[e] : nullptr;
@@ -301,25 +332,20 @@ bool Client::evaluate(ID3D11DeviceContext* ctx, int e, const EyeInputs& in, char
     stats.uploadMsLast[e] = stats.replyMsLast[e] = stats.waitMsLast[e] = 0.0;
     stats.gpuMsLast[e] = -1.0;
     const double t0 = now_ms();
+    if (!eye->begun && !begin(e, in)) { c4->Release(); put(why, cap, "the helper stopped answering"); return false; }
+    eye->begun = false;
     ctx->CopyResource(eye->tex[Color], in.color);
     ctx->CopyResource(eye->tex[Depth], in.depth);
     ctx->CopyResource(eye->tex[Motion], in.motion);
     if (in.bias) ctx->CopyResource(eye->tex[Bias], in.bias);
-    const uint64_t v = ++eye->value;
+    const uint64_t v = eye->value;
     HRESULT hr = c4->Signal(eye->in, v);
     ctx->Flush();   // the helper's queue waits on this value: it must reach the GPU now
     if (FAILED(hr)) { c4->Release(); fail("Signal(in) 0x%08lX", (unsigned long)hr); put(why, cap, "signal failed"); return false; }
-    Frame f = {};
-    f.eye = (uint32_t)e; f.value = v; f.reset = (in.reset || v == 1) ? 1u : 0u;
-    f.jitterX = in.jitterX; f.jitterY = in.jitterY;
-    f.mvScaleX = (float)eye->w; f.mvScaleY = (float)eye->h;
-    f.sharpness = in.sharpness;
-    f.useBias = in.bias ? 1u : 0u;
-    const uint8_t tag = TagFrame;
     FrameAck ack = {};
     const double tReply = now_ms();
     stats.uploadMsLast[e] = tReply - t0;
-    if (!send(&tag, 1, kFrameMs) || !send(&f, sizeof(f), kFrameMs) || !recv(&ack, sizeof(ack), kFrameMs)) {
+    if (!recv(&ack, sizeof(ack), kFrameMs)) {
         stats.replyMsLast[e] = now_ms() - tReply;
         c4->Release(); fail("eye %d frame %llu: the helper did not answer in %u ms", e, (unsigned long long)v, kFrameMs);
         put(why, cap, "the helper stopped answering"); return false;

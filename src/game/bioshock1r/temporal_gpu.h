@@ -68,6 +68,10 @@ struct Params {
     bool historyValid = false;    // false: motion is zero
     float bodyUu = 0.0f;          // nearer than this: rotation-only vectors (0 = off)
     bool haveForeground = false;  // run()'s fgDepth holds the foreground pass's depth
+    // The foreground shares the scene's depth at its true distance, and fgDepth holds its draws
+    // alone, repeated: a pixel is the foreground's where both hold the same depth (elsewhere the
+    // world hides it, or the draw left that pixel out).
+    bool foregroundInScene = false;
     // A viewport depth range [lo, hi) some draws were squeezed into (a first-person viewmodel
     // kept in front of the world by drawing it into depth 0..0.1, say): device depth inside it
     // is re-expanded to 0..1 before it is linearised. hi <= lo = off. The world cannot land
@@ -201,6 +205,36 @@ private:
     bool valid_[2] = {};
     uint32_t w_[2] = {}, h_[2] = {};
 };
+
+// Contrast-adaptive sharpening of a finished eye image (AMD's CAS weighting, as the Dishonored
+// mod applies it after DLSS). amount 0..1; 1 is CAS at full strength.
+class SharpenGpu {
+public:
+    void shutdown();
+    bool run(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11ShaderResourceView* src, uint32_t w, uint32_t h,
+             float amount, char* why, size_t cap);
+    ID3D11Texture2D* out() const { return out_; }   // R8G8B8A8_UNORM, w x h
+
+private:
+    ID3D11ComputeShader* cs_ = nullptr;
+    ID3D11Buffer* cb_ = nullptr;
+    ID3D11Texture2D* out_ = nullptr;
+    ID3D11UnorderedAccessView* uav_ = nullptr;
+    uint32_t w_ = 0, h_ = 0;
+};
+
+// The NVSDK_NGX_DLSS_Hint_Render_Preset for a model choice (F10's Model list), the quality
+// mode (0 Ultra Quality .. 4 Ultra Performance), and whether the image is not upscaled.
+inline int dlss_preset(int model, int quality, bool dlaa) {
+    switch (model) {
+        case 1: return 10;             // J
+        case 2: return 13;             // M
+        case 3: return dlaa ? 6 : 5;   // the CNN models: F is DLAA's, E the smaller modes'
+        case 4: return 12;             // L
+        case 5: return dlaa || quality < 3 ? 11 : quality == 3 ? 13 : 12;   // NVIDIA's pick per mode
+        default: return 11;            // K
+    }
+}
 
 // The hand-depth probe (Dishonored's "measure first", AFW guide 9.5). In a NATIVE stereo pair -
 // both eyes rendered at one instant, SequentialReentry - each sampled left pixel's depth predicts

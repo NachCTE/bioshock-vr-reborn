@@ -13,8 +13,10 @@
 // access to the game process).
 //
 // Per eye image n:
-//   game:   copy colour/depth/motion into the eye's shared inputs, Signal(in, n), send Frame
-//   helper: queue Wait(in, n), evaluate, Signal(out, n), send FrameAck
+//   game:   send Frame (as soon as the image's parameters are known), copy colour/depth/motion
+//           into the eye's shared inputs, Signal(in, n)
+//   helper: queue Wait(in, n), evaluate, Signal(out, n), send FrameAck (all recorded and queued
+//           while the game still fills the inputs; the fence orders the GPU work)
 //   game:   CPU-wait for the FrameAck (bounded, escapes on helper exit), then GPU Wait(out, n)
 //           and read the eye's shared Output
 // The CPU wait comes first so a dead helper can never leave the game's GPU queue waiting

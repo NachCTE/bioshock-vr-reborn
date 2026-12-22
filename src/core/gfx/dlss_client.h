@@ -70,6 +70,13 @@ public:
     // usable was produced (the caller takes its normal path); a transport failure also stops
     // the client (running() goes false).
     bool evaluate(ID3D11DeviceContext* ctx, int eye, const EyeInputs& in, char* why, size_t cap);
+    // Optional, before evaluate(): sends the request while the caller still makes the inputs, so
+    // the helper records its work meanwhile (its queue waits on the input fence, which only
+    // evaluate() signals). Only `reset`, the jitter, the sharpness and whether `bias` is set are
+    // read. evaluate() or cancel() MUST follow for the same eye. False: nothing was sent.
+    bool begin(int eye, const EyeInputs& in);
+    // Ends a begun image without inputs: the helper's queue is released and its result ignored.
+    void cancel(ID3D11DeviceContext* ctx, int eye);
     ID3D11ShaderResourceView* output(int eye) const;
     ID3D11Texture2D* output_texture(int eye) const;
     bool built(int eye, uint32_t w, uint32_t h, uint32_t ow, uint32_t oh, DXGI_FORMAT colorFormat) const;

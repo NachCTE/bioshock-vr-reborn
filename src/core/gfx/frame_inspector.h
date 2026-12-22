@@ -90,6 +90,13 @@ struct DrawTap {
 };
 void set_draw_tap(const DrawTap* tap);
 
+// How often the game context's viewports / pixel-shader samplers were set, so a tap can skip
+// reading them back on every draw. Opt-in, before install(); a counter stays 0 while its hook
+// is absent, and the tap must then read the state itself. Render thread.
+struct StateChanges { uint32_t viewports = 0, samplers = 0; };
+void request_state_changes();
+const StateChanges& state_changes();
+
 // Independent read-only diagnostic observer. All callbacks run under suppression,
 // on the game's exact immediate context only. Default null for every adapter.
 // Kept separate from DrawTap so an audit cannot replace the temporal depth tap.

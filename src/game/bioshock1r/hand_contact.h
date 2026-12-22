@@ -25,6 +25,8 @@ namespace bvr::b1r::hand_contact {
 // Render thread, around each game DrawIndexed (temporal.cpp's draw tap).
 void before_draw(ID3D11DeviceContext* ctx);
 void after_draw(ID3D11DeviceContext* ctx);
+// The draw that just ran was the viewmodel's, widened (between before_draw and after_draw).
+bool drew_hands();
 // The squeezed range is being widened: the hands' stored depth is already true.
 bool depth_on();
 
