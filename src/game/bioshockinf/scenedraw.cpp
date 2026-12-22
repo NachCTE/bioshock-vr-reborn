@@ -286,7 +286,7 @@ bool install() {
     }
     // Cross-check the derivation chain live before patching code: the client
     // draw's vtable slot (+0x8 at kSceneDrawVtableRva) must still hold the
-    // jmp stub landing on the client-draw body this root dispatches into. A
+    // wrapper that calls the client-draw body this root dispatches into. A
     // build where the chain moved refuses.
     const uint8_t* vt = patterns::rva_to_address(patterns::kSceneDrawVtableRva, 12);
     if (vt) {

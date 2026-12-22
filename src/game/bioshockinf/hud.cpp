@@ -32,11 +32,12 @@ void init() {
 }
 
 void tick() {
-    // The redirect engages only while the XR session is live: without a
-    // compositor there is no quad, and a redirected HUD would simply vanish
-    // from the window. One relaxed store per tick; gfx_hud logs edges.
+    // The redirect engages only while projection frames are submitted: core
+    // adds the HUD quad to those alone, so on the flat screen (stereo off, no
+    // session) a redirected menu would vanish from the window and the headset.
+    // One relaxed store per tick; gfx_hud logs edges.
     const bool want = g_on.load(std::memory_order_relaxed) &&
-                      g_redirect.load(std::memory_order_relaxed) && bvr::vr::session_live();
+                      g_redirect.load(std::memory_order_relaxed) && bvr::vr::vr_camera_mode();
     bvr::gfx_hud::set_redirect(want);
 }
 
@@ -56,7 +57,7 @@ bool handle_command(const char* cmd, const char* args) {
         while (*rest == ' ') ++rest;
         if (token(rest, "on")) g_redirect.store(true, std::memory_order_relaxed);
         else if (token(rest, "off")) g_redirect.store(false, std::memory_order_relaxed);
-        BVR_LOG("[bsi] hud: redirect policy %s (engages only with a live XR session)",
+        BVR_LOG("[bsi] hud: redirect policy %s (engages only in stereo)",
                 g_redirect.load(std::memory_order_relaxed) ? "ON" : "off");
     } else if (token(args, "fx")) {
         const char* rest = args + 2;
@@ -89,7 +90,7 @@ void draw_debug_ui() {
         if (!on) bvr::gfx_hud::set_redirect(false);
     }
     bool rd = g_redirect.load(std::memory_order_relaxed);
-    if (ImGui::Checkbox("Redirect HUD to the quad (XR sessions only)", &rd))
+    if (ImGui::Checkbox("Redirect HUD to the quad (stereo only)", &rd))
         g_redirect.store(rd, std::memory_order_relaxed);
     bool fx = bvr::gfx_hud::fx_passthrough();
     if (ImGui::Checkbox("Full-screen FX stay on the eye image", &fx))

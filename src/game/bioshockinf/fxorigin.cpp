@@ -478,7 +478,7 @@ bool try_install() {
     }
     uint8_t* impl = const_cast<uint8_t*>(patterns::image_base()) +
                     patterns::kSkelCompUpdateAttachmentsRva;
-    if (!bvr::pattern_scan::is_memory_valid(impl, 0x440)) {
+    if (!bvr::pattern_scan::is_memory_valid(impl, 0x480)) {
         BVR_LOG("[bsi] fxorigin: REFUSED - impl rva 0x%X not readable",
                 patterns::kSkelCompUpdateAttachmentsRva);
         return false;
@@ -511,7 +511,7 @@ bool try_install() {
     // Gate 3: the arity, inverted form (fidget impl precedent) - the epilogue
     // must be a PLAIN `ret` (8B E5 5D C3) with no `ret imm16` before it.
     bool sawPlainRet = false;
-    for (size_t i = 0; i + 4 < 0x440; ++i) {
+    for (size_t i = 0; i + 4 < 0x480; ++i) {
         if (impl[i] == 0xC2 && impl[i + 2] == 0x00) {
             BVR_LOG("[bsi] fxorigin: REFUSED - unexpected `ret %u` at +0x%X (arity drift)",
                     impl[i + 1], static_cast<unsigned>(i));
@@ -524,7 +524,7 @@ bool try_install() {
         }
     }
     if (!sawPlainRet) {
-        BVR_LOG("[bsi] fxorigin: REFUSED - no plain-ret epilogue in 0x440 bytes at rva 0x%X",
+        BVR_LOG("[bsi] fxorigin: REFUSED - no plain-ret epilogue in 0x480 bytes at rva 0x%X",
                 patterns::kSkelCompUpdateAttachmentsRva);
         return false;
     }

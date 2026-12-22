@@ -74,7 +74,7 @@ refused and named the process. This was a genuine conflict, not a simulation.*
 
 Confirmed by import-table parse, session 34: the exe imports `XINPUT1_3.dll` by **ordinal 2 and
 3**, exactly like BS1 and BS2, so `src/proxy/` works unchanged. The game IAT slot for ordinal 2 is
-at RVA `0xCD4814`.
+at RVA `0xED162C`.
 
 Expect the same Steam-overlay problem BS1 hit: the overlay code-hooks the proxy's export thunk and
 eats `XInputGetState` before the proxy body runs. BS1's fix is a last-hop IAT re-point that keeps
@@ -222,7 +222,7 @@ Start-Process "steam://rungameid/8870"
 ```
 
 1. **Init chain, in this order and with no gap:** `bioshockvr starting` -> `host exe: pe-timestamp
-   0x627BE455 ...` -> `MinHook initialized` -> `[registry] host BioShockInfinite.exe ->
+   0x6AF67D46 ...` -> `MinHook initialized` -> `[registry] host BioShockInfinite.exe ->
    bioshockinf adapter` -> `[bsi] host build VERIFIED` -> `[bsi] camera-seam probe (READ-ONLY...)`
    -> `[cmd] Present-thread command pump ARMED` -> `D3D11 swapchain hooks installed` ->
    `first Present: backbuffer 2560x1440 format 28` -> `overlay initialized`.
@@ -289,8 +289,8 @@ the only evidence; capture it before dismissing.
 8. **In gameplay**: 30 s standing still, then 30 s walking and turning. `loc` must move, and one
    full mouse turn must sweep `rot.yaw` through the full 16-bit range - that single motion falsifies
    both the field-ordering and the 65536-units-per-turn assumptions at once.
-9. `bsivtable` - slot `+0x7C` on an `APlayerController` should hold **`0x19A150`**
-   (`AActor::ProcessEvent`), NOT the `UObject` base at `0xCFE70`. Either is informative; neither is
+9. `bsivtable` - slot `+0x7C` on an `APlayerController` should hold **`0x368240`**
+   (`AActor::ProcessEvent`), NOT the `UObject` base at `0x27A920`. Either is informative; neither is
    a failure. The `UClass` fixpoint in the selftest should now pass too.
 10. Trigger a cutscene or a door transition and watch for `camera: RESUMED after N ms silent`.
 11. **DR-I3 dumps** (three launches, same save and same spot each time, weapon drawn, NOT aiming

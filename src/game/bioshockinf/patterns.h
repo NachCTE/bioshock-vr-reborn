@@ -16,28 +16,32 @@
 
 namespace bvr::bsi::patterns {
 
-// ---- host build identity (session 34, PE parse of the shipped exe) ----------
-// Every RVA below was derived from ONE build of BioShockInfinite.exe:
-// PE TimeDateStamp 0x627BE455 (2022-05-11 18:29:09 UTC), SizeOfImage
-// 0x0124F000, 18,368,840 bytes on disk, sha256 C20A4252...14A0E77.
+// ---- host build identity: the Legacy Edition update (Steam, 2026-12) --------
+// Every constant below holds for ONE build of BioShockInfinite.exe: PE
+// TimeDateStamp 0x6AF67D46, SizeOfImage 0x014BB000, 20,787,480 bytes on disk
+// (Steam buildid 26635214).
+//
+// THE COMMENTS QUOTE THE 2022 BUILD. The derivations written next to each
+// constant were made on the 2022-05-11 exe (0x627BE455), and the RVAs, VAs and
+// byte counts in them are that build's. Translate through the port table in
+// ENGINE_NOTES ("Legacy Edition port"), which also says how each was found again.
 //
 // The adapter is chosen by exe BASENAME and every storefront ships the same
 // file name, so a differently-linked build is not rejected - it is ACCEPTED and
 // then mis-addressed, which is how a mod corrupts a game rather than failing to
 // work. Address-dependent features stand down on a mismatch; the log, overlay
 // and command seam keep working, and the game stays fully playable.
-inline constexpr uint32_t kHostTimeDateStamp = 0x627BE455;
-inline constexpr uint32_t kHostSizeOfImage = 0x0124F000;
-inline constexpr uint64_t kHostFileBytes = 18368840;
+inline constexpr uint32_t kHostTimeDateStamp = 0x6AF67D46;
+inline constexpr uint32_t kHostSizeOfImage = 0x014BB000;
+inline constexpr uint64_t kHostFileBytes = 20787480;
 // Logged for the record only - module_id::matches does not test the checksum
 // (BS1's exe carries 0, so the field is not universally usable).
-inline constexpr uint32_t kHostCheckSum = 0x011590C3;
+inline constexpr uint32_t kHostCheckSum = 0x013D6FA7;
 
-// ASLR is OFF on this exe (DllCharacteristics 0x8100, no DYNAMIC_BASE), unlike
-// both remasters - it loads at a fixed base. That is a convenience, not a
-// licence: everything below stays an RVA so a rebased build (or a storefront
-// that turns ASLR back on) costs nothing.
-inline constexpr uint32_t kExpectedImageBase = 0x00400000;
+// ASLR is ON since the Legacy Edition (DllCharacteristics 0x8140; the 2022 exe
+// loaded at its link-time base 0x00400000). So a pinned prologue must stop before
+// the first absolute address, which the loader rewrites: an SEH prologue is only
+// comparable up to its `push <handler>` opcode.
 
 // ---- the camera seam (derived offline session 34, UNCONFIRMED live) --------
 // APlayerController::GetPlayerViewPoint. Reached from the exec thunk, which is
@@ -49,22 +53,18 @@ inline constexpr uint32_t kExpectedImageBase = 0x00400000;
 //
 // I1 consumes these READ-ONLY, to log the bytes actually living there. Hooking
 // is I2 (DR-I2).
-inline constexpr uint32_t kGetPlayerViewPointRva = 0x1E10C0;
-inline constexpr uint32_t kGetPlayerViewPointThunkRva = 0x129280;
+inline constexpr uint32_t kGetPlayerViewPointRva = 0x3931F0;
+inline constexpr uint32_t kGetPlayerViewPointThunkRva = 0x30DBC0;
 
-// The first 12 bytes living at kGetPlayerViewPointRva, read live in session 35
-// and used as an install-time gate: if the running build does not have exactly
-// these bytes here, the RVA means something else and the hook REFUSES rather
-// than detouring whatever is there.
-//   55              push ebp
-//   8B EC           mov ebp, esp
-//   83 E4 F0        and esp, -0x10        <- aligned stack, for the SSE transform
-//   81 EC A4 00 00 00  sub esp, 0xA4
-// Session 35 read 16 bytes; only the first 12 are used, because bytes 12-15
-// (53 56 8B 75) begin `push ebx; push esi; mov esi,[ebp+disp]` whose
-// displacement byte falls outside the window and is not worth pinning.
-inline constexpr uint8_t kGetPlayerViewPointPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0,
-                                                          0x81, 0xEC, 0xA4, 0x00, 0x00, 0x00};
+// The first 12 bytes at kGetPlayerViewPointRva, used as an install-time gate: if
+// the running build does not have exactly these bytes here, the RVA means
+// something else and the hook REFUSES rather than detouring whatever is there.
+//   55                 push ebp
+//   8B EC              mov ebp, esp
+//   83 E4 F0           and esp, -0x10     <- aligned stack, for the SSE transform
+//   81 EC 98 00 00 00  sub esp, 0x98
+inline constexpr uint8_t kGetPlayerViewPointPrologue[] = {
+    0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC, 0x98, 0x00, 0x00, 0x00};
 
 // `ret 8` - and 8/4 == 2 is the number of stack args any detour on this target
 // MUST declare. Verified at install time by finding C2 08 00 in the body.
@@ -165,13 +165,13 @@ inline constexpr uint32_t kPawnGetBaseAimRotationRetImm = 4; // ret imm / 4 == 1
 //      either native (it reads GetPlayerViewPoint directly), so a hook here
 //      cannot feed back into the view - the s44 collision hazard is
 //      structurally absent at this seam.
-inline constexpr uint32_t kXGetWeaponStartTraceLocationImplRva = 0x5344A0;
+inline constexpr uint32_t kXGetWeaponStartTraceLocationImplRva = 0x6D7150;
 inline constexpr uint8_t kXGetWeaponStartTraceLocationRetImm = 8; // 2 stack args
-// First 13 bytes at the impl, pinned as the install gate (same discipline as
-// kGetPlayerViewPointPrologue): sub esp,0x24; push esi; mov esi,ecx;
-// cmp dword ptr [esi+0x218], 0  (the Controller null-test that opens the body).
+// First 12 bytes at the impl, pinned as the install gate (same discipline as
+// kGetPlayerViewPointPrologue): sub esp,0x24; push edi; mov edi,ecx;
+// mov ecx,[edi+0x218]  (the Controller read that opens the body).
 inline constexpr uint8_t kXGetWeaponStartTraceLocationPrologue[] = {
-    0x83, 0xEC, 0x24, 0x56, 0x8B, 0xF1, 0x83, 0xBE, 0x18, 0x02, 0x00, 0x00, 0x00};
+    0x83, 0xEC, 0x24, 0x57, 0x8B, 0xF9, 0x8B, 0x8F, 0x18, 0x02, 0x00, 0x00};
 
 // ---- The SubtleFidget native impl (derived offline s49) ---------------------
 // AXFirstPersonAttachment::StartSubtleFidget's C++ IMPLEMENTATION - the single
@@ -206,8 +206,8 @@ inline constexpr uint8_t kXGetWeaponStartTraceLocationPrologue[] = {
 //      because the timer executor does not route through the attachment's
 //      vtable +0x7C slot on this build - the impl below is upstream of ALL of
 //      that.
-inline constexpr uint32_t kStartSubtleFidgetImplRva = 0x51BA00;
-inline constexpr uint32_t kStartSubtleFidgetThunkRva = 0x503750; // record only
+inline constexpr uint32_t kStartSubtleFidgetImplRva = 0x68A3C0;
+inline constexpr uint32_t kStartSubtleFidgetThunkRva = 0x679DE0; // record only
 // First 10 bytes at the impl, pinned as the install gate: push esi;
 // mov esi,ecx; test byte ptr [esi+0x214],1 - the bDisableSubtleFidget test
 // doubles as an identity check (the +0x214 offset is the s48b-derived bit).
@@ -242,7 +242,7 @@ inline constexpr uint8_t kStartSubtleFidgetImplPrologue[] = {0x56, 0x8B, 0xF1, 0
 // that gates on [obj+0x167C]&2 and zeroes floats at +0x1674/+0x1680 first).
 // The ASCII "rqHandFidget" is NOT in the exe - request names are asset data,
 // resolved by FName at runtime.
-inline constexpr uint32_t kPostRequestRva = 0x5CEF00; // wrapper - record only
+inline constexpr uint32_t kPostRequestRva = 0x73FE00; // wrapper - record only
 // s49b correction: 0x5CEF00 is only ONE of the post wrappers (a live fire
 // posted NOTHING through it). The FUNNEL is the inner post 0x5CED00 - all
 // five E8 callers converge there: 0x5CEEE6 (wrapper0), 0x5CEF38 (wrapper1 =
@@ -252,19 +252,18 @@ inline constexpr uint32_t kPostRequestRva = 0x5CEF00; // wrapper - record only
 // [network+0x118], desc*, params*), plain-ret (caller cleans, add esp 0xC at
 // the wrapper), jump table on the descriptor TYPE byte [desc+0xC] (0..4),
 // request-id WORD at [desc+8] (0xFFFF = invalid, early-out).
-inline constexpr uint32_t kPostRequestInnerRva = 0x5CED00;
+inline constexpr uint32_t kPostRequestInnerRva = 0x73FB60;
 // The float wrapper (wrapper2): __thiscall(network)(desc16*, float), ret 8 -
 // the form the game uses for float control params (40 callers). Consumed by
 // the manual poster `bsifidget post`.
-inline constexpr uint32_t kPostRequestFloatRva = 0x5CEF50;
-inline constexpr uint8_t kPostRequestInnerPrologue[] = {0x55, 0x8B, 0xEC, 0x83,
-                                                        0xE4, 0xF0, 0x8B, 0x4D,
-                                                        0x08, 0x8B, 0x45, 0x10};
-inline constexpr uint32_t kResetSubtleFidgetRva = 0x51B6C0; // the engine's own
+inline constexpr uint32_t kPostRequestFloatRva = 0x73FEB0;
+inline constexpr uint8_t kPostRequestInnerPrologue[] = {
+    0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x8B, 0x4D, 0x0C, 0x83, 0xEC, 0x20};
+inline constexpr uint32_t kResetSubtleFidgetRva = 0x67EBC0; // the engine's own
 // reset-to-ready - recorded as the Plan-B pin (callable on the attachment when
 // the +0x214 bit-0x2 flip marks an onset; posts the ready request through the
 // engine's own path).
-inline constexpr uint32_t kPlayAnimActionByNameRva = 0x5D1520;
+inline constexpr uint32_t kPlayAnimActionByNameRva = 0x7404B0;
 // s49 second-instrument derivation: the "action player" the impl fetches IS
 // the runtime XMorphemeNetwork - the getter at kGetAnimActionPlayerRva reads
 // [component+0x228] (the s45b-mapped runtime network slot) and IsA-gates it.
@@ -274,10 +273,10 @@ inline constexpr uint32_t kPlayAnimActionByNameRva = 0x5D1520;
 // point for EVERY scripted anim action entering the FP network.
 inline constexpr uint8_t kPlayAnimActionByNameRetImm = 0x14; // 5 stack args
 inline constexpr uint8_t kPlayAnimActionByNamePrologue[] = {
-    0x6A, 0xFF, 0x68, 0x58, 0xEB, 0x04, 0x01, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00};
-inline constexpr uint32_t kGetAnimActionPlayerRva = 0x7033C0;
-inline constexpr uint32_t kSetTimerFamilyRva = 0x249D60;
-inline constexpr uint32_t kFidgetTimerFNameGlobalRva = 0xFFEC50;
+    0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68};
+inline constexpr uint32_t kGetAnimActionPlayerRva = 0x87B4D0;
+inline constexpr uint32_t kSetTimerFamilyRva = 0x400B30;
+inline constexpr uint32_t kFidgetTimerFNameGlobalRva = 0x136496C;
 
 // ---- The view-consumer DENY SET (derived s55/s56) --------------------------
 // GetPlayerViewPoint (kGetPlayerViewPointRva) serves the renderer AND
@@ -330,11 +329,11 @@ inline constexpr uint32_t kFidgetTimerFNameGlobalRva = 0xFFEC50;
 //   (the fix must self-apply, not be scene-specific). Headset s56: this
 //   exact 10-caller set is sharp on head motion AND played the raffle chain
 //   end to end with no stalls.
-inline constexpr uint32_t kSceneBuildViewCallerRva = 0x26B499; // record only
-inline constexpr uint32_t kEyesViewDirectCallerRva = 0x1E1367; // record only - NEVER deny
+inline constexpr uint32_t kSceneBuildViewCallerRva = 0x3EB127; // record only
+inline constexpr uint32_t kEyesViewDirectCallerRva = 0x3ABB95; // record only - NEVER deny
 inline constexpr uint32_t kViewConsumerDenyRvas[] = {
-    0x1E13DC, 0x22587F, 0x5EA483, 0x5B2C8C, 0x59C87D,
-    0x244CF4, 0x52F301, 0x5344E8, 0x61C289, 0x5F9A94,
+    0x3ABBFA, 0x3CE2B3, 0x757D3A, 0x723DAB, 0x6FE663,
+    0x3F1AD6, 0x69510A, 0x6D718B, 0x787505, 0x7668B6,
 };
 // s58: the USE-target consumer inside the s56 deny set - the eyes-viewpoint
 // wrapper's VIRTUAL flavor. Cornered flat at a vending machine with the
@@ -345,7 +344,7 @@ inline constexpr uint32_t kViewConsumerDenyRvas[] = {
 // clean negatives (full table in ENGINE_NOTES s58). The head-use policy
 // (config `interactHeadUse`, default on) removes exactly this RVA from the
 // seeded set - the s56 partition is otherwise untouched.
-inline constexpr uint32_t kInteractionUseViewCallerRva = 0x1E13DC;
+inline constexpr uint32_t kInteractionUseViewCallerRva = 0x3ABBFA;
 
 // ---- UE3 reflection (derived offline session 36, DR-I1) --------------------
 //
@@ -372,9 +371,9 @@ inline constexpr uint32_t kInteractionUseViewCallerRva = 0x1E13DC;
 // `mov edx,[edi+0x7C]` / `call edx`. Searching for `call [reg+disp]` (FF /2)
 // finds ZERO of the 426. A decoder must resolve `call reg` through the
 // preceding load.
-inline constexpr uint32_t kProcessEventRva = 0xCFE70;
-inline constexpr uint32_t kActorProcessEventRva = 0x19A150;
-inline constexpr uint32_t kFindFunctionCheckedRva = 0xD1090;
+inline constexpr uint32_t kProcessEventRva = 0x27A920;
+inline constexpr uint32_t kActorProcessEventRva = 0x368240;
+inline constexpr uint32_t kFindFunctionCheckedRva = 0x256AC0;
 
 // UObject vtable byte offset of ProcessEvent. Recorded because a vtable read
 // survives a rebuild that moves the function, while kProcessEventRva does not -
@@ -392,7 +391,7 @@ inline constexpr uint32_t kFindFunctionVtableOffset = 0x54;
 // APlayerController's vtable read 0xD1030. `bsicall` refuses to dispatch when
 // the live slot disagrees with this, so a re-linked build cannot be called
 // through a slot that now means something else.
-inline constexpr uint32_t kFindFunctionRva = 0xD1030;
+inline constexpr uint32_t kFindFunctionRva = 0x256A70;
 
 // BOTH are thiscall with 3 stack args, `ret 0xC`, confirmed as the only ret imm
 // in each body (ProcessEvent 672 bytes, FindFunctionChecked 304 bytes, both
@@ -412,7 +411,7 @@ inline constexpr uint8_t kFindFunctionCheckedRetImm = 0x0C;
 // measured mechanism; see core/input/xinput_bridge.cpp:hijack_import_slot).
 // input_drive.cpp verifies the slot's CURRENT target resolves into a loaded
 // module before consuming it, and refuses the hijack otherwise.
-inline constexpr uint32_t kXInputGetStateIatRva = 0xCD4814;
+inline constexpr uint32_t kXInputGetStateIatRva = 0xED162C;
 
 // ---- GNames / FName (derived offline session 34) ---------------------------
 // GNames is a UE3 TArray<FNameEntry*> - the classic { Data, Num, Max } triple -
@@ -423,17 +422,9 @@ inline constexpr uint32_t kXInputGetStateIatRva = 0xCD4814;
 // static initializers and long before UE3 registers any name. At
 // patterns::resolve() time this array is empty. Every reader below must be
 // command- or hook-driven, never init-driven.
-inline constexpr uint32_t kGNamesDataRva = 0xF9DFEC;
-inline constexpr uint32_t kGNamesNumRva = 0xF9DFF0;
-inline constexpr uint32_t kGNamesMaxRva = 0xF9DFF4;
-
-// Name hash table: `mov [eax*4 + 0xF58BF8], ebp` after `and eax, 0xfff`.
-// RECORDED, NOT CONSUMED - using it means calling the engine's own hash
-// (0x80C70 ASCII / 0x80C10 wide), whereas a linear GNames walk is both safer
-// and INDEPENDENT of the derivation above, which is what lets the two
-// cross-check each other.
-inline constexpr uint32_t kNameHashRva = 0xF58BF8;
-inline constexpr uint32_t kNameHashBuckets = 4096;
+inline constexpr uint32_t kGNamesDataRva = 0x13001B0;
+inline constexpr uint32_t kGNamesNumRva = 0x13001B4;
+inline constexpr uint32_t kGNamesMaxRva = 0x13001B8;
 
 // FNameEntry, decoded from the pool allocator and the registration function.
 //
@@ -553,15 +544,15 @@ inline constexpr float kFovRefAspect = 16.0f / 9.0f;
 // the tag ring skewed +1 per tick (self-healed at depth 3) because the
 // present is kicked by the CALLER's tail, not by this call tree. Kept as
 // derivation facts and for the install-time chain cross-check.
-inline constexpr uint32_t kSceneDrawRva = 0x26A3E0;       // client Draw body
-inline constexpr uint32_t kSceneDrawStubRva = 0x6F1360;   // vtable slot target (jmp stub)
-inline constexpr uint32_t kSceneDrawVtableRva = 0xDE6FC8; // .rdata, slot 2 = +0x8
+inline constexpr uint32_t kSceneDrawRva = 0x3EA040;       // client Draw body
+inline constexpr uint32_t kSceneDrawStubRva = 0x868170;   // vtable slot target (a wrapper since 2026-12)
+inline constexpr uint32_t kSceneDrawVtableRva = 0xFBD93C; // .rdata, slot 2 = +0x8
 // The `call edx` return address of the client-Draw dispatch (inside the
 // viewport draw root below) - the camera-side scene probe keys on it.
-inline constexpr uint32_t kSceneDispatchRetRva = 0x1FE05F;
+inline constexpr uint32_t kSceneDispatchRetRva = 0x38D266;
 // The census fact, for reference: the GetPlayerViewPoint call site inside the
 // scene draw's controller loop.
-inline constexpr uint32_t kSceneGpvpCallSiteRetRva = 0x26B499;
+inline constexpr uint32_t kSceneGpvpCallSiteRetRva = 0x3EB127;
 
 // THE DOUBLING ROOT: the viewport draw - FViewport::Draw(bShouldPresent)'s
 // analog, one level ABOVE the client draw. Its body is: stack canvas ctor
@@ -573,16 +564,17 @@ inline constexpr uint32_t kSceneGpvpCallSiteRetRva = 0x26B499;
 // targets 0x1FDE30 directly, and the forward stream from 0x1FDE30 reaches
 // the dispatch at 0x1FE05D (capstone). __thiscall, ecx = the viewport, ONE
 // stack arg, `ret 4` (at RVA 0x1FE0AB).
-inline constexpr uint32_t kViewportDrawRva = 0x1FDE30;
-inline constexpr uint8_t kViewportDrawPrologue[] = {0x6A, 0xFF, 0x68, 0x36, 0xCE, 0x02,
-                                                    0x01, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00};
+inline constexpr uint32_t kViewportDrawRva = 0x38D1B0;
+inline constexpr uint8_t kViewportDrawPrologue[] = {
+    0x55, 0x8D, 0xAC, 0x24, 0x30, 0xFF, 0xFF, 0xFF, 0x81, 0xEC, 0xD0, 0x00,
+    0x00, 0x00, 0x6A, 0xFF};
 inline constexpr uint8_t kViewportDrawRetImm = 4;
 // The gameplay caller's return RVA (pe-xref: 4 static callers - 0x118086,
 // 0x1FFD5C, 0x2017CA, 0x206304; the live census names 0x206309, the return
 // of 0x206304's call, as the per-tick dispatcher). Pass 2 is deny-by-default
 // on this value, jointly with the camera-silent and present-stall gates
 // (BS2's three-gate design).
-inline constexpr uint32_t kViewportDrawGameplayRetRva = 0x206309;
+inline constexpr uint32_t kViewportDrawGameplayRetRva = 0x3A4F09;
 
 // ---- The first-person rig (session 45b, I8 - derived LIVE) ------------------
 //
@@ -615,7 +607,7 @@ inline constexpr uint32_t kFpAttachMeshCompOffset = 0x218;
 //   +0x2DC RequiredBones-shaped TArray<BYTE> (identity map 0..42 live)
 // FBoneAtom is 32 bytes: quat xyzw at +0x00, translation xyz at +0x10,
 // UNIFORM SCALE (one float) at +0x1C. NOT the Vengeance 48-byte hkQsTransform.
-inline constexpr uint32_t kSkelCompVtableRva = 0xDEA648;
+inline constexpr uint32_t kSkelCompVtableRva = 0xFC08D4;
 inline constexpr uint32_t kSkelCompOuterOffset = 0x14;
 inline constexpr uint32_t kSkelCompOwnerOffset = 0x38;
 inline constexpr uint32_t kSkelCompLocalToWorldOffset = 0x60;
@@ -671,12 +663,13 @@ inline constexpr uint32_t kMeshBoneParentOffset = 0x48;
 // on the authored hand; drive ON -> the hand moves, the flame keeps the
 // authored transform. The engine positions attachments from TICK-TIME
 // SpaceBases; the render-side compose never reaches them.
-inline constexpr uint32_t kSkelCompUpdateAttachmentsRva = 0x2A1B20;
+inline constexpr uint32_t kSkelCompUpdateAttachmentsRva = 0x44E0C0;
 inline constexpr uint32_t kSkelCompUpdateAttachmentsVtableSlot = 43;
 inline constexpr uint32_t kSkelCompAttachmentsOffset = 0x1F0;
-// push ebp; mov ebp,esp; and esp,-0x10; sub esp,0x114; (xorps...)
+// push ebp; mov ebp,esp; and esp,-0x10; sub esp,0x104; push ebx
 inline constexpr uint8_t kSkelCompUpdateAttachmentsPrologue[] = {
-    0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC, 0x14, 0x01, 0x00, 0x00, 0x0F};
+    0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC, 0x04, 0x01, 0x00, 0x00,
+    0x53};
 
 // ---- THE EFFECT-UPDATE SEAM: per-record playback update (s50, I8) ----------
 //
@@ -693,10 +686,10 @@ inline constexpr uint8_t kSkelCompUpdateAttachmentsPrologue[] = {
 // `ret 0x34` -> 13 stack args (the RTC rule). The location buffer arrives BY
 // POINTER, so a detour can rewrite it before the original consumes it - the
 // same call-original-substitute-the-buffer shape as fire.cpp, one level up.
-inline constexpr uint32_t kEffectUpdateRva = 0x3EC4C0;
+inline constexpr uint32_t kEffectUpdateRva = 0;
 inline constexpr uint8_t kEffectUpdateRetImm = 0x34;
-// push -1; push 0x103d6c0 (EH frame; absolute is stable - fixed image base
-// behind the build gate); mov eax, fs:[0]
+// NOT PORTED: this lane was exonerated (s51) and ships off, so its RVA is 0 and
+// the prologue below never matches there - `bsifx u` logs a refusal.
 inline constexpr uint8_t kEffectUpdatePrologue[] = {
     0x6A, 0xFF, 0x68, 0xC0, 0xD6, 0x03, 0x01, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00};
 
@@ -714,9 +707,9 @@ inline constexpr uint8_t kEffectUpdatePrologue[] = {
 // stride 0x74; per record +0x18 location, +0x28 rotation, +0x68 component,
 // +0x6C/+0x70 the stamp pair. Hooked PROBE-ONLY (bsifx t), default OFF; the
 // captured `this` is what lets `bsifx t dump` walk the live table.
-inline constexpr uint32_t kEffectTickRva = 0x436490;
+inline constexpr uint32_t kEffectTickRva = 0;
 inline constexpr uint8_t kEffectTickRetImm = 0x8;
-// push -1; push 0x103f718 (EH frame); mov eax, fs:[0]
+// NOT PORTED, for the same reason: the tick never ran on the 2022 build either.
 inline constexpr uint8_t kEffectTickPrologue[] = {
     0x6A, 0xFF, 0x68, 0x18, 0xF7, 0x03, 0x01, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00};
 inline constexpr uint32_t kEffectTickTableDataOffset = 0x3C;
@@ -726,7 +719,7 @@ inline constexpr uint32_t kEffectRecLocOffset = 0x18;
 inline constexpr uint32_t kEffectRecRotOffset = 0x28;
 inline constexpr uint32_t kEffectRecCompOffset = 0x68;
 inline constexpr uint32_t kEffectRecStampOffset = 0x6C;      // dword pair +0x6C/+0x70
-inline constexpr uint32_t kEffectRecStampGlobalRva = 0xF5DC68; // VA 0x135DC68, pair +4
+inline constexpr uint32_t kEffectRecStampGlobalRva = 0; // VA 0x135DC68, pair +4
 
 // **A CONFIG VALUE IS A CLAIM, NOT A MEASUREMENT.** `XEngine.ini` says
 // `FOVAngle=70` and `MaxUserFOVOffsetPercent=15`, which session 34 read as "the
@@ -807,7 +800,7 @@ bool fname_is_wide(int32_t index, bool& outWide);
 // ONE-SHOT ONLY - never on a cadence. BS1 session 22 established that a
 // per-frame or per-second scan of an engine-sized table reads to the player as
 // "the game freezes every couple of seconds". Deliberately NOT the engine's
-// hash table at kNameHashRva: an independent instrument is the whole point,
+// hash table: an independent instrument is the whole point,
 // because it is what lets the two disagree.
 int32_t fname_find(const char* text);
 

@@ -255,7 +255,7 @@ void cmd_vtable(const char* args) {
                 isPe   ? "  <== ProcessEvent (offline: slot +0x7C)"
                 : isFf ? "  <== FindFunction (offline: slot +0x54)"
                 : isAim
-                    ? "  <== GetBaseAimRotation on a Pawn (offline: exec thunk 0x12BF30 "
+                    ? "  <== GetBaseAimRotation on a Pawn (offline: exec thunk 0x30C130 "
                       "dispatches through this slot)"
                     : "");
     }
@@ -304,10 +304,10 @@ void cmd_selftest() {
         uint32_t rva;
     };
     static const Known kKnown[] = {
-        {"APlayerController", "GetPlayerViewPoint", 0x129280},
-        {"APlayerController", "XGetPlayerFloatingViewPoint", 0x1292C0},
-        {"APawn", "GetBaseAimRotation", 0x12BF30},
-        {"AXPlayerController", "CalcFOV", 0x4FC060},
+        {"APlayerController", "GetPlayerViewPoint", 0x30DBC0},
+        {"APlayerController", "XGetPlayerFloatingViewPoint", 0x317EF0},
+        {"APawn", "GetBaseAimRotation", 0x30C130},
+        {"AXPlayerController", "CalcFOV", 0x669D10},
     };
     for (const Known& k : kKnown) {
         NativeScanResult r{};

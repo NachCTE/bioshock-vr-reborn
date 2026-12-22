@@ -58,7 +58,7 @@ Verified on disk (this machine):
   read-only, all verified against the shipped files:
   - x86 32-bit, **fixed ImageBase 0x00400000 with ASLR OFF** (both remasters are rebased), LAA yes.
   - Imports `XINPUT1_3.dll` **by ordinal 2 and 3**, same as both remasters, so `src/proxy/` works
-    verbatim; game IAT slot for ord 2 at RVA `0xCD4814`. `d3d11`/`dxgi` are loaded dynamically.
+    verbatim; game IAT slot for ord 2 at RVA `0xCD4814` (2022 build). `d3d11`/`dxgi` are loaded dynamically.
   - Full UE3 reflection intact (FName pool carries `PlayerController`, `GetPlayerViewPoint`,
     `CheatManager`, `Scaleform`, `MatineeCamera`, ...), so **BS2's ProcessEvent-by-name seam is the
     natural camera hook**. No `CalcView` name - that is the Vengeance spelling.

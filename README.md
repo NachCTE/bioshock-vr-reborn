@@ -16,7 +16,7 @@ One zip serves all three games: the same DLLs adapt to the game they are dropped
 |---|---|---|
 | BioShock Remastered | `BioShock Remastered\Build\Final\` | Playable and tuned. Needs the Steam "Legacy Edition" build of 2026-12-11 |
 | BioShock 2 Remastered | `BioShock 2 Remastered\Build\Final\` | Playable. Starts on its Legacy Edition build |
-| BioShock Infinite | `BioShock Infinite\Binaries\Win32\` | Early access. Not yet ported to the game's latest update |
+| BioShock Infinite | `BioShock Infinite\Binaries\Win32\` | Early access. Needs the Steam "Legacy Edition" build of 2026-12 |
 
 The mod is a 32-bit DLL injected into the game's process through an `xinput1_3.dll` proxy.
 It hooks the game's DirectX 11 renderer and the engine's camera and aim paths, and drives them from an OpenXR session.

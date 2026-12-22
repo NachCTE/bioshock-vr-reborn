@@ -38,7 +38,7 @@ a decompiler is needed.
   |---|---|---|---|
   | bs1 | `UObject::ProcessEvent` outer | `0x375140` | `55 8B EC 8B 81 F8 00 00 00` (re-read with `disasm-rva.py`, 2026-10-07) |
   | bs2 | `UObject::ProcessEvent` outer | `0x37A7E0` | `bioshock2r/patterns.h kProcessEventPrologue` |
-  | bsi | `APlayerController::GetPlayerViewPoint` | `0x1E10C0` | `bioshockinf/patterns.h kGetPlayerViewPointPrologue` |
+  | bsi | `APlayerController::GetPlayerViewPoint` | `0x3931F0` | `bioshockinf/patterns.h kGetPlayerViewPointPrologue` |
 
   Later scripts open the saved `.i64` and skip analysis.
 - **Every run compares the staged md5 with the deployed exe** and stamps the result on the
