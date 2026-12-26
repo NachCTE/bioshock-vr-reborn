@@ -10,3 +10,6 @@ menu is up. So BS1 hooks the runner and returns early while a menu the player op
 is up (F10 HUD > Menus > Hide the blurred backdrop, on) - one check per view, the BS1 form of the
 Dishonored VR mod's NoBlur. It also stops any other post effect for as long as a menu is up,
 which is acceptable: the game is paused. Core is untouched.
+
+2026-12-26: the box was the depth-of-field pass landing on the HUD panel. BS1 now routes it over the
+view, so the blur is drawn by default and the option is off.
