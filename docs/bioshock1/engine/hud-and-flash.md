@@ -563,7 +563,9 @@ around the relocated SEH push; one caller, +0x7BCEEB), which loops over the effe
 `this+0x28` and draws each. The list is empty in play (no +0x7C9E8C draws in a gameplay dump); the
 paused game puts its blur in it. No UnrealScript pushes it, so it is native. The normal final
 composite is a separate call (+0x7BCF13 -> +0x7CA05F) and keeps running. `menu_blur.cpp` returns
-from the runner while a menu the player opened or a wheel is up.
+from the runner while a menu the player opened or a wheel is up, if F10 HUD > Menus > Hide the
+blurred backdrop is on (off by default). The depth-of-field route is View, so the drawn blur covers
+the eye images; on the HUD panel it was a blurred box that followed the head.
 
 **The art is not in HUDPC.** 93 symbols (bars, frames, icons, reticles) are imported from
 `sharedlibrary.swf`, and every bitmap in both movies is DXT in a gameswf custom tag (512) FFDec
