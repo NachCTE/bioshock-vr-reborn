@@ -21,6 +21,7 @@
 #include "game/bioshock1r/handback.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/laser_draw.h"
+#include "game/bioshock1r/scene_laser.h"
 #include "game/bioshock1r/resize.h"
 #include "game/bioshock1r/scenedraw.h"
 #include "game/bioshock1r/temporal_gpu.h"
@@ -589,6 +590,7 @@ void tap_setrt(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv) {
     gun_flip::on_boundary(ctx);
     unjitter(ctx);   // the next pass (the tonemap, the HUD) is not the scene
     g_seen = {};
+    if (!active()) scene_laser::on_setrt(ctx);
     if (!active() || !g_dev) return;
     new_interval_if_presented();
     ID3D11Texture2D* t = texture_of(dsv);
@@ -1709,7 +1711,13 @@ static void note_grips(const FrameContext& ctx, uint64_t now, CamRec& c) {
 }
 
 void note_camera(int eyeSign, const FVector& loc, const FRotator& rot, const FrameContext* tracking, bool again) {
-    if (!active()) return;
+    if (!active()) {
+        laser_draw::Segment s;
+        aim::laser_segment(&s);
+        const float at[3] = {loc.x, loc.y, loc.z};
+        scene_laser::note(at, s);
+        return;
+    }
     const uint64_t now = GetTickCount64();
     std::lock_guard<std::mutex> lk(g_camMutex);
     if (again && g_buildCounter) --g_buildCounter; else again = false;
