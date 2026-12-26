@@ -2683,6 +2683,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // The paused game's blurred backdrop (F10 HUD > Menus): skipped while a menu
     // the player opened or a weapon/plasmid wheel is up, so the world shows behind.
     menu_blur::set_suppressed(hud_elements::hide_backdrop() && (uiPause || wheel_state::open_kind() >= 0));
+    hud_elements::keep_needles_off_wheel(self, wheel_state::open_kind() >= 0);
     // Suppress the aim laser and the aim dot while a scene owns the view. The
     // game's own reticle is NOT this call - it goes out through the engine SET
     // handler in assert_crosshair, which reads the same predicate so the three
