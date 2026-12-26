@@ -591,6 +591,21 @@ struct Ball { // where a controller is, in the layer's space
     float at[3], radius;
 };
 
+// SteamVR leaves a sleeping controller's model placed where it was last seen, which can be at the player's face; its pose
+// action goes inactive. By distance, because the runtime's list is in no order of hands.
+// shortcut: a sleeping controller this close to a held one is still drawn, ask the runtime for each model's hand if that shows.
+constexpr float kHeldM = 0.25f; // a model's origin to its grip, and what the hand moves between the two readings
+
+bool held(const XrVector3f& model) {
+    for (int hand = 0; hand < 2; ++hand) {
+        HeadPose grip{};
+        if (get_hand_pose_raw(hand, false, grip) &&
+            hypotf(hypotf(grip.px - model.x, grip.py - model.y), grip.pz - model.z) < kHeldM)
+            return true;
+    }
+    return false;
+}
+
 void collect(const Frame& f, Model& m, std::vector<Part>& parts, std::vector<Ball>& balls) {
     if (!m.asset || !m.asset->ok) return; // load_asset said why
     XrSpaceLocation at{XR_TYPE_SPACE_LOCATION};
@@ -608,6 +623,13 @@ void collect(const Frame& f, Model& m, std::vector<Part>& parts, std::vector<Bal
             BVR_LOG("xr: controller model %zu not drawn: the runtime does not place it (result %d, flags 0x%x)",
                     static_cast<size_t>(&m - g_models.data()), static_cast<int>(located), static_cast<unsigned>(at.locationFlags));
         m.said = 0;
+        return;
+    }
+    if (m.handle && !held(at.pose.position)) {
+        if (m.said != 2)
+            BVR_LOG("xr: controller model %zu not drawn: no active hand at %.2f %.2f %.2f (asleep)",
+                    static_cast<size_t>(&m - g_models.data()), at.pose.position.x, at.pose.position.y, at.pose.position.z);
+        m.said = 2;
         return;
     }
     float root[16];
@@ -630,7 +652,7 @@ void collect(const Frame& f, Model& m, std::vector<Part>& parts, std::vector<Bal
     if (XR_SUCCEEDED(read) && shown)
         for (size_t i = 0; i < states.size(); ++i)
             if (a.animated[i] >= 0) state[a.animated[i]] = &states[i];
-    if (m.said < 1) {
+    if (m.said != 1) {
         BVR_LOG("xr: controller model %zu placed at %.2f %.2f %.2f, %zu of %zu moving parts shown (result %d)",
                 static_cast<size_t>(&m - g_models.data()), at.pose.position.x, at.pose.position.y, at.pose.position.z, shown,
                 states.size(), static_cast<int>(read));
