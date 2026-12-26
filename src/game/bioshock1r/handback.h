@@ -4,8 +4,10 @@
 //
 // The game owns a hand for selected animations and gives it back smoothly:
 //   - a TRIGGER melee attack (the wrench's Firing state entered without the physical-swing
-//     pulse) owns the weapon hand only - the swing clip plays on it, the other hand stays on
-//     its controller. A PHYSICAL swing keeps the tracked hand: the player's arm IS the swing;
+//     pulse) plays the swing clip ON THE CONTROLLER, the way a gun's recoil does: the clip's own
+//     motion of the hand against its pose just before the swing. In view (until 2026-12-26) the
+//     hand left the controller by up to 60 cm for over a second. A PHYSICAL swing keeps the
+//     tracked hand: the player's arm IS the swing;
 //   - a scripted hand animation (PlayingScriptedHandAnimation, the EVE hypo, gatherer tools -
 //     BS1's takedowns) owns both hands;
 //   - gun fire stays tracked unless its lever is on (Dishonored's default), but its RECOIL
@@ -50,6 +52,9 @@ float carry(int hand, uint64_t nowMs);
 // The weapon hand while an animation plays at the gun, or a gun fires: how much of the clip's
 // own motion of the hand, against its pose just before, plays on the controller (0 = pinned).
 float gun_motion(int hand, uint64_t nowMs);
+// How much of the clip's travel of the hand gun_motion carries, 0..1 (its turn is always whole): less than 1 for a
+// wrench swing only.
+float clip_travel();
 // 2026-10-24: the reload played at the gun whose clip works the gun's own parts (the launcher, the crossbow, with the
 // manual reload off): how much of that clip's motion of the gun hand is layered on, 0..1 - the part of gun_motion the
 // manual reload's keep record must not take away (it passes only a shot's recoil).

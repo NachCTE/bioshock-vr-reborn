@@ -675,8 +675,9 @@ Dishonored does it. Everything is on the skin palette; the skeleton stays the ga
 
 **The hand-back** (`handback.cpp`, Dishonored anim_state / VR-220): the classifier is the Hands
 script state (`hands_state`, which mode 4 had never located - fixed). A TRIGGER melee attack
-(Firing entered without the physical swing's RT pulse) owns the weapon hand; a physical swing
-keeps it tracked; `Scripted` states (EVE hypo, scripted hand animations, gatherer tools - BS1's
+(Firing entered without the physical swing's RT pulse) plays the swing clip on the controller, as a
+gun's recoil does (2026-12-26; before, the clip owned the hand and took it up to 60 cm away); a
+physical swing keeps it tracked; `Scripted` states (EVE hypo, scripted hand animations, gatherer tools - BS1's
 takedowns) own both; fire and reload are levers, off. 250 ms in, 250 ms release, 350 ms out,
 smootherstep; the palm on the straight line; the arm lerped to the game's by `1 - weight`; the
 weapon follows the blended hand. `vrhands handback status|melee|swing|scripted|fire on|off|

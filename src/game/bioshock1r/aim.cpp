@@ -805,6 +805,9 @@ void __fastcall AbilityFireDetour(void* self, void* edx, void* instigator, float
 // ever, the right with g_forceRight, so AbilityFireDetour aims it along g_plasmidRayR. Only the player's casts
 // with a plasmid in hand (the wrench's melee is an ability too, and has a holdable). Whether the engine charges EVE
 // for each run is not known yet - the log line says how many casts each hand made.
+// The wrench's hit box; the detour is below, after the frame context it needs.
+Slot g_wrenchBox{"wrenchBox"};
+void __fastcall WrenchBoxDetour(void* self, void* edx, void* contacts, float* boxToWorld, float* extents);
 Slot g_abilityInit{"abilityInit"};
 int __fastcall AbilityInitDetour(void* self, void* edx, int32_t nameIndex, int32_t nameNumber) {
     using InitFn = int(__fastcall*)(void*, void*, int32_t, int32_t);
@@ -1226,6 +1229,18 @@ bool install_all() {
         else BVR_LOG("[telekinesis] REFUSED: the view ray at RVA 0x%X does not carry the derived prologue",
                      patterns::kTkViewRayRva);
     }
+    {
+        uint8_t* fn = const_cast<uint8_t*>(g_imageBase) + patterns::kWrenchHitBoxRva;
+        bool match = false;
+        __try {
+            match = memcmp(fn, patterns::kWrenchHitBoxPrologue, sizeof patterns::kWrenchHitBoxPrologue) == 0;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            match = false;
+        }
+        if (match) install_slot(g_wrenchBox, fn, reinterpret_cast<void*>(&WrenchBoxDetour));
+        else BVR_LOG("[wrench] REFUSED: the hit box test at RVA 0x%X does not carry the derived prologue",
+                     patterns::kWrenchHitBoxRva);
+    }
     return any;
 }
 
@@ -1234,6 +1249,7 @@ void disable_all() {
     disable_slot(g_abilityFire);
     disable_slot(g_abilityInit);
     disable_slot(g_tkRay);
+    disable_slot(g_wrenchBox);
 }
 
 void set_dump(int32_t n) {
@@ -2285,6 +2301,32 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
 // Written and read on the game thread only (commands run there too).
 static FrameContext g_lastCtx{};
 static bool g_haveCtx = false;
+
+// The wrench's hit box, for a button swing and a physical one alike. The engine carries the box on the hands actor, which
+// stands and pitches with the flat camera: in VR that is the engine's own lagging pitch at the pawn's eye height, so the
+// box swept well below the player's view and missed. Carry it on the head's view instead - in the flat game the two
+// frames are one.
+namespace {
+void __fastcall WrenchBoxDetour(void* self, void* edx, void* contacts, float* boxToWorld, float* extents) {
+    using BoxFn = void(__fastcall*)(void*, void*, void*, float*, float*);
+    const auto original = reinterpret_cast<BoxFn>(g_wrenchBox.original);
+    void *pawn = nullptr, *hands = nullptr;
+    FVector loc{};
+    FRotator rot{};
+    alignas(16) float box[16];
+    if (g_enabled.load(std::memory_order_relaxed) && g_haveCtx && g_lastCtx.vrDriving && owner_is_player_pawn(self) &&
+        read_ptr(static_cast<uint8_t*>(self) + patterns::kWeaponOwnerOffset, &pawn) &&
+        read_ptr(static_cast<uint8_t*>(pawn) + patterns::kPawnHandsActorOffset, &hands) && hands &&
+        read12(static_cast<uint8_t*>(hands) + patterns::kActorLocOffset, &loc.x) &&
+        read12(static_cast<uint8_t*>(hands) + patterns::kActorViewDirOffset, reinterpret_cast<float*>(&rot))) {
+        memcpy(box, boxToWorld, sizeof box);
+        carry_matrix(box, loc, rot, FVector{g_lastCtx.camX, g_lastCtx.camY, g_lastCtx.camZ},
+                     FRotator{g_lastCtx.camPitch, g_lastCtx.camYaw, g_lastCtx.camRoll});
+        boxToWorld = box;
+    }
+    original(self, edx, contacts, boxToWorld, extents);
+}
+} // namespace
 
 void on_calcview(const FrameContext& ctx) {
     uint64_t now = GetTickCount64();
