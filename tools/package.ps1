@@ -73,6 +73,9 @@ Copy-Item "$repo\docs\TROUBLESHOOTING.md" "$stage\TROUBLESHOOTING.txt"
 # The controller models drawn when the runtime has none (CC BY-SA 4.0: the attribution file ships with them).
 foreach ($n in "controller_left.glb", "controller_right.glb") { Copy-Item "$repo\assets\models\controllers\$n" $stage }
 Copy-Item "$repo\assets\models\controllers\ATTRIBUTION.md" "$stage\CONTROLLER-MODELS-ATTRIBUTION.txt"
+# BS1's main menu sign (CC BY 4.0, likewise).
+Copy-Item "$repo\assets\models\menu-sign\menu_sign.glb" $stage
+Copy-Item "$repo\assets\models\menu-sign\ATTRIBUTION.md" "$stage\MENU-SIGN-ATTRIBUTION.txt"
 foreach ($n in @("vrpreset.ini", "hands.ini", "weapons.ini", "menu-settings.ini", "BioshockVR.ini", "HOW-TO-USE.txt")) {
     Copy-Item "$repo\release\preset-bs1\$n" "$stage\preset-bs1\$n"
 }

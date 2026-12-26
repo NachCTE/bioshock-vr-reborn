@@ -6228,6 +6228,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
     // capture - or, s52, from a game-registered provider (Infinite's GFx
     // lane). Submitted only in projection mode with fresh HUD content and
     // a live view space.
+    const uint32_t hudAt = layerCount;
     g_fgWanted = false; // the plan below says again, if it still wants it
     if (layerCount && projectionMode && g_viewSpace != XR_NULL_HANDLE && !bvr::overlay::hides_hud()) {
         HudTextureProviderFn prov = g_hudTexProvider.load(std::memory_order_relaxed);
@@ -6308,11 +6309,20 @@ void on_present_end(IDXGISwapChain* swapchain) {
 
     // The menu pointer and the controllers it comes from, over the menu. One layer stays free for F10.
     {
-        const uint32_t taken = layerCount + 1 + kMaxLaserDots;
+        const controller_models::Frame f{g_session, g_space, g_frameState.predictedDisplayTime, g_device, g_context, g_swapFormat,
+                                         g_recommendedEyeW.load(std::memory_order_relaxed)};
+        // The adapter's standing model takes its layers from the pointer's dots. It is behind the menu, so it goes before it in
+        // the list as well: SteamVR hides a quad that is behind one drawn earlier, also where that one is empty.
+        const XrCompositionLayerBaseHeader* model[2] = {};
+        const uint32_t standing = controller_models::draw_standing(f, model, layerCount && layerCount < 14 ? 2 : 0);
+        if (standing) {
+            std::copy_backward(layers + hudAt, layers + layerCount, layers + layerCount + standing);
+            std::copy_n(model, standing, layers + hudAt);
+            layerCount += standing;
+        }
+        const uint32_t taken = layerCount - standing + 1 + kMaxLaserDots;
         if (layerCount && taken < 16 &&
             GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
-            const controller_models::Frame f{g_session, g_space, g_frameState.predictedDisplayTime, g_device, g_context,
-                                             g_swapFormat};
             layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
         }
         // The pause menu's "VR settings" button, under the picture and under the beam (F10's layer stays free).
