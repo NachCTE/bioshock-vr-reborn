@@ -191,7 +191,7 @@ gun" (item 6 in 1.6).
 | `sound_engine` `kMuted[]` | Shotgun PumpShotgun, ShotgunReloadEnd; MachineGun ReloadTommy | constant |
 | `sound_engine` `g_live[]` (mutex), `t_want`, `t_caught`, `t_event`, `t_playing` | parts playing, per-thread markers | part end |
 | `dropped_part` `g_cap`, `g_lastRounds`, `g_lastDrop` | the capture and the last drop | `capture`, `drop` |
-| `aim` `g_barrel.axis/axisDot/dirValid/local[]` | the barrel axis per weapon (chosen once, dot >= 0.9) | weapon change |
+| `aim` `g_barrel.axis/axisDot/dirValid/local[]` | the barrel axis per weapon (always the gun body's +X, #217) | weapon change |
 
 ### 1.3 Every place the mod overrides the game
 
@@ -243,7 +243,7 @@ from code, L = seen in a log, I = inferred.
 | the AmmoModel against its bone `g_amRel` | idle, steady, every 0.5 s | NOT per weapon: the last gun's value is used for a new Tommy until its first steady idle (R) |
 | `g_chambered` | a script call every idle frame | the value at the reload's start is right; the per-frame script call is a cost for nothing |
 | `g_needCock` | set when a shotgun reload begins with no rounds | never cleared on a weapon change (intended), never cleared if the game refills the gun by a path the mod did not see (I) |
-| the barrel axis `g_barrel.axis` | the first frame the gun lies within 0.9 of the aim ray | fixed for the equip-swing case (23:21 run); still one-shot per weapon |
+| the barrel axis `g_barrel.axis` | always the gun body's +X (#217) | fixed |
 | `Pump::ref_` | the controllers' distance | the gun hand's motion and any sideways motion read as a stroke (1.6, bug 4) |
 | `g_reloadButtonMs` | the last X the GAME saw | with X stripped for every gun with a program it is never updated, so every reload is "adopted" - harmless now, but `in.adopt` is a dead distinction |
 | `held_seconds()` | one static for all three pumps | a fresh hold's settle is shared; fine |
@@ -456,7 +456,7 @@ mirrored for the left hand by ONE function. No frame of any clip is latched at r
 | Quantity | Source | Today |
 |---|---|---|
 | grip socket | bone 43 (the socket aliases it with no offset, Session 91) | same |
-| barrel axis | the gun body's +X or the muzzle socket record, chosen per gun by a table verified offline | chosen on the first lined-up frame |
+| barrel axis | the gun body's +X or the muzzle socket record, chosen per gun by a table verified offline | the gun body's +X on every gun (#217) |
 | sideways axis `u` | the socket record's axis; which of the three is sideways is a per-gun constant (every log of every gun says socket Y; the wrench's bone Y) | `gun_side_axis` per frame, latched at rest |
 | centre plane | the median of `g_wRef` bone coordinates along `u` (constant); rigid holdables: render bounds, as now | the same arithmetic, but only written on mirrored frames |
 | fore-grip point (the two-handed anchor) | the free palm against bone 43 in the gun's idle clip at a known time, measured OFFLINE by `tools/blender/game_frames.py` / `reload_pose.py` (the shotgun's is already measured: 49.8 / 15.4 / 16.0; the Tommy's from `FidgetTommyGun`), shipped as a constant beside the reload paths | latched from live idle frames |

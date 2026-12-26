@@ -831,14 +831,10 @@ expressed in that frame's ray (zero-roll frame, cm) and applied to this frame's 
 whether the LOD check lets the call through every frame, and the offsets each weapon reports,
 are the first run's questions (`vraim barrel` prints both).
 
-**The barrel's direction (same day).** The same call returns the socket's X/Y/Z axes. Which one
-runs along the barrel is not assumed: per weapon, the signed axis nearest the calibrated aim ray
-is chosen (axes are 90 deg apart, the calibration within a few tens of degrees) and refused below
-cos 60 deg. It is kept in the untrimmed aim pose's own frame (roll included), so it turns with
+**The barrel's direction (same day).** The same call returns the socket's X/Y/Z axes. The barrel is
+the gun body's +X on every gun (see below; until #217 the axis nearest the aim ray was picked per weapon). It is kept in the untrimmed aim pose's own frame (roll included), so it turns with
 the wrist exactly; the fire ray takes it (and so the laser, below). The per-weapon tilt/turn trims
-are bypassed while it holds. **Open for the first run:** which axis each weapon reports, and
-whether the returned axes are the socket's world axes or their transpose (`vraim barrel` logs the
-choice and its dot with the aim ray; a transposed set would show as a poor or wandering match).
+are bypassed while it holds.
 
 **The laser on the fire ray (same day, after the first headset look: the muzzle flash lined up,
 the beam did not).** The laser no longer rebuilds its ray from the controller pose on the render
@@ -859,7 +855,13 @@ the calibrated aim ray on all three guns. A socket's rotation is authored for it
 direction now comes from `GetBoneCoords("muzzle", false)` - the same lookup without the socket
 flag returns the BONE the socket hangs on, i.e. the gun body's own frame (+X along the barrel on
 the shotgun's identity-ish skeleton, session 20). `vraim barrel src socket` switches back; the
-first measurement per weapon logs both axes and the angle between them.
+first measurement per weapon logs which socket axis lies along the body's +X.
+
+**The axis is fixed, not picked (#217).** Picking the axis nearest the fire ray fed on itself: the ray is locked to
+the axis picked before, so a wrong pick matched its own ray and passed on to every gun drawn after it.
+The simulator reproduced it by cancelling a pistol reload, which left the gun open: `+Z` was picked, 90 degrees off.
+The body's +X was the barrel on the pistol, shotgun, machine gun, grenade launcher, crossbow and chemical thrower.
+While a manual reload is active the barrel is not measured, and the last direction stands in the hand's frame.
 
 **The laser drawn into the eye images (third headset look: "still the same").** The run's log
 had the body and socket axes 0.0 deg apart on every weapon - the direction source was never the
