@@ -848,6 +848,10 @@ of the point MINUS the head anchor (the camera is the pose map's head plus the h
 sliders, camera.cpp). The reticle now takes the same conversion; before, it skipped the anchor
 (a few cm, invisible at reticle distance but not at the muzzle).
 
+**The ray itself carries the head anchor (2026-12-26).** `ray_pose_from_xr` adds it to the origin, as mode 4 does
+for the drawn hands. A gun's ray hid its absence, because the measured muzzle offset made up for it; the plasmid
+ray has no muzzle, so its laser and its cast started the Height slider's worth below the hand (73 cm at Height 73).
+
 **The barrel's direction comes from the gun body, not the socket (second headset look).** With
 the laser on the fire ray, the beam started at the flash but its line was off the drawn barrel by
 a different amount per weapon, while the run's log showed the socket axis chosen at 0.94-0.98 with
