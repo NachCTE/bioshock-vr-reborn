@@ -3,6 +3,7 @@
 #include "core/util/log.h"
 #include "game/bioshock1r/attach_census.h"
 #include "game/bioshock1r/hands.h"
+#include "game/bioshock1r/holster.h"
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/own_ability.h"
 #include "game/bioshock1r/patterns.h"
@@ -808,7 +809,7 @@ void tick(void* mainHands, bool wanted, int hand, bool gun) {
         if (gun && base == mainHands && !hidden) {
             s_asked = nullptr;
             s_shown = gun;
-        } else if (gun && (!base || (gun == s_shown && ms && !wcscmp(ms, L"WeaponIdling"))) &&
+        } else if (gun && !holster::holstered() && (!base || (gun == s_shown && ms && !wcscmp(ms, L"WeaponIdling"))) &&
                    (gun != s_asked || now > s_askedMs + kReequipRetryMs)) {
             if (ms && !wcsncmp(ms, L"Weapon", 6) && wcsncmp(ms, L"WeaponUnEquipping", 17)) {
                 s_asked = gun;
