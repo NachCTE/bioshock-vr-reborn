@@ -77,6 +77,16 @@ int main() {
         const float d2 = fabsf(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
         check(d2 > 0.9999f, "mirroring a trim twice gives it back", d2, 1.0f);
     }
+    // The aim ray starts where the hand is drawn: the head anchor (the Height slider) moves both, and turns neither.
+    {
+        FrameContext c;
+        c.anchorX=3;c.anchorY=-5;c.anchorZ=73;
+        const float pos[3]={-.2f,-.3f,-.4f},q[4]={0,0,0,1};
+        const auto hand=model_pose_from_xr(c,pos,q,10,20,0),ray=ray_pose_from_xr(c,pos,q,10,20);
+        const float d=dist(ray.loc,FVector{hand.loc.x+3,hand.loc.y-5,hand.loc.z+73});
+        check(d<.001f,"the aim ray's origin carries the head anchor",d,0);
+        check(ray.rot.pitch==hand.rot.pitch&&ray.rot.yaw==hand.rot.yaw,"the head anchor does not turn the ray",0,0);
+    }
     printf("frame-context: %d checks over %d poses, %d failed (body %.6f uu, wrists %.6f, old shoulders >= %.3f)\n",
         checks,poses,failed,maxBodyError,maxWristDelta,minBadShoulderShift);
     return failed?1:0;

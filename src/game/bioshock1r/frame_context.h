@@ -324,11 +324,16 @@ inline bool hand_rotation_step(const FrameContext& ctx, const float ctrlXr[4], i
 // anyway), roll dropped only at the final rotator write - aim carries no
 // roll; the camera owns roll. Tuned pitch/yaw trim values carry over from
 // the old rotator-add algebra: the two agree exactly at the neutral pose.
+// The origin carries the head anchor, as the camera and the drawn hands do: without it the ray
+// starts the Height slider's worth below the hand on screen.
 inline GamePose ray_pose_from_xr(const FrameContext& ctx, const float pos[3],
                                  const float quat[4], float trimPitchDeg,
                                  float trimYawDeg) {
     GamePose out = model_pose_from_xr(ctx, pos, quat, trimPitchDeg, trimYawDeg, 0.0f);
     out.rot.roll = 0;
+    out.loc.x += ctx.anchorX;
+    out.loc.y += ctx.anchorY;
+    out.loc.z += ctx.anchorZ;
     return out;
 }
 
