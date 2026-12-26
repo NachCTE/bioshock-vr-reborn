@@ -759,6 +759,22 @@ and the last one (Shotgun).
 - **Simulator caveat (CrossOver + DXMT).** In some runs the main menu draws with missing glyphs or a black logo, the game's own version line included.
   Judge this line on a run where the menu items and the logo draw whole.
 
+### The main menu's 2K services (2026-12-26, Ghidra and the menu movie's bytecode)
+
+- **What it is.** The Legacy Edition connects to 2K's service (the "DNA" library) from the main menu. `PausePC.swf` shows it in four places:
+  the box with "connecting" in the middle (`MessageBoxGroup`), the account status with the 2K logo at the bottom right (`NXAccountOption`), the panel titled NEWS (`PromoUI`), and full-screen messages before the menu (`PromoUIPopup`).
+- **What starts it.** The movie's title page sends the console command `CheckHasProvidedProfile`, whose handler (+0x63E3A0) calls the service's start (+0x648280), and then goes to the main menu by itself.
+  The start reads the rewards of a linked account from the offline cache (+0x640490, `Entitlement\UserEntitlementB1.cache`), and only then connects: `int32_t* __cdecl CreateContext(out, key, secret, options)` at **+0x96BBA0** (`patterns.h kCreateOnlineContextRva`, found from the log text "Unable to create DNA context" after its call).
+  It returns the address of the service's handle. On -1 the start skips every request and the "connecting" box: this is the game's own path for a failed connection.
+- **After that** the service's tick (+0x63EF50) returns first thing while the handle is -1, so nothing connects again, and no news, message or account page comes.
+- **How the mod turns it off.** `menu_online.cpp` hooks `CreateContext` and returns -1 without calling it (F10 Display > Main menu > Turn off 2K services, on by default).
+  The setting is read once a run, at the game's first try to connect.
+  Saves and Steam do not use this service, and the pause menu keeps "2K account rewards" for an account linked before. Linking an account and getting new rewards need the setting off.
+- **The account status** is not up to the service: the movie's main menu page (frame 28 from 0, `kMainMenuPage`) shows the clip each time it opens, and the clip has no empty frame.
+  The mod sets `_root.NXAccountOption._visible` to 0 after each step of the movie on that page, with the movie interface's `set_variable(path, value)`: slot 22 (+0x7D7D90), which jumps to the same slot of the movie's root (+0x7DE980).
+- **With the live lighthouse** the stock game shows the "connecting" box over the scene: replaying the title page connects again, and the tick, which works on the menu only while the map is Entry, is late to take the box off. The account status then reads OFFLINE.
+- **Testing it.** Compare a start with the setting on and one with it off, about 1 s after the menu shows. The log has one `[menuonline] 2K services:` line a run.
+
 ## 2026-12-12 - Enemy health arc mask, and the death sequence in the headset
 
 - **gameswf masks were leaking into the HUD capture.** `hud_capture.cpp` `fix_blend_alpha` forced the alpha write
