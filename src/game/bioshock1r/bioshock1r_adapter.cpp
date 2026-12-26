@@ -21,6 +21,7 @@
 #include "game/bioshock1r/dial_input.h"
 #include "game/bioshock1r/menu_blur.h"
 #include "game/bioshock1r/menu_pointer.h"
+#include "game/bioshock1r/menu_online.h"
 #include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/mem_probe.h"
 #include "game/bioshock1r/wheel_state.h"
@@ -250,6 +251,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     camera_render::init(image);   // 2026-12-16: the research camera drawn by the mod
     menu_pointer::install(image); // the controllers as the menus' mouse
     menu_scene::install(image);  // the level keeps running behind the main menu
+    menu_online::install(image); // the main menu without 2K's services (F10 Display > Main menu)
     mem_probe::start();          // issue #79: address-space peak per map, logged as [memprobe]
     menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)
     dial_input::init();       // pick from those wheels with the hand (F10 > Controls; on by default)
