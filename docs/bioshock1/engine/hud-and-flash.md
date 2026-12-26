@@ -517,10 +517,15 @@ Read by role, the left group jumped to the right controller on a hand-over and w
 Checked in the headset by the tester.
 
 The boss fight's needle meter (#203, 2026-12-21).
-The HUD movie's `NeedleHolder` (HUDPC.swf, placed at 289,154 on the 1280x720 stage) holds the title, four vials (`AH_Coin_Unlit` from sharedlibrary.swf at half scale) and a plate, about 106..471 x 122..203.
+The HUD movie's `NeedleHolder` (HUDPC.swf, placed at 289,154 on the 1280x720 stage) holds the title, four vials (`AH_Coin_Unlit` from sharedlibrary.swf at half scale) and a plate, about 106..471 x 122..203 in the 4:3 layout the capture holds, which is 960 wide.
+Those x were first divided by the stage's 1280, so the row ended in the third vial (2026-12-26): with the HUD spread on the fourth stayed behind on the panel.
+Measured in a HUD dump of the fight: the title 0.226..0.377 x 0.176..0.197, the vials and the plate 0.111..0.490 x 0.197..0.280 of the capture.
 The script shows and hides it with the HUD movie calls `ShowNeedleMeter` / `HideNeedleMeter` (ShockHUD), which reach the call routine `wheel_state.cpp` hooks; a save loaded in the fight sends `ShowNeedleMeter` again.
 It sits inside the EVE box and its hand margin, and Escort (the Little Sister's health) draws in the same place, so it is its own row (`Needles`), active only while shown.
 An edge or hand group used to own every overlap with a panel row; a row with `overGroups` set now owns by priority even then, so the meter stays whole on the panel and is carved from the watch.
+With the spread on, the meter travels in the top left group with health and EVE, without the group's margin, which would reach into the target's box.
+The third and fourth vials lie in the wheel's rectangles and went to the hand with it, so the meter is hidden while a wheel is up, with the movie's own pair (both only set `_visible`).
+A load clears the meter in the movie without a call, so a new player controller clears the mod's state too: left set, the second wheel closed after the load showed the meter in any level.
 Its region is two columns: left of x 200 it starts at y 139, below the EVE gauge's cog spikes, which the simulator showed past the gauge's columns.
 Checked in the simulator at the headset's render size and in the headset by the tester.
 ### The movie's fscommands, and the wheels' hand swap (2026-10-16, tools\ida\fc1/fc2)

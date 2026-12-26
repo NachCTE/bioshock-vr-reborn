@@ -438,6 +438,20 @@ int main() {
         check(put_back(false) == 0, "a hand group keeps its overlap by default", put_back(false), 0);
         check(put_back(true) == 11, "overGroups: put back on the panel, carved from the hand", put_back(true), 11);
     }
+    {   // the needle meter with the spread on: whole in the left group with health, to its own right edge
+        auto group_width = [&](bool over) {
+            ElementCfg e[2] = {};
+            const float r[2][4] = {{0.05f, 0.06f, 0.32f, 0.14f}, {0.10000f, 0.16944f, 0.49271f, 0.28472f}};
+            for (int i = 0; i < 2; ++i) for (int k = 0; k < 4; ++k) e[i].rect[k] = r[i][k];
+            e[1].overGroups = over;
+            WorldPark park;
+            build_plan(e, 2, hand, &park, frame(), 8, &plan, &st, 0.3f);
+            return plan.quads == 2 ? static_cast<int>(plan.quad[1].rect[2] - plan.quad[1].rect[0]) : -1;
+        };
+        const int whole = group_width(true), padded = group_width(false);
+        check(std::abs(whole - 945) <= 2, "the meter rides whole in the left group, no margin", whole, 945);
+        check(std::abs(padded - 1005) <= 2, "any other row brings the margin", padded, 1005);
+    }
     printf("hud-elements: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }
