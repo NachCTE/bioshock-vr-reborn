@@ -121,8 +121,8 @@ struct Barrel {
     int hand = -1;
     void* weapon = nullptr;
     float rayCm[3] = {}; // in the ray frame: fwd, right, up
-    // The barrel direction: which socket axis (0..5 = +X -X +Y -Y +Z -Z, 6 = none lies along
-    // the aim ray, -1 = not chosen yet for this weapon) and that axis in the aim pose's frame.
+    // The barrel direction: which axis (0..5 = +X -X +Y -Y +Z -Z, 6 = no socket axis lies along
+    // the gun body's +X, -1 = not chosen yet for this weapon) and that axis in the aim pose's frame.
     int axis = -1;
     float axisDot = 0.0f;
     bool dirValid = false;
@@ -1307,7 +1307,7 @@ void log_barrel() {
             g_barrelOrigin.load(std::memory_order_relaxed) ? "ON" : "off", g_barrel.valid ? "ACTIVE" : "inactive",
             g_barrel.hand, g_barrel.rayCm[0], g_barrel.rayCm[1], g_barrel.rayCm[2], g_barrel.hits, g_barrel.misses,
             g_barrel.implausible);
-    BVR_LOG("[aim] barrel direction %s: %s, %s axis %d (%.2f with the aim ray when chosen), "
+    BVR_LOG("[aim] barrel direction %s: %s, %s axis %d (socket %.2f along the body), "
             "in the controller fwd %+.3f right %+.3f up %+.3f | usage: vraim barrel on|off|aim on|off|axis|src body|socket",
             g_barrelAim.load(std::memory_order_relaxed) ? "ON" : "off",
             g_barrel.valid && g_barrel.dirValid ? "ACTIVE" : "inactive",
@@ -2090,10 +2090,6 @@ static void aim_spray(void* weapon, const float m[3], const RayBase& b, float wo
     }
 }
 
-// The barrel's direction from the socket's axes. Which axis runs along the barrel is chosen once
-// per weapon - the signed axis nearest the ray the gun was aimed with (calibrated to within a
-// few tens of degrees of the barrel, and the axes are 90 apart) - and refused below cos 60 deg.
-// That axis is then kept in the aim pose's own frame, smoothed like the origin (`a`).
 // The signed axis of `axes` nearest `fwd` (0..5 = +X -X +Y -Y +Z -Z) and its dot; -1 when the
 // set is degenerate.
 static int nearest_axis(const float axes[3][3], const float fwd[3], float* dot) {
@@ -2113,7 +2109,11 @@ static int nearest_axis(const float axes[3][3], const float fwd[3], float* dot) 
 // per weapon: a socket's rotation is authored for its effect. The gun body's own frame (the bone
 // the socket hangs on) is how the mesh was built - the shotgun's skeleton is identity-ish along
 // +X (session 20) - so the direction comes from there by default; `vraim barrel src socket`
-// switches back. Both choices and the angle between them are logged per weapon.
+// switches back, to the socket axis nearest the body's +X.
+// The gun body's +X is the barrel on every BS1 gun. It is never picked by the fire ray: that ray is
+// itself locked to the last pick, so one wrong pick (a gun still open from a cancelled reload, a fast
+// hand mid equip) agreed with itself and passed on to every gun drawn after it (#217).
+// The direction is kept in the aim pose's own frame, smoothed like the origin (`a`).
 static void update_barrel_direction(const RayBase& b, const float socketAxes[3][3], const float boneAxes[3][3],
                                     float a) {
     const bool useSocket = g_barrelAxisSrc.load(std::memory_order_relaxed) == 1;
@@ -2123,37 +2123,12 @@ static void update_barrel_direction(const RayBase& b, const float socketAxes[3][
         return;
     }
     if (g_barrel.axis < 0) {
-        float rf[3], rr[3], ru[3];
-        ue_rot_basis(b.rayRot, rf, rr, ru);
-        float boneDot = 0.0f, sockDot = 0.0f;
-        const int bone = nearest_axis(boneAxes, rf, &boneDot);
-        const int sock = nearest_axis(socketAxes, rf, &sockDot);
-        const int best = useSocket ? sock : bone;
-        const float bestDot = useSocket ? sockDot : boneDot;
-        // 2026-10-20 (23:21 run: "the reticle locked 90 degrees to the left"): the axis is chosen once per
-        // weapon, and the Tommy Gun's was chosen mid equip - the gun turned across the ray, its side (-Y,
-        // 0.77) the nearest - and kept until the weapon changed. Only a gun lined up with the ray decides;
-        // until then the direction stays the controller's and the next frame tries again.
-        if (best < 0 || bestDot < 0.9f) {
-            g_barrel.dirValid = false;
-            return;
-        }
-        g_barrel.axisDot = bestDot;
-        g_barrel.axis = best >= 0 && bestDot >= 0.5f ? best : 6;
+        const int sock = nearest_axis(socketAxes, boneAxes[0], &g_barrel.axisDot);
+        g_barrel.axis = !useSocket ? 0 : sock >= 0 && g_barrel.axisDot >= 0.5f ? sock : 6;
         static const char* kNames[6] = {"+X", "-X", "+Y", "-Y", "+Z", "-Z"};
-        float apart = -1.0f;
-        if (bone >= 0 && sock >= 0) {
-            const float* p = boneAxes[bone / 2];
-            const float* q = socketAxes[sock / 2];
-            float d = (bone & 1 ? -1.0f : 1.0f) * (sock & 1 ? -1.0f : 1.0f) * (p[0] * q[0] + p[1] * q[1] + p[2] * q[2]);
-            d = d > 1.0f ? 1.0f : d < -1.0f ? -1.0f : d;
-            apart = acosf(d) * 57.29578f;
-        }
-        BVR_LOG("[aim] barrel direction from the %s: gun body %s (%.2f with the aim ray), muzzle socket %s (%.2f), "
-                "%.1f deg apart%s",
-                useSocket ? "muzzle socket" : "gun body", bone >= 0 ? kNames[bone] : "?", boneDot,
-                sock >= 0 ? kNames[sock] : "?", sockDot, apart,
-                g_barrel.axis < 6 ? "" : " - neither lies along the aim ray; the direction stays the controller's");
+        BVR_LOG("[aim] barrel direction from the %s: muzzle socket %s lies along the gun body's +X (%.2f)%s",
+                useSocket ? "muzzle socket" : "gun body", sock >= 0 ? kNames[sock] : "?", g_barrel.axisDot,
+                g_barrel.axis < 6 ? "" : " - no match; the direction stays the controller's");
     }
     if (g_barrel.axis >= 6) {
         g_barrel.dirValid = false;
@@ -2235,6 +2210,11 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
     // The spray is aimed first, every frame; only the barrel origin is held.
     if (!twoHanded && g_barrel.valid && g_barrel.hand == hand && handback::gun_motion(hand, now) > 0.0f &&
         handback::weight(hand, now) >= 1.0f && handback::carry(hand, now) <= 0.0f) {
+        g_barrel.stampMs = now;
+        return;
+    }
+    // The reload opens the gun, and the muzzle with it: the barrel stays where it was, in the hand's frame.
+    if (manual_reload::active() && g_barrel.valid && g_barrel.dirValid && g_barrel.hand == hand) {
         g_barrel.stampMs = now;
         return;
     }
