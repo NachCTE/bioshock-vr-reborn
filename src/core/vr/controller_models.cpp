@@ -64,6 +64,24 @@ float4 ps(V i) : SV_Target {
     float3 lit = base * (0.25 + 0.75 * abs(dot(n, l)));
     return float4(gamma > 0 ? pow(saturate(lit), 1 / 2.2) : lit, 1);
 }
+// The standing model: a warm lamp in front of it, up and to the left, and the night from above.
+Texture2D bumps : register(t1);
+float4 stand(V i) : SV_Target {
+    float3 ax = normalize(world._m00_m10_m20), ay = normalize(world._m01_m11_m21), az = normalize(world._m02_m12_m22);
+    float3 n = normalize(i.normal);
+    float3 t = normalize(ax - n * dot(ax, n) + az * 1e-4);
+    float3 bump = bumps.Sample(samp, i.uv).xyz * 2 - 1;
+    n = normalize(t * bump.x - cross(n, t) * bump.y + n * bump.z);
+    float3 base = tex.Sample(samp, i.uv).rgb;
+    float3 l = world._m03_m13_m23 - ax * 0.45 + ay * 0.45 + az * 0.7 - i.at;
+    float far = length(l);
+    l /= far;
+    float lamp = saturate(1 - far * far / 3.6);
+    float3 h = normalize(l + normalize(eye - i.at));
+    float3 lit = base * (float3(0.22, 0.25, 0.33) * (0.7 + 0.3 * dot(n, ay)) + float3(1.5, 1.42, 1.3) * lamp * saturate(dot(n, l)));
+    lit += min(base.r, min(base.g, base.b)) * lamp * 1.4 * pow(saturate(dot(n, h)), 24); // grey metal shines, rust does not
+    return float4(gamma > 0 ? pow(saturate(lit), 1 / 2.2) : lit, 1);
+}
 )";
 
 struct Constants {
@@ -131,7 +149,7 @@ ID3D11Texture2D *g_color = nullptr, *g_depthTex = nullptr;
 ID3D11RenderTargetView* g_rtv = nullptr;
 ID3D11DepthStencilView* g_dsv = nullptr;
 ID3D11VertexShader* g_vs = nullptr;
-ID3D11PixelShader* g_ps = nullptr;
+ID3D11PixelShader *g_ps = nullptr, *g_standPs = nullptr;
 ID3D11InputLayout* g_layout = nullptr;
 ID3D11Buffer* g_constants = nullptr;
 ID3D11SamplerState* g_sampler = nullptr;
@@ -190,11 +208,12 @@ bool make_gpu(const Frame& f) {
 // The shaders and states, shared by the quads and the preview; kept until release().
 bool make_pipeline(ID3D11Device* device) {
     if (g_depth) return true;
-    rel(g_vs), rel(g_ps), rel(g_layout), rel(g_constants), rel(g_sampler), rel(g_raster); // a half-made one
+    rel(g_vs), rel(g_ps), rel(g_standPs), rel(g_layout), rel(g_constants), rel(g_sampler), rel(g_raster); // a half-made one
     bool ok = true;
-    ID3DBlob *vs = nullptr, *ps = nullptr, *why = nullptr;
+    ID3DBlob *vs = nullptr, *ps = nullptr, *standPs = nullptr, *why = nullptr;
     ok = ok && SUCCEEDED(D3DCompile(kShader, sizeof kShader - 1, nullptr, nullptr, nullptr, "vs", "vs_4_0", 0, 0, &vs, &why)) &&
-         SUCCEEDED(D3DCompile(kShader, sizeof kShader - 1, nullptr, nullptr, nullptr, "ps", "ps_4_0", 0, 0, &ps, &why));
+         SUCCEEDED(D3DCompile(kShader, sizeof kShader - 1, nullptr, nullptr, nullptr, "ps", "ps_4_0", 0, 0, &ps, &why)) &&
+         SUCCEEDED(D3DCompile(kShader, sizeof kShader - 1, nullptr, nullptr, nullptr, "stand", "ps_4_0", 0, 0, &standPs, &why));
     if (why) BVR_LOG("xr: controller models: shader: %s", static_cast<const char*>(why->GetBufferPointer()));
     const D3D11_INPUT_ELEMENT_DESC layout[3] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
@@ -217,6 +236,7 @@ bool make_pipeline(ID3D11Device* device) {
     dd.DepthFunc = D3D11_COMPARISON_LESS;
     ok = ok && SUCCEEDED(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &g_vs)) &&
          SUCCEEDED(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &g_ps)) &&
+         SUCCEEDED(device->CreatePixelShader(standPs->GetBufferPointer(), standPs->GetBufferSize(), nullptr, &g_standPs)) &&
          SUCCEEDED(device->CreateInputLayout(layout, 3, vs->GetBufferPointer(), vs->GetBufferSize(), &g_layout)) &&
          SUCCEEDED(device->CreateBuffer(&bd, nullptr, &g_constants)) &&
          SUCCEEDED(device->CreateSamplerState(&sd, &g_sampler)) &&
@@ -224,11 +244,12 @@ bool make_pipeline(ID3D11Device* device) {
          SUCCEEDED(device->CreateDepthStencilState(&dd, &g_depth));
     rel(vs);
     rel(ps);
+    rel(standPs);
     rel(why);
     return ok;
 }
 
-ID3D11ShaderResourceView* make_image(const Frame& f, const std::vector<uint8_t>& file) {
+ID3D11ShaderResourceView* make_image(const Frame& f, const std::vector<uint8_t>& file, bool isSrgb) {
     uint32_t w = 0, h = 0;
     std::vector<uint8_t> rgba;
     if (file.empty() || !room_codec::decode_picture(file.data(), file.size(), &w, &h, rgba)) return nullptr;
@@ -236,7 +257,7 @@ ID3D11ShaderResourceView* make_image(const Frame& f, const std::vector<uint8_t>&
     td.Width = w;
     td.Height = h;
     td.ArraySize = 1;
-    td.Format = srgb(f.format) ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.Format = isSrgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
     td.SampleDesc.Count = 1;
     td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
     td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
@@ -368,7 +389,7 @@ void upload(const Frame& f, Asset& a, const char* source) {
     std::vector<bool> used(m.images.size(), false); // a controller brings normal and roughness maps as well
     for (const auto& p : m.primitives)
         if (p.image >= 0) used[p.image] = true;
-    for (size_t i = 0; i < m.images.size(); ++i) a.images.push_back(used[i] ? make_image(f, m.images[i]) : nullptr);
+    for (size_t i = 0; i < m.images.size(); ++i) a.images.push_back(used[i] ? make_image(f, m.images[i], srgb(f.format)) : nullptr);
     measure(a);
     a.ok = a.vertices && a.indices && a.radius > 0.0f;
     BVR_LOG("xr: controller model ready (%s): %zu vertices, %zu meshes, %zu moving parts", source, m.vertices.size(),
@@ -391,17 +412,17 @@ std::unique_ptr<Asset> g_builtin[2];
 bool g_usingBuiltin = false;
 int g_saidSource = -1; // what the log last heard: 0 the runtime's models, 1 ours
 
-// controller_left.glb / controller_right.glb beside the mod DLL (assets/models/controllers, CC BY-SA 4.0): the better model.
-bool load_file(const Frame& f, Asset& a, int hand) {
+// Reads a .glb beside the mod DLL.
+bool read_model(const wchar_t* name, glb::Model& model) {
     HMODULE self = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            reinterpret_cast<LPCWSTR>(&load_file), &self))
+                            reinterpret_cast<LPCWSTR>(&read_model), &self))
         return false;
     wchar_t path[MAX_PATH];
     if (!GetModuleFileNameW(self, path, MAX_PATH)) return false;
     wchar_t* slash = wcsrchr(path, L'\\');
     if (!slash) return false;
-    wcscpy_s(slash + 1, path + MAX_PATH - slash - 1, hand ? L"controller_right.glb" : L"controller_left.glb");
+    wcscpy_s(slash + 1, path + MAX_PATH - slash - 1, name);
     const HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     LARGE_INTEGER size{};
@@ -413,11 +434,17 @@ bool load_file(const Frame& f, Asset& a, int hand) {
     }
     CloseHandle(h);
     std::string error = "unreadable";
-    if (file.empty() || !glb::parse(file.data(), file.size(), a.model, error)) {
+    if (file.empty() || !glb::parse(file.data(), file.size(), model, error)) {
         BVR_LOG("xr: controller models: %ls refused: %s", path, error.c_str());
-        a.model = glb::Model{};
+        model = glb::Model{};
         return false;
     }
+    return true;
+}
+
+// controller_left.glb / controller_right.glb (assets/models/controllers, CC BY-SA 4.0): the better model.
+bool load_file(const Frame& f, Asset& a, int hand) {
+    if (!read_model(hand ? L"controller_right.glb" : L"controller_left.glb", a.model)) return false;
     upload(f, a, "file");
     return a.ok;
 }
@@ -518,7 +545,7 @@ struct SavedState {
     ID3D11VertexShader* vs = nullptr;
     ID3D11PixelShader* ps = nullptr;
     ID3D11Buffer *vsCb = nullptr, *psCb = nullptr, *vertices = nullptr, *indices = nullptr;
-    ID3D11ShaderResourceView* srv = nullptr;
+    ID3D11ShaderResourceView* srv[2] = {};
     ID3D11SamplerState* sampler = nullptr;
     ID3D11InputLayout* layout = nullptr;
     DXGI_FORMAT indexFormat = DXGI_FORMAT_UNKNOWN;
@@ -533,7 +560,7 @@ struct SavedState {
         ctx->PSGetShader(&ps, nullptr, nullptr);
         ctx->VSGetConstantBuffers(0, 1, &vsCb);
         ctx->PSGetConstantBuffers(0, 1, &psCb);
-        ctx->PSGetShaderResources(0, 1, &srv);
+        ctx->PSGetShaderResources(0, 2, srv);
         ctx->PSGetSamplers(0, 1, &sampler);
         ctx->IAGetInputLayout(&layout);
         ctx->IAGetPrimitiveTopology(&topology);
@@ -550,13 +577,13 @@ struct SavedState {
         ctx->PSSetShader(ps, nullptr, 0);
         ctx->VSSetConstantBuffers(0, 1, &vsCb);
         ctx->PSSetConstantBuffers(0, 1, &psCb);
-        ctx->PSSetShaderResources(0, 1, &srv);
+        ctx->PSSetShaderResources(0, 2, srv);
         ctx->PSSetSamplers(0, 1, &sampler);
         ctx->IASetInputLayout(layout);
         ctx->IASetPrimitiveTopology(topology);
         ctx->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
         ctx->IASetIndexBuffer(indices, indexFormat, indexOffset);
-        rel(rtv), rel(dsv), rel(blend), rel(depth), rel(raster), rel(vs), rel(ps), rel(vsCb), rel(psCb), rel(srv);
+        rel(rtv), rel(dsv), rel(blend), rel(depth), rel(raster), rel(vs), rel(ps), rel(vsCb), rel(psCb), rel(srv[0]), rel(srv[1]);
         rel(sampler), rel(layout), rel(vertices), rel(indices);
     }
 };
@@ -762,6 +789,138 @@ void render(const Frame& f, const std::vector<Part>& parts, const std::vector<Wi
         }
     }
     c->ResolveSubresource(target, 0, g_color, 0, static_cast<DXGI_FORMAT>(f.format));
+}
+
+// ---- Issue #78: a model that stands in the room ----
+constexpr uint32_t kStandW = 1536, kStandH = 576; // one eye's picture at most: a metre at arm's length needs no more
+constexpr uint64_t kStandLeaseMs = 100, kStandKeepMs = 3000; // shown this long after the last ask; its memory is kept this long
+
+struct Standing {
+    std::wstring file;
+    XrPosef pose{};
+    float widthM = 0.0f;
+    uint64_t askedMs = 0;
+    bool missing = false; // no file, or no GPU memory: not tried again in this session
+    ID3D11Buffer *vertices = nullptr, *indices = nullptr;
+    ID3D11ShaderResourceView* images[2] = {};
+    UINT indexCount = 0;
+    float low[3] = {}, high[3] = {}; // the model's box
+    XrSwapchain swapchain = XR_NULL_HANDLE; // an eye beside the other
+    std::vector<XrSwapchainImageD3D11KHR> targets;
+    ID3D11Texture2D *color = nullptr, *depth = nullptr;
+    ID3D11RenderTargetView* rtv = nullptr;
+    ID3D11DepthStencilView* dsv = nullptr;
+} g_stand;
+XrCompositionLayerQuad g_standLayers[2];
+
+void free_standing() {
+    Standing& s = g_stand;
+    if (s.swapchain != XR_NULL_HANDLE) xrDestroySwapchain(s.swapchain);
+    s.swapchain = XR_NULL_HANDLE;
+    s.targets.clear();
+    rel(s.vertices), rel(s.indices), rel(s.images[0]), rel(s.images[1]), rel(s.rtv), rel(s.dsv), rel(s.color), rel(s.depth);
+}
+
+bool make_standing(const Frame& f) {
+    Standing& s = g_stand;
+    if (s.swapchain != XR_NULL_HANDLE) return true;
+    glb::Model m;
+    if (!read_model(s.file.c_str(), m) || m.vertices.empty() || m.images.size() < 2) return false;
+    for (int k = 0; k < 3; ++k) s.low[k] = s.high[k] = m.vertices[0].pos[k];
+    for (const glb::Vertex& v : m.vertices)
+        for (int k = 0; k < 3; ++k) s.low[k] = (std::min)(s.low[k], v.pos[k]), s.high[k] = (std::max)(s.high[k], v.pos[k]);
+    if (s.high[0] <= s.low[0]) return false;
+    s.vertices = make_buffer(f, D3D11_BIND_VERTEX_BUFFER, m.vertices.data(), m.vertices.size() * sizeof(glb::Vertex));
+    s.indices = make_buffer(f, D3D11_BIND_INDEX_BUFFER, m.indices.data(), m.indices.size() * sizeof(uint32_t));
+    s.indexCount = static_cast<UINT>(m.indices.size());
+    for (int i = 0; i < 2; ++i) s.images[i] = make_image(f, m.images[i], i == 0);
+    if (!s.vertices || !s.indices || !s.images[0] || !s.images[1]) return false;
+
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = kStandW * 2;
+    td.Height = kStandH;
+    td.MipLevels = td.ArraySize = 1;
+    td.Format = static_cast<DXGI_FORMAT>(f.format);
+    td.SampleDesc.Count = kSamples;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET;
+    if (FAILED(f.device->CreateTexture2D(&td, nullptr, &s.color)) || FAILED(f.device->CreateRenderTargetView(s.color, nullptr, &s.rtv)))
+        return false;
+    td.Format = DXGI_FORMAT_D32_FLOAT;
+    td.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    if (FAILED(f.device->CreateTexture2D(&td, nullptr, &s.depth)) || FAILED(f.device->CreateDepthStencilView(s.depth, nullptr, &s.dsv)))
+        return false;
+
+    XrSwapchainCreateInfo sci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+    sci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+    sci.format = f.format;
+    sci.sampleCount = sci.faceCount = sci.arraySize = sci.mipCount = 1;
+    sci.width = kStandW * 2;
+    sci.height = kStandH;
+    if (XR_FAILED(xrCreateSwapchain(f.session, &sci, &s.swapchain))) {
+        s.swapchain = XR_NULL_HANDLE;
+        return false;
+    }
+    uint32_t count = 0;
+    xrEnumerateSwapchainImages(s.swapchain, 0, &count, nullptr);
+    s.targets.assign(count, {XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR});
+    return count && XR_SUCCEEDED(xrEnumerateSwapchainImages(s.swapchain, count, &count,
+                                                            reinterpret_cast<XrSwapchainImageBaseHeader*>(s.targets.data())));
+}
+
+// The part of the model's own plane (z = 0) that its box covers from both eyes, in metres. False = seen from behind or from
+// inside it.
+bool standing_window(const float eyes[2][3], float scale, float& l, float& r, float& d, float& u) {
+    l = d = 1e9f, r = u = -1e9f;
+    for (int e = 0; e < 2; ++e)
+        for (int i = 0; i < 8; ++i) {
+            const float x = (i & 1 ? g_stand.high : g_stand.low)[0] * scale, y = (i & 2 ? g_stand.high : g_stand.low)[1] * scale,
+                        z = (i & 4 ? g_stand.high : g_stand.low)[2] * scale;
+            if (eyes[e][2] < kNear || eyes[e][2] - z < kNear) return false;
+            const float t = eyes[e][2] / (eyes[e][2] - z);
+            const float px = eyes[e][0] + (x - eyes[e][0]) * t, py = eyes[e][1] + (y - eyes[e][1]) * t;
+            l = (std::min)(l, px), r = (std::max)(r, px), d = (std::min)(d, py), u = (std::max)(u, py);
+        }
+    constexpr float kMargin = 0.01f, kMost = 4.0f; // past that the picture would be too coarse to show
+    l -= kMargin, d -= kMargin, r += kMargin, u += kMargin;
+    return r - l < kMost && u - d < kMost;
+}
+
+void render_standing(const Frame& f, const XrView views[2], float scale, uint32_t w, uint32_t h, ID3D11Texture2D* target) {
+    Standing& s = g_stand;
+    ID3D11DeviceContext* c = f.context;
+    SavedState saved(c);
+    const float clear[4] = {};
+    c->OMSetRenderTargets(1, &s.rtv, s.dsv);
+    c->ClearRenderTargetView(s.rtv, clear);
+    c->ClearDepthStencilView(s.dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
+    c->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    c->OMSetDepthStencilState(g_depth, 0);
+    c->RSSetState(g_raster);
+    c->VSSetShader(g_vs, nullptr, 0);
+    c->PSSetShader(g_standPs, nullptr, 0);
+    c->VSSetConstantBuffers(0, 1, &g_constants);
+    c->PSSetConstantBuffers(0, 1, &g_constants);
+    c->PSSetSamplers(0, 1, &g_sampler);
+    c->PSSetShaderResources(0, 2, s.images);
+    c->IASetInputLayout(g_layout);
+    c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    const UINT stride = sizeof(glb::Vertex), offset = 0;
+    c->IASetVertexBuffers(0, 1, &s.vertices, &stride, &offset);
+    c->IASetIndexBuffer(s.indices, DXGI_FORMAT_R32_UINT, 0);
+    for (int e = 0; e < 2; ++e) {
+        const D3D11_VIEWPORT vp{static_cast<float>(e * kStandW), 0, static_cast<float>(w), static_cast<float>(h), 0, 1};
+        c->RSSetViewports(1, &vp);
+        Constants k{};
+        const float q[4] = {s.pose.orientation.x, s.pose.orientation.y, s.pose.orientation.z, s.pose.orientation.w};
+        const float t[3] = {s.pose.position.x, s.pose.position.y, s.pose.position.z}, size[3] = {scale, scale, scale};
+        glb::compose(q, t, size, k.world);
+        view_projection(views[e], k.viewProj);
+        memcpy(k.eye, &views[e].pose.position, sizeof k.eye);
+        k.gamma = srgb(f.format) ? 0.0f : 1.0f;
+        c->UpdateSubresource(g_constants, 0, nullptr, &k, 0, 0);
+        c->DrawIndexed(s.indexCount, 0, 0);
+    }
+    c->ResolveSubresource(target, 0, s.color, 0, static_cast<DXGI_FORMAT>(f.format));
 }
 
 // ---- Issue #79: the settings panel's still picture of both controllers ----
@@ -1032,7 +1191,113 @@ uint32_t draw(const Frame& f, const XrCompositionLayerBaseHeader** out, uint32_t
     return count;
 }
 
+bool stand(const wchar_t* file, const float pos[3], const float quat[4], float widthM, bool shown) {
+    Standing& s = g_stand;
+    if (s.missing) return false;
+    s.file = file;
+    s.pose = {{quat[0], quat[1], quat[2], quat[3]}, {pos[0], pos[1], pos[2]}};
+    s.widthM = widthM;
+    if (shown) s.askedMs = GetTickCount64();
+    return true;
+}
+
+static uint32_t place_standing(const Frame& f, const XrCompositionLayerBaseHeader** out, uint32_t room, const char*& why) {
+    Standing& s = g_stand;
+    if (s.missing || !s.askedMs || !f.device || !f.context) return 0;
+    const uint64_t age = GetTickCount64() - s.askedMs;
+    if (age > kStandLeaseMs) {
+        if (age > kStandKeepMs) free_standing(), s.askedMs = 0;
+        return 0;
+    }
+    why = "no free layers";
+    if (room < 2) return 0;
+    why = "no file or no GPU memory";
+    if (!make_standing(f) || !make_pipeline(f.device)) {
+        free_standing();
+        s.missing = true;
+        return 0;
+    }
+
+    why = "no head pose";
+    XrViewLocateInfo li{XR_TYPE_VIEW_LOCATE_INFO};
+    li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+    li.displayTime = f.time;
+    li.space = f.space;
+    XrViewState vs{XR_TYPE_VIEW_STATE};
+    XrView views[2] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
+    uint32_t n = 0;
+    constexpr XrViewStateFlags kValid = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+    if (XR_FAILED(xrLocateViews(f.session, &li, &vs, 2, &n, views)) || n != 2 || (vs.viewStateFlags & kValid) != kValid) return 0;
+
+    float axes[16], eyes[2][3], l, r, d, u;
+    pose_matrix(s.pose, axes);
+    for (int e = 0; e < 2; ++e) {
+        const XrVector3f& p = views[e].pose.position;
+        const float from[3] = {p.x - axes[12], p.y - axes[13], p.z - axes[14]};
+        for (int k = 0; k < 3; ++k) eyes[e][k] = from[0] * axes[k * 4] + from[1] * axes[k * 4 + 1] + from[2] * axes[k * 4 + 2];
+    }
+    const float scale = s.widthM / (s.high[0] - s.low[0]);
+    why = "seen from behind or too close";
+    if (!standing_window(eyes, scale, l, r, d, u)) return 0;
+    why = "no swapchain image";
+
+    // About a texel per pixel of the eye where the window is nearest: the compositor's filter makes the edges of a finer
+    // picture crawl.
+    float perMetre = (std::min)(kStandW / (r - l), kStandH / (u - d));
+    const float across = tanf(views[0].fov.angleRight) - tanf(views[0].fov.angleLeft);
+    for (int e = 0; f.eyeWidth && across > 0.0f && e < 2; ++e) {
+        const float x = eyes[e][0] - std::clamp(eyes[e][0], l, r), y = eyes[e][1] - std::clamp(eyes[e][1], d, u), z = eyes[e][2];
+        const float want = 1.25f * f.eyeWidth / across / sqrtf(x * x + y * y + z * z);
+        perMetre = (std::min)(perMetre, want);
+    }
+    const uint32_t w = (std::max)(1u, static_cast<uint32_t>((r - l) * perMetre)), h = (std::max)(1u, static_cast<uint32_t>((u - d) * perMetre));
+    for (int e = 0; e < 2; ++e) {
+        const float x = eyes[e][0], y = eyes[e][1], z = eyes[e][2];
+        views[e].pose.orientation = s.pose.orientation;
+        views[e].fov = {atanf((l - x) / z), atanf((r - x) / z), atanf((u - y) / z), atanf((d - y) / z)};
+    }
+
+    XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    uint32_t index = 0;
+    if (XR_FAILED(xrAcquireSwapchainImage(s.swapchain, &ai, &index))) return 0;
+    XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    const bool ready = XR_SUCCEEDED(xrWaitSwapchainImage(s.swapchain, &wi)) && index < s.targets.size();
+    if (ready) render_standing(f, views, scale, w, h, s.targets[index].texture);
+    XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    if (XR_FAILED(xrReleaseSwapchainImage(s.swapchain, &ri)) || !ready) return 0;
+
+    const float mid[2] = {(l + r) * 0.5f, (d + u) * 0.5f};
+    for (int e = 0; e < 2; ++e) {
+        XrCompositionLayerQuad& q = g_standLayers[e];
+        q = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+        q.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+        q.space = f.space;
+        q.eyeVisibility = e ? XR_EYE_VISIBILITY_RIGHT : XR_EYE_VISIBILITY_LEFT;
+        q.subImage.swapchain = s.swapchain;
+        q.subImage.imageRect = {{static_cast<int32_t>(e * kStandW), 0}, {static_cast<int32_t>(w), static_cast<int32_t>(h)}};
+        q.pose.orientation = s.pose.orientation;
+        q.pose.position = {axes[12] + axes[0] * mid[0] + axes[4] * mid[1], axes[13] + axes[1] * mid[0] + axes[5] * mid[1],
+                           axes[14] + axes[2] * mid[0] + axes[6] * mid[1]};
+        q.size = {r - l, u - d};
+        out[e] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
+    }
+    why = "shown";
+    return 2;
+}
+
+uint32_t draw_standing(const Frame& f, const XrCompositionLayerBaseHeader** out, uint32_t room) {
+    static const char* s_last = "not asked for";
+    const char* why = "not asked for";
+    const uint32_t n = place_standing(f, out, room, why);
+    if (why != s_last) BVR_LOG("xr: %ls: %s", g_stand.file.c_str(), why);
+    s_last = why;
+    return n;
+}
+
 void release() {
+    free_standing();
+    g_stand.missing = false;
     forget_models(); // ours have no handles
     g_builtin[0].reset(), g_builtin[1].reset();
     g_usingBuiltin = false;
@@ -1040,7 +1305,7 @@ void release() {
     g_images.clear();
     if (g_swapchain != XR_NULL_HANDLE) xrDestroySwapchain(g_swapchain);
     g_swapchain = XR_NULL_HANDLE;
-    rel(g_rtv), rel(g_dsv), rel(g_color), rel(g_depthTex), rel(g_vs), rel(g_ps), rel(g_layout), rel(g_constants);
+    rel(g_rtv), rel(g_dsv), rel(g_color), rel(g_depthTex), rel(g_vs), rel(g_ps), rel(g_standPs), rel(g_layout), rel(g_constants);
     rel(g_sampler), rel(g_raster), rel(g_depth);
     g_failed = false;
     g_stale = true;

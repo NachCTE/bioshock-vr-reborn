@@ -10,6 +10,7 @@
 #include "core/gfx/cube_snapshot.h"
 #include "core/input/xinput_bridge.h"
 #include "core/util/log.h"
+#include "core/vr/controller_models.h"
 #include "core/vr/openxr_runtime.h"
 
 #include <windows.h>
@@ -228,28 +229,32 @@ constexpr float kPlateWidthM = 1.05f, kPlateLiftM = 0.12f, kPlateBackM = 0.03f; 
 constexpr int kMenuBlankFrames = 3; // at the old size, and again at the new one
 constexpr ULONGLONG kMenuHoldMs = 70; // the old picture, before those: past the movie's next step (24 a second)
 
-// The BIOSHOCK plate behind the menu's own quad, as the movie had it.
-void add_plate(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out) {
+// The BIOSHOCK plate behind the menu's own quad, as the movie had it: our own model of it, or the flat picture without one.
+void add_plate(const vr::HudElementFrame& f, int maxQuads, bool list, vr::HudElementPlan* out) {
+    vr::HudElementQuad plate = out->quad[0];
+    plate.cornerFrac = 0; // the plate is the movie's logo, not a screen
+    plate.pos[1] += kPlateLiftM;
+    // Behind the menu's quad: at the same depth a compositor may draw either one first.
+    const float back[3] = {0.0f, 0.0f, -kPlateBackM};
+    float d[3];
+    quat_rotate(plate.quat[0], plate.quat[1], plate.quat[2], plate.quat[3], back, d);
+    for (int k = 0; k < 3; ++k) plate.pos[k] += d[k];
+    // On a page the menu is somewhere else.
+    if (vr::controller_models::stand(L"menu_sign.glb", plate.pos, plate.quat, kPlateWidthM, list && !out->hide)) return;
+
     const uint32_t* px = maxQuads > out->quads && f.texW >= menu_logo::kWidth ? menu_logo::pixels(f.bgra) : nullptr;
     if (!px) return;
     out->picture = px;
     out->pictureW = menu_logo::kWidth;
     out->pictureH = out->stripH = menu_logo::kHeight;
     out->pictureY = f.texH;
-    out->quad[1] = out->quad[0]; // the menu, in front
-    out->quads = 2;
-    vr::HudElementQuad& q = out->quad[0];
     const uint32_t rect[4] = {0, f.texH, menu_logo::kWidth, f.texH + menu_logo::kHeight};
-    memcpy(q.rect, rect, sizeof rect);
-    q.cornerFrac = 0; // the plate is the movie's logo, not a screen
-    q.pos[1] += kPlateLiftM;
-    // Behind the menu's quad: at the same depth a compositor may draw either one first.
-    const float back[3] = {0.0f, 0.0f, -kPlateBackM};
-    float d[3];
-    quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], back, d);
-    for (int k = 0; k < 3; ++k) q.pos[k] += d[k];
-    q.widthM = kPlateWidthM;
-    q.heightM = kPlateWidthM * static_cast<float>(menu_logo::kHeight) / static_cast<float>(menu_logo::kWidth);
+    memcpy(plate.rect, rect, sizeof rect);
+    plate.widthM = kPlateWidthM;
+    plate.heightM = kPlateWidthM * static_cast<float>(menu_logo::kHeight) / static_cast<float>(menu_logo::kWidth);
+    out->quad[1] = out->quad[0]; // the menu, in front
+    out->quad[0] = plate;
+    out->quads = 2;
 }
 
 // Render thread. The main menu's list is enlarged and has the plate, its pages are and have not. SteamVR can show a quad's
@@ -279,7 +284,7 @@ void main_menu(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* o
         out->quad[0].heightM *= kSceneMenuScale;
         out->quad[0].pos[1] += kSceneMenuLiftM;
     }
-    add_plate(f, maxQuads, out);
+    add_plate(f, maxQuads, s_list, out);
     if (s_list && !blank) return;
     out->picture = nullptr;
     const uint32_t empty[4] = {0, blank ? 0 : f.texH, f.texW, f.texH + out->stripH};
