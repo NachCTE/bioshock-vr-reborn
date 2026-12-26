@@ -187,6 +187,30 @@ int main() {
                 }
         check(worstRq <= 2.0, "ue_quat_to_rot round-trips ue_rot_to_quat (rotator units)", worstRq, 2.0);
     }
+    // carry_matrix: a box held 100 ahead and 10 below a pitched, turned frame is there in the new frame too.
+    {
+        const FVector from{50.0f, -20.0f, 70.0f}, to{-300.0f, 40.0f, 110.0f};
+        const FRotator fromRot{-5200, 9000, 300}, toRot{3600, -21000, 0};
+        const auto place = [](const FVector& at, const FRotator& rot, float m[16]) {
+            float b[3][3];
+            ue_rot_basis(rot, b[0], b[1], b[2]);
+            for (int r = 0; r < 3; ++r) {
+                for (int i = 0; i < 3; ++i) m[r * 4 + i] = b[r][i];
+                m[r * 4 + 3] = 0.0f;
+            }
+            m[12] = at.x + 100.0f * b[0][0] - 10.0f * b[2][0];
+            m[13] = at.y + 100.0f * b[0][1] - 10.0f * b[2][1];
+            m[14] = at.z + 100.0f * b[0][2] - 10.0f * b[2][2];
+            m[15] = 1.0f;
+        };
+        float m[16], want[16];
+        place(from, fromRot, m);
+        place(to, toRot, want);
+        carry_matrix(m, from, fromRot, to, toRot);
+        double worstM = 0.0;
+        for (int i = 0; i < 16; ++i) worstM = fmax(worstM, fabs(m[i] - want[i]));
+        check(worstM < 1e-3, "carry_matrix keeps the box's place in the frame", worstM, 1e-3);
+    }
     printf("ue-math: %d checks over %d rotators, %d failed (worst axis err %.2e, conjugate %.3f)\n",
            g_checks, cases, g_fails, worst, worstConj);
     return g_fails ? 1 : 0;

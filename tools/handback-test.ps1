@@ -1,8 +1,8 @@
-# handback-test.ps1 - does a melee attack hand the weapon hand to the game's swing clip and give
-# it back (Dishonored's hand-back, src/game/bioshock1r/handback.h)? Game in gameplay on the sim,
+# handback-test.ps1 - does a melee attack play the game's swing clip on the controller and settle
+# back on it (Dishonored's hand-back, src/game/bioshock1r/handback.h)? Game in gameplay on the sim,
 # wrench out (tools\sim-load-save.ps1 -Row 10 lands there).
 #
-#   .\tools\handback-test.ps1                  # a TRIGGER attack: the right hand goes to the clip
+#   .\tools\handback-test.ps1                  # a TRIGGER attack: the clip plays on the controller
 #   .\tools\handback-test.ps1 -Swing           # a PHYSICAL swing (vrinput swing sim): stays tracked
 #   .\tools\handback-test.ps1 -Force both      # the blend alone, no animation (vrhands handback force)
 #

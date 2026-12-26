@@ -49,13 +49,21 @@ hc::Handoff g_carry[2]; // "game" = carried by the weapon hand (the free hand of
 hc::Handoff g_gun[2];   // "game" = the clip's own motion on the controller (the weapon hand)
 // "game" = a gun's firing clip moves the weapon hand (recoil). In at once: the kick is the first
 // few frames of the clip, and the motion is measured from the pose just before the shot, so it
-// starts from zero and cannot jump. Out over the usual 350 ms after the usual release.
+// starts from zero and cannot jump (a wrench swing eases in, kSwingInMs). Out over the usual 350 ms after the usual release.
 hc::Handoff make_kick() {
     hc::Handoff h;
     h.inMs = 0;
     return h;
 }
 hc::Handoff g_kick[2] = {make_kick(), make_kick()};
+// The kick in effect is a wrench swing: it plays in full whatever the recoil slider says, with its travel cut to
+// kSwingTravel. Latched until the kick has blended out.
+bool g_kickIsSwing = false;
+// The swing clip carries the hand up to about a meter, framed for a flat screen. This much of that travel plays on the
+// controller; the wrench's turn plays in full.
+constexpr float kSwingTravel = 0.35f;
+// The swing clip opens on its wind-up, some 60 cm from the hand's rest in one frame: ease into it.
+constexpr unsigned kSwingInMs = 90;
 int g_mask = 0;           // the hands the game owns right now (before release hysteresis)
 int g_atGun = 0;          // an animation playing at the gun: bit per hand (free hand carried, gun hand moved)
 State g_last = State::Unknown;
@@ -92,10 +100,11 @@ void tick(const void* handsActor, int weaponHand, uint64_t now) {
     }
 
     int mask = 0;
+    bool swing = false; // the wrench's clip plays on the controller
     g_reason = "none";
     if (is_attack(st) && melee) {
         if (g_attackTrigger ? g_melee.load() : g_swing.load()) {
-            mask |= 1 << wh;
+            swing = true;
             g_reason = g_attackTrigger ? "melee attack (trigger)" : "melee attack (swing)";
         }
     } else if (is_attack(st) && g_fire.load()) {
@@ -109,6 +118,11 @@ void tick(const void* handsActor, int weaponHand, uint64_t now) {
     const bool gunFire = is_attack(st) && !melee && handsActor &&
                          wcsstr(hands_state::current_name(handsActor), L"Weapon") && bones::anim_allowed();
     int kick = gunFire && !(mask & (1 << wh)) && g_recoil.load(std::memory_order_relaxed) > 0.0f ? 1 << wh : 0;
+    if (swing) kick = 1 << wh;
+    if (kick) {
+        g_kickIsSwing = swing;
+        g_kick[wh].inMs = swing ? kSwingInMs : 0;
+    }
     if (kick && strcmp(g_reason, "none") == 0) g_reason = "recoil";
     int atGun = 0;
     // 2026-10-22 late (the tester: the crossbow's lever cock after a shot "doesn't animate the left hand at all"):
@@ -198,9 +212,12 @@ float gun_motion(int hand, uint64_t now) {
     const int h = hand ? 1 : 0;
     const float reload =
         (1.0f - g_gun[h].weight(now)) * (g_fullGunMotion ? 1.0f : g_gunMotion.load(std::memory_order_relaxed));
-    const float recoil = (1.0f - g_kick[h].weight(now)) * g_recoil.load(std::memory_order_relaxed);
+    const float recoil = (1.0f - g_kick[h].weight(now)) *
+                         (g_kickIsSwing ? 1.0f : g_recoil.load(std::memory_order_relaxed));
     return reload > recoil ? reload : recoil;
 }
+
+float clip_travel() { return g_kickIsSwing ? kSwingTravel : 1.0f; }
 
 bool game_reload() { return g_gameReload.load(std::memory_order_relaxed); }
 
@@ -222,7 +239,8 @@ float tracked(int hand, uint64_t now) {
 
 bool active(int hand, uint64_t now) {
     const hc::Handoff& h = g_hand[hand ? 1 : 0];
-    return h.game || h.weight(now) < 1.0f || carry(hand, now) > 0.0f || gun_motion(hand, now) > 0.0f;
+    return h.game || h.weight(now) < 1.0f || carry(hand, now) > 0.0f || gun_motion(hand, now) > 0.0f ||
+           g_kick[hand ? 1 : 0].game; // from its first frame, where a swing's motion is still 0: the rest pose must hold
 }
 
 bool clip_owns(int hand, uint64_t now) {

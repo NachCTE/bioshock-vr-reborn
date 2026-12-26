@@ -520,6 +520,13 @@ inline constexpr uint32_t kAbilityInitDamageRva = 0x1C0DB0;
 // PlayerCalcView). thiscall (this = the ability, FVector* outOrigin, FVector* outDir), ret 8.
 inline constexpr uint32_t kTkViewRayRva = 0x1C5F90;
 inline constexpr uint8_t kTkViewRayPrologue[12] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x1C, 0x53, 0x8B, 0xD9, 0x56, 0x57, 0x8B};
+// 2026-12-26 (engine/aim-and-fire.md "The wrench's hit box"): the wrench's overlap test, run several times along a swing.
+// thiscall (this = the wrench, contact collector*, FMatrix* boxToWorld, FVector* full extents), ret 12.
+inline constexpr uint32_t kWrenchHitBoxRva = 0x234CD0;
+inline constexpr uint8_t kWrenchHitBoxPrologue[16] = {0x53, 0x8B, 0xDC, 0x83, 0xEC, 0x08, 0x83, 0xE4,
+                                                      0xF0, 0x83, 0xC4, 0x04, 0x55, 0x8B, 0x6B, 0x04};
+// APawn -> its first-person hands actor (the wrench's tick reads the swing's box bone from it).
+inline constexpr uint32_t kPawnHandsActorOffset = 0x724;
 // UTelekinesisAbility fields: the held/pulled Target and the CurrentState object (its vtable slot 1 is the state's
 // Tick(ability, dt), thiscall, ret 8 - the player's own tick calls it for the ACTIVE ability only, at 30 Hz).
 inline constexpr uint32_t kTkTargetOffset = 0x104;

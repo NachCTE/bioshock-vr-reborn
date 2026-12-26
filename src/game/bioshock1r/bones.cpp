@@ -9732,8 +9732,11 @@ void m4_compose(bool late) {
                 // grip measures and aims from this, so a kick neither reads as the hand sliding off
                 // nor gets turned back out of the gun (2026-10-20).
                 const hc::Placement pinned = own;
-                if (g > 0.0f && s_gunRestValid[h])
-                    own = hc::toward(own, hc::from_rest(target, s_gunRest[h], palmLocal, palmComp, sPos), g);
+                if (g > 0.0f && s_gunRestValid[h]) {
+                    hc::Placement clip = hc::from_rest(target, s_gunRest[h], palmLocal, palmComp, sPos);
+                    clip.at = target.t + (clip.at - target.t) * handback::clip_travel();
+                    own = hc::toward(own, clip, g);
+                }
                 // ---- 2026-10-19: TWO HANDS ON THE GUN (two_hand.h) ------------------------------
                 // Where the drawn gun has the other hand (its anchor in the clip, carried by this
                 // hand's placement) against where that hand really is (its own target). Unheld, the
