@@ -11,13 +11,20 @@
 # copies of Final's files (~170 MB: the game writes its shader cache and *.cache files
 # there, so they cannot be shared), a link to Final's BakedScripts, and the mod DLLs
 # of the chosen build. Start the game from that folder (it is the working directory
-# the game needs) with -bvrinst=<Name> -changevideo. -bvrinst makes the mod keep its
+# the game needs) with -bvrinst=<Name> -changevideo, or in the simulator with
+# tools\xrsim-launch.ps1 -Inst <Name>. -bvrinst makes the mod keep its
 # log, command.txt and the simulator state in <data>\inst\<Name>\ instead of the
 # shared data folder. -changevideo turns off the engine's own instance check, which
 # otherwise hands a second copy's command line to the first one and quits.
 #
-# Still shared between copies: the game's own ini files and saves, and the OpenXR
-# runtime (the simulator build) chosen for the machine or Wine bottle.
+# On Windows a copy also gets its own user profile, <user>\.bvr\<Name>, with a copy of
+# the player's game settings and saves; the game uses it when USERPROFILE names it. It
+# is outside AppData because a packaged app (a Store terminal, for one) redirects folders
+# made there, and its short path keeps the mod's dump paths inside their buffers.
+#
+# Still shared between copies started without that profile: the game's own ini files and
+# saves. Shared by all: the OpenXR runtime chosen for the machine or Wine bottle, unless
+# XR_RUNTIME_JSON names another.
 #
 # Off Windows (a Wine bottle on macOS) pass -GamePath and -DataRoot as the bottle's
 # Unix paths; the script prints what to launch.
@@ -41,6 +48,7 @@ $modFiles = "xinput1_3.dll", "bioshockvr.dll", "bvr_steamvr32.dll", "openvr_api.
 # Big and only read by the game, so linked rather than copied.
 $linked = "BakedScripts"
 $onWindows = [System.Environment]::OSVersion.Platform -eq "Win32NT"
+$userProfile = $null
 
 if ($Name -in "Final", "FinalEpic") { throw "'$Name' is the game's own folder, pick another name" }
 if (-not $GamePath) {
@@ -67,7 +75,7 @@ function Remove-Instance {
 
 if ($Remove) {
     Remove-Instance
-    "removed $inst (its data in $data is kept)"
+    "removed $inst (its data in $data and its profile in $HOME\.bvr\$Name are kept)"
     return
 }
 if ($Refresh) { Remove-Instance }
@@ -113,6 +121,27 @@ foreach ($ini in Get-ChildItem -LiteralPath $DataRoot -Filter "*.ini" -File -Err
     $dst = Join-Path $data $ini.Name
     if (-not (Test-Path $dst)) { Copy-Item -LiteralPath $ini.FullName -Destination $dst }
 }
+New-Item -ItemType Directory -Force (Join-Path $data "dumps") | Out-Null
+
+# --- the user profile -----------------------------------------------------------
+if ($onWindows) {
+    $userProfile = Join-Path $env:USERPROFILE ".bvr\$Name"
+    $modRoot = Join-Path $userProfile "AppData\Local\BioshockVR"
+    $gameUser = Join-Path $userProfile "AppData\Roaming\BioshockHD\Bioshock"
+    New-Item -ItemType Directory -Force (Join-Path $userProfile "Documents"), (Join-Path $modRoot "inst") | Out-Null
+    # The mod finds its data folder through the profile, so lead it to the real one.
+    $dataLink = Join-Path $modRoot "inst\$Name"
+    if (-not (Test-Path $dataLink)) { New-Item -ItemType Junction -Path $dataLink -Target $data | Out-Null }
+    $xrIni = Join-Path $DataRoot "xr.ini"
+    if (Test-Path $xrIni) { Copy-Item -LiteralPath $xrIni -Destination $modRoot -Force }
+    $playerUser = Join-Path $env:APPDATA "BioshockHD\Bioshock"
+    if (-not (Test-Path $gameUser) -and (Test-Path $playerUser)) {
+        New-Item -ItemType Directory -Force (Split-Path -Parent $gameUser) | Out-Null
+        Copy-Item -LiteralPath $playerUser -Destination $gameUser -Recurse
+        # Present only while a game runs; a copied one brings up the revert-Options dialog.
+        Remove-Item (Join-Path $gameUser "Running.ini") -Force -ErrorAction SilentlyContinue
+    }
+}
 # A command.txt left from the last run re-applies at boot (see launch-game.ps1).
 $cmd = Join-Path $data "command.txt"
 if (Test-Path $cmd) { Remove-Item $cmd -Force }
@@ -123,4 +152,5 @@ if (Test-Path $cmd) { Remove-Item $cmd -Force }
     Args     = "-bvrinst=$Name -changevideo"
     DataDir  = $data
     XrsimDir = Join-Path $data "xrsim"
+    Profile  = $userProfile
 }

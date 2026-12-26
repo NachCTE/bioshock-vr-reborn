@@ -146,6 +146,8 @@ accepted probe reads 100, and the claimed hfov is 100.
   Steam does not refuse a second copy either: it tracks the new process, and only the check of the running client, its app id and the subscription ends the game (with a message box and exit code 1).
   Every content, config and shader-cache path in `Startup.ini` is `..\..\`-relative, so a sibling folder of `Build\Final` with its own copy of Final's files loads the same game (`tools/instance.ps1`).
   The game writes `ShaderCache.pcs11` and the `*.cache` files in its own folder, which is why such a folder copies Final's files instead of linking them.
+  The settings and saves come from `SHGetFolderPathW`, which follows the process's `USERPROFILE`, so a launch with another `USERPROFILE` gives a copy its own `Bioshock.ini`, `Running.ini` and saves (`tools/xrsim-launch.ps1 -Inst`, 2026-12-26).
+  The window property `IsBrowser` is what a second start looks for: with it removed from a running copy's windows, a normal start beside that copy runs (2026-12-26).
 
 ## Signature / symbol table
 
