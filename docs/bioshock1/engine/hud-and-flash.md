@@ -507,6 +507,11 @@ The boxes were too big: the bar clips reach stage x 413 at most (`healthBar` 55.
 `bioAmmoBar` 111..400 across all frames, `tools`-side bounds walk of the merged movie), so the
 rows now end at 0.325 instead of 0.594. Clip bounds are no use for the rest - most clips park
 off-screen in some frame - so the other rows wait for in-game dumps.
+**The goal's box and the pickup lines (2026-12-26).** Their rows began at x 0.660 and 0.600, inside the art, so with
+the HUD spread on the left end stayed on the panel while the rest left with the top right group. Dumps give the box
+0.565..0.989 x 0.008..0.152, so its row starts at 0.560. The lines ("Collected ...", "You cannot carry ...") are centred
+at 0.71 in a field from 0.40; six of them rest at y 0.21..0.37 and scroll up 60 px while they fade. No box at the right edge
+holds them, so their row is as wide as the field and stays on the panel.
 
 
 The pieces on a hand are placed on a physical wrist (#202, 2026-12-21).
