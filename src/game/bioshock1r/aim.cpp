@@ -33,6 +33,7 @@
 #include "game/bioshock1r/screens.h"
 #include "game/bioshock1r/script_call.h"
 #include "game/bioshock1r/sound_engine.h"
+#include "game/bioshock1r/scene_laser.h"
 #include "game/bioshock1r/temporal.h"
 #include "game/bioshock1r/two_hand.h"
 #include "game/bioshock1r/manual_reload.h"
@@ -2687,7 +2688,7 @@ void on_calcview(const FrameContext& ctx) {
     // first, one dot at the laser's reach. (The XR quads are one red texture: no per-hand colour on this path.)
     {
         bvr::vr::LaserConfig l2 = lc;
-        l2.enabled = laser2On && !(inImage && g_seg.laser2);
+        l2.enabled = laser2On && !(inImage && g_seg.laser2) && !scene_laser::draws(g_seg, true);
         l2.hand = h2;
         l2.muzzle = false;
         memcpy(l2.rgb, laser_rgb(h2), sizeof l2.rgb);
@@ -2715,7 +2716,7 @@ void on_calcview(const FrameContext& ctx) {
             if (beam1) l2.nearM = 0.05f; // 2026-12-15: the beam, from the palm to where the ray meets the world
             if (lc.dots > 7) lc.dots = 7; // core draws 8 dots for both rays and serves the first one first
         }
-        if (inImage && g_seg.laser) lc.enabled = false;
+        if ((inImage && g_seg.laser) || scene_laser::draws(g_seg, false)) lc.enabled = false;
         bvr::vr::set_laser_slot(1, l2);
     }
     memcpy(lc.rgb, laser_rgb(lh), sizeof lc.rgb);

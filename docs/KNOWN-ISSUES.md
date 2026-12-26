@@ -20,6 +20,9 @@ beam's start and the far wall its end. In the headset the beam showed in one eye
 Not understood yet: the simulator's stereo and pacing did not reproduce it. Start from the eye processor's camera
 match in SequentialReentry (`latest_camera` by image sign) before trying again.
 
+Prototype 2026-12-26 (`scenelaser on`, off by default): the beam is drawn as geometry in the game's own scene pass
+instead (aim-and-fire.md, "The laser as scene geometry").
+
 ### The main menu turns flat after an item is chosen - FIXED 2026-12-18 (#71)
 
 With the lighthouse scene on, choosing Continue (or any entry that loads a level) put the view on the flat screen over the
