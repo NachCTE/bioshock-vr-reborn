@@ -4,6 +4,8 @@
 #include "menu_scene.h"
 #include "menu_theme.h"
 #include "dial_input.h"
+#include "screens.h"
+#include "script_call.h"
 #include "wheel_state.h"
 #include "core/gfx/cube_snapshot.h"
 #include "core/input/xinput_bridge.h"
@@ -146,9 +148,10 @@ const float kEveParts[][4] = {
 };
 constexpr int kEveCount = static_cast<int>(sizeof kEveParts / sizeof kEveParts[0]);
 
+// Pixels of the 4:3 layout, 960 wide (not the movie's 1280 stage).
 const float kNeedleParts[][4] = {
-    {106.0f / 1280, 139.0f / 720, 200.0f / 1280, 205.0f / 720},
-    {200.0f / 1280, 122.0f / 720, 473.0f / 1280, 205.0f / 720},
+    {106.0f / 960, 139.0f / 720, 200.0f / 960, 205.0f / 720},
+    {200.0f / 960, 122.0f / 720, 473.0f / 960, 205.0f / 720},
 };
 
 const Row kRows[] = {
@@ -187,7 +190,8 @@ const Row kRows[] = {
     // Little Sister's health) is drawn in the same place.
     // Two columns: the EVE gauge's cog runs down to y 138 and its spikes past x 115 (seen in the simulator), so left of
     // x 200 the meter starts below it (the vials at 143); the title (centred, about 214..364) takes the rest from y 122.
-    {"Needles",   {0.08281f, 0.16944f, 0.36953f, 0.28472f}, 4, kNeedleMeter, kNeedleParts, 2}, // NeedleHolder.NeedleMeter
+    // The box starts left of the first vial, so its centre joins health and EVE in the left group (edge_side).
+    {"Needles",   {0.10000f, 0.16944f, 0.49271f, 0.28472f}, 4, kNeedleMeter, kNeedleParts, 2}, // NeedleHolder.NeedleMeter
 };
 constexpr int kCount = static_cast<int>(sizeof kRows / sizeof kRows[0]);
 #define BVR_HUD_NAME(n, label, help) label,
@@ -209,6 +213,8 @@ std::atomic<bool> g_repark{false}, g_dumpRequest{false};
 std::atomic<bool> g_hideBackdrop{true}; // camera.cpp gates core's backdrop skip on it
 std::atomic<bool> g_plasmidInHand{false};
 std::atomic<bool> g_needles{false}; // the boss fight's needle meter is shown (#203)
+std::atomic<bool> g_needlesOffWheel{false}; // hidden by keep_needles_off_wheel, not by the game
+bool g_ownNeedleCall = false;       // game thread: keep_needles_off_wheel's call, not the game's
 // The Menus rows: 0 flat screen (as before), 1 the HUD panel, 2 the world;
 // indexed by screens::PanelKind (Pause 1, Map 2, Machine 3).
 std::atomic<int> g_screenAnchor[5] = {0, 2, 2, 2, 2}; // by PanelKind: 1 pause, 2 map, 3 machines, 4 other
@@ -664,7 +670,10 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
                 case kWeaponInHand: cfg[i].active = !plasmid; break;
                 case kPlasmidInHand: cfg[i].active = plasmid; break;
                 case kWheelOpen: cfg[i].active = wheel; break;
-                case kNeedleMeter: cfg[i].active = g_needles.load(std::memory_order_relaxed); break;
+                case kNeedleMeter:
+                    cfg[i].active = g_needles.load(std::memory_order_relaxed) &&
+                                    !g_needlesOffWheel.load(std::memory_order_relaxed);
+                    break;
                 default: cfg[i].active = true; break;
             }
             cfg[i].overGroups = kRows[i].state == kNeedleMeter;
@@ -787,12 +796,45 @@ bool screen_rides(int panelKind) {
 void set_riding_screen(int panelKind) { g_riding.store(panelKind, std::memory_order_relaxed); }
 void set_photo_card(bool up) { g_photoCard.store(up, std::memory_order_relaxed); }
 void note_hud_call(const char* method) {
-    if (!method || (method[0] != 'S' && method[0] != 'H' && method[0] != 'I')) return;
+    if (g_ownNeedleCall || !method || (method[0] != 'S' && method[0] != 'H' && method[0] != 'I')) return;
     bool on;
     if (!strcmp(method, "ShowNeedleMeter")) on = true;
     else if (!strcmp(method, "HideNeedleMeter") || !strcmp(method, "InitializeMovie")) on = false;
     else return;
     if (g_needles.exchange(on, std::memory_order_relaxed) != on) BVR_LOG("[hudel] the boss fight's needles %s", on ? "are shown" : "are hidden");
+}
+void keep_needles_off_wheel(void* pc, bool wheelOpen) {
+    // A load clears the meter in the movie without a call. Left set, closing a wheel would show it in any level.
+    static void* s_pc = nullptr;
+    if (pc != s_pc) {
+        s_pc = pc;
+        g_needlesOffWheel = false;
+        if (g_needles.exchange(false)) BVR_LOG("[hudel] a new world: the boss fight's needles are gone");
+    }
+    // Until the wheel has faded: the provider's close lease (250 ms) and a frame or two.
+    static ULONGLONG s_until = 0;
+    const ULONGLONG now = GetTickCount64();
+    const bool hidden = g_needlesOffWheel.load(std::memory_order_relaxed);
+    if (wheelOpen) s_until = now + 300;
+    if (!g_needles.load(std::memory_order_relaxed)) { g_needlesOffWheel = false; return; } // the game's own hide stands
+    const bool hide = now < s_until;
+    if (hide == hidden) return;
+    // The movie's own pair: both only set the meter's _visible, so the vials keep their state. Sent as ShockHUD does;
+    // CallHUDFunction takes a name, and these two exist only as strings.
+    struct { int32_t name[2]; void* ret; int32_t pad[4]; } movie{{script::name_index("HUD"), 0}, nullptr, {}};
+    const wchar_t* method = hide ? L"HideNeedleMeter" : L"ShowNeedleMeter";
+    const int32_t n = static_cast<int32_t>(wcslen(method)) + 1;
+    struct { const wchar_t* data; int32_t num, max; int32_t pad[4]; } p{method, n, n, {}};
+    g_ownNeedleCall = true;
+    const bool ok = movie.name[0] >= 0 && script::call(screens::gui_controller(), "GetPlayingMovie", &movie) &&
+                    movie.ret && script::call(movie.ret, "CallMethodVoid", &p);
+    g_ownNeedleCall = false;
+    if (ok) g_needlesOffWheel = hide;
+    static bool s_logged = false;
+    if (!s_logged) {
+        s_logged = true;
+        BVR_LOG("[hudel] the needles leave an open wheel: %s", ok ? "yes" : "FAILED, the HUD movie was not reached");
+    }
 }
 void set_full_view(bool on) { g_fullView.store(on, std::memory_order_relaxed); }
 
