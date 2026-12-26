@@ -548,6 +548,10 @@ open, holds the SwitchHandModes command and the last SelectPlasmid, then sends t
 engine's callback, in that order, when the release call (LBReleased/RBReleased) reaches the
 movie - before the movie's own release handling, so the game sees its usual order.
 
+**A weapon picked without the wheel (2026-12-19, simulator).**
+The weapon wheel's commit is `fscommand("SelectWeapon","class=<name>")` (Pistol, Wrench, ...), seen in the log of a weapon-wheel pick.
+Sent through the engine's callback with the HUD movie and user data of the last command it passed, it equips that weapon as the wheel does; the hip holsters (`holster.cpp`, through `swap_hold::send`) draw the wrench and the pistol this way.
+
 ### The blur behind the menus (2026-10-16, tools\ida\mb1_menu_blur.py)
 
 While paused the game keeps rendering the world (AFW eye frames and CalcView carry on at full
