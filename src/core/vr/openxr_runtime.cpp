@@ -332,6 +332,9 @@ std::atomic<EyeAlphaFn> g_eyeAlphaWriter{nullptr};
 // images themselves keep their alpha: VDXR blends even the first projection layer by it (the world went black).
 bool g_eyeAlphaOk[2] = {}; // render thread: the eye's latest foreground image carries a mask
 bool g_fgWanted = false;   // the last HUD plan put the foreground over a world screen
+// SteamVR draws quads over every projection layer, so there the foreground layer cannot cover the screen, and the
+// hands doubled in it while the head turned (issue #218).
+bool g_fgLayerWorks = true;
 XrSwapchain g_fgSwapchains[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
 std::vector<XrSwapchainImageD3D11KHR> g_fgImages[2];
 XrCompositionLayerProjection g_foregroundProj{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; // lives to xrEndFrame
@@ -3660,6 +3663,7 @@ void init_instance() {
     XrInstanceProperties ip{XR_TYPE_INSTANCE_PROPERTIES};
     xrGetInstanceProperties(g_instance, &ip);
     strcpy_s(g_runtimeName, ip.runtimeName);
+    g_fgLayerWorks = !strstr(g_runtimeName, "SteamVR");
     BVR_LOG("xr: instance created on runtime '%s' %u.%u.%u", ip.runtimeName,
             XR_VERSION_MAJOR(ip.runtimeVersion), XR_VERSION_MINOR(ip.runtimeVersion),
             XR_VERSION_PATCH(ip.runtimeVersion));
@@ -5286,8 +5290,8 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
         layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
     }
     // 2026-12-16: the game's foreground (its eye images' alpha) back over the quads.
-    g_fgWanted = plan.foregroundOver;
-    if (plan.foregroundOver && frameProj && frameProj->viewCount == 2 && g_eyeAlphaOk[0] && g_eyeAlphaOk[1] &&
+    g_fgWanted = plan.foregroundOver && g_fgLayerWorks;
+    if (g_fgWanted && frameProj && frameProj->viewCount == 2 && g_eyeAlphaOk[0] && g_eyeAlphaOk[1] &&
         plan.quads < room) {
         g_foregroundProj = *frameProj;
         for (int e = 0; e < 2; ++e) {
@@ -5857,6 +5861,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                     g_eyePose[held] = g_viewsContent[held].pose;
                                 g_eyeValid[held] = true;
                                 ++g_heldRebuilds;
+                                g_eyeAlphaOk[held] = false; // its foreground copy is a frame older: doubled hands
                             } else {
                                 ++g_heldCopies;
                             }
