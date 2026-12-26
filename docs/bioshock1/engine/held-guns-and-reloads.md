@@ -1446,6 +1446,9 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   blended the first projection layer by that alpha despite no blend flag, and the world went black behind the
   menu. The eye images' alpha is never touched now. The simulator's compositor now honours a projection
   layer's blend flags as it did a quad's.
+  **Not on SteamVR (headset, 2026-12-26):** SteamVR draws a quad over every projection layer, so the layer covers
+  nothing there, and the hands and weapon doubled in it while the head turned. Core leaves it out on that runtime.
+  Under AFW it is left out too: the held eye's image is rebuilt, its foreground copy is a frame older.
 
   back. `vrcam on|off|status|probe|body|turn|screen|size|scale|fov|mesh` tunes it live.
 
