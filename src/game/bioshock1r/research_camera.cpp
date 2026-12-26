@@ -99,7 +99,7 @@ void screen_off() {
 void set_dof_skip(bool skip) {
     if (skip == g_dofSkipped) return;
     g_dofSkipped = skip;
-    bvr::hud::set_depth_of_field(skip ? bvr::hud::DepthOfField::Skip : bvr::hud::DepthOfField::Panel);
+    bvr::hud::set_depth_of_field(skip ? bvr::hud::DepthOfField::Skip : bvr::hud::DepthOfField::View);
 }
 
 void quat_mul(const float a[4], const float b[4], float out[4]) { // a then b in a's frame

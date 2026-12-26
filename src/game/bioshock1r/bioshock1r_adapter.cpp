@@ -252,6 +252,8 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     menu_scene::install(image);  // the level keeps running behind the main menu
     mem_probe::start();          // issue #79: address-space peak per map, logged as [memprobe]
     menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)
+    // The blur (behind F10 too) belongs over the view: on the HUD panel it is a box that fills the pieces' cut-outs.
+    bvr::hud::set_depth_of_field(bvr::hud::DepthOfField::View);
     dial_input::init();       // pick from those wheels with the hand (F10 > Controls; on by default)
     // 2026-12-12 (the headset: menus cut to a see-through circle were hard to read): BS1's flat screen is solid with
     // rounded corners, the room around it; F10 Display can bring the circle and the dark keying back.
