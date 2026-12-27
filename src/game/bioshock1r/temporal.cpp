@@ -1532,7 +1532,7 @@ bool held_ready(int held) {
     return g_afw.load() && g_afwRebuild.load() && g_freshShown && g_freshEye == (held ^ 1);
 }
 
-int held_rebuild(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf) {
+int held_rebuild(ID3D11DeviceContext* ctx, bvr::vr::HeldFrame& hf) {
     bvr::frame_inspector::ScopedSuppress suppress;
     const bool freshSource = g_freshValid;
     g_freshValid = false;
@@ -1592,6 +1592,7 @@ int held_rebuild(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf) {
     p.fgGain = g_afwFgGain.load();
     p.fgBandUu = g_afwFgBand.load();
     p.handsFromFresh = g_afwMask.load();
+    p.handsImage = hf.wantHands;
     // The hands' lens: 1 by default. The lens match writes k = 1.38 into the engine's foreground
     // FOV field, but the capture's disparity probe reads the hands' geometry as the world's lens
     // with a depth factor (`afw lens 1.38` scored worse than the depth gain alone).
@@ -1606,6 +1607,7 @@ int held_rebuild(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf) {
     char why[256] = "";
     if (freshSource && B.valid && F.ow == hf.w && F.oh == hf.h && g_warp.run(g_dev, ctx, A, B, p, why, sizeof(why))) {
         ctx->CopyResource(hf.dst, g_warp.out());
+        hf.hands = g_warp.hands();
         ++g_tally.afwRebuilds;
         ++g_life.afwRebuilds;
         if (A.valid && A.foregroundCameraValid) {
@@ -1618,6 +1620,7 @@ int held_rebuild(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf) {
         // The rebuilt eye is this instant's held view (p.target), so the beam is drawn as that
         // eye sees it - the fresh build's ray, through the held eye's own camera.
         if (laser_draw::draw(ctx, hf.dst, hf.w, hf.h, p.target, F.laser)) g_laserDrawMs.store(now, std::memory_order_relaxed);
+        if (hf.hands) laser_draw::draw(ctx, hf.hands, hf.w, hf.h, p.target, F.laser);
         return 1;
     }
     static bool logged = false;
