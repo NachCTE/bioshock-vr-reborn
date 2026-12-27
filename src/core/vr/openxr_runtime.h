@@ -77,6 +77,9 @@ bool get_hand_pose_raw(int hand, bool aimPose, HeadPose& out);
 // teal toward the rim). `closed` 0 clear .. 1 opaque. Any thread; a value not refreshed
 // within 200 ms reads as open. A game smooths it itself.
 void set_comfort_veil(float closed);
+// 2026-12-19 (additive, off unless a game calls it): the comfort vignette - a head-locked black ring that narrows the
+// view, `closed` 0 open .. 1 narrowest. Any thread; a value not refreshed within 200 ms reads as open.
+void set_comfort_vignette(float closed);
 // 2026-12-15 (additive, off by default): a screen held in the hand (BS1: the research camera's viewfinder). Two
 // quads on `hand`'s AIM pose, `offset` meters along that pose's own axes (x right, y up, z back), facing back at the
 // player, `sizeM` a side: the cone of `halfFovDeg` about the aim pose's forward, cut out of the left eye image as it

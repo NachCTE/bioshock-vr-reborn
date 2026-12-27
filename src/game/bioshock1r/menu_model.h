@@ -40,7 +40,7 @@ enum class Scope { Global, Hand, Profile };
 enum class Condition {
     Always, Snap, Smooth, Swing, Reticle, Laser, BodyFollow, CustomFov,
     LegacyHands, LegacySolver, SolverChoice, HandPoseChoice, R3Free,
-    GameOwnsView, SkeletalWeapon, ComposedHands, HudPiece
+    GameOwnsView, SkeletalWeapon, ComposedHands, HudPiece, Vignette
 };
 enum class Setting {
     TextSize, ViewLevel, Height,
@@ -52,7 +52,7 @@ enum class Setting {
     AimPitch, AimYaw, AimForward, AimRight, AimUp,
     SnapTurn, SnapAngle, TurnSpeed, StickDeadzone, AmmoModifier, AmmoStick, R3Jump, StickSwap,
     Swing, SwingSpeed, SwingCooldown, SwingDelay,
-    BodyFollow, BodyRate, BodyDeadzone, RemoveBob, WorldScale, ViewForward,
+    BodyFollow, BodyRate, BodyDeadzone, RemoveBob, Vignette, VignetteStrength, WorldScale, ViewForward,
     CineDrive, HideBars, SceneTurning, SceneTurnRate, SceneRecentre, RotationFollow,
     HudPanel, HudDistance, HudWidth, HudHeight, HudSpread, HudSpreadY,
     CustomFov, GameFov, ScreenPlacement, ScreenHeight, ScreenWidth, AutoStart,
