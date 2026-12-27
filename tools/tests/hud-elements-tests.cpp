@@ -11,10 +11,14 @@
 //     two pieces on one hand stack upward without overlapping; an untracked hand shows nothing
 //   - world: parked once in front of the head, stays put when the head turns, re-parks on request
 //   - the layer budget: pieces beyond it stay on the window (not cleared, not lost)
-#include "game/bioshock1r/hud_elements_plan.h"
+//   - whatever the movie draws ends up whole, in one place: every element of it, alone and with each other one it can
+//     share the screen with, on the shipped table (hud_elements_rows.h)
+#include "game/bioshock1r/hud_elements_rows.h"
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <vector>
 
 using namespace bvr::b1r::hudel;
 namespace vr = bvr::vr;
@@ -46,6 +50,129 @@ static void table(ElementCfg* e, int n) {
         e[i].rect[0] = 0.05f * i; e[i].rect[1] = 0.05f * i;
         e[i].rect[2] = 0.05f * i + 0.04f; e[i].rect[3] = 0.05f * i + 0.02f;
     }
+}
+
+// ---- Every element of the movie, by what it draws -------------------------------------------------------------------
+// Measured in HUD dumps from the simulator (the 4:3 layout), at the resting place. `slot`: elements of one slot replace
+// each other. `raised`: goes up with subtitles.
+struct Art { const char* name; float box[4]; int slot; bool raised; };
+static const Art kArt[] = {
+    {"first aid and EVE gauges", {0.048f, 0.063f, 0.120f, 0.190f}, 0, false},
+    {"health and EVE bars", {0.120f, 0.080f, 0.229f, 0.168f}, 0, false},
+    {"Little Sister",      {0.065f, 0.228f, 0.412f, 0.308f}, 1, false},
+    {"ADAM meter's title", {0.223f, 0.176f, 0.372f, 0.196f}, 1, false},
+    {"ADAM meter's vials", {0.111f, 0.196f, 0.490f, 0.280f}, 1, false},
+    {"challenge timer",    {0.093f, 0.154f, 0.390f, 0.222f}, 1, false},
+    {"alarm timer",        {0.051f, 0.439f, 0.194f, 0.532f}, 2, false},
+    {"goal",               {0.564f, 0.008f, 0.989f, 0.153f}, 3, false},
+    {"pickup line",        {0.485f, 0.187f, 0.938f, 0.229f}, 4, false},
+    {"dollars",            {0.832f, 0.437f, 0.939f, 0.549f}, 5, false},
+    {"ADAM count",         {0.798f, 0.451f, 0.935f, 0.549f}, 5, false},
+    {"new diary",          {0.771f, 0.305f, 0.933f, 0.442f}, 6, false},
+    {"use prompt",         {0.531f, 0.344f, 0.839f, 0.417f}, 7, false},
+    {"harvest prompt",     {0.361f, 0.572f, 0.437f, 0.651f}, 7, false},
+    {"rescue prompt",      {0.570f, 0.572f, 0.646f, 0.653f}, 7, false},
+    {"search again",       {0.584f, 0.582f, 0.803f, 0.616f}, 7, false},
+    {"short hint",         {0.427f, 0.658f, 0.570f, 0.685f}, 8, false},
+    {"long hint",          {0.158f, 0.658f, 0.845f, 0.713f}, 8, false},
+    {"short subtitle",     {0.455f, 0.786f, 0.542f, 0.805f}, 9, false},
+    {"long subtitle",      {0.155f, 0.786f, 0.842f, 0.833f}, 9, false},
+    {"ammo, one kind",     {0.042f, 0.807f, 0.253f, 0.904f}, 10, true},
+    {"ammo, upper kind",   {0.052f, 0.757f, 0.303f, 0.938f}, 10, true},
+    {"ammo, middle kind",  {0.042f, 0.776f, 0.303f, 0.938f}, 10, true},
+    {"ammo, lower kind",   {0.052f, 0.776f, 0.303f, 0.951f}, 10, true},
+    {"ammo's long name",   {0.159f, 0.863f, 0.446f, 0.886f}, 10, true}, // "Armor-piercing Auto Rounds"
+    {"plasmid",            {0.083f, 0.851f, 0.350f, 0.934f}, 10, true},
+    {"radio",              {0.801f, 0.726f, 1.000f, 0.923f}, 11, true},
+    {"diary",              {0.760f, 0.781f, 1.000f, 0.945f}, 11, true},
+};
+constexpr int kArtCount = static_cast<int>(sizeof kArt / sizeof kArt[0]);
+static bool is(int a, const char* name) { return !strncmp(kArt[a].name, name, strlen(name)); }
+
+// The scene's pixels, drawn, planned and put together again. An element is whole if its pixels lie at one offset from
+// where the movie drew them. -1: both are; else the one that was cut. `follow` false: the table alone, as before the
+// pieces knew what the movie shows.
+static int cut_element(int a, int b, bool onHands, bool follow) {
+    constexpr int N = 500;
+    const int in[2] = {a, b};
+    Live m;
+    m.known = true;
+    for (int e : in) m.subtitles |= kArt[e].slot == 9;
+    m.lift = m.subtitles ? 120.0f / kStageH : 0.0f;
+    std::vector<int> cap(N * N, 0); // bit per element: two may be drawn over each other
+    for (int n = 0; n < 2; ++n) {
+        const Art& t = kArt[in[n]];
+        const float up = t.raised ? m.lift : 0.0f, w = (t.box[2] - t.box[0]) * kStageW;
+        if (t.slot == 8) { m.hint = true; m.hintW = w; }
+        if (t.slot == 9) m.subtitleW = w;
+        m.radio |= t.slot == 11;
+        m.timer |= t.slot == 2;
+        m.newDiary |= t.slot == 6;
+        m.escort |= is(in[n], "Little Sister");
+        m.challengeTimer |= is(in[n], "challenge timer");
+        m.pickups |= t.slot == 4;
+        m.ammo |= is(in[n], "ammo");
+        if (is(in[n], "ammo")) m.ammoW = is(in[n], "ammo's long name") ? w : 0.043f * kStageW; // "Film"
+        if (is(in[n], "plasmid")) m.plasmidW = 0.203f * kStageW; // "Hypnotize Big Daddy", by its letters
+        for (int y = static_cast<int>((t.box[1] - up) * N); y < static_cast<int>((t.box[3] - up) * N); ++y)
+            for (int x = static_cast<int>(t.box[0] * N); x < static_cast<int>(t.box[2] * N); ++x) cap[y * N + x] |= 1 << n;
+    }
+    const bool needles = is(a, "ADAM meter") || is(b, "ADAM meter"), plasmid = is(a, "plasmid") || is(b, "plasmid");
+    static ElementCfg cfg[kPlanned];
+    for (ElementCfg& c : cfg) c = ElementCfg{};
+    for (int i = 0; i < kCount; ++i) {
+        const Row& row = kRows[i];
+        for (int k = 0; k < 4; ++k) cfg[i].rect[k] = row.rect[k];
+        cfg[i].priority = row.priority;
+        cfg[i].nParts = row.nParts;
+        for (int j = 0; j < row.nParts; ++j) for (int k = 0; k < 4; ++k) cfg[i].parts[j][k] = row.parts[j][k];
+        cfg[i].active = row.state == kWeaponInHand ? !plasmid : row.state == kPlasmidInHand ? plasmid
+                      : row.state == kNeedleMeter  ? needles  : row.state != kWheelOpen;
+        cfg[i].overGroups = row.state == kNeedleMeter;
+        if (onHands && row.priority >= 5 && row.priority <= 7) cfg[i].anchor = kHandL;      // health, EVE, ammo, plasmid
+        if (onHands && (row.priority == 10 || row.priority == 11)) cfg[i].anchor = kHandR;  // money, radio
+        if (follow) apply_live(m, i, &cfg[i]);
+    }
+    for (int x = 0; x < kExtras && follow; ++x) extra_row(m, x, &cfg[kCount + x]);
+    if (onHands && follow) cfg[kCount + kChallengeTimer].anchor = kHandL;
+    vr::HudElementFrame f = frame();
+    f.texW = f.texH = N;
+    static vr::HudElementPlan plan;
+    PlanStats st;
+    WorldPark park;
+    if (!build_plan(cfg, follow ? kPlanned : kCount, HandCfg{}, &park, f, 8, &plan, &st, onHands ? 0.0f : 0.3f)) return -1;
+    // What core does with the plan: the capture, the clears, the copies from the capture, the clears after them. Each
+    // pixel keeps where it was drawn.
+    const int H = N + static_cast<int>(plan.stripH);
+    std::vector<int> from(N * H, -1);
+    for (int i = 0; i < N * N; ++i) from[i] = i;
+    auto clear = [&](const uint32_t (*r)[4], int n) {
+        for (int i = 0; i < n; ++i)
+            for (uint32_t y = r[i][1]; y < r[i][3]; ++y) for (uint32_t x = r[i][0]; x < r[i][2]; ++x) from[y * N + x] = -1;
+    };
+    clear(plan.clear, plan.clears);
+    for (int i = 0; i < plan.copies; ++i) {
+        const auto& c = plan.copy[i];
+        for (uint32_t y = c.src[1]; y < c.src[3]; ++y)
+            for (uint32_t x = c.src[0]; x < c.src[2]; ++x)
+                from[(c.dstY + y - c.src[1]) * N + c.dstX + x - c.src[0]] = static_cast<int>(y * N + x);
+    }
+    clear(plan.postClear, plan.postClears);
+    for (int n = 0; n < 2; ++n) {
+        int want = 0, first = -1;
+        for (int v : cap) want += v >> n & 1;
+        // Shown whole somewhere: one offset at which every pixel of it is.
+        bool whole = false;
+        std::vector<int> seen(N * H, 0);
+        for (int i = 0; i < N * H; ++i)
+            if (from[i] >= 0 && (cap[from[i]] >> n & 1)) { if (first < 0) first = i - from[i]; ++seen[i - from[i]]; }
+        for (int v : seen) whole |= v == want;
+        // And no part of it a second time elsewhere.
+        int places = 0;
+        for (int v : seen) places += v > 0;
+        if (!whole || places != 1) return in[n];
+    }
+    return -1;
 }
 
 int main() {
@@ -451,6 +578,41 @@ int main() {
         const int whole = group_width(true), padded = group_width(false);
         check(std::abs(whole - 945) <= 2, "the meter rides whole in the left group, no margin", whole, 945);
         check(std::abs(padded - 1005) <= 2, "any other row brings the margin", padded, 1005);
+    }
+    {   // nothing the movie draws is cut, whichever two are up and wherever the pieces are
+        int cutBefore = 0;
+        for (int hands = 0; hands < 2; ++hands)
+            for (int a = 0; a < kArtCount; ++a)
+                for (int b = a; b < kArtCount; ++b) {
+                    if (a != b && kArt[a].slot == kArt[b].slot) continue;
+                    const int c = cut_element(a, b, hands != 0, true);
+                    char what[160];
+                    snprintf(what, sizeof what, "%s with %s, %s: the %s is cut", kArt[a].name, kArt[b].name,
+                             hands ? "on the hands" : "spread out", c < 0 ? "-" : kArt[c].name);
+                    check(c < 0, what, c, -1);
+                    cutBefore += cut_element(a, b, hands != 0, false) >= 0;
+                }
+        check(cutBefore > 0, "the table alone does cut some: the check can fail", cutBefore, 1);
+        printf("  %d elements in pairs; %d pairs cut when the rows do not follow the movie\n", kArtCount, cutBefore);
+    }
+    {   // a piece the game raised for subtitles is not pushed back down onto them by the spread
+        ElementCfg els[1];
+        int ammo = 0;
+        while (!is(ammo, "ammo")) ++ammo;
+        for (int k = 0; k < 4; ++k) els[0].rect[k] = els[0].cut[k] = kArt[ammo].box[k];
+        auto bottom = [&](float lift) {
+            els[0].lift = lift;
+            vr::HudElementPlan plan;
+            PlanStats st;
+            WorldPark park;
+            const vr::HudElementFrame f = frame();
+            build_plan(els, 1, hand, &park, f, 8, &plan, &st, 0.1f, 0.1f);
+            const vr::HudElementQuad& q = plan.quad[1];
+            return f.winUp + f.winHeight * 0.5f - q.pos[1]; // metres below the panel's top edge
+        };
+        const vr::HudElementFrame f = frame();
+        check(std::fabs(bottom(0.0f) - bottom(0.15f) - 0.15f * f.winHeight - 0.1f) < 0.002f, "raised: up by the lift, and no push down",
+              bottom(0.0f) - bottom(0.15f), 0.15f * f.winHeight + 0.1f);
     }
     printf("hud-elements: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;

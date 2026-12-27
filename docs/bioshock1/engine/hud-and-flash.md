@@ -607,9 +607,9 @@ Sister), `EnemyHealth_RedBar` (the arc above the crosshair), `Big_Box_Frame` (qu
 
 **Traps found reading it.** (1) The HUD hides its own pieces by state: `HideAllExceptMessages` /
 `ShowAll` (busy) and `ShowWidescreenBars` hide the bars, ammo, selectors and crosshair - visibility
-is game state, never a reason to classify draws. (2) `SetSubtitleTimings` lifts `logHolder`,
-`ammoScrollBar` and `CurrentAbilityName` by `SubYOffset` while a subtitle shows (not at 4:3), so
-those rectangles need room for both heights. (3) Several clips rest OFF the stage and animate in
+is game state, never a reason to classify draws. (2) `HUDMessage` lifts `logHolder`,
+`ammoScrollBar` and `CurrentAbilityName` by `SubYOffset` while a subtitle shows (only at 4:3, the
+shape the mod draws the HUD in; wider, it dims them), so those pieces have two heights. (3) Several clips rest OFF the stage and animate in
 (`ammoScrollBar` y 901, `hypoScrollBar`, `SubDrop`, the selector bars), so authored bounds are
 not screen rectangles. (4) A movie's static frame is placeholder art; the game fills it at run time.
 
@@ -621,6 +621,32 @@ per moved piece into a strip below the capture, one `ClearView` for the places t
 one quad layer per piece sampling a sub-rectangle of the same image. No per-draw work, no new
 capture target, no readback; the plan is arithmetic over 13 rows. The cost is that two pieces
 whose rectangles overlap cannot be separated - the rectangles are chosen not to.
+
+**What each piece draws now (2026-12-27).** One rectangle per piece with a safety margin cut its
+neighbours: the radio, long hints and subtitles, the ADAM count, the Little Sister's health, a
+diary's title, the "new diary" box. The table (`hud_elements_rows.h`) now holds the drawn box of
+each, measured in HUD dumps, and `on_movie_advanced` asks the movie after each of its steps where
+its clips are (`get_variable`, about 60 us a step):
+
+| Read | Tells |
+|---|---|
+| `rightBox.logHolder._y` against `logHolderDefaultY` | how far the ammo, the plasmid and the radio are lifted |
+| `_currentframe` above 1 on `logHolder`, `flipTimer`, `centerBox.{subtitleTextHolder,trainingTextHolder,AreaNameMovie}`, `rightBox.chatBoxMovie.ChatMovie0..5`, the three `*UnreadLogsIndicator*` clips | the piece is up; frame 1 is its rest |
+| `_visible` on `GathererHealth`, `dlcTimerMovie`, `ammoScrollBar` | the same, for clips with one frame |
+| `textWidth` of the hint's and the subtitle's field | how wide the centred text is (it stays set after a hint is gone) |
+| `textWidth` of `ammoScrollBar.SelectedAmmoIcon.description.holder.nText`, `CurrentAbilityName.holder.abilityName` | where the name ends |
+
+**The ammo's box (2026-12-27).** A weapon with one kind of ammo (the camera) draws one gear. With more kinds
+the gear moves to the upper, middle or lower one of three rings, so the art reaches from 0.757 to
+0.951 of the height, not 0.807 to 0.904. The name runs past the clip: "Armor-piercing Auto Rounds"
+ends at 0.446 of the width while `ammoScrollBar._width` stays at 238 pixels for every such weapon, and
+`CurrentAbilityName._width` at 165 for every plasmid. The name's `textWidth` is exact for the
+ammo and up to a quarter too wide for a plasmid. Measured over six weapons and five plasmids.
+
+`get_variable` answers no `textHeight`, `getBounds` or `localToGlobal`. A piece that text runs into
+stays on the panel until the text is gone: two pictures over each other have no line between them.
+`SubYOffset` is set from 100 to 120, which clears a diary's title of the first subtitle line. Known
+limit: a hint of three lines with a last line over nine tenths of the field reaches the radio.
 
 ### The pieces rendered whole, and how each pair separates (HUDRadial, merged with its art)
 
