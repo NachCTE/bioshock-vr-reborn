@@ -1323,7 +1323,7 @@ over the whole view. `research_camera.cpp` replaces them with the camera in the 
   (`[cam] in the cone: ...`).
 - **The lens overlay** is dropped at the Flash call (`wheel_state.cpp`'s ExternalInterface detour drops
   `ShowCameraOverlay` on the HUD movie while the camera is held). The depth-of-field pass is set to Skip
-  (`hud_capture::set_depth_of_field`), and back to Panel when the camera is put away.
+  (`hud_capture::set_depth_of_field`), and back to View when the camera is put away.
 - **The model** is the world pickup's StaticMesh `Pickup` with material `WP_Camera.Camera_Shader` (UModel). Loaded,
   it is the top-level object `WP_Camera.Pickup`. The cooked game keeps it only in the maps that place a camera pickup
   (`ResearchCameraAndFilmPickup`): 2-Fisheries, 3-Arcadia, 6-Resi, 6-Slums. Its bounds are about 34 x 28 x 37 uu, on

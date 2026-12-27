@@ -206,7 +206,7 @@ std::atomic<float> g_spread{0.0f}, g_spreadY{0.0f}; // metres, F10 HUD > Spread 
 std::atomic<int> g_handFace{0};
 std::atomic<bool> g_handFollowHand{false};
 std::atomic<bool> g_repark{false}, g_dumpRequest{false};
-std::atomic<bool> g_hideBackdrop{true}; // camera.cpp gates core's backdrop skip on it
+std::atomic<bool> g_hideBackdrop{false}; // camera.cpp gates core's backdrop skip on it
 std::atomic<bool> g_plasmidInHand{false};
 std::atomic<bool> g_needles{false}; // the boss fight's needle meter is shown (#203)
 // The Menus rows: 0 flat screen (as before), 1 the HUD panel, 2 the world;
