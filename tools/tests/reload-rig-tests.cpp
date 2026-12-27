@@ -927,6 +927,38 @@ int main() {
               "the reload end's own times");
     }
 
+    // ---- the thrower's tube let go at the gun (2026-12-27) ----
+    // Its seat is under the rear of the tank: let go at the tank's top it is 40 cm from the seat and 13 from the gun.
+    {
+        struct Case {
+            float gunCm;
+            int phase;
+            const char* what;
+        };
+        for (const Case& k : {Case{13.0f, 4, "let go at the gun, far from the seat: seated"},
+                              Case{31.0f, 2, "let go at the pouch: it falls, take another"},
+                              Case{-1.0f, 2, "a part measured by its seat alone still falls there (control)"}}) {
+            Sim s;
+            s.cls = L"ChemicalThrower";
+            s.in.eject = true;
+            s.step(Vec{40, 7, 2}, false);
+            s.in.eject = false;
+            s.clip(L"Reload", 4.50f);
+            for (int i = 0; i < 80; ++i) s.step(Vec{40, 7, 2}, false);
+            s.step(Vec{0, 0, -40}, true, true);
+            check(s.m.phase() == 3, "a tube from the pouch", s.m.phase(), 3);
+            s.in.partSeatCm = 40.0f;
+            s.in.partGunCm = k.gunCm;
+            for (int i = 0; i < 40; ++i) s.step(Vec{90, -40, 60}, true);
+            check(s.m.phase() == 3, "held, it stays in the hand", s.m.phase(), 3);
+            for (int i = 0; i < 5; ++i) s.step(Vec{90, -40, 60}, false);
+            if (k.phase == 4)
+                for (int i = 0; i < 40 && s.m.phase() == 3; ++i) s.step(Vec{90, -40, 60}, false);
+            // Not dry: the wrench phases are skipped, so "past the insert" is any later phase.
+            check(k.phase == 4 ? s.m.phase() >= 4 : s.m.phase() == k.phase, k.what, s.m.phase(), k.phase);
+        }
+    }
+
     printf("reload-rig: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }
