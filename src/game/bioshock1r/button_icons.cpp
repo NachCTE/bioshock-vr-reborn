@@ -16,7 +16,9 @@
 #include <cmath>
 #include <cstring>
 #include <cwchar>
+#include <fstream>
 #include <future>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <set>
@@ -51,9 +53,24 @@ std::map<HANDLE, int> g_handles; // the game's open handles to those movies -> F
 uint32_t g_reads = 0, g_patchedRanges = 0;
 
 // The icons are Steam Frame ones. The game reads its movies before there is an XR session to ask, so this is what the
-// last session had: a marker file in the data folder (remember_controllers).
+// last session had, from a file in the data folder (remember_controllers), or before the first one the headset SteamVR
+// ran last.
 bool g_frame = false;
+int g_remembered = -1; // 1 Steam Frame, 0 not, -1 no session yet
 std::wstring frame_marker() { return std::wstring(bvr::log::data_dir()) + L"\\steam-frame-controllers"; }
+
+std::string read_text(const std::wstring& path) {
+    std::ifstream f(path.c_str(), std::ios::binary);
+    return {std::istreambuf_iterator<char>(f), {}};
+}
+
+bool steamvr_ran_frame() {
+    wchar_t steam[MAX_PATH] = {};
+    DWORD bytes = sizeof(steam);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, steam, &bytes) != ERROR_SUCCESS)
+        return false;
+    return glyph::steamvr_knows_frame(read_text(std::wstring(steam) + L"\\config\\steamvr.vrsettings"));
+}
 
 // ---- the SWF ------------------------------------------------------------------------------------------------------
 
@@ -779,7 +796,9 @@ bool hook(const char* name, void* detour, void** original) {
 } // namespace
 
 bool install() {
-    g_frame = GetFileAttributesW(frame_marker().c_str()) != INVALID_FILE_ATTRIBUTES;
+    const std::string last = read_text(frame_marker());
+    if (last == "1" || last == "0") g_remembered = last == "1";
+    g_frame = g_remembered >= 0 ? g_remembered == 1 : steamvr_ran_frame();
     if (!button_prompts::show_icons()) {
         BVR_LOG("[icons] off (F10 Controls > Buttons) - the game's own button glyphs");
         return false;
@@ -888,15 +907,11 @@ void remember_controllers() {
     const int frame = bvr::input::frame_controllers();
     if (frame < 0) return;
     done = true;
+    if (frame == g_remembered) return;
+    std::ofstream f(frame_marker().c_str(), std::ios::binary);
+    f << frame;
+    const bool ok = f.flush().good();
     if ((frame == 1) == g_frame) return;
-    bool ok;
-    if (frame == 1) {
-        const HANDLE f = CreateFileW(frame_marker().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-        ok = f != INVALID_HANDLE_VALUE;
-        if (ok) CloseHandle(f);
-    } else {
-        ok = DeleteFileW(frame_marker().c_str()) != 0;
-    }
     BVR_LOG("[icons] these are %s controllers - %s", frame == 1 ? "Steam Frame" : "not Steam Frame",
             ok ? "their icons show from the next launch" : "but that could not be saved, so the icons stay as they are");
 }

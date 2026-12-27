@@ -26,7 +26,8 @@ namespace bvr::b1r::button_icons {
 bool install();
 
 // Game thread, every tick: once the controllers are known, notes whether they are Steam Frame ones, for the icons of the
-// next launch. The game reads its movies before the XR session exists, so this launch keeps what the last one had.
+// next launch. The game reads its movies before the XR session exists, so this launch keeps what the last one had; the
+// first launch goes by the headset SteamVR ran last.
 void remember_controllers();
 
 // What each Touch control does, from the live bindings: the controls screen's labels (issue #79: also the F10

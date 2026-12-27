@@ -129,6 +129,13 @@ int main(int argc, char** argv) {
             check(!badge(i), "a Steam Frame letter has no hand badge", static_cast<int>(i));
         for (const g::Icon i : {g::Icon::A, g::Icon::B, g::Icon::X, g::Icon::Y})
             check(badge(i), "control: a Touch letter has its hand badge", static_cast<int>(i));
+        // SteamVR's settings, as it writes them.
+        check(g::steamvr_knows_frame(R"({"LastKnown" : { "HMDManufacturer" : "Valve", "HMDModel" : "Deckard MP" }})"),
+              "SteamVR's last headset is a Steam Frame", -1);
+        check(!g::steamvr_knows_frame(R"({"LastKnown" : { "HMDModel" : "Oculus Quest 3" }, "x" : "Deckard"})"),
+              "control: another headset is not", -1);
+        check(!g::steamvr_knows_frame("") && !g::steamvr_knows_frame("\"HMDModel\"") && !g::steamvr_knows_frame("\"HMDModel\" : \"Deck"),
+              "control: no settings, or cut short", -1);
         check(g::kArtIcons == 15, "the stylized art's cells are the Touch icons", -1);
     }
     // NEGATIVE CONTROL: an empty canvas is caught by the body check's rule
