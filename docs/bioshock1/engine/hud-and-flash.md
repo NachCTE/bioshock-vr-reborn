@@ -654,6 +654,10 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   `abilityScrollBar`, "SELECT WEAPON" / "SELECT PLASMID"), both at (-393,209) inside HandsIcons
   (root 19.2+160, -25.95, scale 1.75): the wheel's centre is stage (662, 340), open size about
   366 x 466. The pad opens it while a bumper is HELD (a tap only swaps the raised hand).
+- **The radio and the audio diary stand on black** (sharedlibrary.swf, 2026-12-27): `Radio_Anim` and `Logs_Anim` each
+  start with one unnamed shape (DefineShape3 1521 and 1531) of black linear gradients, a ribbon under the name and a block
+  that darkens towards the right edge of the screen. It is the same for every portrait, and no script path reaches it.
+  `button_icons.cpp` makes its gradient stops transparent as the game reads the file; nothing on disk changes.
 - **Other gameplay pieces found and left on the panel:** the Little Sister rescue/harvest prompt
   (`centerBox.Gatherer{Save,Kill,Collect}Focus`, 0.16..0.69 x 0.49..0.63 - it crosses the
   crosshair, so no rectangle takes it alone), the unread-log indicator (`rightBox.
