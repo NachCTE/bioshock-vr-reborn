@@ -153,6 +153,14 @@ head's offset, and the body transfer that normally eats the offset stands down f
 scene, so a head 30 cm off left the arms 30 cm behind. `SceneArms` (frame_context.h) adds
 the same offset to the actor's Location for as long as the scripted window is open.
 
+**A scene's arms end inside a headset's view** (2026-12-27). The animation is made for the
+flat screen: its sleeves stop just past that screen's edge, open and with nothing behind
+them. `scene_arms_compose` (bones.cpp) leaves the hands, the fingers and the syringe as the
+game animated them and re-solves only the five sleeve bones of each arm, from the wrist to
+the player's shoulders. The sleeve mesh has no cloth near the shoulder (in play the same gap
+shows from about 55 degrees down), so a scene's arm starts 14 cm further back and 12 cm lower
+than in play and lengthens to reach the wrist.
+
 Harness trap (session 22, marker retirement fallout): nothing pre-arms
 vrinput at boot anymore, and test presses only compose while vrinput is
 ON - boot.ps1 now sends `vrinput on` before its A-press loop; any manual
