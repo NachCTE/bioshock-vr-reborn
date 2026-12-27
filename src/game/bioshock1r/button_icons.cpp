@@ -3,6 +3,7 @@
 #include "button_glyphs.h"
 #include "button_prompts.h"
 #include "dxt_encode.h"
+#include "swf_edit.h"
 #include "core/input/xinput_bridge.h"
 #include "core/util/log.h"
 
@@ -32,17 +33,20 @@ namespace {
 namespace glyph = button_glyphs;
 using bvr::input::PadButton;
 
-// The movies whose bitmaps change: the button glyphs, and the controls screen's controller picture.
+// The movies whose art changes: the button glyphs and the HUD's backings, the controls screen's controller picture.
 enum File : int { kSharedLibrary, kControls, kFileCount };
 const wchar_t* const kFileNames[kFileCount] = {L"sharedlibrary.swf", L"ControlsContainer.swf"};
 
+// DefineShape3 ids: the shape under Radio_Anim and Logs_Anim.
+constexpr uint16_t kRadioBacking = 1521, kDiaryBacking = 1531;
+
 struct Patch {
     int file = kSharedLibrary;
-    uint64_t offset = 0; // in the file: the DXT5 payload of the bitmap tag
+    uint64_t offset = 0; // in the file
     std::vector<uint8_t> data;
     std::string sprite;
 };
-std::vector<Patch> g_patches; // the glyphs: built before the hooks go in, read-only after
+std::vector<Patch> g_patches; // the glyphs and the backings: built before the hooks go in, read-only after
 // The controls screen's patches take about a second to draw, longer than the game waits before it reads
 // sharedlibrary.swf (2026-12-14: drawn before the hooks, they made the glyphs miss that read). So they are drawn on a
 // thread after the hooks are in; a read of ControlsContainer.swf waits for them.
@@ -576,26 +580,6 @@ void dump_screen(const std::vector<uint8_t>& img) {
     BVR_LOG("[icons] wrote %ls", path.c_str());
 }
 
-// Bits in a SWF record, MSB first (the MATRIX of a PlaceObject2).
-struct BitCursor {
-    std::vector<uint8_t>& b;
-    size_t bit;
-    uint32_t get(int n) {
-        uint32_t v = 0;
-        for (int i = 0; i < n; ++i, ++bit) v = (v << 1) | ((bit >> 3) < b.size() ? (b[bit >> 3] >> (7 - (bit & 7))) & 1 : 0);
-        return v;
-    }
-    void put(size_t at, int n, uint32_t v) {
-        for (int i = 0; i < n; ++i) {
-            const size_t k = at + i;
-            const uint8_t m = static_cast<uint8_t>(1 << (7 - (k & 7)));
-            if ((v >> (n - 1 - i)) & 1) b[k >> 3] |= m;
-            else b[k >> 3] &= static_cast<uint8_t>(~m);
-        }
-    }
-};
-
-
 // ---- the hooks ----------------------------------------------------------------------------------------------------
 
 using CreateFileWFn = HANDLE(WINAPI*)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
@@ -625,7 +609,7 @@ HANDLE WINAPI create_file(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_AT
     if (file >= 0) {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_handles[h] = file;
-        BVR_LOG("[icons] the game opened %ls (handle %p%s) - its button art will be the mod's", kFileNames[file], h,
+        BVR_LOG("[icons] the game opened %ls (handle %p%s) - the mod changes its art", kFileNames[file], h,
                 (flags & FILE_FLAG_OVERLAPPED) ? ", OVERLAPPED" : "");
     }
     return h;
@@ -655,6 +639,7 @@ BOOL WINAPI read_file(HANDLE h, LPVOID buf, DWORD want, LPDWORD got, LPOVERLAPPE
         static const std::vector<Patch> kNone;
         const std::vector<Patch>& list = file == kControls ? (g_controls.valid() ? g_controls.get() : kNone) : g_patches;
         for (const Patch& p : list) {
+            if (p.file != file) continue;
             const uint64_t a = std::max<uint64_t>(pos, p.offset), b = std::min<uint64_t>(pos + n, p.offset + p.data.size());
             if (a >= b) continue;
             memcpy(static_cast<uint8_t*>(buf) + (a - pos), p.data.data() + (a - p.offset), static_cast<size_t>(b - a));
@@ -761,7 +746,7 @@ std::vector<Patch> controls_patches() {
                 const uint16_t ch = u16(b, s2.body + 3);
                 if (ch != 8 && ch != 10) continue;
                 std::vector<uint8_t> body(b.begin() + s2.body, b.begin() + s2.body + s2.len);
-                BitCursor c{body, 5 * 8};
+                swf::BitCursor c{body, 5 * 8};
                 if (!c.get(1)) continue; // no scale to zero
                 const int ns = static_cast<int>(c.get(5));
                 const size_t sx = c.bit;
@@ -793,18 +778,29 @@ bool hook(const char* name, void* detour, void** original) {
     return MH_EnableHook(target) == MH_OK;
 }
 
-} // namespace
+// A backing the HUD draws as a DefineShape3 of gradients, edited in place.
+void backing_patch(int file, const std::vector<uint8_t>& b, uint16_t shape, bool (*edit)(std::vector<uint8_t>&), const char* name) {
+    for (const Tag& t : tags(b, header_end(b), b.size())) {
+        if (t.code != 32 || t.len < 8 || u16(b, t.body) != shape) continue;
+        Patch p;
+        p.file = file;
+        p.offset = t.body;
+        p.data.assign(b.begin() + t.body, b.begin() + t.body + t.len);
+        p.sprite = name;
+        if (!edit(p.data)) break;
+        BVR_LOG("[icons] %s: ready to change", name);
+        g_patches.push_back(std::move(p));
+        return;
+    }
+    BVR_LOG("[icons] %s: shape %u of %ls is not the one known - left as the game has it", name, shape, kFileNames[file]);
+}
 
-bool install() {
-    const std::string last = read_text(frame_marker());
-    if (last == "1" || last == "0") g_remembered = last == "1";
-    g_frame = g_remembered >= 0 ? g_remembered == 1 : steamvr_ran_frame();
+// The glyphs' patches, from sharedlibrary.swf.
+bool glyph_patches(const std::vector<uint8_t>& b) {
     if (!button_prompts::show_icons()) {
         BVR_LOG("[icons] off (F10 Controls > Buttons) - the game's own button glyphs");
         return false;
     }
-    std::vector<uint8_t> b;
-    if (!read_movie(kSharedLibrary, b)) return false;
     struct Bitmap {
         uint16_t w, h, fmt;
         size_t payload, len;
@@ -883,21 +879,40 @@ bool install() {
         g_patches.push_back(std::move(p));
         summary += " " + e.first;
     }
-    if (g_patches.empty()) {
+    if (done.empty()) {
         BVR_LOG("[icons] no Button_* glyph found in sharedlibrary.swf - the game keeps its button glyphs");
-        return false;
-    }
-    if (!hook("CreateFileW", reinterpret_cast<void*>(&create_file), reinterpret_cast<void**>(&g_createFile)) ||
-        !hook("ReadFile", reinterpret_cast<void*>(&read_file), reinterpret_cast<void**>(&g_readFile)) ||
-        !hook("CloseHandle", reinterpret_cast<void*>(&close_handle), reinterpret_cast<void**>(&g_closeHandle))) {
-        BVR_LOG("[icons] hooking the file reads failed - the game keeps its button glyphs");
-        g_patches.clear();
         return false;
     }
     BVR_LOG("[icons] %zu glyph(s) ready to replace, %s controllers:%s", done.size(), g_frame ? "Steam Frame" : "Touch",
             summary.c_str());
+    return true;
+}
+
+} // namespace
+
+bool install() {
+    const std::string last = read_text(frame_marker());
+    if (last == "1" || last == "0") g_remembered = last == "1";
+    g_frame = g_remembered >= 0 ? g_remembered == 1 : steamvr_ran_frame();
+    bool glyphs = false;
+    std::vector<uint8_t> b;
+    if (read_movie(kSharedLibrary, b)) {
+        glyphs = glyph_patches(b);
+        // The radio and the audio diary stand on black that darkens towards the right edge of the screen. In a headset
+        // there is no edge there, and it is a black box beside them.
+        backing_patch(kSharedLibrary, b, kRadioBacking, swf::hide_gradients, "the radio's backing");
+        backing_patch(kSharedLibrary, b, kDiaryBacking, swf::hide_gradients, "the diary's backing");
+    }
+    if (g_patches.empty()) return false;
+    if (!hook("CreateFileW", reinterpret_cast<void*>(&create_file), reinterpret_cast<void**>(&g_createFile)) ||
+        !hook("ReadFile", reinterpret_cast<void*>(&read_file), reinterpret_cast<void**>(&g_readFile)) ||
+        !hook("CloseHandle", reinterpret_cast<void*>(&close_handle), reinterpret_cast<void**>(&g_closeHandle))) {
+        BVR_LOG("[icons] hooking the file reads failed - the game keeps its art");
+        g_patches.clear();
+        return false;
+    }
     // The mod's controls screen is a picture of the Touch controllers. The game's own, an Xbox pad, has the Frame's buttons.
-    if (!g_frame) g_controls = std::async(std::launch::async, controls_patches).share();
+    if (glyphs && !g_frame) g_controls = std::async(std::launch::async, controls_patches).share();
     return true;
 }
 

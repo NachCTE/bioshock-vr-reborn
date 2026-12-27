@@ -1,0 +1,68 @@
+#pragma once
+// Edits to the bytes of the game's movies, applied as the game reads them (button_icons.cpp): the records keep their
+// size. Pure, host-tested (tools\tests\swf-edit-tests.cpp).
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace bvr::b1r::swf {
+
+// Bits in a SWF record, MSB first.
+struct BitCursor {
+    std::vector<uint8_t>& b;
+    size_t bit;
+    uint32_t get(int n) {
+        uint32_t v = 0;
+        for (int i = 0; i < n; ++i, ++bit) v = (v << 1) | ((bit >> 3) < b.size() ? (b[bit >> 3] >> (7 - (bit & 7))) & 1 : 0);
+        return v;
+    }
+    void put(size_t at, int n, uint32_t v) {
+        for (int i = 0; i < n; ++i) {
+            const size_t k = at + i;
+            const uint8_t m = static_cast<uint8_t>(1 << (7 - (k & 7)));
+            if ((v >> (n - 1 - i)) & 1) b[k >> 3] |= m;
+            else b[k >> 3] &= static_cast<uint8_t>(~m);
+        }
+    }
+};
+
+struct GradientFill {
+    std::vector<size_t> alpha; // each stop's alpha byte
+};
+
+// The fills of a DefineShape3 body. False unless every one is a gradient and all of them lie inside the body.
+inline bool gradient_fills(std::vector<uint8_t>& body, std::vector<GradientFill>* out) {
+    out->clear();
+    BitCursor c{body, 16};
+    const int nb = static_cast<int>(c.get(5));
+    size_t q = 2 + (5 + 4 * static_cast<size_t>(nb) + 7) / 8;
+    if (q >= body.size()) return false;
+    const int fills = body[q++];
+    if (fills == 0 || fills == 0xFF) return false;
+    for (int i = 0; i < fills; ++i) {
+        if (q >= body.size() || (body[q] != 0x10 && body[q] != 0x12)) return false;
+        GradientFill f;
+        c.bit = ++q * 8;
+        for (int k = 0; k < 2; ++k) // the matrix: scale, then rotate
+            if (c.get(1)) { const int n = static_cast<int>(c.get(5)); c.bit += 2 * static_cast<size_t>(n); }
+        const int n = static_cast<int>(c.get(5));
+        q = (c.bit + 2 * static_cast<size_t>(n) + 7) / 8;
+        if (q >= body.size()) return false;
+        const int stops = body[q++] & 15;
+        if (q + 5 * static_cast<size_t>(stops) > body.size()) return false;
+        for (int s = 0; s < stops; ++s, q += 5) f.alpha.push_back(q + 4);
+        out->push_back(f);
+    }
+    return true;
+}
+
+// The shape draws nothing: every stop transparent.
+inline bool hide_gradients(std::vector<uint8_t>& body) {
+    std::vector<GradientFill> fills;
+    if (!gradient_fills(body, &fills)) return false;
+    for (const GradientFill& f : fills) for (const size_t a : f.alpha) body[a] = 0;
+    return true;
+}
+
+} // namespace bvr::b1r::swf
