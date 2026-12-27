@@ -450,6 +450,10 @@ inline constexpr uint32_t kAbilityInstigatorOffset = 0xF0; // UAttackAbility -> 
 inline constexpr uint32_t kActorLocOffset = 0x1D8;
 // APawn CollisionHeight, the body's half height: 68 standing, 40 crouched (ENGINE_NOTES, "+0x300").
 inline constexpr uint32_t kPawnHalfHeightOffset = 0x300;
+// AActor Physics (byte: 2 walking, 4 falling, 12 spider) and Base, what the actor stands on (ENGINE_NOTES).
+inline constexpr uint32_t kActorPhysicsOffset = 0x90;
+inline constexpr uint32_t kActorStandsOnOffset = 0xB0;
+inline constexpr uint8_t kPhysWalking = 2, kPhysSpider = 12;
 inline constexpr uint32_t kActorViewDirOffset = 0x1E4;
 // 2026-10-21 (tools\ida\se1_effect_event.py): AActor::TriggerEffectEvent is the actor vtable's +0x290 slot.
 // Actor's native table entry "intAActorexecTriggerEffectEvent" (RVA 0x11BB6AC) gets its exec thunk (RVA
