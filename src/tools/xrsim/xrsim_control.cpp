@@ -658,7 +658,7 @@ void apply_line(const char* line) {
         g_handMotion[0].active = g_handMotion[1].active = false;
         g_orbit.active = false;
         g.pacing.mode = PaceMode::Free;
-        g.pacing.hz = 90.0;
+        g.pacing.hz = start_hz();
         g.pacing.idleBlockMs = 0;
         g.hazards = Hazards{};
         // Session 54: the VDXR park model resets with the script, so one .xrs

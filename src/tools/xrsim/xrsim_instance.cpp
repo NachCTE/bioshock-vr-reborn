@@ -234,6 +234,14 @@ static bool cylinder_offered() {
     return c;
 }
 
+// BVR_XRSIM_HZ sets the frame rate a run starts at, and the one `reset` returns to.
+double start_hz() {
+    char v[16] = "";
+    GetEnvironmentVariableA("BVR_XRSIM_HZ", v, sizeof(v));
+    const double hz = atof(v);
+    return hz >= 1.0 ? hz : 90.0;
+}
+
 bool valid_instance(XrInstance h) {
     return h != XR_NULL_HANDLE && handle_type(h) == HT_INSTANCE && g.instanceAlive &&
            handle_gen(h) == g.instanceGen;

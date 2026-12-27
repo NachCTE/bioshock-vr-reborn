@@ -185,7 +185,7 @@ To copy a real headset, take the `xr: view config recommends` and `xr: headset f
 | `xrsim-run.ps1` | Run a `.xrs` sequence from `tools\xrsim\` |
 | `xrsim-selftest.ps1` | Is the sim healthy? Run before blaming the mod |
 | `xrsim-manual-check.ps1` | Does the mouse-and-keyboard rig work end to end? Drives the real hooks with synthetic input on a running `-Interactive` game (2.11) |
-| `instance.ps1` | Make a BS1 copy in `Build\<name>\` with its own mod build, for a run in parallel with other copies. Start it with `xrsim-launch.ps1 -Inst <name>` (silent, no rumble, and on a Windows desktop of its own, so it never takes the focus; `-Sound` to hear it, `-Preview` to have its window on your desktop for `game-shot.ps1`, `game-key.ps1` or `game-click.ps1`), then pass the returned `Dir` to `xrsim-cmd.ps1`, `xrsim-shot.ps1` and `xrsim-state.ps1`, and use `game-cmd.ps1 -Inst <name>`. Its log, `command.txt` and sim state are in `<data>\inst\<name>\`, its game settings and saves in `<user>\.bvr\<name>\` |
+| `instance.ps1` | Make a BS1 copy in `Build\<name>\` with its own mod build, for a run in parallel with other copies. Start it with `xrsim-launch.ps1 -Inst <name>` (silent, no rumble, and on a Windows desktop of its own, so it never takes the focus, at 20 frames/s; `-Hz 90` for full speed, `-Sound` to hear it, `-Preview` to have its window on your desktop for `game-shot.ps1`, `game-key.ps1` or `game-click.ps1`), then pass the returned `Dir` to `xrsim-cmd.ps1`, `xrsim-shot.ps1` and `xrsim-state.ps1`, and use `game-cmd.ps1 -Inst <name>`. Its log, `command.txt` and sim state are in `<data>\inst\<name>\`, its game settings and saves in `<user>\.bvr\<name>\` |
 
 Two existing scripts gained one flag each:
 
@@ -276,7 +276,7 @@ Set `BVR_XRSIM_CONTROLLER_MODEL` to a `.glb` file before the launch, and the sim
 
 | Command | Effect |
 |---|---|
-| `pace free [hz]` | free-run, default 90 |
+| `pace free [hz]` | free-run; without `hz` the rate stays as it is. A run starts at `xrsim-launch.ps1 -Hz` (`BVR_XRSIM_HZ`), else 90 |
 | `pace step` / `step [n]` | `xrWaitFrame` blocks until n frames are granted |
 | `pace turbo` | never block |
 | `step timeout <ms>` / `step onstarve advance\|hold` | starvation policy (default: advance) |
