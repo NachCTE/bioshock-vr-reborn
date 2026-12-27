@@ -1390,6 +1390,10 @@ int g_socketDirty[2 * 6] = {};
 int g_socketDirtyN = 0;
 void __cdecl ev_pre() {
     if (!g_socketDirtyN || !g_bones || !g_evCopyValid) return;
+    if (g_evCopyInst != g_skelInst) { // another rig since: these values are not its own
+        g_socketDirtyN = 0;
+        return;
+    }
     for (int k = 0; k < g_socketDirtyN; ++k) {
         const int i = g_socketDirty[k];
         if (i < 0 || i >= g_evCopyCount) continue;
