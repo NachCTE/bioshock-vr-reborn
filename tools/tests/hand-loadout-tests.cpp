@@ -45,13 +45,14 @@ int main() {
     {
         check(no_aim_item("") && no_aim_item(nullptr), "an item not known yet takes no aid");
         check(no_aim_item("Wrench") && no_aim_item("ResearchCamera"), "the wrench and the camera take no aid");
-        check(!left_ray_beside_gun(true, false, true), "beside a gun, a left hand without a plasmid has no ray");
+        check(!left_ray_beside_gun(true, false, false, true), "beside a gun, a left hand without a plasmid has no ray");
+        check(!left_ray_beside_gun(true, true, true, true), "a hand that holds the gun with the other one has no ray");
         check(!aids_in_image(true, true, true, true), "suppressed: nothing is drawn into the eye image");
         // NEGATIVE CONTROL: the same calls with something in the hand DO show the aids
         check(!no_aim_item("Pistol") && !no_aim_item("Plasmid"), "control: a gun and a plasmid take aids");
-        check(left_ray_beside_gun(true, true, true), "control: beside a gun, a plasmid has its ray");
+        check(left_ray_beside_gun(true, true, false, true), "control: beside a gun, a plasmid has its ray");
         check(aids_in_image(true, true, true, false), "control: not suppressed, the image gets the aids");
-        check(!left_ray_beside_gun(false, true, true) && !left_ray_beside_gun(true, true, false),
+        check(!left_ray_beside_gun(false, true, false, true) && !left_ray_beside_gun(true, true, false, false),
               "no left ray without gun + plasmid, or without a valid ray");
         check(!aids_in_image(false, true, true, false) && !aids_in_image(true, false, true, false) &&
                   !aids_in_image(true, true, false, false),
