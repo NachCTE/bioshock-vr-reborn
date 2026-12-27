@@ -654,6 +654,20 @@ inline constexpr uint8_t kFlashCallMethodTail[29] = {0x50, 0x64, 0x89, 0x25, 0x0
                                                      0xBF, 0x14, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x84, 0x13};
 inline constexpr uint32_t kFlashMovieInterfaceOffset = 0x114;
 
+// The main menu's 2K services (hud-and-flash.md "The main menu's 2K services"): int32_t* __cdecl CreateContext(out,
+// key, secret, options) of the "DNA" library, which connects and returns the address of the service's handle, -1 for
+// none. Prologue: push ebp / mov ebp,esp / push -1 | push <SEH, relocated> | mov eax,fs:0 / push eax / sub esp,28h /
+// push esi / push edi / mov eax,<cookie, relocated> ... | push 5F8h (the context's size) / sar esi,3.
+inline constexpr uint32_t kCreateOnlineContextRva = 0x96BBA0;
+inline constexpr uint8_t kCreateOnlineContextHead[6] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68};
+inline constexpr uint32_t kCreateOnlineContextTailAt = 0xA; // after the relocated 68 <imm32>
+inline constexpr uint8_t kCreateOnlineContextTail[13] = {0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x50,
+                                                         0x83, 0xEC, 0x28, 0x56, 0x57, 0xA1};
+inline constexpr uint32_t kCreateOnlineContextSizeAt = 0x33;
+inline constexpr uint8_t kCreateOnlineContextSize[8] = {0x68, 0xF8, 0x05, 0x00, 0x00, 0xC1, 0xFE, 0x03};
+// PausePC.swf's frame with the main menu's list, from 0: the only one with the clip NXAccountOption.
+inline constexpr int kMainMenuPage = 28;
+
 // The camera's post-effect runner (tools\ida\mb1_menu_blur.py, ENGINE_NOTES "The blur behind the
 // menus"): void __thiscall Run(this), which draws every effect in the list at this+0x28 onto the
 // tonemapped image. Empty in play; the paused game's menu blur is in it while a menu or a wheel
@@ -697,6 +711,10 @@ inline constexpr uint8_t kMovieAdvanceHead[18] = {0x55, 0x8B, 0xEC, 0x81, 0xEC, 
 // movie. ENGINE_NOTES, "The main menu over the live lighthouse".
 inline constexpr int kMovieInterfaceFrameSlot = 1;
 inline constexpr uint8_t kMovieInterfaceFrameHead[8] = {0x8B, 0x49, 0x0C, 0x8B, 0x01, 0xFF, 0x60, 0x04};
+// Slot 22 (RVA 0x7D7D90, a jump to the root's, +0x7DE980) is void __thiscall set_variable(const char* path, const char* value).
+inline constexpr int kMovieInterfaceSetVariableSlot = 22;
+inline constexpr uint8_t kMovieInterfaceSetVariableHead[12] = {0x55, 0x8B, 0xEC, 0x8B, 0x49, 0x0C,
+                                                               0x8B, 0x01, 0x5D, 0xFF, 0x60, 0x58};
 inline constexpr uint32_t kMovieMouseXOffset = 0xF8;       // int, pixels of the frame
 inline constexpr uint32_t kMovieMouseYOffset = 0xFC;
 inline constexpr uint32_t kMovieMouseButtonOffset = 0x108; // bit 0: the left button is down

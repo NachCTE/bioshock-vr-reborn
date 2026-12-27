@@ -124,6 +124,7 @@ enum class Setting {
     RecenterMode, // 2026-12-15: seated (a recenter sets the height too) or standing (it keeps the height) (camera.cpp)
     // 2026-12-15: the main menu over the live lighthouse level (menu_scene.h), off by default.
     MenuScene,
+    MenuOnlineOff, // the main menu without 2K's online services (menu_online.h), on by default
     Count
 };
 struct Spec {

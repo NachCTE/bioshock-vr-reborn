@@ -6,6 +6,7 @@
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/screens.h"
+#include "game/bioshock1r/menu_online.h"
 #include "game/bioshock1r/menu_scene.h"
 
 #include <windows.h>
@@ -86,6 +87,7 @@ void __fastcall advance_detour(uint8_t* movie, void*, float dt, int32_t mouse) {
         g_advance(movie, dt, mouse);
     }
     menu_scene::on_movie_advanced(movie);
+    menu_online::on_movie_advanced(movie);
 }
 
 } // namespace
