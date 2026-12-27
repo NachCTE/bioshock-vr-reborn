@@ -29,6 +29,20 @@ VSOut vs_stretch(uint id : SV_VertexID) {
     o.uv = float2(uv.x, uvRemap.x + uv.y * uvRemap.y);
     return o;
 }
+struct SmoothOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; nointerpolation float2 span : TEXCOORD1; };
+SmoothOut vs_smooth(uint id : SV_VertexID) {
+    VSOut v = vs_main(id);
+    SmoothOut o;
+    o.pos = v.pos; o.uv = v.uv; o.span = uvRemap.zw; // the averaged box, in uv
+    return o;
+}
+float4 ps_smooth(SmoothOut i) : SV_Target {
+    float4 sum = 0;
+    [unroll] for (int y = 0; y < 4; ++y)
+        [unroll] for (int x = 0; x < 4; ++x)
+            sum += tex0.SampleLevel(samp0, i.uv + (float2(x, y) / 4 - 0.375) * i.span, 0);
+    return sum / 16;
+}
 float4 ps_main(VSOut i) : SV_Target {
     return tex0.Sample(samp0, i.uv);
 }
@@ -46,6 +60,8 @@ float4 ps_process(VSOut i) : SV_Target {
 
 ID3D11VertexShader* g_vs = nullptr;
 ID3D11VertexShader* g_vsStretch = nullptr;
+ID3D11VertexShader* g_vsSmooth = nullptr;
+ID3D11PixelShader* g_psSmooth = nullptr;
 ID3D11Buffer* g_stretchCb = nullptr;
 ID3D11PixelShader* g_ps = nullptr;
 ID3D11PixelShader* g_psProcess = nullptr;
@@ -192,7 +208,7 @@ bool draw_internal(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst,
     ctx->IASetInputLayout(nullptr);
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     ctx->VSSetShader(vs, nullptr, 0);
-    if (vs == g_vsStretch) ctx->VSSetConstantBuffers(0, 1, &g_stretchCb);
+    if (vs == g_vsStretch || vs == g_vsSmooth) ctx->VSSetConstantBuffers(0, 1, &g_stretchCb);
     ctx->PSSetShader(ps, nullptr, 0);
     ctx->PSSetShaderResources(0, 1, &src);
     ctx->PSSetSamplers(0, 1, &g_sampler);
@@ -235,6 +251,39 @@ bool process(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst,
              ID3D11ShaderResourceView* src, UINT dstW, UINT dstH) {
     // Blend OFF (null state = replace): rgb passes through, alpha repaired.
     return draw_internal(ctx, dst, src, dstW, dstH, g_psProcess, nullptr);
+}
+
+bool smooth(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst, ID3D11ShaderResourceView* src, UINT w, UINT h,
+            float rowsX, float rowsY) {
+    static bool failed = false; // compiled on first use: only one game asks for it
+    if (failed || !w || !h || !ensure_pipeline(ctx)) return false;
+    if (!g_psSmooth) {
+        ID3D11Device* dev = nullptr;
+        ctx->GetDevice(&dev);
+        ID3DBlob *vsb = nullptr, *psb = nullptr;
+        const bool ok = dev &&
+            SUCCEEDED(D3DCompile(kShader, strlen(kShader), nullptr, nullptr, nullptr, "vs_smooth", "vs_4_0", 0, 0, &vsb, nullptr)) &&
+            SUCCEEDED(D3DCompile(kShader, strlen(kShader), nullptr, nullptr, nullptr, "ps_smooth", "ps_4_0", 0, 0, &psb, nullptr)) &&
+            SUCCEEDED(dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(), nullptr, &g_vsSmooth)) &&
+            SUCCEEDED(dev->CreatePixelShader(psb->GetBufferPointer(), psb->GetBufferSize(), nullptr, &g_psSmooth));
+        if (vsb) vsb->Release();
+        if (psb) psb->Release();
+        if (dev) dev->Release();
+        if (!ok) {
+            if (g_vsSmooth) { g_vsSmooth->Release(); g_vsSmooth = nullptr; }
+            failed = true;
+            BVR_LOG("[blit] smoothing shader FAILED - small HUD text keeps its gaps");
+            return false;
+        }
+    }
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (FAILED(ctx->Map(g_stretchCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return false;
+    float* f = static_cast<float*>(m.pData);
+    f[0] = f[1] = 0.0f;
+    f[2] = rowsX / static_cast<float>(w);
+    f[3] = rowsY / static_cast<float>(h);
+    ctx->Unmap(g_stretchCb, 0);
+    return draw_internal(ctx, dst, src, w, h, g_psSmooth, nullptr, g_vsSmooth);
 }
 
 bool stretch_band(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst,
@@ -334,6 +383,8 @@ void release() {
     release_stretch();
     if (g_vs) { g_vs->Release(); g_vs = nullptr; }
     if (g_vsStretch) { g_vsStretch->Release(); g_vsStretch = nullptr; }
+    if (g_vsSmooth) { g_vsSmooth->Release(); g_vsSmooth = nullptr; }
+    if (g_psSmooth) { g_psSmooth->Release(); g_psSmooth = nullptr; }
     if (g_stretchCb) { g_stretchCb->Release(); g_stretchCb = nullptr; }
     if (g_ps) { g_ps->Release(); g_ps = nullptr; }
     if (g_psProcess) { g_psProcess->Release(); g_psProcess = nullptr; }
