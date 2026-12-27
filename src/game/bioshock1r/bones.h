@@ -146,6 +146,7 @@ float scale(int hand);
 // and world change are handled internally).
 void set_weapon_scale(float ws);
 float weapon_scale();
+float held_weapon_size(); // what it comes to with the hands' size followed: the held weapon's DrawScale
 // Any actor's DrawScale, written with the render-dirty protocol. Game thread.
 bool write_draw_scale(void* actor, float v);
 void wskel_drive();
