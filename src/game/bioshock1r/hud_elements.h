@@ -34,6 +34,7 @@ void note_hud_call(const char* method);   // wheel_state's HUD movie call routin
 // camera.cpp, every CalcView: the needle meter is hidden while a wheel is up. Its vials reach into the wheel's
 // rectangles, and went to the hand with it. `pc` tells a new world, which starts without the meter.
 void keep_needles_off_wheel(void* pc, bool wheelOpen);
+void on_movie_advanced(void* movie);       // menu_pointer.cpp, after the top movie's step: what the HUD shows now
 void set_full_view(bool on);               // the menu's fade: the whole capture over the whole view (#71)
 bool world_screen_up();                   // a menu or the grading card is a screen in the world now             // 2026-12-16: the research photo's grading card, shown in the world
 bool hide_backdrop();                     // F10 HUD > Menus > Hide the blurred backdrop
