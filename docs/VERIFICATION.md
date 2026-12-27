@@ -230,7 +230,7 @@ Every command applies at a frame boundary, and a whole batch applies atomically 
 | `hand <h> follow head on\|off` | park the hand at a head-local offset (default on) |
 | `hand <h> offset <fwd> <right> <up>` | that offset |
 | `hand <h> aimtrim <pitch> <yaw>` | grip-to-aim separation. Default -40 pitch, because on Touch the grip pose runs along the HANDLE and the aim pose along the pointing direction |
-| `hand <h> valid on\|off` | untracked hand; the mod falls back to the view ray |
+| `hand <h> valid on\|off` | untracked hand; the mod falls back to the view ray. Its controller model stays placed at the grip pose, as SteamVR leaves the model of a sleeping controller |
 | `hand <h> tracking lost\|ok` | the pose stays valid but the TRACKED bits drop, as a controller that lost tracking reports; unlike `valid off` the pose is still delivered |
 | `hands reset` | both back to default, tracking restored |
 | `controllers sleep\|wake` | both controllers drop or return, as when they sleep or are switched off. While asleep `xrGetCurrentInteractionProfile` returns `XR_NULL_PATH`, every action is inactive and the action poses are untracked. The app gets one `XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED` at its next focused `xrSyncActions`, and again on wake |
