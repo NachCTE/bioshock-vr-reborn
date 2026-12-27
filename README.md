@@ -229,7 +229,7 @@ Where to read next:
 - [docs/RELEASING.md](docs/RELEASING.md): the CI build, nightly builds and releases.
 - Per game: `docs/bioshock1/`, `docs/bioshock2/`, `docs/bioshockinfinite/` (engine notes and testing).
 
-Work happens on a branch off `main` and reaches `main` through a pull request.
+Work happens on a branch off `staging` and reaches `main` through a pull request.
 Upstream's own branch and PR process (`CONTRIBUTING.md`) does not apply to this fork.
 
 ## Legal
