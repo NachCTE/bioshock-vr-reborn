@@ -1055,6 +1055,10 @@ Measured in the simulator with `vrhands attach` (census, `attach_census.cpp`) on
   `MachineGun_*MuzzleFX` with `DynamicLight_MuzzleMG`, and `MG_ShellEject`, linked at +0xAC/+0xB0.
   Electro Bolt puts `ElectroBoltHandLight` and `ElectricBoltSmoke` on `Bip01_L_Hand` and
   `ElectricBoltParticle` on `FireballSocket`.
+  These parts are actors of their own with their own draws, so hiding the gun's draw leaves them in the air.
+  The Grenade Launcher's magazine is one too.
+  `palette.cpp` (`hidden_outright`) therefore hides every mesh linked to the hands or to the held weapon.
+  Particle effects have no mesh and stay, such as the Chemical Thrower's pilot flame.
 - **Lever 1, the bone write (weapons):** writing bone 43/44 in the engine's array after each
   evaluation carries the weapon AND everything attached to it (the drum mag sat on the drawn gun
   in the sim; with the render-side weapon correction alone it floated beside it).
