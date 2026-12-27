@@ -430,6 +430,7 @@ std::atomic<bool> g_cineStereo{true};
 std::atomic<int> g_cineDrive{static_cast<int>(CineDrive::Authored)};
 int g_cineStreak = 0;                  // render thread only (hysteresis)
 std::atomic<bool> g_keepPicture{false}; // set_keep_picture_on_screen_switch
+std::atomic<bool> g_screenOneDraw{false}; // set_screen_one_draw
 KeepPicture g_keep;                    // render thread only
 float g_shownAspect = 0.0f;            // render thread only: g_screenAspect of the picture on the flat screen
 bool g_lastKeyed = false;              // render thread only: the captured screen's black was keyed out
@@ -5891,7 +5892,18 @@ void on_present_end(IDXGISwapChain* swapchain) {
                         ef.tanH = seamTanH; ef.tanV = seamTanV;
                         processed = proc(g_context, ef);
                     }
-                    if (!processed) capture_frame(g_images[target][index].texture, backbuffer);
+                    // The flat screen over the room: its black keyed out, so the
+                    // board floats in the room instead of on the frame's black.
+                    // In one draw (set_screen_one_draw) it comes straight from the backbuffer:
+                    // captured first and keyed after, the image holds the game's raw alpha in
+                    // between, and a compositor that reads it then shows the room through the board.
+                    ID3D11Texture2D* const image = g_images[target][index].texture;
+                    const bool overRoom = !projectionMode && (room_snapshot_showing() || held_showing());
+                    const bool oneDraw = overRoom && g_screenOneDraw.load(std::memory_order_relaxed);
+                    if (oneDraw) screenKeyed = bvr::cube_snapshot::key_black(g_context, image, backbuffer);
+                    if (!processed && !screenKeyed) capture_frame(image, backbuffer);
+                    if (overRoom && !oneDraw) screenKeyed = bvr::cube_snapshot::key_black(g_context, image, image);
+                    g_lastKeyed = screenKeyed;
                     if (projectionMode && target >= 0 && target < 2)
                         capture_foreground(target, g_images[target][index].texture);
                     phase_record(kPhCapture, tCap);
@@ -5902,14 +5914,9 @@ void on_present_end(IDXGISwapChain* swapchain) {
                     // goes into the room cube with the orientation the layer will claim
                     // for it - the attribution below, orientation only (the eye offset is
                     // nothing to a picture at infinity).
-                    // The flat screen over the room: its black keyed out, so the
-                    // board floats in the room instead of on the frame's black.
                     if (projectionMode && stereoEye &&
                         held_keep(target, g_images[target][index].texture, seamTanH, seamTanV))
                         heldEye = target;
-                    if (!projectionMode && (room_snapshot_showing() || held_showing()))
-                        screenKeyed = bvr::cube_snapshot::key_black(g_context, g_images[target][index].texture);
-                    g_lastKeyed = screenKeyed;
                     // Animation snapshots (a diagnostic, off by default): the left eye as the headset shows it.
                     if (target == 0 && bvr::anim_shots::enabled())
                         bvr::anim_shots::on_eye_image(g_context, g_images[target][index].texture);
@@ -7547,6 +7554,7 @@ void hold_stereo(bool on) {
     BVR_LOG("xr: hold the last stereo frame under the flat screen: %s", on ? "on" : "off");
 }
 void set_keep_picture_on_screen_switch(bool on) { g_keepPicture.store(on, std::memory_order_relaxed); }
+void set_screen_one_draw(bool on) { g_screenOneDraw.store(on, std::memory_order_relaxed); }
 void hide_screen(uint32_t ms) { g_screenHiddenUntil.store(GetTickCount64() + ms, std::memory_order_relaxed); }
 
 void set_screen_width_m(float m) {
@@ -8139,6 +8147,7 @@ void set_screen_aspect(float) {}
 void hold_stereo(bool) {}
 void hide_screen(uint32_t) {}
 void set_keep_picture_on_screen_switch(bool) {}
+void set_screen_one_draw(bool) {}
 bool room_snapshot() { return false; }
 void set_room_snapshot(bool) {}
 void reset_room_snapshot() {}

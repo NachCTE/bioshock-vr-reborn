@@ -1,5 +1,6 @@
 #include "core/gfx/cube_snapshot.h"
 
+#include "core/gfx/blit.h"
 #include "core/util/log.h"
 
 #include <d3dcompiler.h>
@@ -443,8 +444,9 @@ void bind_pass(ID3D11DeviceContext* ctx, ID3D11PixelShader* ps, float w, float h
     ctx->PSSetConstantBuffers(0, 1, &g_cb);
 }
 
-// Pipeline, cube and a copy of `image` in g_src, ready to sample.
-bool prepare(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, DXGI_FORMAT cubeFmt, bool wantCube) {
+// Pipeline, cube and a copy of `from` (null: of `image`) in g_src at the image's size, ready to sample.
+bool prepare(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, DXGI_FORMAT cubeFmt, bool wantCube,
+             ID3D11Texture2D* from = nullptr) {
     ID3D11Device* dev = nullptr;
     ctx->GetDevice(&dev);
     if (!dev) return false;
@@ -455,8 +457,7 @@ bool prepare(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, DXGI_FORMAT cubeF
     if (!ok) return false;
     // A typed, image-sized copy of our own, sampleable whatever the swapchain
     // image allows, and read after the image is released.
-    ctx->CopyResource(g_src, image);
-    return true;
+    return bvr::blit::stretch_copy(ctx, g_src, from ? from : image);
 }
 
 ID3D11RenderTargetView* image_rtv(ID3D11DeviceContext* ctx, ID3D11Texture2D* image) {
@@ -532,9 +533,9 @@ bool splat(ID3D11DeviceContext* ctx, ID3D11Texture2D* eyeImage, const float q[4]
     return true;
 }
 
-bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image) {
-    if (!ctx || !image) return false;
-    if (!prepare(ctx, image, DXGI_FORMAT_UNKNOWN, false)) return false;
+bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src) {
+    if (!ctx || !image || !src) return false;
+    if (!prepare(ctx, image, DXGI_FORMAT_UNKNOWN, false, src)) return false;
     ID3D11RenderTargetView* rtv = image_rtv(ctx, image);
     if (!rtv) return false;
     SavedState saved(ctx);
