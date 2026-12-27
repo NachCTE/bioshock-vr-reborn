@@ -2,7 +2,7 @@
 // 2026-12-12: THE MOD'S OWN CONTROLLER ICONS - a Quest Touch icon set drawn in code (no game art), at the size of the
 // game's own button glyphs (64 x 64, the Button_* sprites in sharedlibrary.swf). Each icon says WHICH HAND by colour
 // (left silver, right gold) and a small L / R badge, and WHAT by its shape:
-//   A B X Y          a letter in a round button, with its hand's badge
+//   A B X Y          a letter in a round button, with its hand's badge (Steam Frame: no badge, all four are on the right)
 //   triggers, grips  a trigger / grip shape labelled LT RT / LG RG
 //   sticks           a stick with four arrows (L / R), and its click (L3 / R3) with press rings
 //   menu             the menu (pause) button, three lines - left hand
@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 
 namespace bvr::b1r::button_glyphs {
 
@@ -23,8 +24,51 @@ enum class Icon : int {
     TriggerL, TriggerR, GripL, GripR,
     StickL, StickR, StickClickL, StickClickR,
     Menu, ThumbRestL, ThumbRestR,
+    // Steam Frame: all four face buttons and the menu button are on the right controller, the left one has a d-pad and a
+    // view button, and both have bumpers. Drawn only: the stylized art stops at ThumbRestR.
+    FrameA, FrameB, FrameX, FrameY, FrameMenu, BumperL, BumperR, DPad, View,
     Count
 };
+constexpr int kArtIcons = static_cast<int>(Icon::ThumbRestR) + 1;
+
+// The icon of a stick's sprite: Button_LS, Button_LS_Click, Button_LS_DNA, and the same for RS.
+inline bool stick_icon(const char* sprite, Icon* icon) {
+    const bool left = std::strncmp(sprite, "Button_LS", 9) == 0;
+    if (!left && std::strncmp(sprite, "Button_RS", 9) != 0) return false;
+    const bool click = std::strcmp(sprite + 9, "_Click") == 0;
+    *icon = click ? (left ? Icon::StickClickL : Icon::StickClickR) : (left ? Icon::StickL : Icon::StickR);
+    return true;
+}
+
+// The icon of a Button_* sprite with Steam Frame controllers, whose buttons go straight to the same button on the pad
+// (openxr_input.cpp g_direct), past the Touch button map. False = the sprite is no different there.
+inline bool frame_icon(const char* sprite, Icon* icon) {
+    static constexpr struct {
+        const char* sprite;
+        Icon icon;
+    } kFrame[] = {{"Button_A", Icon::FrameA},      {"Button_B", Icon::FrameB},     {"Button_X", Icon::FrameX},
+                  {"Button_Y", Icon::FrameY},      {"Button_LB", Icon::BumperL},   {"Button_RB", Icon::BumperR},
+                  {"Button_Start", Icon::FrameMenu}, {"Button_Back", Icon::View}};
+    for (const auto& f : kFrame)
+        if (std::strcmp(sprite, f.sprite) == 0) {
+            *icon = f.icon;
+            return true;
+        }
+    if (std::strncmp(sprite, "Button_DPad", 11) != 0) return false;
+    *icon = Icon::DPad;
+    return true;
+}
+
+// SteamVR's settings (steamvr.vrsettings) name the last headset it ran, as "HMDModel" in "LastKnown". "Deckard" is the
+// Steam Frame.
+inline bool steamvr_knows_frame(std::string_view settings) {
+    size_t at = settings.find("\"HMDModel\"");
+    if (at == std::string_view::npos) return false;
+    at = settings.find('"', at + 10); // the value's opening quote
+    if (at == std::string_view::npos) return false;
+    const std::string_view model = settings.substr(at + 1, settings.find('"', at + 1) - at - 1);
+    return model.find("Deckard") != std::string_view::npos || model.find("Frame") != std::string_view::npos;
+}
 
 namespace detail {
 
@@ -141,6 +185,13 @@ inline void draw(Icon icon, uint8_t* rgba) {
         c.fill(kInk, 1.0f, [ch](float x, float y) { return letter(ch, x, y, 29.0f, 35.0f, 12.0f, 4.0f); });
         badge(c, side, left);
     };
+    // The Steam Frame's own buttons are a plain letter: with the badge they read as Touch buttons.
+    auto frameFace = [&](char ch) {
+        c.fill(kOutline, 0.9f, [](float x, float y) { return circle(x, y, 32.0f, 32.0f, 27.5f + kOutlinePx); });
+        c.fill(kBody, 1.0f, [](float x, float y) { return circle(x, y, 32.0f, 32.0f, 27.0f); });
+        c.fill(kRight, 1.0f, [](float x, float y) { return ring(x, y, 32.0f, 32.0f, 26.0f, 3.6f); });
+        c.fill(kInk, 1.0f, [ch](float x, float y) { return letter(ch, x, y, 32.0f, 32.0f, 14.0f, 4.8f); });
+    };
     auto label = [&](const char* t, float cy, float h) {
         c.fill(kInk, 1.0f, [t, cy, h](float x, float y) { return text(t, x, y, 32.0f, cy, h, 3.0f, h * 1.55f); });
     };
@@ -149,6 +200,39 @@ inline void draw(Icon icon, uint8_t* rgba) {
         case Icon::B: face('B', false); break;
         case Icon::X: face('X', true); break;
         case Icon::Y: face('Y', true); break;
+        case Icon::FrameA: frameFace('A'); break;
+        case Icon::FrameB: frameFace('B'); break;
+        case Icon::FrameX: frameFace('X'); break;
+        case Icon::FrameY: frameFace('Y'); break;
+        case Icon::BumperL: case Icon::BumperR: {
+            const bool left = icon == Icon::BumperL;
+            const Rgb& side = left ? kLeft : kRight;
+            auto body = [](float x, float y) { return round_rect(x, y, 32.0f, 32.0f, 26.0f, 14.0f, 10.0f); };
+            c.fill(kOutline, 0.9f, [body](float x, float y) { return body(x, y) - 2.0f - kOutlinePx; });
+            c.fill(kBody, 1.0f, body);
+            c.fill(side, 1.0f, [body](float x, float y) { return std::fabs(body(x, y)) - 2.0f; });
+            label(left ? "LB" : "RB", 32.0f, 8.0f);
+            break;
+        }
+        case Icon::DPad: {
+            auto body = [](float x, float y) {
+                return std::min(round_rect(x, y, 32.0f, 32.0f, 26.0f, 9.5f, 4.0f), round_rect(x, y, 32.0f, 32.0f, 9.5f, 26.0f, 4.0f));
+            };
+            c.fill(kOutline, 0.9f, [body](float x, float y) { return body(x, y) - 2.0f - kOutlinePx; });
+            c.fill(kBody, 1.0f, body);
+            c.fill(kLeft, 1.0f, [body](float x, float y) { return std::fabs(body(x, y)) - 2.0f; });
+            c.fill(kInk, 1.0f, [](float x, float y) { return circle(x, y, 32.0f, 32.0f, 4.0f); });
+            break;
+        }
+        case Icon::View:
+            c.fill(kOutline, 0.9f, [](float x, float y) { return circle(x, y, 32.0f, 32.0f, 26.0f + kOutlinePx); });
+            c.fill(kBody, 1.0f, [](float x, float y) { return circle(x, y, 32.0f, 32.0f, 25.5f); });
+            c.fill(kLeft, 1.0f, [](float x, float y) { return ring(x, y, 32.0f, 32.0f, 24.5f, 3.4f); });
+            // two windows, one over the other
+            c.fill(kInk, 1.0f, [](float x, float y) { return std::fabs(round_rect(x, y, 28.0f, 28.0f, 9.0f, 7.0f, 1.5f)) - 1.5f; });
+            c.fill(kBody, 1.0f, [](float x, float y) { return round_rect(x, y, 37.0f, 36.0f, 11.0f, 9.0f, 1.5f); });
+            c.fill(kInk, 1.0f, [](float x, float y) { return std::fabs(round_rect(x, y, 37.0f, 36.0f, 9.0f, 7.0f, 1.5f)) - 1.5f; });
+            break;
         case Icon::TriggerL: case Icon::TriggerR: {
             const bool left = icon == Icon::TriggerL;
             const Rgb& side = left ? kLeft : kRight;
@@ -206,15 +290,17 @@ inline void draw(Icon icon, uint8_t* rgba) {
             }
             break;
         }
-        case Icon::Menu:
+        case Icon::Menu: case Icon::FrameMenu: {
+            const Rgb& side = icon == Icon::Menu ? kLeft : kRight;
             c.fill(kOutline, 0.9f, [](float x, float y) { return round_rect(x, y, 32.0f, 33.0f, 24.0f, 22.0f, 8.0f) - 2.0f - kOutlinePx; });
             c.fill(kBody, 1.0f, [](float x, float y) { return round_rect(x, y, 32.0f, 33.0f, 24.0f, 22.0f, 8.0f); });
-            c.fill(kLeft, 1.0f, [](float x, float y) { return std::fabs(round_rect(x, y, 32.0f, 33.0f, 24.0f, 22.0f, 8.0f)) - 2.0f; });
+            c.fill(side, 1.0f, [](float x, float y) { return std::fabs(round_rect(x, y, 32.0f, 33.0f, 24.0f, 22.0f, 8.0f)) - 2.0f; });
             c.fill(kInk, 1.0f, [](float x, float y) {
                 return std::min({segment(x, y, 20, 23, 44, 23, 3.6f), segment(x, y, 20, 33, 44, 33, 3.6f),
                                  segment(x, y, 20, 43, 44, 43, 3.6f)});
             });
             break;
+        }
         case Icon::ThumbRestL: case Icon::ThumbRestR: {
             const bool left = icon == Icon::ThumbRestL;
             const Rgb& side = left ? kLeft : kRight;
