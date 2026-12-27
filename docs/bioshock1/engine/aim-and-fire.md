@@ -875,6 +875,8 @@ never becomes rebuild scenery. The gun is drawn through that same camera, so the
 The XR quad laser (`fixedRay`) and dot stand down while it draws and return within 250 ms if it
 stops (no DLSS/AFW image processing, a refused render target). F10 Aim > Aim laser, Advanced:
 "Draw the laser in the game image" (default on). Offline: `gpu-test laser-draw` 7/7.
+Core hides only its own quads with empty hands or in a scene, so `camera.cpp` hands the same verdict to `aim.cpp` (`set_aids_suppressed`) and the in-image laser is not built then.
+With a gun + plasmid the left ray shows only while the second hands hold a plasmid (`second_hands::holds_plasmid`): before the first one that hand is empty.
 
 **The laser as scene geometry (prototype 2026-12-26, #141).** `scene_laser.cpp`, off until `scenelaser on`, only while
 DLSS, DLAA and AFW are off.

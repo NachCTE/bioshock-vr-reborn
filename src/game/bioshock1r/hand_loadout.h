@@ -149,4 +149,20 @@ struct CastRouter {
     }
 };
 
+// ---- the aim aids (laser, reticle) --------------------------------------------------------------------------------
+// 2026-12-16: the wrench and the research camera do not shoot along a ray: no aid while one is in hand. Nor before
+// the item is known (an empty key): a wrench just picked up showed the laser until its name was read.
+inline bool no_aim_item(const char* key) {
+    return !key || !key[0] || !strcmp(key, "Wrench") || !strcmp(key, "ResearchCamera");
+}
+// The left hand's ray beside a gun: before the first plasmid that hand is empty, so there is no ray to show.
+inline bool left_ray_beside_gun(bool gunPlasmid, bool holdsPlasmid, bool rayValid) {
+    return gunPlasmid && holdsPlasmid && rayValid;
+}
+// The aids drawn into the eye image. `suppressed`: nothing in the hands, or a scene owns the view - core hides only
+// its own quads for that.
+inline bool aids_in_image(bool on, bool gameplayView, bool rayValid, bool suppressed) {
+    return on && gameplayView && rayValid && !suppressed;
+}
+
 } // namespace bvr::b1r::loadout

@@ -2697,7 +2697,9 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // game's own reticle is NOT this call - it goes out through the engine SET
     // handler in assert_crosshair, which reads the same predicate so the three
     // can never disagree.
-    bvr::vr::publish_aim_suppressed(aim_suppressed());
+    const bool noAids = aim_suppressed();
+    bvr::vr::publish_aim_suppressed(noAids);
+    aim::set_aids_suppressed(noAids); // the ones drawn into the eye image, which core never sees
 
     {
         int32_t moved = body::on_calcview(self, viewActor ? *viewActor : nullptr,
