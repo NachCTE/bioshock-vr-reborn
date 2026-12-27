@@ -15,4 +15,8 @@ constexpr MenuHands menu_hands(bool overWorld, bool controllers, bool drawn, boo
     return {overWorld && !controllers && drawn, overWorld && controllers && !f10};
 }
 
+// No laser and no reticle: nothing to aim with (`unarmed`: empty hands, or a scene owns the view), or a menu hides the
+// hands they come from.
+constexpr bool aids_hidden(bool unarmed, const MenuHands& menu) { return unarmed || menu.hide; }
+
 } // namespace bvr::b1r

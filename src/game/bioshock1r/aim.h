@@ -117,7 +117,7 @@ bool gameplay_view();
 // muzzle or the hand. Without one it points along the controller, and so does a plasmid cast out of the palm: a palm is no
 // pointer for a menu. Left as it was for a hand that is not tracked. Game thread.
 void pointing_ray_xr(int hand, float start[3], float dir[3]);
-// Hide every aid drawn into the eye image (camera.cpp aim_suppressed; core hides its own quads). Game thread.
+// Hide every aid drawn into the eye image (menu_hands.h aids_hidden; core hides its own quads). Game thread.
 void set_aids_suppressed(bool on);
 bool plasmid_ray_right(float origin[3], float dir[3]);
 bool dual_cast_pad(bvr::input::PadOverride* pad);
