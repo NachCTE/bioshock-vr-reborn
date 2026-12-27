@@ -533,6 +533,11 @@ The third and fourth vials lie in the wheel's rectangles and went to the hand wi
 A load clears the meter in the movie without a call, so a new player controller clears the mod's state too: left set, the second wheel closed after the load showed the meter in any level.
 Its region is two columns: left of x 200 it starts at y 139, below the EVE gauge's cog spikes, which the simulator showed past the gauge's columns.
 Checked in the simulator at the headset's render size and in the headset by the tester.
+The on-screen hints (2026-12-27).
+`trainingTextHolder` is one text field with two centred lines, 144..813 x 466..533 of the 4:3 layout (134..801 x 472..539 in HUDRadial.swf).
+Its row was divided by 1280 (0.220..0.760), and an edge group owned its overlap: with the HUD spread on, the timer's, the ammo's and the audio log's margins took both ends of the text down and out.
+Their art stays clear of the field (the ammo from y 0.80, the timer to y 0.56), so the row covers the field and has `overGroups` set.
+
 ### The movie's fscommands, and the wheels' hand swap (2026-10-16, tools\ida\fc1/fc2)
 
 gameswf implements `fscommand(cmd, args)` as `getURL("FSCommand:<cmd>", args)`: the action
@@ -592,7 +597,7 @@ Sister), `EnemyHealth_RedBar` (the arc above the crosshair), `Big_Box_Frame` (qu
 | Prompt | `centerBox.focusArea` (use/hack/item/take, container list), `ReRoll`, `Gatherer*Focus` | `HUDMessage` UseFocus, HackFocus, Focus, FocusNoUse, ReRollFocus, Gatherer*; `OpenContainer` | right of and below the crosshair |
 | Equipment | `HandsIcons` (weapon/plasmid selectors), `ammoScrollBar`, `CurrentAbilityName` | `AddWeapon/Ammo/Ability`, `Select*`, `ShowPCWeaponSelector`, `SetActiveHands` (`Hands.uc`) | bottom-left (ammo slots ~91-131 x 563-667) |
 | Subtitles | `centerBox.subtitleTextHolder`, `AreaNameMovie` | `HUDMessage` Subtitle / MapHUDRegion, `SetDialogSubtitles` | bottom centre, 304-973 x 556-663 |
-| Tutorial | `centerBox.trainingTextHolder` | `HUDMessage` Training, `ShowHelpTagInfoNow` | lower centre, 304-973 x 466-533 |
+| Tutorial | `centerBox.trainingTextHolder` | `HUDMessage` Training, `ShowHelpTagInfoNow` | lower centre, 304-973 x 466-533 (144-813 of 960 in the 4:3 layout) |
 | Objective | `rightBox.chatBoxMovie.importantTextHolder`, `centerBox.GPSArrow` | `HUDMessage` Quests, `ShowGPSArrow` | top-right |
 | Messages | `rightBox.chatBoxMovie.ChatMovie0-5` | `HUDMessage` Radio, AISpeech | top-right, under the objective |
 | Money | `rightBox.CreditCount`, `AdamCount`, `UnreadLogsIndicator` | `Show*CountAndAutoHide`, `Update*Count` | right edge, y ~336-398 |

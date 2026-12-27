@@ -47,6 +47,7 @@ struct Row {
     const char* key; float rect[4]; int priority; RowState state;
     const float (*parts)[4] = nullptr; int nParts = 0; // columns, for a piece that is not a rectangle
     const float (*trims)[4] = nullptr; int nTrims = 0; // cut off when it moves (hudel::ElementCfg::trims)
+    bool overGroups = false; // hudel::ElementCfg::overGroups
 };
 
 // Health's gauge, flush at the bottom when it moves: its lower-left tooth and
@@ -177,7 +178,9 @@ const Row kRows[] = {
     {"WheelName", {0.3000f, 0.1850f, 0.6688f, 0.2380f}, -1, kWheelOpen},  // the highlighted item's name
     {"WheelLabel",{0.3350f, 0.7660f, 0.6350f, 0.8120f}, -1, kWheelOpen},  // SELECT WEAPON / SELECT PLASMID
     {"Subtitles", {0.220f, 0.775f, 0.760f, 0.940f}, 3,  kAlways},        // subtitleTextHolder, AreaNameMovie
-    {"Tutorial",  {0.220f, 0.650f, 0.760f, 0.755f}, 4,  kAlways},        // trainingTextHolder
+    // The movies' text field, two centred lines: 134..813 of the 4:3 layout's 960 px, y 466..539. It lies in the bottom
+    // groups' margins, not in their art (the ammo starts at y 0.80, the timer ends at 0.56), so it owns the overlap.
+    {"Tutorial",  {0.138f, 0.645f, 0.850f, 0.755f}, 4,  kAlways, nullptr, 0, nullptr, 0, true}, // trainingTextHolder
     // Measured in HUD dumps: the goal's box is 0.565..0.989 x 0.008..0.152; the group's margin (build_plan) takes its
     // lower edge. The pickup lines are centred at 0.71 in a field from 0.40, up to six down to y 0.37: too wide for the
     // right group, so their centre keeps them on the panel (edge_side).
@@ -195,7 +198,7 @@ const Row kRows[] = {
     // Two columns: the EVE gauge's cog runs down to y 138 and its spikes past x 115 (seen in the simulator), so left of
     // x 200 the meter starts below it (the vials at 143); the title (centred, about 214..364) takes the rest from y 122.
     // The box starts left of the first vial, so its centre joins health and EVE in the left group (edge_side).
-    {"Needles",   {0.10000f, 0.16944f, 0.49271f, 0.28472f}, 4, kNeedleMeter, kNeedleParts, 2}, // NeedleHolder.NeedleMeter
+    {"Needles",   {0.10000f, 0.16944f, 0.49271f, 0.28472f}, 4, kNeedleMeter, kNeedleParts, 2, nullptr, 0, true}, // NeedleHolder.NeedleMeter
 };
 constexpr int kCount = static_cast<int>(sizeof kRows / sizeof kRows[0]);
 #define BVR_HUD_NAME(n, label, help) label,
@@ -684,7 +687,7 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
                     break;
                 default: cfg[i].active = true; break;
             }
-            cfg[i].overGroups = kRows[i].state == kNeedleMeter;
+            cfg[i].overGroups = kRows[i].overGroups;
         }
         // The hand dial: the ring where the grip was pressed, facing you, the item name
         // above it where the game puts it, the button line hidden. The pose is the one the

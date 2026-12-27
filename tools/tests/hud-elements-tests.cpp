@@ -452,6 +452,25 @@ int main() {
         check(std::abs(whole - 945) <= 2, "the meter rides whole in the left group, no margin", whole, 945);
         check(std::abs(padded - 1005) <= 2, "any other row brings the margin", padded, 1005);
     }
+    {   // a hint across the lower middle with the spread on: both bottom groups' margins reach into it
+        auto back_width = [&](bool over) {
+            ElementCfg e[3] = {};
+            const float r[3][4] = {{0.03f, 0.44f, 0.32f, 0.69f}, {0.80f, 0.70f, 1.0f, 0.93f}, {0.138f, 0.645f, 0.85f, 0.755f}};
+            const int prio[3] = {13, 11, 4};
+            for (int i = 0; i < 3; ++i) { e[i].priority = prio[i]; for (int k = 0; k < 4; ++k) e[i].rect[k] = r[i][k]; }
+            e[2].overGroups = over;
+            WorldPark park;
+            build_plan(e, 3, hand, &park, frame(), 8, &plan, &st, 0.3f);
+            int w = 0; // what is put back on the panel, across
+            for (int i = 0; i < plan.copies; ++i)
+                if (plan.copy[i].dstY < frame().texH) w += static_cast<int>(plan.copy[i].src[2] - plan.copy[i].src[0]);
+            return w;
+        };
+        // 0.138..0.35 on the left and 0.77..0.85 on the right
+        const int kept = back_width(true), cut = back_width(false), want = static_cast<int>(frame().texW * 0.292f);
+        check(std::abs(kept - want) <= 3, "the hint keeps both ends on the panel", kept, want);
+        check(cut == 0, "without overGroups the groups take the hint's ends", cut, 0);
+    }
     printf("hud-elements: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }
