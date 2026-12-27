@@ -716,9 +716,28 @@ void on_movie_advanced(void* movie) {
         // For subtitles the movie raises the ammo, the plasmid and the radio 100 pixels, which leaves a diary's title
         // under the first line. 120 clears it.
         if (number("_root.SubYOffset") == 100.0f) set(iface, "_root.SubYOffset", "120");
+        m.subtitles = playing("_root.centerBox.subtitleTextHolder._currentframe");
+        m.areaName = playing("_root.centerBox.AreaNameMovie._currentframe");
+        // The area name's backing runs under the ammo, the plasmid and the radio, and pixels drawn over each other cannot
+        // be taken apart. The movie makes room for subtitles only, so the mod does it here, the same way.
+        static bool s_raised = false;
+        const bool raise = m.areaName && !m.subtitles;
+        if (raise || s_raised) {
+            const float up = raise ? number("_root.SubYOffset") : 0.0f;
+            static constexpr const char* kRaised[][2] = {{"_root.rightBox.logHolder._y", "_root.logHolderDefaultY"},
+                                                         {"_root.ammoScrollBar._y", "_root.ammoScrollBarDefaultY"},
+                                                         {"_root.CurrentAbilityName._y", "_root.CurrentAbilityNameDefaultY"}};
+            if (!m.subtitles)
+                for (const auto& p : kRaised) {
+                    char y[32];
+                    sprintf_s(y, "%.2f", number(p[1]) - up);
+                    set(iface, p[0], y);
+                }
+            s_raised = raise;
+        }
+        m.liftForArea = raise;
         m.lift = (rest - number("_root.rightBox.logHolder._y")) / hudel::kStageH;
         if (m.lift < 0.0f || m.lift > 0.3f) m.lift = 0.0f;
-        m.subtitles = playing("_root.centerBox.subtitleTextHolder._currentframe");
         if (m.subtitles) m.subtitleW = number("_root.centerBox.subtitleTextHolder.TextContents.subtitleBoxTextBox.textWidth");
         m.hint = playing("_root.centerBox.trainingTextHolder._currentframe");
         if (m.hint) m.hintW = number("_root.centerBox.trainingTextHolder.TextContents.trainingBoxTextBox.textWidth");
@@ -727,7 +746,6 @@ void on_movie_advanced(void* movie) {
             sprintf_s(path, "_root.rightBox.chatBoxMovie.ChatMovie%d._currentframe", line);
             m.pickups = playing(path);
         }
-        m.areaName = playing("_root.centerBox.AreaNameMovie._currentframe");
         m.radio = playing("_root.rightBox.logHolder._currentframe");
         m.escort = visible("_root.GathererHealth._visible");
         m.timer = playing("_root.flipTimer._currentframe");

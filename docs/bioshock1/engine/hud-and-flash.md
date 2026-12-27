@@ -690,6 +690,12 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   `abilityScrollBar`, "SELECT WEAPON" / "SELECT PLASMID"), both at (-393,209) inside HandsIcons
   (root 19.2+160, -25.95, scale 1.75): the wheel's centre is stage (662, 340), open size about
   366 x 466. The pad opens it while a bumper is HELD (a tap only swaps the raised hand).
+- **The area name crosses the ammo, the plasmid and the radio.** `HUDMessage` with `MapHUDRegion` shows `AreaNameMovie`:
+  the name at y .88-.90 on a dark backing 604 px wide, .165-.805 x .81-1.0 of the movie. No rectangle parts them, so the
+  mod makes the room the movie makes for subtitles: while the area name is up, `rightBox.logHolder`, `ammoScrollBar` and
+  `CurrentAbilityName` stand `SubYOffset` (120 px) above their `...DefaultY`. The movie does not raise them for the area
+  name itself, and shows no area name while a subtitle is up. In a group beside the view such a piece is shown where it
+  rests, so the player sees nothing move.
 - **Other gameplay pieces found and left on the panel:** the Little Sister rescue/harvest prompt
   (`centerBox.Gatherer{Save,Kill,Collect}Focus`, 0.16..0.69 x 0.49..0.63 - it crosses the
   crosshair, so no rectangle takes it alone), the unread-log indicator (`rightBox.

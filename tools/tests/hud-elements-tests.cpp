@@ -54,7 +54,7 @@ static void table(ElementCfg* e, int n) {
 
 // ---- Every element of the movie, by what it draws -------------------------------------------------------------------
 // Measured in HUD dumps from the simulator (the 4:3 layout), at the resting place. `slot`: elements of one slot replace
-// each other. `raised`: goes up with subtitles.
+// each other. `raised`: goes up with subtitles and with the area name.
 struct Art { const char* name; float box[4]; int slot; bool raised; };
 static const Art kArt[] = {
     {"first aid and EVE gauges", {0.048f, 0.063f, 0.120f, 0.190f}, 0, false},
@@ -77,6 +77,7 @@ static const Art kArt[] = {
     {"long hint",          {0.158f, 0.658f, 0.845f, 0.713f}, 8, false},
     {"short subtitle",     {0.455f, 0.786f, 0.542f, 0.805f}, 9, false},
     {"long subtitle",      {0.155f, 0.786f, 0.842f, 0.833f}, 9, false},
+    {"area name, backing", {0.171f, 0.806f, 0.801f, 0.995f}, 9, false},
     {"ammo, one kind",     {0.042f, 0.807f, 0.253f, 0.904f}, 10, true},
     {"ammo, upper kind",   {0.052f, 0.757f, 0.303f, 0.938f}, 10, true},
     {"ammo, middle kind",  {0.042f, 0.776f, 0.303f, 0.938f}, 10, true},
@@ -97,8 +98,9 @@ static int cut_element(int a, int b, bool onHands, bool follow) {
     const int in[2] = {a, b};
     Live m;
     m.known = true;
-    for (int e : in) m.subtitles |= kArt[e].slot == 9;
-    m.lift = m.subtitles ? 120.0f / kStageH : 0.0f;
+    for (int e : in) (is(e, "area name") ? m.areaName : m.subtitles) |= kArt[e].slot == 9;
+    m.liftForArea = m.areaName;
+    m.lift = m.subtitles || m.areaName ? 120.0f / kStageH : 0.0f;
     std::vector<int> cap(N * N, 0); // bit per element: two may be drawn over each other
     for (int n = 0; n < 2; ++n) {
         const Art& t = kArt[in[n]];
@@ -613,6 +615,8 @@ int main() {
         const vr::HudElementFrame f = frame();
         check(std::fabs(bottom(0.0f) - bottom(0.15f) - 0.15f * f.winHeight - 0.1f) < 0.002f, "raised: up by the lift, and no push down",
               bottom(0.0f) - bottom(0.15f), 0.15f * f.winHeight + 0.1f);
+        els[0].liftForRoom = true; // raised by the mod for the area name: the player sees it stay where it was
+        check(std::fabs(bottom(0.0f) - bottom(0.15f)) < 0.002f, "raised for room: shown at its resting place", bottom(0.0f) - bottom(0.15f), 0);
     }
     printf("hud-elements: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;

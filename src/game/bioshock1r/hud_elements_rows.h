@@ -203,12 +203,16 @@ constexpr float kTextPad = 0.012f;                  // the letters' shadow and a
 // have to fill nine tenths of the field to reach the radio.
 constexpr float kHintBottom = 0.722f;
 constexpr float kSubtitleBottom = 0.922f;
+// The area name with all of its dark backing. It reaches under the ammo, the plasmid and the radio, so those are raised
+// while it shows (hud_elements.cpp).
+inline constexpr float kAreaCut[4] = {0.165f, 0.803f, 0.805f, 1.000f};
 
 // What the movie shows now, read from its own clips each time it steps (hud_elements.cpp). Not `known`: the rows stand
 // where the table has them.
 struct Live {
     bool known = false;
-    float lift = 0.0f;      // how far the ammo, the plasmid and the radio are raised for subtitles, of the height
+    float lift = 0.0f;      // how far the ammo, the plasmid and the radio are raised, of the height: by the game for subtitles ...
+    bool liftForArea = false; // ... or by the mod for the area name
     bool subtitles = false, areaName = false, hint = false, pickups = false, radio = false, escort = false, timer = false;
     bool newDiary = false, challengeTimer = false;
     bool ammo = false;      // the ammo stands in the slot, not the plasmid
@@ -234,11 +238,13 @@ inline void apply_live(const Live& m, int i, ElementCfg* e) {
         case kWeaponInHand:
             e->active = m.ammo;
             e->lift = m.lift;
+            e->liftForRoom = m.liftForArea;
             if (!edited && m.ammoW > 0.0f) e->cut[2] = std::fmax(0.303f, 0.159f + m.ammoW / kStageW) + kTextPad;
             break;
         case kPlasmidInHand:
             e->active = !m.ammo;
             e->lift = m.lift;
+            e->liftForRoom = m.liftForArea;
             if (!edited && m.plasmidW > 0.0f) e->cut[2] = std::fmax(0.258f, 0.147f + m.plasmidW / kStageW) + kTextPad;
             break;
         case kPickups:
@@ -248,12 +254,14 @@ inline void apply_live(const Live& m, int i, ElementCfg* e) {
                 for (int k = 0; k < 4; ++k) e->cut[k] = lines[k];
             }
             break;
-        case kRadio: e->active = m.radio; e->lift = m.lift; break;
+        case kRadio: e->active = m.radio; e->lift = m.lift; e->liftForRoom = m.liftForArea; break;
         case kEscort: e->active = m.escort; break;
         case kTimer: e->active = m.timer; break;
         case kSubtitles:
             e->active = m.subtitles || m.areaName;
             if (m.subtitles && e->anchor == kWindow && !is_moved(*e)) text(m.subtitleW, kSubtitleBottom);
+            else if (m.areaName && !m.subtitles && !edited)
+                for (int k = 0; k < 4; ++k) e->cut[k] = kAreaCut[k];
             break;
         case kHint:
             e->active = m.hint;
