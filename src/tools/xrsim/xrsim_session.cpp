@@ -441,6 +441,18 @@ bool space_pose(const SimSpace& space, const FrameSnapshot& snap, Pose& out, boo
         const int h = (space.hand == 1) ? 1 : 0;
         SimAction* act = nullptr;
         if (space.actionIndex < kMaxActions) act = action_get_by_index(space.actionIndex);
+        if (act && act->control == VC_POSE_GAZE) {
+            tracked = snap.rig.gazeOn && snap.rig.headValid;
+            const auto noise = [&](uint64_t salt) { // -1..1, the same for the same instant
+                const uint64_t h = (static_cast<uint64_t>(snap.displayTime) + salt) * 0x9E3779B97F4A7C15ull;
+                return static_cast<float>(h >> 40) / 8388608.0f - 1.0f;
+            };
+            Pose local = pose_identity();
+            local.q = quat_from_ypr(snap.rig.gazeYaw + snap.rig.gazeJitter * noise(1),
+                                    snap.rig.gazePitch + snap.rig.gazeJitter * noise(7919), 0.0f);
+            out = tracked ? pose_mul(pose_mul(snap.headWorld, local), space.offset) : pose_identity();
+            return tracked;
+        }
         const bool isAim = act && (act->control == VC_POSE_AIM_L || act->control == VC_POSE_AIM_R);
         // A controller model (no action) stays placed where the hand was when only that hand is off, as SteamVR does.
         const bool isModel = space.actionIndex >= kMaxActions;

@@ -292,6 +292,8 @@ const BindingEntry kFrame[] = {
 // SteamVR-family suggestion steal a resolved touch control. With Steam Frame
 // controllers only the Frame table resolves anything: an action it leaves out must
 // read inactive, as on the device, so no other table may fill the gap.
+const BindingEntry kGaze[] = {{"/user/eyes_ext/input/gaze_ext/pose", VC_POSE_GAZE, -1}};
+
 struct ProfileEntry {
     const char* profile;
     const char* shortName;
@@ -311,6 +313,7 @@ const ProfileEntry kProfiles[] = {
      sizeof(kWmr) / sizeof(kWmr[0])},
     {"/interaction_profiles/valve/frame_controller_valve", "frame", kFrame,
      sizeof(kFrame) / sizeof(kFrame[0])},
+    {"/interaction_profiles/ext/eye_gaze_interaction", "gaze", kGaze, 1},
 };
 
 const BindingEntry* find_binding(const BindingEntry* table, size_t n, const char* path) {
@@ -320,7 +323,8 @@ const BindingEntry* find_binding(const BindingEntry* table, size_t n, const char
 }
 
 bool control_is_pose(VirtualControl c) {
-    return c == VC_POSE_GRIP_L || c == VC_POSE_GRIP_R || c == VC_POSE_AIM_L || c == VC_POSE_AIM_R;
+    return c == VC_POSE_GRIP_L || c == VC_POSE_GRIP_R || c == VC_POSE_AIM_L || c == VC_POSE_AIM_R ||
+           c == VC_POSE_GAZE;
 }
 
 // Read a control out of the committed rig. One place, so xrGetActionState* is a
@@ -503,6 +507,7 @@ static XrResult impl_SuggestInteractionProfileBindings(
     const ProfileEntry* pe = nullptr;
     for (const ProfileEntry& cand : kProfiles) {
         if (cand.table == kFrame && !g.frameControllers) continue; // extension not enabled
+        if (cand.table == kGaze && !g.gazeEnabled) continue;
         if (profile && strcmp(profile, cand.profile) == 0) {
             pe = &cand;
             break;
@@ -531,8 +536,8 @@ static XrResult impl_SuggestInteractionProfileBindings(
         if (!a) return XR_ERROR_HANDLE_INVALID;
 
         // Which table may resolve a control: see the registry's comment.
-        if (g.frameControllers ? pe->table == kFrame
-                               : pe->table == kTouch || a->control == VC_NONE) {
+        if (pe->table == kGaze || (g.frameControllers ? pe->table == kFrame
+                                                      : pe->table == kTouch || a->control == VC_NONE)) {
             a->control = e->control;
             a->hand = e->hand;
         }
@@ -678,7 +683,8 @@ static XrResult impl_SyncActions(XrSession session, const XrActionsSyncInfo* inf
         if (!handOn && (a.hand == 0 || a.hand == 1) && set.hand[a.hand] != XR_NULL_PATH)
             for (uint32_t k = 0; k < a.subactionCount; ++k)
                 handOn |= a.subactionPaths[k] == set.hand[a.hand];
-        const bool active = handOn && a.control != VC_NONE && !rig.controllersAsleep
+        const bool active = a.control == VC_POSE_GAZE ? handOn && rig.gazeOn
+            : handOn && a.control != VC_NONE && !rig.controllersAsleep
             && (!control_is_pose(a.control) || rig.handValid[a.hand == 1 ? 1 : 0]);
         // Only a value that moves between two active syncs is a change.
         const bool comparable = a.syncInitialized && a.syncedActive && active;

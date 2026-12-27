@@ -49,6 +49,13 @@ bool frame_offered() {
     return _stricmp(v, "frame") == 0;
 }
 
+// BVR_XRSIM_GAZE=1: a headset that tracks the eyes, which a Quest 3 does not. Driven by the `gaze` command.
+bool gaze_offered() {
+    char v[8] = "";
+    GetEnvironmentVariableA("BVR_XRSIM_GAZE", v, sizeof(v));
+    return strcmp(v, "1") == 0;
+}
+
 // The boot headset profile: BVR_XRSIM_HEADSET names an ini file, else headset.ini
 // in the sim directory, else the built-in Quest 3. Read once per process, before
 // the first instance, because a client may size its swapchains from the first
@@ -256,11 +263,12 @@ static XrResult impl_EnumerateInstanceExtensionProperties(const char* layerName,
     // would be a lie a test tool has no business telling.
     // As the SteamVR shim (issue #184): D3D11 alone, the one extension
     // ovrshim_main.cpp offers, so the mod takes its no-cube, no-model paths.
-    const char* kExts[7] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    const char* kExts[8] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
     uint32_t total = 1;
     if (cube_offered()) kExts[total++] = XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME;
     if (cylinder_offered()) kExts[total++] = XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME;
     if (!steamvr_profile() && frame_offered()) kExts[total++] = kFrameExtension;
+    if (!steamvr_profile() && gaze_offered()) kExts[total++] = XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME;
     if (!steamvr_profile() && models_offered())
         for (const char* e : kModelExtensions) kExts[total++] = e;
 
@@ -296,6 +304,7 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
     bool cube = false;
     bool cylinder = false;
     bool frame = false;
+    bool gaze = false;
     for (uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
         if (strcmp(info->enabledExtensionNames[i], XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0)
             d3d11 = true;
@@ -307,6 +316,9 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
             cylinder = true;
         else if (!steamvr_profile() && frame_offered() && strcmp(info->enabledExtensionNames[i], kFrameExtension) == 0)
             frame = true;
+        else if (!steamvr_profile() && gaze_offered() &&
+                 strcmp(info->enabledExtensionNames[i], XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME) == 0)
+            gaze = true;
         else if (!steamvr_profile() && models_offered() && std::any_of(std::begin(kModelExtensions), std::end(kModelExtensions), [&](const char* e) {
                      return strcmp(info->enabledExtensionNames[i], e) == 0;
                  }))
@@ -324,6 +336,7 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
     g.cubeEnabled = cube;
     g.cylinderEnabled = cylinder;
     g.frameControllers = frame;
+    g.gazeEnabled = gaze;
     *out = static_cast<XrInstance>(make_handle(HT_INSTANCE, 0, g.instanceGen));
 
     XRSIM_LOG("xrsim: instance created for app '%s' (engine '%s', api %u.%u) - D3D11 %s, %s controllers, "
@@ -452,6 +465,10 @@ static XrResult impl_GetSystemProperties(XrInstance instance, XrSystemId systemI
     props->graphicsProperties.maxSwapchainImageHeight = 16384;
     props->trackingProperties.orientationTracking = XR_TRUE;
     props->trackingProperties.positionTracking = XR_TRUE;
+    for (auto* n = static_cast<XrBaseOutStructure*>(props->next); n; n = n->next)
+        if (n->type == XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT)
+            reinterpret_cast<XrSystemEyeGazeInteractionPropertiesEXT*>(n)->supportsEyeGazeInteraction =
+                g.gazeEnabled ? XR_TRUE : XR_FALSE;
     return XR_SUCCESS;
 }
 

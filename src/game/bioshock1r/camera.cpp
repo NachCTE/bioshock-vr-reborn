@@ -30,6 +30,7 @@
 #include "game/bioshock1r/screens.h"
 #include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/gaze_pickup.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/attach_census.h"
 #include "game/bioshock1r/input_drive.h"
@@ -2794,6 +2795,9 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     }
     comfort_vignette::tick(vrDrove && !panelUp);
     holster::tick(vrDrove && !panelUp);
+    // LAST: this changes only what the asker gets back, for one asker that draws nothing.
+    if (loc && rot)
+        gaze_pickup::answer_focus_view(_ReturnAddress(), temporalFrame, vrDrove && strictGameplay && !panelUp, loc, rot);
 }
 
 void atomic_slider(const char* label, std::atomic<float>& value, float lo, float hi) {
@@ -2805,6 +2809,7 @@ void atomic_slider(const char* label, std::atomic<float>& value, float lo, float
 
 bool install(void* eventPlayerCalcView) {
     if (!eventPlayerCalcView) return false;
+    gaze_pickup::init(eventPlayerCalcView);
 
     MH_STATUS status = MH_CreateHook(eventPlayerCalcView,
                                      reinterpret_cast<void*>(&CalcViewDetour),
