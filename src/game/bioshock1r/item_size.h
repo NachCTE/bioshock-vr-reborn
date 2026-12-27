@@ -26,13 +26,15 @@ struct Rule {
     float ofHeld; // the DrawScale at which it is as long as the held weapon at 1.0; 0 = sized as a pickup
 };
 
-// Pickups: every subclass of ShockGame's Pickup that is placed or dropped in the maps, plus the collectibles.
+// Pickups: every subclass of ShockGame's Pickup that is placed or dropped in the maps, plus the collectibles. And
+// the flashlight splicers carry and drop: 62.4 UU long, and the player holds none to compare it with.
 inline Rule rule_of(const wchar_t* cls) {
     if (!cls) return {false, 0.0f};
     for (const HeldTwin& t : kHeldTwins)
         if (!_wcsicmp(cls, t.cls)) return {true, t.held / t.mesh};
     const size_t len = wcslen(cls);
     return {(len >= 6 && !_wcsicmp(cls + len - 6, L"Pickup")) || !_wcsicmp(cls, L"Smoking_Pipe") ||
+                !_wcsicmp(cls, L"SpawnedMeleeThugFlashlight") ||
                 !_wcsnicmp(cls, L"NarrativeCollectibleItem", 24),
             0.0f};
 }
