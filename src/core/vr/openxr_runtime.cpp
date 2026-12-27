@@ -4551,8 +4551,18 @@ uint32_t build_laser_from(const LaserSnapshot& ls, XrCompositionLayerQuad* quads
 std::atomic<int> g_menuPointerHand{1};
 std::atomic<uint64_t> g_menuPointerMs{0};
 std::atomic<uint64_t> g_menuPointerHit{0}; // u and v as two floats, 0 = missed
+std::mutex g_menuPointerRayMutex;
+MenuPointerRay g_menuPointerRay{};
+bool g_menuPointerHasRay = false;
 constexpr uint64_t kMenuPointerLeaseMs = 250;
 constexpr float kMenuPointerMissM = 1.5f; // the beam's length when it meets nothing
+
+// The game's drawn hand to point from. False = the controller points.
+bool menu_pointer_ray(MenuPointerRay* out) {
+    std::lock_guard<std::mutex> lk(g_menuPointerRayMutex);
+    *out = g_menuPointerRay;
+    return g_menuPointerHasRay;
+}
 
 uint32_t build_menu_pointer(const XrCompositionLayerQuad* screen, XrCompositionLayerQuad* quads, int budget) {
     uint64_t hit = 0;
@@ -4564,6 +4574,11 @@ uint32_t build_menu_pointer(const XrCompositionLayerQuad* screen, XrCompositionL
         !bvr::overlay::visible() && input_get_hand_pose(hand, /*aimPose=*/true, ls.fixedStart, q)) {
         const float fwd[3] = {0.0f, 0.0f, -1.0f};
         bvr::xrmath::quat_rotate(q[0], q[1], q[2], q[3], fwd, ls.fixedDir);
+        MenuPointerRay drawn;
+        if (menu_pointer_ray(&drawn)) {
+            memcpy(ls.fixedStart, drawn.start, sizeof ls.fixedStart);
+            memcpy(ls.fixedDir, drawn.dir, sizeof ls.fixedDir);
+        }
         // The screen's centre and orientation in LOCAL space; a head-locked one goes through the head's pose.
         float c[3] = {screen->pose.position.x, screen->pose.position.y, screen->pose.position.z};
         float o[4] = {screen->pose.orientation.x, screen->pose.orientation.y, screen->pose.orientation.z,
@@ -5080,6 +5095,11 @@ static uint32_t build_menu_button(const XrCompositionLayerQuad* menu, XrComposit
         const float fwd[3] = {0.0f, 0.0f, -1.0f};
         float dir[3];
         bvr::xrmath::quat_rotate(q[0], q[1], q[2], q[3], fwd, dir);
+        MenuPointerRay drawn;
+        if (menu_pointer_ray(&drawn)) {
+            memcpy(start, drawn.start, sizeof start);
+            memcpy(dir, drawn.dir, sizeof dir);
+        }
         float lc[3] = {c[0], c[1], c[2]}, lo[4] = {o[0], o[1], o[2], o[3]};
         if (menu->space == g_viewSpace) { // head-locked: through the head's pose
             const XrPosef &l = g_views[0].pose, &r = g_views[1].pose;
@@ -6432,7 +6452,8 @@ void on_present_end(IDXGISwapChain* swapchain) {
             layerCount += standing;
         }
         const uint32_t taken = layerCount - standing + 1 + kMaxLaserDots;
-        if (layerCount && taken < 16 &&
+        MenuPointerRay drawnHand;
+        if (layerCount && taken < 16 && !menu_pointer_ray(&drawnHand) &&
             GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
             layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
         }
@@ -7788,7 +7809,12 @@ int current_eye_sign() {
     return g_aerEyeSign.load(std::memory_order_relaxed);
 }
 
-void request_menu_pointer(int hand) {
+void request_menu_pointer(int hand, const MenuPointerRay* ray) {
+    {
+        std::lock_guard<std::mutex> lk(g_menuPointerRayMutex);
+        g_menuPointerHasRay = ray != nullptr;
+        if (ray) g_menuPointerRay = *ray;
+    }
     g_menuPointerHand.store(hand ? 1 : 0, std::memory_order_relaxed);
     g_menuPointerMs.store(GetTickCount64(), std::memory_order_relaxed);
 }
@@ -8110,7 +8136,7 @@ void set_sr_drift_resync(bool) {}
 void set_pair_edge_log(bool) {}
 bool pair_edge_log() { return false; }
 int sr_last_pop_sign() { return 0; }
-void request_menu_pointer(int) {}
+void request_menu_pointer(int, const MenuPointerRay*) {}
 bool menu_pointer_hit(float*, float*) { return false; }
 void set_menu_button(bool) {}
 bool menu_button_hovered() { return false; }

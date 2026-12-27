@@ -820,6 +820,7 @@ inline constexpr uint32_t kNameMapPairStride = 16;
 // by AActor::AttachToBone; attachment itself is bone-name + SetBase (actor
 // vtable +0x1A0). Equip-time only - nothing re-asserts it per tick.
 inline constexpr uint32_t kActorAttachBoneNameOffset = 0xF0;
+inline constexpr uint32_t kActorAttachLinksOffset = 0xAC; // two actor pointers: what it hangs on
 // The REAL DrawScale (the +0x168/+0x16C probes were wrong fields): float at
 // +0x2AC, written by AActor::SetDrawScale (0x375830) together with the dirty
 // protocol below - a raw field poke without the protocol is invisible.

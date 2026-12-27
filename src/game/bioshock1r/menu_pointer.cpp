@@ -4,7 +4,12 @@
 #include "core/ui/overlay.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/aim.h"
 #include "game/bioshock1r/console_exec.h"
+#include "game/bioshock1r/hands.h"
+#include "game/bioshock1r/hud_elements.h"
+#include "game/bioshock1r/menu_hands.h"
+#include "game/bioshock1r/palette.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/screens.h"
 #include "game/bioshock1r/menu_online.h"
@@ -46,7 +51,15 @@ bool point(uint8_t* movie) {
 
     const bool menu = (screens::panel_screen_up() || menu_scene::active()) && !bvr::overlay::visible();
     g_menu.store(menu, std::memory_order_relaxed);
-    if (menu) bvr::vr::request_menu_pointer(g_hand.load(std::memory_order_relaxed));
+    if (menu) {
+        // With the game's hands in view the beam leaves the hand that points, and the controllers stay away.
+        const int hand = g_hand.load(std::memory_order_relaxed);
+        bvr::vr::MenuPointerRay ray;
+        const bool drawn = palette::hands_drawn() && !hands::rig_hidden();
+        const bool point = menu_hands(hud_elements::menu_over_hands(), hud_elements::controllers_in_menus(), drawn, false).point;
+        if (point) aim::pointing_ray_xr(hand, ray.start, ray.dir);
+        bvr::vr::request_menu_pointer(hand, point ? &ray : nullptr);
+    }
     float u = 0.0f, v = 0.0f;
     unsigned w = 0, h = 0;
     const bool hit = menu && bvr::vr::menu_pointer_hit(&u, &v) && bvr::hud::backbuffer_dims(&w, &h);
@@ -184,7 +197,7 @@ bool filter_pad(bvr::input::PadOverride* pad) {
         }
     }
     for (int h = 0; h < 2; ++h) {
-        uint8_t& t = (h == 1) != pad->leftHanded ? pad->rt : pad->lt; // the triggers are by role, the hands are not
+        uint8_t& t = h == 1 ? pad->rt : pad->lt; // by role, as the hands' poses are: the gun hand is 1 in either controller
         const bool pulled = t >= (s_pulled[h] ? kRelease : kPress);
         const bool points = g_hand.load(std::memory_order_relaxed) == h;
         if (pulled && !s_pulled[h] && (points ? onMenu : g_menu.load(std::memory_order_relaxed))) {

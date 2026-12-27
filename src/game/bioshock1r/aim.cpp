@@ -347,6 +347,7 @@ std::atomic<int32_t> g_dumpBudget{0}; // per-seam detailed log budget
 struct Ray {
     bool valid = false;
     bool synthetic = false; // came from a `vraim test` slot
+    bool palm = false;      // out of the plasmid hand's palm
     FVector origin{};
     FRotator rot{};
 };
@@ -2328,6 +2329,21 @@ void __fastcall WrenchBoxDetour(void* self, void* edx, void* contacts, float* bo
 }
 } // namespace
 
+void pointing_ray_xr(int hand, float start[3], float dir[3]) {
+    const Ray& r = g_ray[hand ? 1 : 0];
+    if (g_haveCtx && g_gameplayView && r.valid && !r.synthetic && !r.palm && GetTickCount64() - g_rayStampMs <= 250) {
+        game_ray_to_xr(g_lastCtx, r.origin, r.rot, start, dir);
+        return;
+    }
+    bvr::vr::HeadPose hp{};
+    if (!bvr::vr::get_hand_pose(hand, true, hp)) return;
+    const float fwd[3] = {0.0f, 0.0f, -1.0f};
+    start[0] = hp.px;
+    start[1] = hp.py;
+    start[2] = hp.pz;
+    quat_rotate(hp.qx, hp.qy, hp.qz, hp.qw, fwd, dir);
+}
+
 void on_calcview(const FrameContext& ctx) {
     uint64_t now = GetTickCount64();
     g_rayStampMs = now;
@@ -2449,7 +2465,7 @@ void on_calcview(const FrameContext& ctx) {
             const GamePose pg = ray_pose_from_xr(ctx, pp, q2, 0.0f, 0.0f);
             out.origin = pg.loc;
             out.rot = pg.rot;
-            palm = true;
+            palm = out.palm = true;
         }
 
         // Muzzle ray (session 20, right hand only): the bullet leaves along
