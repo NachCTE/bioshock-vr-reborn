@@ -936,7 +936,7 @@ int main() {
             const char* what;
         };
         for (const Case& k : {Case{13.0f, 4, "let go at the gun, far from the seat: seated"},
-                              Case{31.0f, 2, "let go at the pouch: it falls, take another"},
+                              Case{31.0f, 2, "let go away from the gun: back behind the shoulder"},
                               Case{-1.0f, 2, "a part measured by its seat alone still falls there (control)"}}) {
             Sim s;
             s.cls = L"ChemicalThrower";
@@ -946,7 +946,7 @@ int main() {
             s.clip(L"Reload", 4.50f);
             for (int i = 0; i < 80; ++i) s.step(Vec{40, 7, 2}, false);
             s.step(Vec{0, 0, -40}, true, true);
-            check(s.m.phase() == 3, "a tube from the pouch", s.m.phase(), 3);
+            check(s.m.phase() == 3, "the hose from behind the shoulder", s.m.phase(), 3);
             s.in.partSeatCm = 40.0f;
             s.in.partGunCm = k.gunCm;
             for (int i = 0; i < 40; ++i) s.step(Vec{90, -40, 60}, true);
@@ -954,9 +954,46 @@ int main() {
             for (int i = 0; i < 5; ++i) s.step(Vec{90, -40, 60}, false);
             if (k.phase == 4)
                 for (int i = 0; i < 40 && s.m.phase() == 3; ++i) s.step(Vec{90, -40, 60}, false);
-            // Not dry: the wrench phases are skipped, so "past the insert" is any later phase.
             check(k.phase == 4 ? s.m.phase() >= 4 : s.m.phase() == k.phase, k.what, s.m.phase(), k.phase);
         }
+    }
+
+    {   // The chemical thrower's hose hangs behind the shoulder: where the free hand has to be for it (cm from the eyes).
+        // The hip, where every other gun's pouch is, and the thrower held in front must not count.
+        struct Spot {
+            float ahead, below, dist;
+            bool in;
+            const char* what;
+        };
+        for (const Spot& k : {Spot{-12, 15, 28, true, "over the shoulder"}, Spot{-5, -5, 20, true, "beside the ear"},
+                              Spot{-20, 30, 42, true, "at the shoulder blade"}, Spot{0, 60, 65, false, "the hip pouch"},
+                              Spot{-10, 60, 65, false, "behind the hip"}, Spot{30, 25, 40, false, "the gun held in front"},
+                              Spot{5, 10, 20, false, "ahead of the eyes"}})
+            check(behind_shoulder(k.ahead, k.below, k.dist) == k.in, k.what, behind_shoulder(k.ahead, k.below, k.dist), k.in);
+        const Program* chem = entry(L"ChemicalThrower");
+        check(chem && chem->partBehind, "the thrower's hose is behind the shoulder");
+        check(!entry(L"MachineGun")->partBehind, "the Tommy Gun's drum stays in the pouch (control)");
+        // Seated, the reload is over with no step left for the hand: the wrench is the two-handed grip's.
+        check(chem->phases[chem->n - 2].kind == Kind::Insert && chem->phases[chem->n - 1].kind == Kind::Finish,
+              "the hose in, the reload ends");
+        // In the hand: the end in the palm, leaving by the little finger's side, the tail at the shoulder - and with the
+        // hand at the shoulder the hose is not squeezed.
+        const Vec held{-17, 0, 20}, tail{-33, -1, 37}, palm{40, -10, 120}, up{0, 0, 1}, down{0, 0, -1};
+        const float len = bvr::b1r::arm_ik::length(tail - held);
+        const auto off = [](Vec a, Vec b) { return bvr::b1r::arm_ik::length(a - b); };
+        const auto dir = [&](const HosePoint& r) {
+            return bvr::b1r::arm_ik::rotate(r.turn, (tail - held) * (1.0f / len));
+        };
+        const Vec sh{-15, -18, 140};
+        const HosePoint a = hose_point(held, tail, up, held, palm, down, 15, sh, up);
+        const HosePoint b = hose_point(held, tail, up, (held + tail) * 0.5f, palm, down, 15, sh, up);
+        const HosePoint c = hose_point(held, tail, up, tail, palm, down, 15, sh, up);
+        check(off(a.at, palm) < 0.01f, "the hose's end is in the palm", off(a.at, palm), 0);
+        check(off(dir(a), down) < 0.01f, "it leaves the fist by the little finger's side", off(dir(a), down), 0);
+        check(off(c.at, sh) < 0.05f, "its tail is at the shoulder", off(c.at, sh), 0);
+        check(b.at.z < (palm + (sh - palm) * 0.25f).z - 5.0f, "it hangs clear of the forearm", b.at.z, 120);
+        const HosePoint n = hose_point(held, tail, up, tail, palm, down, 15, palm + Vec{-3, 0, 1}, up);
+        check(std::fabs(off(n.at, palm) - len) < 0.05f, "the hand at the shoulder: as long as the hose", off(n.at, palm), len);
     }
 
     printf("reload-rig: %d checks, %d failed\n", g_checks, g_fails);
