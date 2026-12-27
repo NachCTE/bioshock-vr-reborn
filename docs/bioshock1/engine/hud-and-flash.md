@@ -852,3 +852,7 @@ and the last one (Shotgun).
     while a screen is up: in the frame the message filled the whole view (2026-12-27).
   - **The resurrection's white fade** outlasts the death states, so the in-frame routing is held 4 s longer.
     Accepted in the headset.
+  - **The closed Vita-Chamber.** The pawn is back in `ShockPlayer` while its chamber is still shut.
+    The pawn's `ClosestResurrectionStation` names that chamber, and the chamber's own state is `DoorClosed` until the
+    player opens it (`DoorOpening`, then `DoorOpen`).
+    The aim lasers stay hidden from the death until that state changes (`menu_hands.h` `out_of_play`).

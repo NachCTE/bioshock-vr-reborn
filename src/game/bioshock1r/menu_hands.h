@@ -1,4 +1,6 @@
 #pragma once
+#include <string_view>
+
 // Over a menu that leaves the live world in view, the game's hands or the controllers: one of the two, never both.
 // Pure (tools/tests/menu-hands-tests.cpp).
 
@@ -15,9 +17,18 @@ constexpr MenuHands menu_hands(bool overWorld, bool controllers, bool drawn, boo
     return {overWorld && !controllers && drawn, overWorld && controllers && !f10};
 }
 
-// No laser and no reticle: nothing to aim with (`unarmed`: empty hands, or a scene owns the view), or a menu hides the
-// hands they come from.
-constexpr bool aids_hidden(bool unarmed, const MenuHands& menu) { return unarmed || menu.hide; }
+// The player's pawn is dead: ShockPlayer's states from the death to the revival in the Vita-Chamber.
+constexpr bool dead_state(std::wstring_view state) {
+    return state.substr(0, 5) == L"Dying" || state.substr(0, 4) == L"Dead" || state.substr(0, 11) == L"Teleporting";
+}
+
+// From the death until the Vita-Chamber the player wakes in opens. `was`: the answer of the frame before. `door`: that
+// chamber's state; anything but the closed door ends it, a chamber that cannot be read (another save loaded) too.
+constexpr bool out_of_play(bool was, bool dead, std::wstring_view door) { return dead || (was && door == L"DoorClosed"); }
+
+// No laser and no reticle: nothing to aim with (`unarmed`: empty hands, or a scene owns the view), a player who is out of
+// play (above), or a menu that hides the hands they come from.
+constexpr bool aids_hidden(bool unarmed, bool out, const MenuHands& menu) { return unarmed || out || menu.hide; }
 
 // The head owns the view's pitch, so the right stick's Y never reaches the game - except in a menu screen over the live
 // world, which scrolls its text with it (the journal, the manual). `panel`: a menu screen is up; a scripted scene or a

@@ -37,10 +37,24 @@ int main() {
     check(menu_hands(true, true, true, false).hide, "Controllers: the hands are hidden", 0, 1);
 
     // The lasers go with the hands they come from, and come back with them.
-    check(aids_hidden(false, menu_hands(true, true, true, false)), "Controllers: no laser from the gun or the plasmid", 0, 1);
-    check(!aids_hidden(false, menu_hands(true, false, true, false)), "Hands: their lasers stay", 1, 0);
-    check(!aids_hidden(false, menu_hands(false, true, true, false)), "the menu closed: the lasers are back", 1, 0);
-    check(aids_hidden(true, menu_hands(false, true, true, false)), "nothing to aim with: no laser, menu or not", 0, 1);
+    check(aids_hidden(false, false, menu_hands(true, true, true, false)), "Controllers: no laser from the gun or the plasmid", 0, 1);
+    check(!aids_hidden(false, false, menu_hands(true, false, true, false)), "Hands: their lasers stay", 1, 0);
+    check(!aids_hidden(false, false, menu_hands(false, true, true, false)), "the menu closed: the lasers are back", 1, 0);
+    check(aids_hidden(true, false, menu_hands(false, true, true, false)), "nothing to aim with: no laser, menu or not", 0, 1);
+
+    // ... and stay away from the death until the Vita-Chamber the player wakes in opens.
+    const MenuHands noMenu = menu_hands(false, true, true, false);
+    struct Step { const wchar_t* pawn; const wchar_t* door; bool hidden; };
+    bool out = false;
+    for (const Step& s : {Step{L"ShockPlayer", L"DoorClosed", false}, // alive beside a closed chamber
+                          Step{L"Dying", L"DoorClosed", true}, Step{L"Teleporting", L"DoorClosed", true},
+                          Step{L"Dead", L"DoorClosed", true}, Step{L"ShockPlayer", L"DoorClosed", true}, // awake inside
+                          Step{L"ShockPlayer", L"DoorOpening", false}, Step{L"ShockPlayer", L"DoorOpen", false},
+                          Step{L"ShockPlayer", L"DoorClosed", false},  // the door shut behind the player
+                          Step{L"Dying", L"", true}, Step{L"ShockPlayer", L"", false}}) { // dead, then a save loaded
+        out = out_of_play(out, dead_state(s.pawn), s.door);
+        check(aids_hidden(false, out, noMenu) == s.hidden, "a death: the lasers hide until the chamber opens", s.hidden, !s.hidden);
+    }
 
     // A controller mapped into the game and back is where it was, pointing the same way, with the head anchor in it.
     float worst = 0.0f, worstDir = 0.0f, leastNoAnchor = 1000.0f;
