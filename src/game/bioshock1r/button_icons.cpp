@@ -31,12 +31,16 @@ namespace {
 namespace glyph = button_glyphs;
 using bvr::input::PadButton;
 
-// The movies whose art changes: the button glyphs and the HUD's backings, the controls screen's controller picture.
-enum File : int { kSharedLibrary, kControls, kFileCount };
-const wchar_t* const kFileNames[kFileCount] = {L"sharedlibrary.swf", L"ControlsContainer.swf"};
+// The movies whose art changes: the button glyphs and the HUD's backings, the controls screen's controller picture, the HUD
+// (two movies of the same pieces: the game loads both).
+enum File : int { kSharedLibrary, kControls, kHudRadial, kHudPc, kFileCount };
+const wchar_t* const kFileNames[kFileCount] = {L"sharedlibrary.swf", L"ControlsContainer.swf", L"HUDRadial.swf",
+                                              L"HUDPC.swf"};
 
 // DefineShape3 ids: the shape under Radio_Anim and Logs_Anim.
 constexpr uint16_t kRadioBacking = 1521, kDiaryBacking = 1531;
+// Under the area name, in HUDRadial.swf and HUDPC.swf.
+constexpr uint16_t kAreaBackingRadial = 126, kAreaBackingPc = 144;
 
 struct Patch {
     int file = kSharedLibrary;
@@ -856,6 +860,10 @@ bool install() {
         backing_patch(kSharedLibrary, b, kRadioBacking, swf::hide_gradients, "the radio's backing");
         backing_patch(kSharedLibrary, b, kDiaryBacking, swf::hide_gradients, "the diary's backing");
     }
+    // The area name's backing is soft on top and runs off the bottom of the screen. In a headset the HUD ends in mid-air
+    // there, so it gets the same soft end below.
+    for (const auto [file, shape] : {std::pair{kHudRadial, kAreaBackingRadial}, std::pair{kHudPc, kAreaBackingPc}})
+        if (read_movie(file, b)) backing_patch(file, b, shape, swf::match_halves, "the area name's backing");
     if (g_patches.empty()) return false;
     if (!hook("CreateFileW", reinterpret_cast<void*>(&create_file), reinterpret_cast<void**>(&g_createFile)) ||
         !hook("ReadFile", reinterpret_cast<void*>(&read_file), reinterpret_cast<void**>(&g_readFile)) ||
