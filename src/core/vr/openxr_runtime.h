@@ -555,9 +555,11 @@ struct HeldFrame {
     ID3D11Texture2D* dst = nullptr;
     uint32_t w = 0, h = 0;
     float tanH = 0, tanV = 0;
+    bool wantHands = false;           // a world screen is up: the hands go over it in a layer of their own
+    ID3D11Texture2D* hands = nullptr; // out, when wanted: the rebuilt image with its mask in alpha (as EyeAlphaFn's)
 };
 using HeldReadyFn = bool (*)(int held);
-using HeldRebuildFn = int (*)(ID3D11DeviceContext* ctx, const HeldFrame& frame);
+using HeldRebuildFn = int (*)(ID3D11DeviceContext* ctx, HeldFrame& frame);
 void set_held_rebuild(HeldReadyFn ready, HeldRebuildFn rebuild);
 
 // --- M4 rung 2: SequentialReentry stereo ------------------------------------

@@ -89,6 +89,55 @@ int main(int argc, char** argv) {
         check(edge == 0, "stays inside the frame", i);
         for (int j = 0; j < i; ++j) check(icons[i] != icons[j], "differs from an earlier icon", i);
     }
+    // The sticks: the click has its own icon, not the stick's.
+    {
+        const struct {
+            const char* sprite;
+            g::Icon want;
+        } kWant[] = {{"Button_LS", g::Icon::StickL},     {"Button_LS_Click", g::Icon::StickClickL},
+                     {"Button_LS_DNA", g::Icon::StickL}, {"Button_RS", g::Icon::StickR},
+                     {"Button_RS_Click", g::Icon::StickClickR}};
+        for (const auto& w : kWant) {
+            g::Icon got = g::Icon::Count;
+            const bool known = g::stick_icon(w.sprite, &got);
+            if (!known || got != w.want) printf("  %s: icon %d, want %d\n", w.sprite, static_cast<int>(got), static_cast<int>(w.want));
+            check(known && got == w.want, "is the stick's icon", static_cast<int>(w.want));
+        }
+        g::Icon got = g::Icon::Count;
+        check(!g::stick_icon("Button_LB", &got) && got == g::Icon::Count, "control: a bumper is not a stick", -1);
+    }
+    // Steam Frame: each pad button shows the button that sends it there, on the hand that has it.
+    {
+        const struct {
+            const char* sprite;
+            g::Icon want;
+        } kWant[] = {{"Button_A", g::Icon::FrameA},     {"Button_B", g::Icon::FrameB},   {"Button_X", g::Icon::FrameX},
+                     {"Button_Y", g::Icon::FrameY},     {"Button_LB", g::Icon::BumperL}, {"Button_RB", g::Icon::BumperR},
+                     {"Button_Start", g::Icon::FrameMenu}, {"Button_Back", g::Icon::View},  {"Button_DPad", g::Icon::DPad},
+                     {"Button_DPad_Up", g::Icon::DPad}};
+        for (const auto& w : kWant) {
+            g::Icon got = g::Icon::Count;
+            const bool known = g::frame_icon(w.sprite, &got);
+            if (!known || got != w.want) printf("  %s: icon %d, want %d\n", w.sprite, static_cast<int>(got), static_cast<int>(w.want));
+            check(known && got == w.want, "is the Steam Frame's button", static_cast<int>(w.want));
+        }
+        g::Icon got = g::Icon::Count;
+        check(!g::frame_icon("Button_LT", &got) && got == g::Icon::Count, "control: a trigger is the same on both", -1);
+        // The hand badge is what makes a letter a Touch button: a pixel of it, outside the Frame's round button.
+        auto badge = [&](g::Icon i) { return icons[static_cast<int>(i)][(8 * S + 56) * 4 + 3] > 128; };
+        for (const g::Icon i : {g::Icon::FrameA, g::Icon::FrameB, g::Icon::FrameX, g::Icon::FrameY})
+            check(!badge(i), "a Steam Frame letter has no hand badge", static_cast<int>(i));
+        for (const g::Icon i : {g::Icon::A, g::Icon::B, g::Icon::X, g::Icon::Y})
+            check(badge(i), "control: a Touch letter has its hand badge", static_cast<int>(i));
+        // SteamVR's settings, as it writes them.
+        check(g::steamvr_knows_frame(R"({"LastKnown" : { "HMDManufacturer" : "Valve", "HMDModel" : "Deckard MP" }})"),
+              "SteamVR's last headset is a Steam Frame", -1);
+        check(!g::steamvr_knows_frame(R"({"LastKnown" : { "HMDModel" : "Oculus Quest 3" }, "x" : "Deckard"})"),
+              "control: another headset is not", -1);
+        check(!g::steamvr_knows_frame("") && !g::steamvr_knows_frame("\"HMDModel\"") && !g::steamvr_knows_frame("\"HMDModel\" : \"Deck"),
+              "control: no settings, or cut short", -1);
+        check(g::kArtIcons == 15, "the stylized art's cells are the Touch icons", -1);
+    }
     // NEGATIVE CONTROL: an empty canvas is caught by the body check's rule
     {
         std::vector<uint8_t> empty(S * S * 4, 0);

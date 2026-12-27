@@ -500,6 +500,7 @@ void load_preferences() {
     reapply_preferences();
 }
 void tick() {
+    button_icons::remember_controllers();
     std::vector<Edit> edits;std::vector<Action> actions;std::string profile;int hand;
     {
         std::lock_guard<std::mutex> lock(g_mutex);

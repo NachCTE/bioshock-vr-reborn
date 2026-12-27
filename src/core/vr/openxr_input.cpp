@@ -612,6 +612,7 @@ DirectButton g_direct[] = {
     {"bumper_r", "Right bumper", "/user/hand/right/input/bumper/click",
      XINPUT_GAMEPAD_RIGHT_SHOULDER},
 };
+std::atomic<int> g_frameControllers{-1}; // bvr::input::frame_controllers()
 const DirectButton* const g_bumperL = &g_direct[_countof(g_direct) - 2];
 const DirectButton* const g_bumperR = &g_direct[_countof(g_direct) - 1];
 // Capacitive thumbrest pads (session 23). BOOLEAN touch, part of the core
@@ -1236,6 +1237,7 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
                  probe.isActive) ||
                 action_is_active(session, g_direct[0].act, 0)) { // the Steam Frame's A
                 everActive = true;
+                g_frameControllers.store(action_is_active(session, g_direct[0].act, 0) ? 1 : 0, std::memory_order_relaxed);
                 BVR_LOG("xr-input: controllers LIVE - first active action %llu ms after the "
                         "first successful sync (before this, every button and stick reads "
                         "inactive however healthy the mod looks)",
@@ -1787,6 +1789,8 @@ uint16_t pad_button_bit(PadButton b) {
     const uint16_t* f = pad_button_field(m, b);
     return f ? *f : 0;
 }
+
+int frame_controllers() { return bvr::vr::g_frameControllers.load(std::memory_order_relaxed); }
 
 void set_pad_button_bit(PadButton b, uint16_t bit) {
     // The first change takes over from the compiled table (no BioshockVR.ini), as loading the ini would.

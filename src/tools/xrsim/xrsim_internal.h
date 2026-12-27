@@ -146,6 +146,8 @@ struct Globals {
     std::atomic<uint32_t> captureEvery{0};
     std::atomic<uint32_t> captureSeq{0};
     std::atomic<bool> captureLayers{true};
+    std::atomic<bool> captureMarks{false};    // also write <name>_marked.png: every quad's footprint outlined
+    std::atomic<bool> captureSources{false};  // also write <name>_src<i>.png: each quad's source subimage
     std::atomic<bool> composeAlways{false};
     std::atomic<uint32_t> captureWidth{1032};
     std::atomic<uint32_t> captureHeight{1104};

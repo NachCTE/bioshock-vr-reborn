@@ -979,3 +979,22 @@ Checked with the hand moved 10 cm back and forth: before, 3 of 10 captured image
 | AFW, no DLSS | 130 | 130 |
 
 **Not headset-tested.** AFW's still-weapon rule and the 0.015 tolerance are checked in the synthetic suite only.
+
+## 2026-12-26: the dark outline and the smeared fill at the hands (issue 69)
+
+Reproduced in the simulator with AFW on and the head swaying 30 cm in 1.5 s, strongest over the dark water of
+1-Welcome's pool.
+A still head is clean, and so is AFW off.
+Three faults of `refined_compose` were behind it:
+
+- **The dark outline.** Where the held hand moved away, the fresh eye fills in the world.
+  The bloom around the hands sits elsewhere in that eye, so the filled strip has no glow beside a hand that has one.
+  The strip now takes over the difference the two eyes show on the same world surface next to it (`held_look`).
+- **The smeared fill.** Where neither eye saw the world, the fill took the one farthest seed, which was often a texel
+  with the hand's own antialiased edge in it.
+  It is now a mean over the farthest surface in eight directions, without the texels beside a hand.
+- **Cracks in the sleeve.** A fold the fresh eye cannot see let the world through.
+  A gap with fresh hand on two opposite sides at one depth is now filled from the hand (`hand_crack`).
+
+Still open: the tops of the fingers and some plasmid parts are missing from the hands mask, so they are carried as world.
+On a detailed floor the fill is blurred, because the pixels it replaces exist in neither image.
