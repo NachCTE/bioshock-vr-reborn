@@ -190,7 +190,7 @@ accepted probe reads 100, and the claimed hfov is 100.
 | `APawn::GetViewDirection` impl 0x3CBA10 / `AShockPlayer::GetViewPoint` impl 0x1E5E50 | candidate aim sources - RULED OUT live (never called during a shot) | investigated, not hooked |
 | Console-command dispatcher (unknown - FName-chain on command strings) | execConsole one-liners | M5/M6 |
 | XInputGetState (we ARE the proxy - but the STEAM OVERLAY code-hooks the export thunk and eats calls, so the real seam is the game's IAT slot RVA 0xBCF8E0 -> bridge wrapper) | synthetic gamepad | **active** (M5: core/input/xinput_bridge + game IAT hijack; see "Gamepad architecture") |
-| UWindowsViewport::UpdateInput RVA 0x853D20 (driven, not hooked - nothing calls it in windowed mode) | engine consumes the synthetic pad | **active** (M5: game/bioshock1r/input_drive.cpp calls it per present) |
+| UWindowsViewport::UpdateInput RVA 0x853D20 (driven, not hooked - the engine calls it in windowed mode only with UseController on) | engine consumes the synthetic pad | **active** (M5: game/bioshock1r/input_drive.cpp calls it when the engine has not for 0.1 s) |
 | DINPUT8 / WM_* (DR-6 decides) | virtual mouse for gameswf menus | M5 |
 
 ## Config / ini facts

@@ -23,8 +23,9 @@ B at +0x854D01 is the reconnect probe that sets the global on success).
 There is provably no path through the function that skips the pad block
 (full branch-target scan of 0x853D20..0x8541C9).
 
-**Nothing calls UpdateInput in windowed mode.** The game probes GetState ~6x
-during client init (site RVA 0x8507BB refines `client+0xDC` after the
+**Nothing calls UpdateInput in windowed mode while UseController is off.** Once `SetUseController(TRUE)` has
+run, the engine calls it itself in every gameplay tick (2026-12-27, measured by counting the GetState calls with our
+own call removed). Without it, the game probes GetState ~6x during client init (site RVA 0x8507BB refines `client+0xDC` after the
 constructor defaults it to 1) and never again - no WM_DEVICECHANGE handling,
 no re-probe interval (verified live over minutes, all flags forced). The
 `[WinDrv.WindowsClient] UseJoystick/UseController` ini keys are dead (set
@@ -59,14 +60,27 @@ xinput1_4.dll in-process is the overlay's own load (absent at our init).
 
 **How M5 makes the pad work** (input_drive.cpp): on `vrinput on` the adapter
 calls `SetUseController(TRUE)` through the engine's own setter and then
-drives `viewport->UpdateInput(0, dt)` once per present from the CalcView
-detour (game thread, SEH-guarded, self-throttled). UpdateInput's own pad
+drives `viewport->UpdateInput(0, dt)` from the CalcView detour (game thread,
+SEH-guarded, self-throttled) once the engine has not polled the pad for 0.1 s.
+Driving it in every present (until 2026-12-27) added a second read:
+in the frames where CalcView ran before the player's input was used, about seven
+a second, both were added up and the turn went 2.4 times too far. UpdateInput's own pad
 block then consumes the bridge-composed GetState: full menu navigation +
 gameplay look/move from synthetic state, flat-verified 2026-07-25 (menu
 highlight moved on dpad, CONTINUE activated by A, RS yawed the live camera,
 passthrough byte-identical with vrinput off). Boot probes are covered by a
 persisted marker (`%LOCALAPPDATA%\BioshockVR\vrinput.on`) read at DLL attach
 so the client-init probe already sees a connected pad.
+
+**The turn rate** (2026-12-27). The game's GamepadPlayerInput squares the stick beyond the 0.225 dead zone and
+multiplies it by `YawMaxVel` (100 deg/s, before sensitivity and FOV). Past 0.94 of the stick it goes over to
+`YawFinalVel` (250 deg/s) after 0.1 s and within 0.2 s.
+A turn speed above 1.0 pushed the stick past 0.94 at part tilt: at 1.4x the measured turn went from 83 to 208 deg/s
+between 0.70 and 0.72 of tilt.
+So above 1.0 the stick stops at full tilt, `core/input/turn_curve.h` turns the rest into a gain, and
+`input_drive::apply_turn_gain` writes `YawMaxVel` = `YawFinalVel` = the game's `YawMaxVel` x gain.
+Both are config properties and the game saves its class defaults, so only the live PlayerInput object is written.
+At 1.0 and below, and with snap turn, the game's own values stay.
 
 ## Session 31: what a synthetic trigger actually does, measured
 

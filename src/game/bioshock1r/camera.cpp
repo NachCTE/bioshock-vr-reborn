@@ -1679,6 +1679,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // M5: pump the engine's own pad pipeline against the synthetic gamepad
     // (self-throttles to once per present; no-op while vrinput is off).
     input_drive::on_frame(now);
+    input_drive::apply_turn_gain(self);
     assert_crosshair(now); // M8 part 2: flat crosshair hidden by default
     assert_lockon(now);    // session 22: pad aim magnetism off by default
     lens_water::tick(self);

@@ -2,6 +2,7 @@
 
 #include "core/hooks/pattern_scan.h"
 #include "core/input/swing.h"
+#include "core/input/turn_curve.h"
 #include "core/ui/overlay.h"
 #include "core/util/log.h"
 
@@ -192,6 +193,8 @@ constexpr int16_t kPitchServoMax = 8000; // ~24% deflection
 // then carries the body). Both respect the same gates as the pitch kill
 // (vr-gameplay fresh, lifted while a grip/bumper holds a radial open).
 std::atomic<float> g_turnScale{1.0f};
+std::atomic<bool> g_turnGainSupported{false};
+std::atomic<float> g_turnGain{1.0f};
 std::atomic<bool> g_snapTurn{false};
 std::atomic<int> g_ammoMod{1}; // AmmoMod::Thumbrest (user's call, session 23)
 std::atomic<bool> g_leftHanded{false}; // weapon role on the LEFT controller (see the header)
@@ -490,6 +493,7 @@ void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
 
     // Session 22 turn controls (same gate cluster as the pitch kill; radial
     // states keep the raw stick).
+    float gain = 1.0f;
     if (turnGate) {
         if (g_snapTurn.load(std::memory_order_relaxed)) {
             // Snap owns the turn axis: edge-detect with the proven 0.65/0.30
@@ -510,7 +514,11 @@ void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
             out.rx = 0;
         } else {
             float s = g_turnScale.load(std::memory_order_relaxed);
-            if (s != 1.0f) {
+            if (s > 1.0f && g_turnGainSupported.load(std::memory_order_relaxed)) {
+                const TurnDrive t = turn_drive(static_cast<float>(out.rx) / 32767.0f, s);
+                out.rx = static_cast<int16_t>(lroundf(t.stick * 32767.0f));
+                gain = t.gain;
+            } else if (s != 1.0f) {
                 float v = static_cast<float>(out.rx) * s;
                 out.rx = static_cast<int16_t>(v > 32767.0f    ? 32767
                                               : v < -32768.0f ? -32768
@@ -518,6 +526,7 @@ void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
             }
         }
     }
+    g_turnGain.store(gain, std::memory_order_relaxed);
     // s52 head-relative locomotion: rotate the movement stick by the published
     // head-vs-body yaw residual so stick-forward tracks the head's facing.
     // Gated on the publisher's own freshness rather than turnGate: the bumper
@@ -1134,6 +1143,10 @@ void set_turn_scale(float s) {
     if (s > 4.0f) s = 4.0f;
     g_turnScale.store(s, std::memory_order_relaxed);
 }
+
+void set_turn_gain_supported(bool on) { g_turnGainSupported.store(on, std::memory_order_relaxed); }
+float turn_gain() { return g_turnGain.load(std::memory_order_relaxed); }
+uint32_t game_polls() { return g_callsIat.load(std::memory_order_relaxed); }
 
 bool snap_turn() { return g_snapTurn.load(std::memory_order_relaxed); }
 void set_snap_turn(bool on) {
