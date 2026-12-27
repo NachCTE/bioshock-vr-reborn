@@ -341,6 +341,10 @@ void set_flick_press_threshold(float v);
 // while the composed state reaches the game on the last hop. Idempotent.
 bool hijack_import_slot(void** slot);
 
+// In a simulator run only: point the game's XInputSetState import slot at a stub, so its rumble
+// never reaches the real pad. The matching GetState side needs no call.
+void drop_simulator_rumble(void** slot);
+
 // Seam command handler: args after the "vrinput" verb (game thread).
 //   on | off | status
 //   pitchkill on|off|status

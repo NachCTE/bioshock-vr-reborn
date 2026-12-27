@@ -407,6 +407,12 @@ int16_t pitch_servo_stick(uint64_t now) {
 // any thread; no allocation, no logging except the one-shot first-compose
 // line. userIndex 0 is the only slot the game plays on; other indices pass
 // through untouched.
+// A simulator run leaves the real pad alone, both ways: someone may be playing another game with it on this PC.
+bool in_simulator() {
+    static const bool on = GetEnvironmentVariableW(L"BVR_XRSIM_DIR", nullptr, 0) != 0;
+    return on;
+}
+
 void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
     if (userIndex != 0) return;
     // The swing detector's flat test seam. Live samples arrive from the XR
@@ -415,6 +421,7 @@ void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
     // game itself drives at a high rate whether or not the bridge is enabled.
     // No-op (one relaxed load) while no sim is armed.
     bvr::input::swing::sim_tick(GetTickCount64());
+    if (in_simulator()) *result = ERROR_DEVICE_NOT_CONNECTED;
     g_lastRealResult.store(*result, std::memory_order_relaxed);
     if (!g_enabled.load(std::memory_order_relaxed)) {
         // Publish the real pad's triggers anyway: the M6 aim path reads them to
@@ -897,6 +904,17 @@ bool hijack_import_slot(void** slot) {
     BVR_LOG("input: game import slot %p hijacked (original %p -> bridge wrapper)",
             slot, g_iatOriginal);
     return true;
+}
+
+void drop_simulator_rumble(void** slot) {
+    if (!in_simulator() || !slot || !bvr::pattern_scan::is_memory_valid(slot, sizeof(void*))) return;
+    using SetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
+    const SetStateFn drop = [](DWORD, XINPUT_VIBRATION*) -> DWORD { return ERROR_SUCCESS; };
+    DWORD oldProtect = 0;
+    if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProtect)) return;
+    *slot = reinterpret_cast<void*>(drop);
+    VirtualProtect(slot, sizeof(void*), oldProtect, &oldProtect);
+    BVR_LOG("input: simulator run - the real pad is not read and gets no rumble");
 }
 
 void set_enabled(bool on) {
