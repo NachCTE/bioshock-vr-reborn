@@ -5,6 +5,7 @@
 // quad layer containing a copy of the game backbuffer.
 
 #include "core/vr/openxr_runtime.h"
+#include "core/vr/eye_step.h"
 #include "core/vr/keep_picture.h"
 #include "core/vr/room_due.h"
 #include "core/gfx/frame_pacing.h"
@@ -68,6 +69,33 @@ XrFrameState g_frameState{XR_TYPE_FRAME_STATE};
 // only for the AlternateEye right eye. Both live and die together.
 XrSwapchain g_swapchains[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
 std::vector<XrSwapchainImageD3D11KHR> g_images[2];
+EyeStep g_eyeStep;
+
+void release_eye_image(int eye) {
+    XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+    xrReleaseSwapchainImage(g_swapchains[eye], &ri);
+    g_eyeStep.released(eye, static_cast<uint32_t>(g_images[eye].size()));
+}
+
+// Flat frames (a save, a load, a menu) turn the left eye's ring alone, and the eyes stay apart until the swapchains are
+// rebuilt. The right ring is turned on to the left one's image. Call it just before the right eye is written: the image
+// let go here is never the one a frame submits.
+void right_eye_in_step() {
+    if (!g_eyeStep.right_needs_turn(static_cast<uint32_t>(g_images[1].size()))) return;
+    uint32_t index = 0;
+    XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if (XR_FAILED(xrAcquireSwapchainImage(g_swapchains[1], &ai, &index))) return;
+    XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+    wi.timeout = XR_INFINITE_DURATION;
+    xrWaitSwapchainImage(g_swapchains[1], &wi);
+    release_eye_image(1);
+    static uint64_t s_said = 0;
+    static uint32_t s_turns = 0;
+    ++s_turns;
+    if (GetTickCount64() - s_said < 1000) return;
+    s_said = GetTickCount64();
+    BVR_LOG("xr: the right eye's swapchain was out of step with the left one - turned on (%u turns so far)", s_turns);
+}
 uint32_t g_swapW = 0, g_swapH = 0;
 uint32_t g_bbW = 0, g_bbH = 0; // the backbuffer size they were built for (= swap size unless an output size is set)
 uint32_t g_backbufferFmt = 0; // DXGI format the live swapchains were built for
@@ -2776,6 +2804,7 @@ void destroy_swapchains() {
         }
         g_images[i].clear();
     }
+    g_eyeStep = {};
     destroy_foreground_swapchains();
     destroy_laser();
     destroy_veil();
@@ -5904,6 +5933,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
             int64_t tAcq = phase_now();
             XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
             if (keepPicture) screenKeyed = g_lastKeyed;
+            if (srFrame && srEye == 1 && !keepPicture) right_eye_in_step();
             XrResult acqRes = keepPicture ? XR_SUCCESS : xrAcquireSwapchainImage(g_swapchains[target], &ai, &index);
             if (XR_FAILED(acqRes)) {
                 g_pmAcqFail.fetch_add(1, std::memory_order_relaxed);
@@ -5999,9 +6029,8 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                             seamTanH, seamTanV);
                     }
                 }
-                XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
                 if (!keepPicture) {
-                    xrReleaseSwapchainImage(g_swapchains[target], &ri);
+                    release_eye_image(target);
                     if (target == 0) g_keep.captured();
                 }
 
@@ -6057,6 +6086,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                     HeldRebuildFn rebuild = g_heldRebuild.load(std::memory_order_relaxed);
                     const int held = g_currentEye ^ 1;
                     if (ready && rebuild && ready(held)) {
+                        if (held == 1) right_eye_in_step();
                         uint32_t hidx = 0;
                         XrSwapchainImageAcquireInfo hai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
                         if (XR_SUCCEEDED(xrAcquireSwapchainImage(g_swapchains[held], &hai, &hidx))) {
@@ -6071,8 +6101,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                 hf.tanH = seamTanH; hf.tanV = seamTanV;
                                 how = rebuild(g_context, hf);
                             }
-                            XrSwapchainImageReleaseInfo hri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
-                            xrReleaseSwapchainImage(g_swapchains[held], &hri);
+                            release_eye_image(held);
                             if (how == 1) {
                                 // Rebuilt at the fresh image's instant: claim the
                                 // same locate generation the fresh eye claims.
