@@ -1517,7 +1517,7 @@ void on_present(ID3D11DeviceContext* ctx, IDXGISwapChain* swapchain) {
                         g_leaderSeeds.fetch_add(1, std::memory_order_relaxed) + 1);
             }
         }
-        bool screenOnly = scene_leader() == nullptr && g_swfDrawsThisInterval >= 20;
+        bool screenOnly = screen_in_interval();
         if (screenOnly != g_screenOnlyOn.load(std::memory_order_relaxed)) {
             if (++g_screenOnlyStreak >= 3) {
                 g_screenOnlyStreak = 0;
@@ -1833,6 +1833,8 @@ unsigned scene_leader_seeds() { return g_leaderSeeds.load(std::memory_order_rela
 unsigned scene_leader_rescues() {
     return g_leaderRescues.load(std::memory_order_relaxed);
 }
+
+bool screen_in_interval() { return scene_leader() == nullptr && g_swfDrawsThisInterval >= 20; }
 
 bool screen_only() {
     return g_screenOnlyOn.load(std::memory_order_relaxed);

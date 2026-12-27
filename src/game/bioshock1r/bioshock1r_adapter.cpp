@@ -182,6 +182,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     // Infinite keep the count-only rule until somebody puts a headset on for
     // them, and then they opt in on this same line.
     bvr::hud::set_scene_leader_latch(true);
+    bvr::vr::set_keep_picture_on_screen_switch(true); // the hack board used to fill the view for a moment
 
     // ---- BioshockVR.ini [VR] keys this adapter owns -------------------------
     // PRECEDENCE, and it is not the obvious one: init() runs BEFORE

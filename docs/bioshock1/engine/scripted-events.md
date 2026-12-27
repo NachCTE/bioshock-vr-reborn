@@ -88,6 +88,10 @@ swf-draws >= 20 with no scene-vote leader (3-interval hysteresis,
 `[hud] screen-only interval ON/off` transitions - flat instrument);
 in-frame post effect = post-tonemap draw whose srv0 dimensions equal the
 target's (srv desc cache, same 8-slot pattern as the RT desc cache).
+
+During a hack the world pass stops on the frame the board first draws (281 gameswf draws), but CalcView keeps running and its verdict stays strict.
+So only the screen-only interval brings the flat screen up, never a stale CalcView, and its hysteresis is what used to put the board over the whole view (2026-12-27).
+
 Measured: postFx = 0 across normal gameplay (no false positives); the
 pause menu contributes ~1/interval (its fullscreen dim layer sampling
 the scene - correctly in-frame; the menu PANELS keep redirecting to the
