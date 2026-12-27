@@ -27,6 +27,7 @@
 #   .\tools\xrsim-launch.ps1 -Game bs1 -NoCylinder         # no cylinder layer: the F10 panel falls back to a flat quad
 #   $g = .\tools\xrsim-launch.ps1 -Inst a                   # a BS1 copy made by instance.ps1, beside other copies
 #                                                          # then: xrsim-cmd.ps1 / xrsim-shot.ps1 -Dir $g.Dir
+#   .\tools\xrsim-launch.ps1 -Inst a -Hz 90                # a copy runs at 20 frames/s unless a test needs more
 #   .\tools\xrsim-launch.ps1 -Inst a -Sound                # a copy is silent unless asked, so it is not heard over a game
 [CmdletBinding()]
 param(
@@ -60,6 +61,9 @@ param(
     [int]$FpsCap = 10,
     # BS1's eye render for this launch (-vrres); a test run needs no more. "" keeps the size the game last ran at.
     [string]$RenderSize = "1024x1024",
+    # The simulated headset's frames per second. 0: 20 for an -Inst copy nobody looks at, so it leaves the GPU to the
+    # player's game, and the simulator's own 90 otherwise.
+    [ValidateRange(0, 500)][int]$Hz = 0,
     [string[]]$ExtraArgs = @()
 )
 
@@ -130,10 +134,6 @@ if ($Inst) {
     } else {
         Write-Warning "no MasterVolume in $copyIni - this copy will be heard"
     }
-} else {
-    & (Join-Path $PSScriptRoot "launch-game.ps1") -Game $Game -PreflightOnly -Force:$Force | Out-Null
-}
-
     # The player's own output size, copied with their settings, would win over -vrres once a level is up.
     $menuIni = Join-Path $instData "menu-settings.ini"
     if ($RenderSize -match '^(\d+)x(\d+)$' -and (Test-Path $menuIni)) {
@@ -141,6 +141,10 @@ if ($Inst) {
         $size = $RenderSize -split 'x'
         [IO.File]::WriteAllLines($menuIni, [string[]]($keep + "P OutputWidth -1 - $($size[0])" + "P OutputHeight -1 - $($size[1])"))
     }
+} else {
+    & (Join-Path $PSScriptRoot "launch-game.ps1") -Game $Game -PreflightOnly -Force:$Force | Out-Null
+}
+
 # --- guard 3: the installed mod is older than what you just built -------------
 $builtDll = Join-Path $repo "build\src\$config\bioshockvr.dll"
 $instDll  = Join-Path $GamePath "bioshockvr.dll"
@@ -160,6 +164,7 @@ $manifest = Join-Path $Dir "bvr_xrsim32.json"
 if (-not (Test-Path $manifest)) { throw "no manifest at $manifest - run xrsim-install.ps1." }
 
 # --- launch ------------------------------------------------------------------
+if (-not $Hz -and $Inst -and -not ($Preview -or $Interactive -or $Fullscreen)) { $Hz = 20 }
 $logBefore = if (Test-Path $modLog) { (Get-Item $modLog).LastWriteTimeUtc } else { [datetime]::MinValue }
 
 if ($Game -eq "bs1" -and $FpsCap -gt 0 -and $ExtraArgs -notcontains "-fpscap") {
@@ -235,6 +240,7 @@ $savedFull    = $env:BVR_XRSIM_PREVIEW_FULL
 $savedProfile = $env:BVR_XRSIM_RUNTIME
 $savedCube    = $env:BVR_XRSIM_CUBE
 $savedCyl     = $env:BVR_XRSIM_CYLINDER
+$savedHz      = $env:BVR_XRSIM_HZ
 $savedUser    = $env:USERPROFILE
 $savedRoaming = $env:APPDATA
 try {
@@ -249,6 +255,7 @@ try {
     $env:BVR_XRSIM_RUNTIME = $Runtime
     $env:BVR_XRSIM_CUBE   = if ($NoCube) { "0" } else { $null }
     $env:BVR_XRSIM_CYLINDER = if ($NoCylinder) { "0" } else { $null }
+    $env:BVR_XRSIM_HZ     = if ($Hz) { "$Hz" } else { $null }
     Write-Host "launching $exeName directly with XR_RUNTIME_JSON -> the simulator"
     # -ArgumentList rejects an empty collection, so only pass it when there is
     # something to pass.
@@ -272,6 +279,7 @@ try {
     $env:BVR_XRSIM_RUNTIME = $savedProfile
     $env:BVR_XRSIM_CUBE   = $savedCube
     $env:BVR_XRSIM_CYLINDER = $savedCyl
+    $env:BVR_XRSIM_HZ     = $savedHz
     $env:USERPROFILE     = $savedUser
     $env:APPDATA         = $savedRoaming
 }
