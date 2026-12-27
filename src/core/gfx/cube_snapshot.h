@@ -43,12 +43,14 @@ bool splat(ID3D11DeviceContext* ctx, ID3D11Texture2D* eyeImage, const float q[4]
            float tanR, float tanU, float tanD, DXGI_FORMAT fmt, ID3D11ShaderResourceView* linearZ = nullptr,
            float uuPerM = 0.0f);
 
-// The flat screen over the room: write `image` back over itself with its alpha
+// The flat screen over the room: write the picture into `image` with its alpha
 // keyed off luminance - black transparent, anything lit opaque, premultiplied -
 // so a loading board or a menu floats in the room instead of sitting on the
 // black frame the game drew it on. The image must be renderable (an eye
 // swapchain image). Render thread only.
-bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image);
+// The picture comes from `src`: the image itself, or another texture, stretched to the image when the sizes differ.
+// False: the image is untouched.
+bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src);
 
 // Drop the render-target views cached on swapchain images (the images died).
 void forget_images();

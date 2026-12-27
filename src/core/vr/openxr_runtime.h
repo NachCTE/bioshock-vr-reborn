@@ -464,6 +464,9 @@ void set_screen_aspect(float aspect);
 // shown, so a full-screen board never fills the view, and never gets into the room snapshot, before its screen is up,
 // and the world is not shown on the screen after it. Off (the default): they are shown.
 void set_keep_picture_on_screen_switch(bool on);
+// The flat screen over the room is keyed in one draw from the backbuffer, so its image never holds the game's raw alpha.
+// Off (the default): the frame is copied into the image and keyed over itself.
+void set_screen_one_draw(bool on);
 // No flat screen for the next `ms`: the picture on it is not to be seen. It comes back by itself.
 void hide_screen(uint32_t ms);
 // While on, the stereo eye images are kept, and when the flat screen comes up the last pair stays under it, each eye at

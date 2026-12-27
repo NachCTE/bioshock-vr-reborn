@@ -1351,6 +1351,12 @@ tester's request).
   Accepted in the headset on 2026-12-12.
 - **A captured room** ("Capture this room now") is saved per level as `%LOCALAPPDATA%\BioshockVR\rooms\<map>.cube`
   and reloads for that level every time. Delete the file to get rid of it.
+- **The key pass draws straight from the backbuffer** (2026-12-27, `set_screen_one_draw`, BS1 only).
+  The game leaves its own alpha in the frame: under the hack board's machinery about a fifth of it is below 1.
+  The frame used to be copied into the swapchain image first and keyed over it after.
+  On the Steam Frame single frames of the board showed the room through its machinery, the picture that raw alpha gives.
+  The likely cause is the compositor, a separate process, reading the image between the two steps; the simulator does not reproduce the race.
+  With one draw the image never holds the raw alpha, and the flicker was gone in the headset (Steam Frame, 2026-12-27).
 
 ## 2026-12-13 - The start-up windows in the headset
 
