@@ -54,7 +54,7 @@ A code comment that names a section (`ENGINE_NOTES "..."`) is found with `grep -
 - 2026-12-13 - The start-up windows in the headset
 - 2026-12-13 - The game window on the desktop
 - 2026-12-13 - The start-up logos in the headset
-- 2026-12-13 - Water on the lens, a flat sheet in the headset
+- 2026-12-13 - The effects held in front of the camera: water, injection, flashbacks
 - 2026-12-13 - Streaming 4096 textures
 - 2026-12-13 - The main menu over the live lighthouse
 

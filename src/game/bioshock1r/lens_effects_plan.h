@@ -1,0 +1,41 @@
+#pragma once
+// How a full-screen effect made for a monitor is laid out over a headset's view. Pure, host-tested
+// (tools\tests\lens-effects-tests.cpp).
+
+namespace bvr::b1r::lens_effects {
+
+struct Range { float min, max; };
+struct Sprite {      // the fields of a USpriteEmitter that place it, as the engine keeps them
+    Range* size;     // StartSizeRange: X, Y, and a Z that a sprite does not use
+    Range* at;       // StartLocationRange: right, down, ahead
+    float* offset;   // StartLocationOffset: added to it
+    int space;       // CoordinateSystem
+    int count;       // MaxParticles
+};
+
+constexpr int kCameraSpace = 3;
+// Measured in the simulator, 50 units ahead. A sprite of 300 x 250 covers a monitor, one of 850 x 850 a headset's view.
+// Places are in other units: the monitor's edge is at 38 x 29, the view's at 59 (the outer side of each eye) x 51.
+constexpr float kSize = 3.7f, kRight = 1.6f, kDown = 1.75f;
+constexpr float kDone = -3.7f; // left in the unused Z: an emitter is copied from its template, and saved with the game
+
+// `inView`: over the headset's view; else as the game has it, for a scene shown on the flat screen. False if there is
+// nothing to do: not on the lens, already laid out so, or a small picture in the middle (the title card).
+inline bool lay_out(const Sprite& s, bool inView) {
+    const bool done = s.size[2].min == kDone;
+    if (s.space != kCameraSpace || done == inView) return false;
+    if (!done && s.count == 1 && s.size[0].max > 0 && s.size[0].max <= 200 && s.size[1].max <= 100 && s.at[0].min == 0 && s.at[0].max == 0)
+        return false;
+    for (int k = 0; k < 2; ++k) {
+        const float place = inView ? (k ? kDown : kRight) : 1.0f / (k ? kDown : kRight), size = inView ? kSize : 1.0f / kSize;
+        s.size[k].min *= size;
+        s.size[k].max *= size;
+        s.at[k].min *= place;
+        s.at[k].max *= place;
+        s.offset[k] *= place;
+    }
+    s.size[2].min = s.size[2].max = inView ? kDone : 0.0f;
+    return true;
+}
+
+} // namespace bvr::b1r::lens_effects
