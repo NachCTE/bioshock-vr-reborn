@@ -93,12 +93,14 @@ int highlighted(uint8_t* movie) {
     }
 }
 
+constexpr int kMainListPage = 28; // PausePC.swf's page with the main menu's list, from 0
+
 // PausePC.swf's pages, from 0, that play a piano note as the stick moves the highlight and none as the mouse does. Its
 // other pages have no note for the stick, or play one from their buttons.
 bool stick_only_note(int page) {
     switch (page) {
     case 5: case 6: case 7: case 8: case 9: case 11: case 16: case 17: case 18: case 26: case 29: case 36:
-    case patterns::kMainMenuPage:
+    case kMainListPage:
         return true;
     default:
         return false;
@@ -114,7 +116,7 @@ void play_hover_note(uint8_t* movie, bool pointed) {
     s_page = page;
     s_entry = entry;
     // The main menu's entries 9 and 10, 2K's promotions, play the note themselves.
-    if (pointed && moved && entry >= 0 && !(page == patterns::kMainMenuPage && entry >= 9))
+    if (pointed && moved && entry >= 0 && !(page == kMainListPage && entry >= 9))
         console_exec::run_engine("PlayFrontEndSound 1");
 }
 
