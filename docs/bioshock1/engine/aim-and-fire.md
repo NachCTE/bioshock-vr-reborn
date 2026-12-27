@@ -878,15 +878,6 @@ stops (no DLSS/AFW image processing, a refused render target). F10 Aim > Aim las
 Core hides only its own quads with empty hands or in a scene, so `camera.cpp` hands the same verdict to `aim.cpp` (`set_aids_suppressed`) and the in-image laser is not built then.
 With a gun + plasmid the left ray shows only while the second hands hold a plasmid (`second_hands::holds_plasmid`): before the first one that hand is empty.
 
-**The laser as scene geometry (prototype 2026-12-26, #141).** `scene_laser.cpp`, off until `scenelaser on`, only while
-DLSS, DLAA and AFW are off.
-A scene draw's vertex constant buffer 0 holds the local-to-clip rows at floats 40-55 and the eye, in the draw's own space, at floats 56-58.
-When that eye equals a camera the mod noted for a build, the draw is in world space: its rows are world-to-clip, and the camera says which build, and so which eye, is being rendered.
-The attempt of 2026-12-16 paired them by the image sign instead.
-The scene is an R11G11B10 float target with one depth buffer for the world and the hands, and the first switch to a same-size LDR target is the tone map.
-The beam is drawn just before that switch, against that depth, so walls, hands and guns cover it.
-Only straight beams: the reticle, the dots style and the grenade arc stay XR quads.
-
 **The real cause (fourth look: the in-image laser sat exactly where the quads had).** The barrel
 origin ADDED the per-weapon F10 origin sliders on top of the muzzle, as trims - and the tester's
 weapons.ini holds old calibrations that moved the controller ray up to the drawn gun: Pistol

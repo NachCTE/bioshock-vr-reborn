@@ -43,7 +43,6 @@
 #include "game/bioshock1r/recenter_plan.h"
 #include "game/bioshock1r/recorder.h"
 #include "game/bioshock1r/scenedraw.h"
-#include "game/bioshock1r/scene_laser.h"
 #include "game/bioshock1r/temporal.h"
 #include "game/bioshock1r/menu_blur.h"
 #include "game/bioshock1r/menu_scene.h"
@@ -945,8 +944,6 @@ void apply_command(const char* cmd, const char* args) {
                     n > 0 ? buf : "(none) ", rs.postFxRejected, rs.effectsInFrame,
                     rs.effectsRejected, rs.squareTarget ? 1 : 0);
         }
-    } else if (strcmp(cmd, "scenelaser") == 0) {
-        scene_laser::command(args);
     } else if (strcmp(cmd, "vrlockon") == 0) {
         // Session 30: lock-on was overlay-checkbox-only, and the wrench-miss
         // investigation needs it as a one-command A/B (the user asked for
