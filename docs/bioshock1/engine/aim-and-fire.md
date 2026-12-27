@@ -873,6 +873,8 @@ never becomes rebuild scenery. The gun is drawn through that same camera, so the
 The XR quad laser (`fixedRay`) and dot stand down while it draws and return within 250 ms if it
 stops (no DLSS/AFW image processing, a refused render target). F10 Aim > Aim laser, Advanced:
 "Draw the laser in the game image" (default on). Offline: `gpu-test laser-draw` 7/7.
+Core hides only its own quads with empty hands or in a scene, so `camera.cpp` hands the same verdict to `aim.cpp` (`set_aids_suppressed`) and the in-image laser is not built then.
+With a gun + plasmid the left ray shows only while the second hands hold a plasmid (`second_hands::holds_plasmid`): before the first one that hand is empty.
 
 **The real cause (fourth look: the in-image laser sat exactly where the quads had).** The barrel
 origin ADDED the per-weapon F10 origin sliders on top of the muzzle, as trims - and the tester's

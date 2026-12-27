@@ -307,8 +307,7 @@ void sync_legacy_style() {
     g_aimStyle[0].store(st, std::memory_order_relaxed);
     g_aimStyle[1].store(st, std::memory_order_relaxed);
 }
-// 2026-12-16: the wrench and the research camera do not shoot along a ray: no aid at all while one is in hand.
-bool no_aim_item(const std::string& key) { return key == "Wrench" || key == "ResearchCamera"; }
+std::atomic<bool> g_aidsSuppressed{false}; // camera.cpp aim_suppressed(): nothing in the hands, or a scene
 // 2026-10-25: the reticle where its ray meets the scene (laser_draw measure; BO3 Zombies VR and Darkness II VR
 // trace for it), the distance above only until a measurement comes in. F10 Aim > Reticle.
 std::atomic<bool> g_dotDynamic{true};
@@ -1900,6 +1899,7 @@ bool gun_plasmid() {
            hands::active_hand() == 1;
 }
 bool gameplay_view() { return g_gameplayView; }
+void set_aids_suppressed(bool on) { g_aidsSuppressed.store(on, std::memory_order_relaxed); }
 bool plasmid_ray_right(float origin[3], float dir[3]) {
     if (!g_plasmidRayR.valid) return false;
     origin[0] = g_plasmidRayR.origin.x;
@@ -2573,12 +2573,14 @@ void on_calcview(const FrameContext& ctx) {
     // The second ray: the right hand's plasmid with the plasmids dual-wielded (mirrored aim); the left hand's with a
     // gun + plasmid (the plasmid's cast aim). The second laser and reticle stand on it.
     const Ray* r2 = g_plasmidRayR.valid ? &g_plasmidRayR
-                    : gun_plasmid() && g_ray[0].valid && !g_ray[0].synthetic ? &g_ray[0]
-                                                                               : nullptr;
+                    : loadout::left_ray_beside_gun(gun_plasmid(), second_hands::holds_plasmid(),
+                                                   g_ray[0].valid && !g_ray[0].synthetic)
+                        ? &g_ray[0]
+                        : nullptr;
     const int h2 = r2 == &g_plasmidRayR ? 1 : 0;
     // 2026-12-16: each ray takes its hand's aim style (F10 Aim style); the wrench and the camera take none.
     const bool live = ctx.vrDriving && g_gameplayView;
-    const int st0 = no_aim_item(g_weaponKey) ? kStyleNothing : style_of(lh);
+    const int st0 = loadout::no_aim_item(g_weaponKey.c_str()) ? kStyleNothing : style_of(lh);
     const int st1 = r2 ? style_of(h2) : kStyleNothing;
     const bool beam0 = st0 != kStyleDots, beam1 = st1 != kStyleDots;
     lc.enabled = live && style_laser(st0);
@@ -2696,7 +2698,8 @@ void on_calcview(const FrameContext& ctx) {
     const bool aimOn = g_enabled.load(std::memory_order_relaxed);
     const bool reticle0 = aimOn && style_reticle(st0), reticle1 = aimOn && r2 && style_reticle(st1);
     g_seg = laser_draw::Segment{};
-    if (g_laserInImage.load(std::memory_order_relaxed) && fr.valid && !fr.synthetic && g_gameplayView) {
+    if (loadout::aids_in_image(g_laserInImage.load(std::memory_order_relaxed), g_gameplayView, fr.valid && !fr.synthetic,
+                               g_aidsSuppressed.load(std::memory_order_relaxed))) {
         const bool laserOn = lc.enabled;
         const bool reticleOn = reticle0;
         if (laserOn || reticleOn || laser2On || reticle1) {
