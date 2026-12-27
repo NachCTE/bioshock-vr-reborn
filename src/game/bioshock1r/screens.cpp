@@ -11,6 +11,7 @@
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/mem_probe.h"
+#include "game/bioshock1r/menu_hands.h"
 #include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
 #include "core/gfx/hud_capture.h"
@@ -460,6 +461,7 @@ void fill_menu_backdrop(void* pc, bool on) {
 // then drops to the flat screen). For that stretch the stereo-cinematics mode keeps the projection; it goes back as it
 // was when the player lives again. The first death's popup (Warning.swf) stays a readable panel.
 bool g_dying = false;
+bool g_outOfPlay = false; // menu_hands.h out_of_play()
 bool g_stereoWas = false;
 // The resurrection's white fade outlasts the death states by a few seconds (headset: with no popup to stretch the
 // sequence, it showed as a white square on the HUD panel once the player lived again), so the in-frame routing is
@@ -475,7 +477,16 @@ void death_watch(void* pc) {
     const int32_t off = pc ? script::property_offset(pc, L"Pawn") : -1;
     if (off >= 0) read_ptr_at(pc, static_cast<size_t>(off), &pawn);
     const wchar_t* st = pawn ? hands_state::current_name(pawn) : nullptr;
-    const bool dying = st && (!wcsncmp(st, L"Dying", 5) || !wcsncmp(st, L"Dead", 4) || !wcsncmp(st, L"Teleporting", 11));
+    const bool dying = st && dead_state(st);
+    if (dying || g_outOfPlay) {
+        void* chamber = nullptr;
+        const int32_t at = pawn ? script::property_offset(pawn, L"ClosestResurrectionStation") : -1;
+        if (at >= 0) read_ptr_at(pawn, static_cast<size_t>(at), &chamber);
+        const wchar_t* door = chamber ? hands_state::current_name(chamber) : L"";
+        const bool out = out_of_play(g_outOfPlay, dying, door);
+        if (g_outOfPlay && !out) BVR_LOG("[b1r] screens: the lasers are back (Vita-Chamber state '%ls')", door);
+        g_outOfPlay = out;
+    }
     if (dying == g_dying) return;
     g_dying = dying;
     if (dying) {
@@ -496,6 +507,8 @@ void death_watch(void* pc) {
     BVR_LOG("[b1r] screens: the player %s (pawn state %ls) - %s", dying ? "is DYING" : "lives again", st ? st : L"?",
             dying ? "the Vita-Chamber stays in stereo" : "stereo cinematics back as they were");
 }
+
+bool player_out_of_play() { return g_outOfPlay; }
 
 void on_calcview(void* pc, void* viewActor) {
     on_calcview_impl(pc, viewActor);
