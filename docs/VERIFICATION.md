@@ -745,9 +745,9 @@ $a.NonBlackPctL      -gt 50     # something was rendered
    Steam, which does not know about a directly launched process. Two
    `BioshockHD.exe` fighting over the GPU is the worst version of the standing
    one-game-at-a-time rule.
-3. **Stale command files, twice over.** The mod's own `command.txt` re-applies at
-   boot, and so would the sim's. `xrsim-install.ps1` clears both, and the sim
-   discards a `command.txt` written before it started. A leftover
+3. **Stale command files, twice over.** On BS2 the mod's own `command.txt` re-applies at
+   boot, and so would the sim's. `xrsim-install.ps1` clears both, and BS1, Infinite and the sim
+   discard a `command.txt` written before they started. A leftover
    `head rot 90 0 0` looks exactly like a camera bug.
 4. **A capture before the session is live is black by construction.**
    `xrsim-shot.ps1` throws on the session state and on a non-advancing frame
