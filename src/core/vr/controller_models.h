@@ -33,9 +33,18 @@ struct Frame {
     ID3D11Device* device;
     ID3D11DeviceContext* context;
     int64_t format; // the eye swapchains': R8G8B8A8, sRGB or not
+    uint32_t eyeWidth = 0; // an eye image's pixels across, for draw_standing
 };
 // Writes up to `room` layers with the models to `out` and returns how many. They stay valid until the next call.
 uint32_t draw(const Frame& frame, const XrCompositionLayerBaseHeader** out, uint32_t room);
+
+// A model of the adapter's that stands in the room, as a quad per eye like the controllers: the compositor puts it where it
+// puts a menu's quad. The eye images come after the head by some milliseconds, so what stands in them slides against a menu.
+// `file` is a .glb beside the mod DLL, front along +z; its first picture is the colour, its second the normals (green down).
+// Call it on each present while it is wanted, with `shown` false to load it only. False = there is no such model.
+bool stand(const wchar_t* file, const float pos[3], const float quat[4], float widthM, bool shown);
+// Writes its two layers to `out`, or none.
+uint32_t draw_standing(const Frame& frame, const XrCompositionLayerBaseHeader** out, uint32_t room);
 
 // Before the session is destroyed.
 void release();

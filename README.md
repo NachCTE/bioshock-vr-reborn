@@ -83,6 +83,7 @@ Unless a line names another game, it is BioShock Remastered.
    Releases are named `vX.Y.Z`; nightly builds (`nightly-<date>`) carry the latest `main` and are marked as prereleases.
 2. Copy the DLLs into the game's folder from the table above: `xinput1_3.dll` and `bioshockvr.dll`, plus `bvr_steamvr32.dll` and `openvr_api.dll` for SteamVR or Steam Link.
    Copy `controller_left.glb` and `controller_right.glb` beside them: they are the controllers drawn in the menus when the runtime has no models.
+   Copy `menu_sign.glb` too: it is the 3D sign over BioShock 1's main menu, which has a flat picture without it.
    **BioShock Infinite:** also copy `preset-bsi\vrpreset.ini` to `%LOCALAPPDATA%\BioshockVR\bsi\`, or it starts on a flat screen.
 3. If you use itsloopyo's head-tracking mod, remove or back up its `xinput1_3.dll` first.
    Both mods use the same file and cannot coexist.
@@ -246,6 +247,7 @@ A legitimately owned copy of the game is required.
 - [itsloopyo/bioshock-remastered-headtracking](https://github.com/itsloopyo/bioshock-remastered-headtracking) (MIT): the `xinput1_3.dll` injection vector and the camera hook technique.
 - [praydog/REFramework](https://github.com/praydog/REFramework) (MIT): the reference for OpenXR and D3D11 VR in a closed-source engine.
 - VR-Stereo-Hub/Dishonored-VR: the hand dial design and the launcher architecture (see `src/tools/launcher/NOTICE.md`).
+- MrGlayden: the ["Bioshock Sign"](https://www.printables.com/model/210163-bioshock-sign) model (CC BY 4.0) behind the main menu's sign (see `assets/models/menu-sign/ATTRIBUTION.md`).
 - Third-party libraries: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License

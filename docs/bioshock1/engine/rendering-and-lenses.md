@@ -1527,6 +1527,16 @@ The menu holds still on its screen while the fade runs.
 Without a parked screen, a kept capture or room for three quads, the whole capture goes over the view as before.
 Checked in the headset by the tester, 2026-12-21.
 
+**The main menu's sign** (2026-12-26, #78, `controller_models::stand`).
+The game has no mesh of the plate, so the sign is a model of ours, `menu_sign.glb` beside the DLL, made by `tools/menu-sign/sign-from-stl.py`.
+It is drawn by the mod as a quad per eye in the menu's layer, on its own plane, from the eyes of the frame being submitted. Without the file the flat plate stays.
+
+- **Why it is not in the level.** An actor there is part of the eye images, which the compositor turns with the head but does not move.
+  A menu's quad it places exactly. In the simulator the actor slid 12 mm against the menu at 1.2 m/s of head movement, about 10 ms of it.
+- **Light.** Its own, so it does not follow the scene's: a warm lamp in front, up and to the left, and a cold fill for the night.
+- **Its place in the layer list.** It stands behind the menu's quad and is listed before it. Listed after it, SteamVR did not show it until
+  the menu went away. The simulator has no depth test and showed it either way.
+
 **What pauses the world under a menu.** `LevelInfo.Pauser` is null under this menu. `ULevel::IsPaused` (RVA `0x54FF40`,
 reached from the level's vtable) has a second test: the GUI controller has any active movie other than the HUD and the
 harvest one (RVA `0x446620`, the native `IsPausedInterfaceActive`). The hook returns 0 while the scene is up. The script

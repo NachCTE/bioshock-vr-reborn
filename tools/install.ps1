@@ -92,6 +92,12 @@ $models = Join-Path $repo "assets\models\controllers"
 foreach ($n in "controller_left.glb", "controller_right.glb", "ATTRIBUTION.md") {
     if (Test-Path (Join-Path $models $n)) { Copy-Item (Join-Path $models $n) (Join-Path $GamePath $n) -Force }
 }
+# The main menu's sign (optional: without it the menu keeps the flat plate).
+if ($Game -eq "bs1") {
+    $sign = Join-Path $repo "assets\models\menu-sign"
+    Copy-Item (Join-Path $sign "menu_sign.glb") (Join-Path $GamePath "menu_sign.glb") -Force
+    Copy-Item (Join-Path $sign "ATTRIBUTION.md") (Join-Path $GamePath "MENU-SIGN-ATTRIBUTION.txt") -Force
+}
 if ($linked) { & (Join-Path $PSScriptRoot "switch-build.ps1") $build -GamePath $GamePath }
 Write-Host "Installed $config build to $GamePath"
 switch ($Game) {
