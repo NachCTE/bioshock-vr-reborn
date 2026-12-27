@@ -56,6 +56,8 @@ void cycle_left_plasmid();
 
 // The second hands actor, or null.
 void* actor();
+// They hold a plasmid (false before the player has one). Game thread.
+bool holds_plasmid();
 // A second hands actor whose Destroy did not take yet (2026-10-25): its draw stays collapsed until it is gone.
 bool is_leftover(const void* owner);
 // 2026-12-12 (headset: a save made with the second hands up brought them back on load, floating in front of the player

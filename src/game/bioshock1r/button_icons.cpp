@@ -17,7 +17,9 @@
 #include <cmath>
 #include <cstring>
 #include <cwchar>
+#include <fstream>
 #include <future>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <set>
@@ -57,6 +59,26 @@ std::shared_future<std::vector<Patch>> g_controls;
 std::mutex g_mutex;
 std::map<HANDLE, int> g_handles; // the game's open handles to those movies -> File
 uint32_t g_reads = 0, g_patchedRanges = 0;
+
+// The icons are Steam Frame ones. The game reads its movies before there is an XR session to ask, so this is what the
+// last session had, from a file in the data folder (remember_controllers), or before the first one the headset SteamVR
+// ran last.
+bool g_frame = false;
+int g_remembered = -1; // 1 Steam Frame, 0 not, -1 no session yet
+std::wstring frame_marker() { return std::wstring(bvr::log::data_dir()) + L"\\steam-frame-controllers"; }
+
+std::string read_text(const std::wstring& path) {
+    std::ifstream f(path.c_str(), std::ios::binary);
+    return {std::istreambuf_iterator<char>(f), {}};
+}
+
+bool steamvr_ran_frame() {
+    wchar_t steam[MAX_PATH] = {};
+    DWORD bytes = sizeof(steam);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, steam, &bytes) != ERROR_SUCCESS)
+        return false;
+    return glyph::steamvr_knows_frame(read_text(std::wstring(steam) + L"\\config\\steamvr.vrsettings"));
+}
 
 // ---- the SWF ------------------------------------------------------------------------------------------------------
 
@@ -190,6 +212,7 @@ bool face_icon(uint16_t padBit, glyph::Icon* icon) {
 // The icon for an exported sprite; false = leave the game's glyph.
 bool icon_for(const std::string& sprite, glyph::Icon* icon) {
     using glyph::Icon;
+    if (g_frame && glyph::frame_icon(sprite.c_str(), icon)) return true;
     if (sprite == "Button_A") return face_icon(XINPUT_GAMEPAD_A, icon);
     if (sprite == "Button_B") return face_icon(XINPUT_GAMEPAD_B, icon);
     if (sprite == "Button_X") return face_icon(XINPUT_GAMEPAD_X, icon);
@@ -202,10 +225,7 @@ bool icon_for(const std::string& sprite, glyph::Icon* icon) {
     }
     if (sprite == "Button_LT") { *icon = Icon::TriggerL; return true; }
     if (sprite == "Button_RT") { *icon = Icon::TriggerR; return true; }
-    // ponytail: one bitmap serves both the stick and its click (Button_LS and Button_LS_Click share it), so it shows
-    // the stick; the crouch prompt reads "L stick" rather than "L3". Split them if the game ever stops sharing it.
-    if (sprite == "Button_LS") { *icon = physical(Icon::StickL); return true; }
-    if (sprite == "Button_RS") { *icon = physical(Icon::StickR); return true; }
+    if (glyph::stick_icon(sprite.c_str(), icon)) { *icon = physical(*icon); return true; }
     if (sprite == "Button_Start" || sprite == "Button_Back") { *icon = Icon::Menu; return true; }
     // The d-pad's jobs (ammo type, hints) are the right stick click held + a flick in this mod's default controls.
     if (sprite.rfind("Button_DPad", 0) == 0) { *icon = physical(Icon::StickClickR); return true; }
@@ -214,7 +234,8 @@ bool icon_for(const std::string& sprite, glyph::Icon* icon) {
 
 // ---- the stylized art ---------------------------------------------------------------------------------------------
 
-// assets/ui/icons/buttons-stylized.png (RCDATA 310, tools\icon-atlas.py): one 128 x 128 cell per Icon, in enum order.
+// assets/ui/icons/buttons-stylized.png (RCDATA 310, tools\icon-atlas.py): one 128 x 128 cell per Icon, in enum order, up to
+// kArtIcons.
 constexpr int kArtCell = 128;
 std::vector<uint8_t> g_art; // RGBA, straight alpha; empty = draw the simple icons
 
@@ -259,7 +280,7 @@ bool load_image(int id, std::vector<uint8_t>& out, UINT* outW, UINT* outH) {
 bool load_art() {
     UINT w = 0, h = 0;
     if (!load_image(310, g_art, &w, &h)) return false;
-    if (w == static_cast<UINT>(kArtCell) * static_cast<int>(glyph::Icon::Count) && h == kArtCell) return true;
+    if (w == static_cast<UINT>(kArtCell) * glyph::kArtIcons && h == kArtCell) return true;
     g_art.clear();
     return false;
 }
@@ -272,7 +293,7 @@ std::vector<uint8_t> icon_rgba(glyph::Icon icon, int w, int h) {
     if (!g_art.empty()) {
         size = kArtCell;
         src.resize(static_cast<size_t>(size) * size * 4);
-        const size_t stride = static_cast<size_t>(kArtCell) * static_cast<int>(glyph::Icon::Count) * 4;
+        const size_t stride = static_cast<size_t>(kArtCell) * glyph::kArtIcons * 4;
         for (int y = 0; y < size; ++y)
             memcpy(&src[static_cast<size_t>(y) * size * 4], &g_art[y * stride + static_cast<size_t>(icon) * kArtCell * 4],
                    static_cast<size_t>(size) * 4);
@@ -791,6 +812,8 @@ bool glyph_patches(const std::vector<uint8_t>& b) {
     std::map<uint16_t, Bitmap> bitmaps;
     std::map<uint16_t, std::vector<uint16_t>> shapes;
     std::map<uint16_t, uint16_t> windowsChar; // sprite -> the character its WINDOWS frame places
+    std::map<uint16_t, size_t> windowsAt;     // sprite -> where in the file that character's id is
+    std::map<uint16_t, uint16_t> switchChar;  // sprite -> the character its NX frame places
     std::map<std::string, uint16_t> exports;
     for (const Tag& t : tags(b, header_end(b), b.size())) {
         if (t.code == 512 && t.len >= 10) {
@@ -802,8 +825,11 @@ bool glyph_patches(const std::vector<uint8_t>& b) {
             std::string label;
             for (const Tag& s : tags(b, t.body + 4, t.body + t.len)) {
                 if (s.code == 43) label = reinterpret_cast<const char*>(&b[s.body]);
-                else if ((s.code == 26 || s.code == 70) && label == "WINDOWS" && (b[s.body] & 2) && !windowsChar.count(sprite))
-                    windowsChar[sprite] = u16(b, s.body + (s.code == 70 ? 4 : 3));
+                else if ((s.code == 26 || s.code == 70) && (b[s.body] & 2)) {
+                    const size_t at = s.body + (s.code == 70 ? 4 : 3);
+                    if (label == "WINDOWS" && windowsChar.emplace(sprite, u16(b, at)).second) windowsAt[sprite] = at;
+                    if (label == "NX") switchChar.emplace(sprite, u16(b, at));
+                }
             }
         } else if (t.code == 56) {
             const int n = u16(b, t.body);
@@ -817,7 +843,8 @@ bool glyph_patches(const std::vector<uint8_t>& b) {
             }
         }
     }
-    if (button_prompts::stylized_icons())
+    // The art has no Steam Frame buttons, and half a set in each style reads worse than the simple one.
+    if (button_prompts::stylized_icons() && !g_frame)
         BVR_LOG("[icons] style: %s", load_art() ? "stylized" : "stylized art failed to load - the simple icons");
     std::set<uint16_t> done;
     std::string summary;
@@ -826,9 +853,25 @@ bool glyph_patches(const std::vector<uint8_t>& b) {
         if (e.first.rfind("Button_", 0) != 0 || !icon_for(e.first, &icon)) continue;
         const auto wc = windowsChar.find(e.second);
         if (wc == windowsChar.end()) continue;
-        const auto sh = shapes.find(wc->second);
+        uint16_t shape = wc->second;
+        // The PC's stick shapes show a strip of a bitmap the stick shares with its click (rows 22 to 56 of 64), which cuts
+        // the icon. The sprites' NX (Switch) frames have a whole shape and a bitmap each, so the PC frame places those.
+        // Button_LS_DNA has no NX frame: it keeps the game's own stick, which fits the strip.
+        glyph::Icon stick;
+        const bool isStick = glyph::stick_icon(e.first.c_str(), &stick);
+        if (isStick) {
+            const auto nx = switchChar.find(e.second);
+            if (nx == switchChar.end()) continue;
+            shape = nx->second;
+            Patch p;
+            p.offset = windowsAt[e.second];
+            p.data = {static_cast<uint8_t>(shape), static_cast<uint8_t>(shape >> 8)};
+            p.sprite = e.first;
+            g_patches.push_back(std::move(p));
+        }
+        const auto sh = shapes.find(shape);
         if (sh == shapes.end() || sh->second.empty()) continue;
-        const auto bm = bitmaps.find(sh->second[0]);
+        const auto bm = bitmaps.find(isStick ? sh->second.back() : sh->second[0]); // an NX shape's first fill is empty
         if (bm == bitmaps.end() || done.count(bm->first)) continue;
         const Bitmap& m = bm->second;
         if (m.fmt != 4 || m.w % 4 || m.h % 4 || m.len != static_cast<size_t>(m.w) * m.h) continue;
@@ -844,13 +887,17 @@ bool glyph_patches(const std::vector<uint8_t>& b) {
         BVR_LOG("[icons] no Button_* glyph found in sharedlibrary.swf - the game keeps its button glyphs");
         return false;
     }
-    BVR_LOG("[icons] %zu glyph(s) ready to replace:%s", g_patches.size(), summary.c_str());
+    BVR_LOG("[icons] %zu glyph(s) ready to replace, %s controllers:%s", done.size(), g_frame ? "Steam Frame" : "Touch",
+            summary.c_str());
     return true;
 }
 
 } // namespace
 
 bool install() {
+    const std::string last = read_text(frame_marker());
+    if (last == "1" || last == "0") g_remembered = last == "1";
+    g_frame = g_remembered >= 0 ? g_remembered == 1 : steamvr_ran_frame();
     bool glyphs = false;
     std::vector<uint8_t> b;
     if (read_movie(kSharedLibrary, b)) {
@@ -872,8 +919,24 @@ bool install() {
         g_patches.clear();
         return false;
     }
-    if (glyphs) g_controls = std::async(std::launch::async, controls_patches).share();
+    // The mod's controls screen is a picture of the Touch controllers. The game's own, an Xbox pad, has the Frame's buttons.
+    if (glyphs && !g_frame) g_controls = std::async(std::launch::async, controls_patches).share();
     return true;
+}
+
+void remember_controllers() {
+    static bool done = false;
+    if (done) return;
+    const int frame = bvr::input::frame_controllers();
+    if (frame < 0) return;
+    done = true;
+    if (frame == g_remembered) return;
+    std::ofstream f(frame_marker().c_str(), std::ios::binary);
+    f << frame;
+    const bool ok = f.flush().good();
+    if ((frame == 1) == g_frame) return;
+    BVR_LOG("[icons] these are %s controllers - %s", frame == 1 ? "Steam Frame" : "not Steam Frame",
+            ok ? "their icons show from the next launch" : "but that could not be saved, so the icons stay as they are");
 }
 
 std::vector<Label> labels() {

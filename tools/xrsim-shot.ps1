@@ -77,6 +77,11 @@ if ($Out) {
     Copy-Item $right "${base}_right.png" -Force
     Copy-Item $sbs   "${base}_sbs.png"   -Force
     Copy-Item $jsonPath "${base}.json"   -Force
+    # `capture marks on` / `capture sources on` extras, written before the capture counts as done.
+    foreach ($f in Get-ChildItem -Path $capDir -Filter "${tag}_*.png") {
+        $suffix = $f.Name.Substring($tag.Length + 1)
+        if ($suffix -match '^(marked|src\d+)\.png$') { Copy-Item $f.FullName "${base}_$suffix" -Force }
+    }
     $left = "${base}_left.png"; $right = "${base}_right.png"; $sbs = "${base}_sbs.png"; $jsonPath = "${base}.json"
 }
 
