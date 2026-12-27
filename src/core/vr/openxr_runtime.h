@@ -397,7 +397,17 @@ void set_room_sweep_display(bool on);
 // (R32F, uu along the view axis, the image's size) of the eye image being captured,
 // handed over from inside the processor call; the room's splat of that image keeps its
 // distances too, and the backdrop draws each eye with its own parallax. Render thread.
-void provide_room_depth(ID3D11ShaderResourceView* linearZ, float uuPerM);
+// `hands`: a mask of the player's hands and gun in it (above 0), left out of the room.
+void provide_room_depth(ID3D11ShaderResourceView* linearZ, float uuPerM, ID3D11ShaderResourceView* hands = nullptr);
+// The room passes over an image that came without depth, so without the hands mask, for up to a second
+// (core/vr/room_due.h). Off (the default): it takes any image.
+void set_room_waits_for_depth(bool on);
+// Will the room take one of the next images? An adapter that makes the depth for nothing else makes it then. Render
+// thread.
+bool room_wants_depth();
+// From inside the same call, before the adapter draws a laser or a reticle on the eye image: the room takes the
+// picture as it is now. Never called: the finished image, as before.
+void provide_room_image(ID3D11Texture2D* image);
 // Rooms on disk, one file per level: 1 = save the live cube to `path`, 2 = load
 // `path` as the room shown in place of the live cube, 3 = drop the loaded room.
 // Carried out on the present thread; result 1 ok, -1 failed, 0 pending.

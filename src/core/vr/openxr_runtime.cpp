@@ -6,6 +6,7 @@
 
 #include "core/vr/openxr_runtime.h"
 #include "core/vr/keep_picture.h"
+#include "core/vr/room_due.h"
 #include "core/gfx/frame_pacing.h"
 #include "core/gfx/desktop_present.h"
 
@@ -267,7 +268,7 @@ std::atomic<float> g_hudUpM{-0.10f};
 std::atomic<uint32_t> g_hudFramesSubmitted{0};
 
 // Room snapshot (2026-10-22): the room around the flat screen. While the
-// projection layer is live, one eye image every kCubeSplatMs is splatted into a
+// projection layer is live, one eye image every room_due::kEveryMs is splatted into a
 // cubemap (core/gfx/cube_snapshot) with the pose and fov the layer claims for
 // it; whenever the flat screen quad is the frame (a loading screen, a menu, a
 // cinematic), that cube goes under it as an XR_KHR_composition_layer_cube layer
@@ -292,7 +293,7 @@ XrSwapchain g_cubeSwapchain = XR_NULL_HANDLE;
 std::vector<XrSwapchainImageD3D11KHR> g_cubeImages;
 bool g_cubeSwapchainFailed = false; // creation refused once: do not retry every frame
 uint64_t g_cubeLastSplatMs = 0;
-constexpr uint64_t kCubeSplatMs = 100;
+std::atomic<bool> g_roomWaitsForDepth{false}; // set_room_waits_for_depth
 std::atomic<uint32_t> g_cubeLayersSubmitted{0};
 std::atomic<bool> g_cubeResetRequested{false};
 std::atomic<bool> g_loggedFirstCubeLayer{false};
@@ -2124,7 +2125,11 @@ bool room_use_cube_layer() {
 // The eye image's linear depth, handed over by the adapter's eye processor for the
 // image being captured this present (null: none, the splat is mono).
 ID3D11ShaderResourceView* g_roomDepthSrv = nullptr;
+ID3D11ShaderResourceView* g_roomHandsSrv = nullptr;
 float g_roomDepthUuPerM = 0.0f;
+// provide_room_image: that image as it was before the adapter drew its aim marks on it.
+ID3D11Texture2D* g_roomImage = nullptr;
+bool g_roomImageSet = false;
 
 bool ensure_backdrop_swapchains() {
     if (g_backdropSwapchains[0] != XR_NULL_HANDLE && g_backdropSwapchains[1] != XR_NULL_HANDLE) return true;
@@ -2198,7 +2203,7 @@ bool ensure_cube_swapchain() {
 }
 
 // Splat the eye image just captured into the room cube, at most one every
-// kCubeSplatMs. `q` is the orientation the projection layer will claim for this
+// room_due::kEveryMs. `q` is the orientation the projection layer will claim for this
 // image, the tangents its fov. Render thread, before the image is released.
 // The world-from-headset yaw as a quaternion about +Y (sign as published).
 void room_yaw_quat(float sign, float out[4]) {
@@ -2207,6 +2212,12 @@ void room_yaw_quat(float sign, float out[4]) {
     out[1] = sinf(yaw * 0.5f);
     out[2] = 0.0f;
     out[3] = cosf(yaw * 0.5f);
+}
+
+bool room_splat_due() {
+    if (!g_roomSnap.load(std::memory_order_relaxed)) return false;
+    if (g_roomOverrideOn.load(std::memory_order_relaxed)) return g_roomSplatRequested.load(std::memory_order_relaxed);
+    return GetTickCount64() - g_cubeLastSplatMs >= room_due::kEveryMs;
 }
 
 void room_snapshot_splat(ID3D11Texture2D* eyeImage, const XrQuaternionf& q, float tanH, float tanV) {
@@ -2218,7 +2229,9 @@ void room_snapshot_splat(ID3D11Texture2D* eyeImage, const XrQuaternionf& q, floa
         // The sweep: only the frames it asks for, with the orientation it drove.
         if (!g_roomSplatRequested.exchange(false, std::memory_order_relaxed)) return;
     } else {
-        if (now - g_cubeLastSplatMs < kCubeSplatMs) return;
+        if (!room_due::take(now - g_cubeLastSplatMs, g_roomWaitsForDepth.load(std::memory_order_relaxed),
+                            g_roomDepthSrv != nullptr))
+            return;
     }
     g_cubeLastSplatMs = now;
     float qh[4] = {q.x, q.y, q.z, q.w};
@@ -2228,8 +2241,9 @@ void room_snapshot_splat(ID3D11Texture2D* eyeImage, const XrQuaternionf& q, floa
     float ry[4], qw[4];
     room_yaw_quat(1.0f, ry);
     bvr::xrmath::quat_mul(ry, qh, qw);
-    bvr::cube_snapshot::splat(g_context, eyeImage, qw, -tanH, tanH, tanV, -tanV,
-                              static_cast<DXGI_FORMAT>(g_swapFormat), g_roomDepthSrv, g_roomDepthUuPerM);
+    bvr::cube_snapshot::splat(g_context, g_roomImageSet ? g_roomImage : eyeImage, qw, -tanH, tanH, tanV, -tanV,
+                              static_cast<DXGI_FORMAT>(g_swapFormat), g_roomDepthSrv, g_roomDepthUuPerM,
+                              g_roomHandsSrv);
 }
 
 // Will the room go under the flat screen this frame? Decided before the capture
@@ -2512,6 +2526,9 @@ void destroy_held() {
         g_heldTex[e] = nullptr;
         g_heldValid[e] = false;
     }
+    if (g_roomImage) g_roomImage->Release();
+    g_roomImage = nullptr;
+    g_roomImageSet = false;
     g_heldW = g_heldH = 0;
     g_heldFailed = false;
 }
@@ -2607,6 +2624,7 @@ const XrCompositionLayerBaseHeader* held_layer() {
     // With the room under it the frame is blended: solid inside its field of view, clear past it. An opaque projection
     // layer covers the whole view, black outside its own.
     bool blend = g_heldRoomAround.load(std::memory_order_relaxed);
+    constexpr float kFade = 0.1f; // of the frame: the room, seen from other spots, never meets it exactly
     for (int e = 0; e < 2; ++e) {
         uint32_t idx = 0;
         XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
@@ -2614,7 +2632,7 @@ const XrCompositionLayerBaseHeader* held_layer() {
         XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
         wi.timeout = XR_INFINITE_DURATION;
         const bool ready = XR_SUCCEEDED(xrWaitSwapchainImage(g_heldSwapchains[e], &wi)) && idx < g_heldImages[e].size();
-        if (ready && blend) blend = bvr::cube_snapshot::copy_solid(g_context, g_heldImages[e][idx].texture, g_heldTex[e]);
+        if (ready && blend) blend = bvr::cube_snapshot::copy_solid(g_context, g_heldImages[e][idx].texture, g_heldTex[e], kFade);
         if (ready && !blend) g_context->CopyResource(g_heldImages[e][idx].texture, g_heldTex[e]);
         XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
         if (XR_FAILED(xrReleaseSwapchainImage(g_heldSwapchains[e], &ri)) || !ready) return nullptr;
@@ -5925,7 +5943,9 @@ void on_present_end(IDXGISwapChain* swapchain) {
                     bool processed = false;
                     const bool stereoEye = srFrame || (aerActive && target == g_currentEye &&
                                                        imageSign == currentEyeSign);
-                    g_roomDepthSrv = nullptr; // the processor below hands this image's depth over, if it has it
+                    // The processor below hands these of this image over, if it has them.
+                    g_roomDepthSrv = g_roomHandsSrv = nullptr;
+                    g_roomImageSet = false;
                     EyeProcessorFn proc = g_eyeProcessor.load(std::memory_order_relaxed);
                     if (proc && projectionMode && stereoEye) {
                         EyeFrame ef;
@@ -7659,9 +7679,31 @@ void set_room_head_override(bool on, const float q[4]) {
 void request_room_splat() { g_roomSplatRequested.store(true, std::memory_order_relaxed); }
 uint32_t room_splats() { return bvr::cube_snapshot::splats(); }
 void set_room_sweep_display(bool on) { g_roomSweepDisplay.store(on, std::memory_order_relaxed); }
-void provide_room_depth(ID3D11ShaderResourceView* linearZ, float uuPerM) {
+void provide_room_depth(ID3D11ShaderResourceView* linearZ, float uuPerM, ID3D11ShaderResourceView* hands) {
     g_roomDepthSrv = linearZ;
     g_roomDepthUuPerM = uuPerM;
+    g_roomHandsSrv = hands;
+}
+void set_room_waits_for_depth(bool on) { g_roomWaitsForDepth.store(on, std::memory_order_relaxed); }
+bool room_wants_depth() {
+    return g_roomSnap.load(std::memory_order_relaxed) &&
+           (g_roomOverrideOn.load(std::memory_order_relaxed) ||
+            room_due::wants_depth(GetTickCount64() - g_cubeLastSplatMs));
+}
+void provide_room_image(ID3D11Texture2D* image) {
+    if (!image || !g_device || !g_context || !room_splat_due()) return;
+    D3D11_TEXTURE2D_DESC d{}, h{};
+    image->GetDesc(&d);
+    if (g_roomImage) g_roomImage->GetDesc(&h);
+    if (!g_roomImage || h.Width != d.Width || h.Height != d.Height || h.Format != d.Format) {
+        if (g_roomImage) g_roomImage->Release();
+        g_roomImage = nullptr;
+        d.Usage = D3D11_USAGE_DEFAULT;
+        d.BindFlags = d.CPUAccessFlags = d.MiscFlags = 0;
+        if (FAILED(g_device->CreateTexture2D(&d, nullptr, &g_roomImage))) return;
+    }
+    g_context->CopyResource(g_roomImage, image);
+    g_roomImageSet = true;
 }
 void request_room_file(int op, const wchar_t* path) {
     std::lock_guard<std::mutex> lk(g_roomFileMutex);
@@ -8208,7 +8250,10 @@ void set_room_head_override(bool, const float*) {}
 void request_room_splat() {}
 uint32_t room_splats() { return 0; }
 void set_room_sweep_display(bool) {}
-void provide_room_depth(ID3D11ShaderResourceView*, float) {}
+void provide_room_depth(ID3D11ShaderResourceView*, float, ID3D11ShaderResourceView*) {}
+void set_room_waits_for_depth(bool) {}
+bool room_wants_depth() { return false; }
+void provide_room_image(ID3D11Texture2D*) {}
 void request_room_file(int, const wchar_t*) {}
 int room_file_result() { return -1; }
 bool room_saved_loaded() { return false; }

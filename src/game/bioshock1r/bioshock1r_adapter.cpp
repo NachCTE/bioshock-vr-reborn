@@ -183,6 +183,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     // them, and then they opt in on this same line.
     bvr::hud::set_scene_leader_latch(true);
     bvr::vr::set_keep_picture_on_screen_switch(true); // the hack board used to fill the view for a moment
+    bvr::vr::set_room_waits_for_depth(true); // the gun and the hands stood beside the board once for each look around
     bvr::vr::set_screen_one_draw(true); // single frames of the hack board showed the room through it
 
     // ---- BioshockVR.ini [VR] keys this adapter owns -------------------------

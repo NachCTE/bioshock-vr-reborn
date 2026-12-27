@@ -39,9 +39,11 @@ constexpr uint32_t kFaceSize = 1024;
 // With `linearZ` (the eye image's linear depth, uu along the view axis, the image's
 // size; null = none) and `uuPerM` the room's distances are splatted too (metres, a
 // second R32F cube), and the backdrop gets each eye its own parallax (2026-10-23).
+// `hands` (with `linearZ` only): where it is above 0 the image shows the player's hands or gun, and the cube keeps
+// what it had, or the picture around them where it had nothing.
 bool splat(ID3D11DeviceContext* ctx, ID3D11Texture2D* eyeImage, const float q[4], float tanL,
            float tanR, float tanU, float tanD, DXGI_FORMAT fmt, ID3D11ShaderResourceView* linearZ = nullptr,
-           float uuPerM = 0.0f);
+           float uuPerM = 0.0f, ID3D11ShaderResourceView* hands = nullptr);
 
 // The flat screen over the room: write the picture into `image` with its alpha
 // keyed off luminance - black transparent, anything lit opaque, premultiplied -
@@ -51,8 +53,9 @@ bool splat(ID3D11DeviceContext* ctx, ID3D11Texture2D* eyeImage, const float q[4]
 // The picture comes from `src`: the image itself, or another texture, stretched to the image when the sizes differ.
 // False: the image is untouched.
 bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src);
-// The same draw with nothing keyed out: `src` with every pixel's alpha 1.
-bool copy_solid(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src);
+// The same draw with nothing keyed out: `src` with every pixel's alpha 1, falling to 0 at the edges over `fade` (a
+// fraction of the image).
+bool copy_solid(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src, float fade = 0.0f);
 
 // Drop the render-target views cached on swapchain images (the images died).
 void forget_images();

@@ -1537,7 +1537,13 @@ The hold is on while the controller's `CurrentHackFocus` is set: the game sets i
 It is read from the controller in `camera.cpp`, because the copy in `manual_reload.cpp` stops updating with no gun in hand.
 An opaque projection layer covers the whole view, black outside its own field of view.
 So here the pair is copied with solid alpha and blended, and the room snapshot stays under it (`hold_stereo(on, roomAround)`).
-A turned head finds the room past the pair's edges, with a visible step where the two meet.
+A turned head finds the room past the pair's edges.
+The room was seen from other spots, so the two never meet exactly: the pair fades out over the outer tenth of its frame.
+The room snapshot used to copy the whole eye image, so each turn of the head left another gun, hand and laser in it, and they stood beside the board (headset, 2026-12-27).
+Now `temporal.cpp` hands it the hands mask of the guides and the eye image as it was before the laser and the reticle.
+Where the room was never seen without the hands, the picture around them fills their shape.
+The mask comes from the temporal pass, which in Stereo with DLSS and TAA off runs only for the images the room is about to take, and writes nothing there (`room_wants_depth`).
+An image that came without depth is passed over for up to a second (`core/vr/room_due.h`).
 Accepted in the headset (Steam Frame through SteamVR, 2026-12-27), with the head turned past the edges too.
 The fade itself is a full-frame movie drawn into the HUD capture.
 Cut into the HUD's pieces, or on the menu's small screen, it showed as a framed square with holes where the pieces were carved.

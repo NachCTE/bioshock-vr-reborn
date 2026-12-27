@@ -69,10 +69,43 @@ float4 ps_main(VSOut i) : SV_Target {
 // (uu along the view axis) the cube keeps each texel's DISTANCE too, in metres (params.z
 // is uu per metre), so the backdrop can give each eye its own parallax.
 Texture2D depthTex : register(t2);
+// The player's own hands and gun (above 0; nothing bound reads 0) stay out of the room: they move with the head, so
+// every capture left another gun in the cube. Read a few pixels wide, the image's edges are smoothed past the mask's.
+Texture2D handsTex : register(t4);
+float hands_at(float2 uv) {
+    float2 size;
+    handsTex.GetDimensions(size.x, size.y);
+    float2 px = 4.0 / max(size, 1);
+    float hand = 0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x)
+            hand = max(hand, handsTex.SampleLevel(samp0, uv + float2(x, y) * px, 0).r);
+    return hand;
+}
+// Under the hands: the picture around them, nearest first. The fill's blend puts it only where the cube has nothing yet,
+// or an arm that was always in the way left its shape there in black.
+float4 ps_fill_hands(VSOut i) : SV_Target {
+    float2 uv, t;
+    splat_at(i.uv, uv, t);
+    if (hands_at(uv) <= 0) discard;
+    float4 sum = 0;
+    [unroll] for (int a = 0; a < 12; ++a) {
+        float2 dir;
+        sincos(a * 0.5235988, dir.y, dir.x);
+        [unroll] for (int r = 1; r <= 8; ++r) {
+            float2 p = uv + dir * (r * 0.05);
+            if (all(p > 0.0) && all(p < 1.0) && handsTex.SampleLevel(samp0, p, 0).r <= 0)
+                sum += float4(eyeTex.SampleLevel(samp0, p, 0).rgb, 1) / (r * r);
+        }
+    }
+    if (sum.a <= 0) discard;
+    return float4(sum.rgb / sum.a, 0);
+}
 struct SplatOut { float4 c : SV_Target0; float d : SV_Target1; };
 SplatOut ps_splat_depth(VSOut i) {
     float2 uv, t;
     splat_at(i.uv, uv, t);
+    if (hands_at(uv) > 0) discard;
     SplatOut o;
     o.c = float4(eyeTex.Sample(samp0, uv).rgb, edge_w(uv));
     o.d = depthTex.SampleLevel(samp0, uv, 0).r * sqrt(1 + dot(t, t)) / params.z;
@@ -92,6 +125,10 @@ float4 ps_key(VSOut i) : SV_Target {
         float2 q = abs(d) - float2(params.w * 0.5, 0.5) + params.y;
         float sd = length(max(q, 0)) + min(max(q.x, q.y), 0) - params.y;
         a *= 1 - smoothstep(-0.004, 0.0, sd);
+    }
+    if (tans.x > 0) { // fades out towards the frame's edges, over this fraction of it
+        float2 m = min(i.uv, 1 - i.uv);
+        a *= smoothstep(0, tans.x, min(m.x, m.y));
     }
     return float4(c * a, a);
 }
@@ -150,6 +187,8 @@ ImageRtv g_imageRtvs[16] = {}; // the swapchain images the passes wrote (eye and
 int g_imageRtvCount = 0;
 ID3D11Buffer* g_cb = nullptr;
 ID3D11BlendState* g_blend = nullptr;
+ID3D11PixelShader* g_psFill = nullptr;
+ID3D11BlendState* g_blendFill = nullptr; // colour only where the cube's coverage is short, the coverage untouched
 ID3D11BlendState* g_blendSplat = nullptr; // a splat fades into the cube by its edge weight (colour only)
 ID3D11SamplerState* g_sampler = nullptr;
 ID3D11RasterizerState* g_raster = nullptr;
@@ -204,7 +243,10 @@ bool make_splat_blend(ID3D11Device* dev) {
     c.BlendOpAlpha = D3D11_BLEND_OP_MAX;
     c.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
     bd.RenderTarget[1].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-    return SUCCEEDED(dev->CreateBlendState(&bd, &g_blendSplat));
+    if (FAILED(dev->CreateBlendState(&bd, &g_blendSplat))) return false;
+    c.SrcBlend = D3D11_BLEND_INV_DEST_ALPHA;
+    c.DestBlend = D3D11_BLEND_DEST_ALPHA;
+    return SUCCEEDED(dev->CreateBlendState(&bd, &g_blendFill));
 }
 
 bool ensure_pipeline(ID3D11Device* dev) {
@@ -229,6 +271,12 @@ bool ensure_pipeline(ID3D11Device* dev) {
                                   0, &psd, &err)) &&
              SUCCEEDED(dev->CreatePixelShader(psd->GetBufferPointer(), psd->GetBufferSize(), nullptr, &g_psSplatDepth));
     if (psd) psd->Release();
+    ID3DBlob* pfb = nullptr;
+    if (ok)
+        ok = SUCCEEDED(D3DCompile(kShader, strlen(kShader), nullptr, nullptr, nullptr, "ps_fill_hands", "ps_4_0", 0, 0,
+                                  &pfb, &err)) &&
+             SUCCEEDED(dev->CreatePixelShader(pfb->GetBufferPointer(), pfb->GetBufferSize(), nullptr, &g_psFill));
+    if (pfb) pfb->Release();
     if (ok)
         ok = SUCCEEDED(dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(),
                                                nullptr, &g_vs)) &&
@@ -488,17 +536,21 @@ ID3D11RenderTargetView* image_rtv(ID3D11DeviceContext* ctx, ID3D11Texture2D* ima
 } // namespace
 
 bool splat(ID3D11DeviceContext* ctx, ID3D11Texture2D* eyeImage, const float q[4], float tanL,
-           float tanR, float tanU, float tanD, DXGI_FORMAT fmt, ID3D11ShaderResourceView* linearZ, float uuPerM) {
+           float tanR, float tanU, float tanD, DXGI_FORMAT fmt, ID3D11ShaderResourceView* linearZ, float uuPerM,
+           ID3D11ShaderResourceView* hands) {
     if (!ctx || !eyeImage || !(tanR > tanL) || !(tanU > tanD)) return false;
     if (!prepare(ctx, eyeImage, fmt, true)) return false;
     const bool withDepth = linearZ && uuPerM > 1.0f && g_cubeDepth && g_psSplatDepth;
 
     SavedState saved(ctx);
     ID3D11ShaderResourceView* oldT2 = nullptr;
+    ID3D11ShaderResourceView* oldT4 = nullptr;
     ctx->PSGetShaderResources(2, 1, &oldT2);
+    ctx->PSGetShaderResources(4, 1, &oldT4);
     bind_pass(ctx, withDepth ? g_psSplatDepth : g_ps, static_cast<float>(kFaceSize), static_cast<float>(kFaceSize));
     ctx->OMSetBlendState(g_blendSplat, nullptr, 0xFFFFFFFF);
     if (withDepth) ctx->PSSetShaderResources(2, 1, &linearZ);
+    ctx->PSSetShaderResources(4, 1, &hands);
 
     SplatCB cb{};
     // The inverse rotation: world directions into the eye's frame.
@@ -525,16 +577,26 @@ bool splat(ID3D11DeviceContext* ctx, ID3D11Texture2D* eyeImage, const float q[4]
             ctx->OMSetRenderTargets(1, &g_faceRtv[f], nullptr);
         }
         ctx->Draw(3, 0);
+        if (withDepth && hands) {
+            ctx->OMSetRenderTargets(1, &g_faceRtv[f], nullptr);
+            ctx->OMSetBlendState(g_blendFill, nullptr, 0xFFFFFFFF);
+            ctx->PSSetShader(g_psFill, nullptr, 0);
+            ctx->Draw(3, 0);
+            ctx->OMSetBlendState(g_blendSplat, nullptr, 0xFFFFFFFF);
+            ctx->PSSetShader(g_psSplatDepth, nullptr, 0);
+        }
     }
     ctx->PSSetShaderResources(2, 1, &oldT2);
+    ctx->PSSetShaderResources(4, 1, &oldT4);
     if (oldT2) oldT2->Release();
+    if (oldT4) oldT4->Release();
     ++g_splats;
     if (withDepth) ++g_depthSplats;
     return true;
 }
 
 static bool key_pass(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src, bool dark, float corner,
-                     float circle) {
+                     float circle, float fade = 0.0f) {
     if (!ctx || !image || !src) return false;
     if (!prepare(ctx, image, DXGI_FORMAT_UNKNOWN, false, src)) return false;
     ID3D11RenderTargetView* rtv = image_rtv(ctx, image);
@@ -543,6 +605,7 @@ static bool key_pass(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Tex
     bind_pass(ctx, g_psKey, static_cast<float>(g_srcW), static_cast<float>(g_srcH));
     SplatCB cb{};
     cb.params[0] = dark ? 1.0f : 0.0f;
+    cb.tans[0] = fade;
     cb.params[1] = corner;
     cb.params[2] = circle;
     cb.params[3] = g_srcH ? static_cast<float>(g_srcW) / static_cast<float>(g_srcH) : 1.0f;
@@ -559,8 +622,8 @@ bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D
     return key_pass(ctx, image, src, g_keyDark, g_corner, g_circle);
 }
 
-bool copy_solid(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src) {
-    return key_pass(ctx, image, src, false, 0.0f, 0.0f);
+bool copy_solid(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src, float fade) {
+    return key_pass(ctx, image, src, false, 0.0f, 0.0f, fade);
 }
 
 void set_view_format(DXGI_FORMAT fmt) {
@@ -797,6 +860,10 @@ void release() {
     if (g_blend) g_blend->Release();
     if (g_blendSplat) g_blendSplat->Release();
     g_blendSplat = nullptr;
+    if (g_blendFill) g_blendFill->Release();
+    g_blendFill = nullptr;
+    if (g_psFill) g_psFill->Release();
+    g_psFill = nullptr;
     if (g_sampler) g_sampler->Release();
     if (g_raster) g_raster->Release();
     if (g_depth) g_depth->Release();
