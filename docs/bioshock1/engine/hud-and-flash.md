@@ -700,6 +700,11 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   start with one unnamed shape (DefineShape3 1521 and 1531) of black linear gradients, a ribbon under the name and a block
   that darkens towards the right edge of the screen. It is the same for every portrait, and no script path reaches it.
   `button_icons.cpp` makes its gradient stops transparent as the game reads the file; nothing on disk changes.
+- **The area name's backing is cut by the bottom of the screen**: one shape of two radial gradients, the upper half 56 px
+  high, the lower 248 px high and centred 12 px lower, so it is still dark at the last row of the movie. The mod makes them
+  the halves of one ellipse, in the same way as the radio's backing. The shape is in HUDRadial.swf (126) and in HUDPC.swf
+  (144). The one on screen is HUDPC's, although the movie stack names HUDRadial: with only HUDRadial's changed the picture
+  stays the same.
 - **Other gameplay pieces found and left on the panel:** the Little Sister rescue/harvest prompt
   (`centerBox.Gatherer{Save,Kill,Collect}Focus`, 0.16..0.69 x 0.49..0.63 - it crosses the
   crosshair, so no rectangle takes it alone), the unread-log indicator (`rightBox.

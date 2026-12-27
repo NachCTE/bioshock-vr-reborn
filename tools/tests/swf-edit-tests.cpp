@@ -65,15 +65,38 @@ int main() {
         check(differing(was, now) == 4, "only the visible stops' alpha changed", differing(was, now), 4);
         check(was[f[0].alpha[1]] == 255, "the check can fail: it was visible before", was[f[0].alpha[1]], 255);
     }
+    // The area name's backing: the lower half ends as soon as the upper one, and both have one centre.
+    for (const int y : {73, -73}) {
+        const auto was = shape({{0x12, 16, 4508, {255, 0}, 9, -169}, {0x12, 16, 19866, {255, 0}, 8, y}});
+        auto now = was;
+        check(match_halves(now) && gradient_fills(now, &f), "two radial halves are matched");
+        BitCursor c{now, f[1].skewBit};
+        const int reach = static_cast<int>(c.get(16)), across = static_cast<int>(c.get(16));
+        check(reach == 4508, "the lower half reaches as far as the upper", reach, 4508);
+        check(across == 77, "its width is left alone", across, 77);
+        c.bit = f[0].moveBit;
+        const int x = static_cast<int>(c.get(9)), upY = static_cast<int>(c.get(9));
+        check(x == 1 && upY == (y & 511), "the upper half's centre is the lower's", upY, y & 511);
+        check(differing(was, now) <= 5 && differing(was, now) > 0, "nothing else changed", differing(was, now), 5);
+    }
     {   // another movie's shape under the same number is left as it is
         auto solid = shape({{0x00, 0, 0, {0, 255}}});
         const auto solidWas = solid;
         check(!hide_gradients(solid) && solid == solidWas, "a solid fill is refused");
+        auto linear = shape({{0x10, 16, 1, {0, 255}}, {0x10, 16, 2, {0, 255}}});
+        const auto linearWas = linear;
+        check(!match_halves(linear) && linear == linearWas, "linear gradients have no halves");
+        auto wide = shape({{0x12, 16, 4508, {255, 0}}, {0x12, 12, 900, {255, 0}}});
+        const auto wideWas = wide;
+        check(!match_halves(wide) && wide == wideWas, "fields of another size are refused");
+        auto far = shape({{0x12, 16, 4508, {255, 0}, 7, 9}, {0x12, 16, 19866, {255, 0}, 8, 73}});
+        const auto farWas = far;
+        check(!match_halves(far) && far == farWas, "a centre that does not fit is refused");
         for (size_t n = 0; n < 40; ++n) {
             auto cut = shape({{0x12, 16, 4508, {255, 0}}, {0x12, 16, 19866, {255, 0}}});
             cut.resize(n);
             const auto cutWas = cut;
-            check(!hide_gradients(cut) && cut == cutWas, "a body cut short is refused", static_cast<int>(n));
+            check(!hide_gradients(cut) && !match_halves(cut) && cut == cutWas, "a body cut short is refused", static_cast<int>(n));
         }
     }
     printf("swf-edit: %d checks, %d failed\n", g_checks, g_fails);

@@ -28,6 +28,11 @@ struct BitCursor {
 };
 
 struct GradientFill {
+    bool radial = false;
+    size_t skewBit = 0; // the matrix's RotateSkew0: how far a turned gradient reaches up and down
+    int skewBits = 0;
+    size_t moveBit = 0; // its translation, x then y
+    int moveBits = 0;
     std::vector<size_t> alpha; // each stop's alpha byte
 };
 
@@ -43,11 +48,13 @@ inline bool gradient_fills(std::vector<uint8_t>& body, std::vector<GradientFill>
     for (int i = 0; i < fills; ++i) {
         if (q >= body.size() || (body[q] != 0x10 && body[q] != 0x12)) return false;
         GradientFill f;
-        c.bit = ++q * 8;
-        for (int k = 0; k < 2; ++k) // the matrix: scale, then rotate
-            if (c.get(1)) { const int n = static_cast<int>(c.get(5)); c.bit += 2 * static_cast<size_t>(n); }
-        const int n = static_cast<int>(c.get(5));
-        q = (c.bit + 2 * static_cast<size_t>(n) + 7) / 8;
+        f.radial = body[q++] == 0x12;
+        c.bit = q * 8;
+        if (c.get(1)) { const int n = static_cast<int>(c.get(5)); c.bit += 2 * static_cast<size_t>(n); }
+        if (c.get(1)) { f.skewBits = static_cast<int>(c.get(5)); f.skewBit = c.bit; c.bit += 2 * static_cast<size_t>(f.skewBits); }
+        f.moveBits = static_cast<int>(c.get(5));
+        f.moveBit = c.bit;
+        q = (c.bit + 2 * static_cast<size_t>(f.moveBits) + 7) / 8;
         if (q >= body.size()) return false;
         const int stops = body[q++] & 15;
         if (q + 5 * static_cast<size_t>(stops) > body.size()) return false;
@@ -62,6 +69,22 @@ inline bool hide_gradients(std::vector<uint8_t>& body) {
     std::vector<GradientFill> fills;
     if (!gradient_fills(body, &fills)) return false;
     for (const GradientFill& f : fills) for (const size_t a : f.alpha) body[a] = 0;
+    return true;
+}
+
+// Two turned radial gradients, an upper half and a lower one that reaches further and is centred lower. They become the
+// halves of one: the lower gets the upper's reach, the upper the lower's centre (else a line shows where they meet).
+inline bool match_halves(std::vector<uint8_t>& body) {
+    std::vector<GradientFill> f;
+    if (!gradient_fills(body, &f) || f.size() != 2 || !f[0].radial || !f[1].radial) return false;
+    const GradientFill &up = f[0], &low = f[1];
+    if (up.skewBits < 2 || up.skewBits != low.skewBits || low.moveBits < 2 || up.moveBits < low.moveBits) return false;
+    BitCursor c{body, up.skewBit};
+    c.put(low.skewBit, low.skewBits, c.get(up.skewBits));
+    c.bit = low.moveBit + low.moveBits;
+    uint32_t y = c.get(low.moveBits);
+    if (y >> (low.moveBits - 1)) y |= ~0u << low.moveBits; // negative: keep it so in the wider field
+    c.put(up.moveBit + up.moveBits, up.moveBits, y);
     return true;
 }
 
