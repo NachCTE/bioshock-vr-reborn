@@ -265,6 +265,10 @@ enum class PadButton : int { A, B, X, Y, StickClickL, StickClickR, GripL, GripR,
 uint16_t pad_button_bit(PadButton b);
 void set_pad_button_bit(PadButton b, uint16_t bit);
 
+// 1 = the controllers are Steam Frame ones, whose buttons go straight to the pad, past the map above; 0 = any other;
+// -1 = none has been live yet. Any thread.
+int frame_controllers();
+
 // s63/s64: pre-compensate the GAME's per-axis movement deadzone, so rotating
 // the movement stick for head-relative locomotion does not bend the direction.
 // Applied in compose(), immediately after that rotation and only when one

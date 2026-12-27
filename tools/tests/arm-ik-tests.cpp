@@ -261,6 +261,54 @@ int main() {
         in.lengthScale = 3;
         check(!pose(ref, in, o), "length scale out of range refused");
     }
+    {   // Out of reach: the shoulder slides by up to the limit, then the arm lengthens, without a step between.
+        const float reach = (A + B) * 0.995f, slide = 8;
+        check(reach_stretch(reach * 0.5f, reach, slide, 1.75f) == 1.0f, "within reach the arm keeps its length");
+        check(reach_stretch(reach + slide, reach, slide, 1.75f) == 1.0f, "the slide alone covers its own limit");
+        check(reach_stretch(reach * 9, reach, slide, 1.75f) == 1.75f, "the lengthening has a ceiling");
+        check(reach_stretch(1, 0, slide, 1.75f) == 1.0f, "no arm, no lengthening");
+        const float dist = reach * 1.4f + slide;
+        Input in = make_in(ref, vec(ref.upper.p) + Vec{dist, 0, 0}, refWrist);
+        in.lengthScale = reach_stretch(dist, reach, slide, 1.75f);
+        Output o;
+        check(pose(ref, in, o), "far reach poses");
+        check(fabsf(o.joints.shoulderShift - slide) < 0.02f, "the shoulder stops at the slide limit",
+              o.joints.shoulderShift, slide);
+        check(fabsf(o.upper.s[1] - in.scale) < 1e-4f, "the arm is no thicker for it", o.upper.s[1], in.scale);
+    }
+    {   // The upper arm turns about itself with reach: no joint moves, the forearm stays, and a near arm is untouched.
+        const float reach = (A + B) * 0.995f;
+        check(sleeve_roll(reach * 0.8f, reach, 1) == 0.0f, "a near arm keeps its roll");
+        check(fabsf(sleeve_roll(reach * 1.4f, reach, 1) - 45 * kDeg) < 1e-5f, "a far arm turns by 45 degrees");
+        check(sleeve_roll(reach * 1.4f, reach, -1) == -sleeve_roll(reach * 1.4f, reach, 1), "the arms mirror");
+        Input in = make_in(ref, vec(ref.upper.p) + Vec{reach * 0.9f, 0, 0}, refWrist);
+        Output plain, turned;
+        check(pose(ref, in, plain), "poses without the turn");
+        in.upperRoll = 45 * kDeg;
+        check(pose(ref, in, turned), "poses with the turn");
+        check(length(turned.joints.elbow - plain.joints.elbow) < 1e-4f, "the elbow stays");
+        check(length(posed_wrist(ref, turned) - in.wrist) < 0.02f, "the wrist stays on the hand");
+        const Quat d = mul(quat(turned.upper.q), conj(quat(plain.upper.q)));
+        const float angle = 2 * acosf(std::clamp(fabsf(d.v[3]), 0.0f, 1.0f));
+        check(fabsf(angle - 45 * kDeg) < 1e-3f, "the upper arm turns by what was asked", angle, 45 * kDeg);
+        const Vec along = turned.joints.elbow - turned.joints.shoulder;
+        check(length(rotate(d, along) - along) < 1e-2f, "about its own length");
+        for (int i = 0; i < 4; ++i) check(turned.fore.q[i] == plain.fore.q[i], "the forearm does not turn with it");
+        // A wrist rolled the other way: the upper arm gives its turn up, and never turns past what was asked.
+        for (int deg = -100; deg <= 100; deg += 10) {
+            const Quat wq = mul(axis_angle(in.wrist - in.shoulder, deg * kDeg), refWrist);
+            Input r = make_in(ref, in.wrist, wq);
+            check(pose(ref, r, plain), "a rolled wrist poses");
+            r.upperRoll = 45 * kDeg;
+            check(pose(ref, r, turned), "a rolled wrist poses with the turn");
+            const Quat t = mul(quat(turned.upper.q), conj(quat(plain.upper.q)));
+            Vec upperAxis = turned.joints.elbow - turned.joints.shoulder;
+            unit(upperAxis);
+            const float u = twist_angle(t, upperAxis);
+            const float want = std::clamp(turned.roll * kElbowShare + kElbowWring, 0.0f, 45 * kDeg);
+            check(fabsf(u - want) < 2e-3f, "the turn eases off against the forearm's", u, want);
+        }
+    }
     {   // s86: each segment's own length. The forearm helper keeps its fraction of the
         // forearm, and the wrist still joins.
         Input in = make_in(ref, vec(ref.upper.p) + Vec{10, 30, -40}, refWrist);

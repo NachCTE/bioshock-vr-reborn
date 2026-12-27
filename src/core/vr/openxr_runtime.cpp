@@ -2705,10 +2705,11 @@ bool ensure_foreground_swapchains() {
 }
 
 // Render thread, after an eye image is captured: that image into its foreground swapchain, the mask in its alpha.
-void capture_foreground(int eye, ID3D11Texture2D* eyeImage) {
+// `masked`: the image already carries it (a rebuilt eye).
+void capture_foreground(int eye, ID3D11Texture2D* eyeImage, bool masked = false) {
     g_eyeAlphaOk[eye] = false;
     EyeAlphaFn alpha = g_eyeAlphaWriter.load(std::memory_order_relaxed);
-    if (!alpha || !g_fgWanted || !ensure_foreground_swapchains()) return;
+    if ((!alpha && !masked) || !g_fgWanted || !ensure_foreground_swapchains()) return;
     uint32_t idx = 0;
     XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     if (XR_FAILED(xrAcquireSwapchainImage(g_fgSwapchains[eye], &ai, &idx))) return;
@@ -2717,7 +2718,7 @@ void capture_foreground(int eye, ID3D11Texture2D* eyeImage) {
     if (XR_SUCCEEDED(xrWaitSwapchainImage(g_fgSwapchains[eye], &wi)) && idx < g_fgImages[eye].size()) {
         ID3D11Texture2D* img = g_fgImages[eye][idx].texture;
         g_context->CopyResource(img, eyeImage);
-        g_eyeAlphaOk[eye] = alpha(g_context, img, static_cast<int>(g_swapFormat), g_swapW, g_swapH);
+        g_eyeAlphaOk[eye] = masked || alpha(g_context, img, static_cast<int>(g_swapFormat), g_swapW, g_swapH);
     }
     XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
     xrReleaseSwapchainImage(g_fgSwapchains[eye], &ri);
@@ -5969,7 +5970,14 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                 hf.dst = g_images[held][hidx].texture;
                                 hf.w = g_swapW; hf.h = g_swapH;
                                 hf.tanH = seamTanH; hf.tanV = seamTanV;
+                                hf.wantHands = g_fgWanted;
                                 how = rebuild(g_context, hf);
+                                // The hands of this very image: the copy from the eye's last capture is a frame
+                                // older and would double them.
+                                if (how == 1) {
+                                    g_eyeAlphaOk[held] = false;
+                                    if (hf.hands) capture_foreground(held, hf.hands, true);
+                                }
                             }
                             XrSwapchainImageReleaseInfo hri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
                             xrReleaseSwapchainImage(g_swapchains[held], &hri);
@@ -5984,7 +5992,6 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                     g_eyePose[held] = g_viewsContent[held].pose;
                                 g_eyeValid[held] = true;
                                 ++g_heldRebuilds;
-                                g_eyeAlphaOk[held] = false; // its foreground copy is a frame older: doubled hands
                             } else {
                                 ++g_heldCopies;
                             }
