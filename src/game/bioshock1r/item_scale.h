@@ -1,7 +1,7 @@
 #pragma once
 // The size of the world's pickups (money, audio diaries, ammo, food, weapons): their authored meshes
 // are oversized for a flat screen (an audio diary is 56 UU long, 56 cm at 100 UU per metre).
-// The wrench splicers carry and drop takes the length of the player's.
+// Weapons larger than the one in the player's hand take its length: item_size.h lists them.
 
 namespace bvr::b1r::item_scale {
 
