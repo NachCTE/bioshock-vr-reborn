@@ -334,6 +334,8 @@ Vec g_fallStart{};
 float g_floorZ = -1e9f;
 const char* g_carryPart = nullptr;
 void* g_carryWeapon = nullptr;
+bool g_partFalls = false;    // the clip has the part, but it is dropping out of the gun
+void* g_hoseGun = nullptr;   // the chemical thrower in the hand, with the manual reload on or off
 bool g_carryAtPalm = false;
 // 2026-10-20 THE SPARE DRUM (reload_rig Program::spare): a prop of the gun's own magazine in the free hand,
 // taken from the pouch whenever the Tommy Gun is held; let go it is thrown, and a thrown one can be caught
@@ -432,6 +434,7 @@ void apply_parts(const rr::Output& o, const Frame& f) {
     g_carryPart = o.part;
     g_carryAtPalm = o.atPalm;
     g_carryWeapon = f.weapon;
+    g_partFalls = false;
     // 2026-10-20 the eject: the spent part falls out of the gun under gravity (world down), unless a
     // Havok copy already took its place (then it is simply gone).
     // 12:49 run: the gun's own part lying on the floor flickered and floated - it is drawn in the hands'
@@ -455,6 +458,7 @@ void apply_parts(const rr::Output& o, const Frame& f) {
     Vec w{0, 0, -4000.0f};
     if (falling) {
         g_carryMode = 0; // the clip still has it; it is only moved
+        g_partFalls = true;
         // Fixed in the WORLD, not riding the gun: where the part was when it let go, falling, and
         // stopped at the floor under the player (12:21 headset run: it fell through the floor).
         int first = -1;
@@ -690,8 +694,65 @@ static void place_spare(const HandPlacement& hp) {
     throw_feed(amW);
 }
 
+// A world point or direction in the gun's own space, where its parts are posed. A gun drawn as its mirror image
+// reflects them again, so that is taken out here (bones::gun_reflection).
+struct GunSpace {
+    arm_ik::Quat toGun{};
+    Vec o{}, p{};
+    float s = 1, plane = 0;
+    int axis = -1;
+    Vec flip(Vec v, float about) const {
+        if (axis >= 0) (&v.x)[axis] = 2.0f * about - (&v.x)[axis];
+        return v;
+    }
+    Vec point(Vec w) const { return flip(p + arm_ik::rotate(toGun, w - o) * (1.0f / s), plane); }
+    Vec dir(Vec d) const { return flip(arm_ik::rotate(toGun, d), 0.0f); }
+};
+GunSpace gun_space(const float m[3][3], float s, const float o0[3], const float p0[3]) {
+    const float mf[9] = {m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]};
+    GunSpace g;
+    g.toGun = arm_ik::from_matrix(mf);
+    g.o = arm_ik::vec(o0);
+    g.p = arm_ik::vec(p0);
+    g.s = s;
+    if (!bones::gun_reflection(&g.axis, &g.plane)) g.axis = -1;
+    return g;
+}
+
+// The hose's two ends as the gun has it: the plug (its last bone) and the far one.
+bool hose_ends(const char* part, Vec* held, Vec* tail) {
+    int n = 0;
+    for_parts(part, [&](int i) {
+        float p[3], q[4];
+        if (!bones::weapon_bone_pose(i, p, q)) return;
+        *held = arm_ik::vec(p);
+        if (!n++) *tail = *held;
+    });
+    return n > 1;
+}
+
+// The chemical thrower's hose on its tank runs back over the shoulder too: the game's own stub ends in the air, just
+// past a flat screen's edge. In a reload only while the hose is on the gun.
+void rest_hose(const HandPlacement& hp) {
+    if (!g_hoseGun || (g_machine.active() && (g_carryMode != 0 || g_partFalls))) return;
+    constexpr char kHose[] = "Bone_Hose";
+    float m[3][3], s = 1, o0[3], p0[3];
+    if (!weapon_space(g_hoseGun, kHose, m, &s, o0, p0) || !(s > 1e-6f)) return;
+    Vec held{}, tail{};
+    if (!hose_ends(kHose, &held, &tail)) return;
+    const Vec shoulder = gun_space(m, s, o0, p0).point(arm_ik::vec(hp.hoseShoulder));
+    for_parts(kHose, [&](int i) {
+        float p[3], q[4];
+        if (!bones::weapon_bone_pose(i, p, q)) return;
+        const rr::HosePoint r = rr::hose_at_rest(held, tail, arm_ik::vec(p), shoulder);
+        const float np[3] = {r.at.x, r.at.y, r.at.z};
+        bones::set_weapon_part_pose(i, np, arm_ik::normalized(arm_ik::mul(r.turn, arm_ik::quat(q))).v);
+    });
+}
+
 void carry(const HandPlacement& hp) {
     place_spare(hp);
+    rest_hose(hp);
     if (g_carryMode != 1 || !g_carryPart || !g_carryWeapon || !g_machine.active()) return;
     float m[3][3], s = 1, o0[3], p0[3];
     if (!weapon_space(g_carryWeapon, g_carryPart, m, &s, o0, p0) || !(s > 1e-6f) || !(hp.actorScale > 1e-6f)) return;
@@ -1061,6 +1122,7 @@ void tick(const Frame& f) {
     {
         const wchar_t* wc = f.weapon ? patterns::object_class_name(f.weapon) : nullptr;
         const gun_suppress::Record& sr = gun_suppress::record(gun_state::kind_of(wc));
+        g_hoseGun = gun_state::kind_of(wc) == gun_state::Kind::Chem ? f.weapon : nullptr;
         sound_engine::set_context(f.hands, f.weapon, sr.mutedEvents, f.weapon && g_on.load(std::memory_order_relaxed));
     }
     if (g_spare.actor && (!f.weapon || !g_on.load(std::memory_order_relaxed))) {

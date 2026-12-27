@@ -138,6 +138,13 @@ inline HosePoint hose_point(Vec held, Vec tail, Vec up, Vec p, Vec palm, Vec lea
     return r;
 }
 
+// The same hose on the tank: it leaves its seat the way the gun has it, then bends to the shoulder. In the gun's space.
+inline HosePoint hose_at_rest(Vec held, Vec tail, Vec p, Vec shoulder) {
+    const Vec was = tail - held, up{0, 0, 1};
+    const float len = arm_ik::length(was);
+    return hose_point(held, tail, up, p, held, len > 1e-4f ? was * (1.0f / len) : up, len, shoulder, up);
+}
+
 // ---- the programs ------------------------------------------------------------------------------
 // Tommy Gun ('Reload', 3.33 s): the drum down and out, a new drum up and in, the bolt racked.
 inline constexpr Pt kTommyDrumOut[] = {

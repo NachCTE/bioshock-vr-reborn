@@ -270,6 +270,9 @@ bool weapon_rest_bone_pose(int i, float p[3], float q[4]);
 void set_weapon_part_offset(int i, const float d[3]);
 // The whole pose of a part instead (weapon space, before the weapon size): the part a hand carries.
 void set_weapon_part_pose(int i, const float p[3], const float q[4]);
+// The held gun is drawn as its mirror image (the left-held thrower): its axis and centre plane in weapon_bone_pose's
+// space. A part posed there is drawn reflected with it. False: drawn as it is.
+bool gun_reflection(int* axis, float* plane);
 void clear_weapon_part_offsets();
 // A posed part's own size factor (on top of the weapon size) until cleared - a part held by a designed
 // grip is drawn at the hand's size, the size the grip was solved at.

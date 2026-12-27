@@ -993,6 +993,15 @@ int main() {
         check(off(c.at, sh) < 0.05f, "its tail is at the shoulder", off(c.at, sh), 0);
         check(b.at.z < (palm + (sh - palm) * 0.25f).z - 5.0f, "it hangs clear of the forearm", b.at.z, 120);
         const HosePoint n = hose_point(held, tail, up, tail, palm, down, 15, palm + Vec{-3, 0, 1}, up);
+        // On the tank, in the gun's space: the plug does not move or turn, the far end is at the shoulder, for a gun
+        // held level, up and low at the hip. The game's own stub ends well short of it: the control.
+        for (Vec back : {Vec{-60, 10, 30}, Vec{-20, 5, 70}, Vec{-70, -15, -10}}) {
+            const HosePoint plug = hose_at_rest(held, tail, held, back), far = hose_at_rest(held, tail, tail, back);
+            check(off(plug.at, held) < 0.01f && off(dir(plug), (tail - held) * (1.0f / len)) < 0.01f,
+                  "the hose stays plugged in", off(plug.at, held), 0);
+            check(off(far.at, back) < 0.05f, "the seated hose runs to the shoulder", off(far.at, back), 0);
+            check(off(tail, back) > 20.0f, "control: the game's stub does not", off(tail, back), 20);
+        }
         check(std::fabs(off(n.at, palm) - len) < 0.05f, "the hand at the shoulder: as long as the hose", off(n.at, palm), len);
     }
 
