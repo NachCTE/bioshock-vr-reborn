@@ -719,6 +719,11 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   The pause menu and the machines draw over a live
   world through the same gameswf path, so they land in the HUD capture: that is why they can ride
   the HUD panel or the world instead of the flat screen (F10 > HUD > Menus).
+- **`PlasmiNow` cuts its own LB glyph.** Its `SetRes` puts the whole movie at x = -160 in the 4:3 branch, the one the VR
+  build gets, and moves only `centerBox` and `rightBox` to suit. The prompt for choosing a slot (`LBRB`, characters
+  123 and 124, and its text in `LBRBInfo`) stands on the root from x = 146, so its first 14 px were off the screen.
+  `button_icons.cpp` moves these three placements (characters 125, 122, 116) 24 px right as the game reads the file.
+  Moving the root by less instead does not work: the slots and texts follow, their frames do not.
 
 ## 2026-10-15 - The weapon and plasmid wheels: slots, stages, input
 
