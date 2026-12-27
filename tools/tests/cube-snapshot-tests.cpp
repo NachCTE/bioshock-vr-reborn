@@ -1,4 +1,4 @@
-// cube-snapshot-tests.cpp - the kept stereo frame drawn into the room behind the flat screen
+// cube-snapshot-tests.cpp - what the room snapshot takes from an eye image, and the kept stereo frame drawn into it
 // (core/gfx/cube_snapshot.cpp), on the software D3D11 device. Run with tools/host-test.ps1 cube-snapshot.
 #include "core/gfx/blit.cpp"
 #include "core/gfx/cube_snapshot.cpp"
@@ -49,6 +49,20 @@ ID3D11Texture2D* eye(uint32_t rgba) {
                    D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 }
 
+ID3D11ShaderResourceView* view(ID3D11Texture2D* t) {
+    ID3D11ShaderResourceView* v = nullptr;
+    g_dev->CreateShaderResourceView(t, nullptr, &v);
+    return v;
+}
+
+// Channel `c` of the room straight ahead (-Z, face 5), `x` texels right of the middle.
+int ahead(int c, int x) {
+    std::vector<uint8_t> px;
+    if (!bvr::cube_snapshot::download(px)) return -1;
+    const size_t n = bvr::cube_snapshot::kFaceSize;
+    return px[(5 * n * n + (n / 2) * n + n / 2 + x) * 4 + c];
+}
+
 // Channel `c` of a pixel of `t`.
 int pixel(ID3D11Texture2D* t, UINT x, UINT y, int c) {
     D3D11_TEXTURE2D_DESC d{};
@@ -77,8 +91,38 @@ int main() {
         std::printf("FAIL no software D3D11 device\n");
         return 1;
     }
-    const float ahead[4] = {0, 0, 0, 1};
-    bvr::cube_snapshot::splat(g_ctx, eye(0xFF0000FFu), ahead, -1, 1, 1, -1, DXGI_FORMAT_R8G8B8A8_UNORM); // red room
+    const float ahead_q[4] = {0, 0, 0, 1};
+    const DXGI_FORMAT fmt = DXGI_FORMAT_R8G8B8A8_UNORM;
+    ID3D11ShaderResourceView* depth = view(texture(std::vector<float>(kSize * kSize, 300.0f), DXGI_FORMAT_R32_FLOAT));
+    // A gun in the middle of the picture, 40 pixels wide.
+    std::vector<uint8_t> gun(kSize * kSize, 0);
+    for (UINT y = 108; y < 148; ++y)
+        for (UINT x = 108; x < 148; ++x) gun[y * kSize + x] = 255;
+    ID3D11ShaderResourceView* hands = view(texture(gun, DXGI_FORMAT_R8_UNORM));
+    auto splat = [&](uint32_t rgba, ID3D11ShaderResourceView* mask) {
+        bvr::cube_snapshot::splat(g_ctx, eye(rgba), ahead_q, -1, 1, 1, -1, fmt, depth, 100.0f, mask);
+    };
+
+    // The first look at the room already has the gun in it: no black hole of its shape, and the room later replaces it.
+    std::vector<uint32_t> scene(kSize * kSize, 0xFF00FF00u); // green, the gun red
+    for (size_t i = 0; i < scene.size(); ++i)
+        if (gun[i]) scene[i] = 0xFF0000FFu;
+    bvr::cube_snapshot::splat(g_ctx, texture(scene, fmt), ahead_q, -1, 1, 1, -1, fmt, depth, 100.0f, hands);
+    check("never seen: filled from around the gun", ahead(1, 0), 255);
+    check("never seen: nothing of the gun", ahead(0, 0), 0);
+
+    splat(0xFF0000FFu, nullptr); // red: the room
+    check("the room is taken, middle", ahead(0, 0), 255);
+    check("the room is taken, side", ahead(0, 200), 255);
+    splat(0xFF00FF00u, hands); // green, with the gun over its middle
+    check("under the gun the room stays", ahead(0, 0), 255);
+    check("nothing of the gun's picture", ahead(1, 0), 0);
+    check("nor of its smoothed edge, 2 pixels out", ahead(1, 88), 0);
+    check("beside the gun the picture is new", ahead(1, 200), 255);
+    splat(0xFFFF0000u, nullptr); // blue, no mask: the check above can fail
+    check("without a mask the middle is taken", ahead(2, 0), 255);
+
+    bvr::cube_snapshot::splat(g_ctx, eye(0xFF0000FFu), ahead_q, -1, 1, 1, -1, fmt); // red room
     // The view reaches a tangent of 0.8 each way, the kept frame 0.4: its edge is a quarter in from the view's.
     ID3D11Texture2D* dst = eye(0);
     auto draw = [&](const float q[4], const bvr::cube_snapshot::Held* held) {
@@ -88,10 +132,10 @@ int main() {
     };
     bvr::cube_snapshot::Held held{eye(0x0000FF00u), {0, 0, 0, 1}, 0.4f, 0.4f}; // green, its own alpha 0
 
-    check("no kept frame: drawn", draw(ahead, nullptr), 1);
+    check("no kept frame: drawn", draw(ahead_q, nullptr), 1);
     check("no kept frame: the room in the middle", pixel(dst, 128, 128, 0), 255);
 
-    check("kept frame: drawn", draw(ahead, &held), 1);
+    check("kept frame: drawn", draw(ahead_q, &held), 1);
     check("the frame in the middle", pixel(dst, 128, 128, 1), 255);
     check("nothing of the room through it", pixel(dst, 128, 128, 0), 0);
     check("the room left of it, not black", pixel(dst, 30, 128, 0), 255);
