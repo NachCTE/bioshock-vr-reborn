@@ -12,6 +12,8 @@
 //             first is down lets the plasmid trigger go for the gap so the game sees a press
 //   take    - casts come from the hands that pulled, both together, consumed once; a stale pull is dropped; none
 //             fresh falls back to the given hand; a latch on a hand that no longer holds a plasmid does not cast
+//   aids    - no laser from an empty hand: none for an unknown item, none beside a gun without a plasmid, none in the
+//             eye image while the aids are suppressed
 #include "game/bioshock1r/hand_loadout.h"
 
 #include <cstdio>
@@ -38,6 +40,22 @@ int main() {
         check(c.weapon(1) && !c.plasmid(0) && !c.plasmid(1), "dual never duplicates a weapon");
         Loadout d = resolve(false, "", false, "", true);
         check(d.plasmid_hands() == 0 && !d.weapon(0) && !d.weapon(1), "empty hands hold nothing");
+    }
+    // aids
+    {
+        check(no_aim_item("") && no_aim_item(nullptr), "an item not known yet takes no aid");
+        check(no_aim_item("Wrench") && no_aim_item("ResearchCamera"), "the wrench and the camera take no aid");
+        check(!left_ray_beside_gun(true, false, true), "beside a gun, a left hand without a plasmid has no ray");
+        check(!aids_in_image(true, true, true, true), "suppressed: nothing is drawn into the eye image");
+        // NEGATIVE CONTROL: the same calls with something in the hand DO show the aids
+        check(!no_aim_item("Pistol") && !no_aim_item("Plasmid"), "control: a gun and a plasmid take aids");
+        check(left_ray_beside_gun(true, true, true), "control: beside a gun, a plasmid has its ray");
+        check(aids_in_image(true, true, true, false), "control: not suppressed, the image gets the aids");
+        check(!left_ray_beside_gun(false, true, true) && !left_ray_beside_gun(true, true, false),
+              "no left ray without gun + plasmid, or without a valid ray");
+        check(!aids_in_image(false, true, true, false) && !aids_in_image(true, false, true, false) &&
+                  !aids_in_image(true, true, false, false),
+              "nothing in the image when it is off, outside gameplay, or without a ray");
     }
     const Loadout dual = resolve(true, "Incineration", false, "", true);
     // Both hands' plasmids on the GAME's one input (no second hands actor): the router merges and latches.

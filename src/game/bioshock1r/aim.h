@@ -113,6 +113,8 @@ bool dual_plasmids();
 bool gun_plasmid();
 // The camera is the gameplay view (no menu, cinematic or scripted camera) as of the last CalcView.
 bool gameplay_view();
+// Hide every aid drawn into the eye image (camera.cpp aim_suppressed; core hides its own quads). Game thread.
+void set_aids_suppressed(bool on);
 bool plasmid_ray_right(float origin[3], float dir[3]);
 bool dual_cast_pad(bvr::input::PadOverride* pad);
 // 2026-10-14: this frame's laser and reticle on the fire ray, in world UU, for the in-image

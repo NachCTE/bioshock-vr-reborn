@@ -509,6 +509,10 @@ bool call_name(void* obj, const char* fn, const char* nameArg) {
 } // namespace
 
 void* actor() { return g_rig.load(std::memory_order_relaxed); }
+bool holds_plasmid() {
+    void* rig = actor();
+    return rig && prop_ptr(rig, L"CurrentAbility");
+}
 
 bool is_leftover(const void* owner) {
     if (!owner) return false;

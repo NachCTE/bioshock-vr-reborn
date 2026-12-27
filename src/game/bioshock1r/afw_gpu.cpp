@@ -421,6 +421,53 @@ bool reject_held(Candidate c,bool haveFresh) {
     return refineFlags.y>0.5f && !source_hand(false,uv) &&
         nearest>z*(1.0f+othLocStaleRel.w)+othUpStaleAbs.w;
 }
+)"
+R"(
+static const int2 kAround[8]={int2(1,0),int2(-1,0),int2(0,1),int2(0,-1),
+                              int2(1,1),int2(-1,-1),int2(1,-1),int2(-1,1)};
+// Within two texels of the hands a world texel carries their antialiased edge.
+bool beside_hand(bool a,float2 s) {
+    const float2 t=2.0f/source_dims(a);
+    return source_hand(a,s) || source_hand(a,s+t) || source_hand(a,s-t) ||
+        source_hand(a,s+float2(t.x,-t.y)) || source_hand(a,s+float2(-t.x,t.y));
+}
+// The glow around the hands is part of both images, at a different place in each. Where the held
+// hand moved away and the fresh eye fills in, its colour has no glow and reads as a dark outline.
+// Carry over the difference the two eyes show on the same world surface next to this pixel.
+float3 held_look(int2 sp) {
+    const int2 hi=int2(dims.zw)-1;
+    float3 sum=0;float weight=0;
+    [unroll] for(int k=0;k<8;++k) {
+        [loop] for(int r=1;r<=32;r*=2) {
+            const int2 q=clamp(sp+kAround[k]*r,int2(0,0),hi);
+            const float2 az=lzA.Load(int3(q,0)),bz=lzB.Load(int3(q,0));
+            if(az.x<=0 || bz.x<=0 || az.y>0.5f || bz.y>0.5f || abs(az.x-bz.x)>bz.x*compose.x) continue;
+            const float2 ua=colA.Load(int3(q,0)).xy,ub=colB.Load(int3(q,0)).xy;
+            if(beside_hand(true,ua) || beside_hand(false,ub)) continue;
+            sum+=clamp(imageA.SampleLevel(lin,ua,0).rgb-imageB.SampleLevel(lin,ub,0).rgb,-0.25f,0.25f)/r;
+            weight+=1.0f/r;
+            break;
+        }
+    }
+    return sum/(weight+0.05f);
+}
+// A gap with the fresh eye's hands on two opposite sides, at one depth and at most `reach` seeds
+// away, is a fold the fresh eye cannot see, not world.
+bool hand_crack(int2 sp,int reach,out float2 uv) {
+    const int2 hi=int2(dims.zw)-1;
+    float far=0;uv=float2(0,0);
+    [unroll] for(int k=0;k<8;k+=2) {
+        float2 z=float2(0,0),u0=float2(0,0),u1=float2(0,0);
+        [loop] for(int r=reach;r>=1;r/=2) {
+            const int2 p=clamp(sp+kAround[k]*r,int2(0,0),hi),q=clamp(sp+kAround[k+1]*r,int2(0,0),hi);
+            const float2 a=lzB.Load(int3(p,0)),b=lzB.Load(int3(q,0));
+            if(a.y>0.5f && a.x>0) {z.x=a.x;u0=colB.Load(int3(p,0)).xy;}
+            if(b.y>0.5f && b.x>0) {z.y=b.x;u1=colB.Load(int3(q,0)).xy;}
+        }
+        if(min(z.x,z.y)>0 && abs(z.x-z.y)<min(z.x,z.y)*0.15f && max(z.x,z.y)>far) {far=max(z.x,z.y);uv=z.x>z.y?u0:u1;}
+    }
+    return far>0;
+}
 float4 refined_compose(float4 pos) {
     const float2 target=pos.xy/outDims.xy;
     const int2 seedHi=int2(dims.zw)-1;
@@ -455,23 +502,36 @@ float4 refined_compose(float4 pos) {
         const float eb=!b.hand?b.err:1e9;
         if(min(ea,eb)<6.0f) {chooseA=ea<=eb;uv=chooseA?a.uv:b.uv;cls=8;}
     }
+    float2 crack;
+    if(cls==0 && useB && !worldOnly && !a.hand && !goodB && hand_crack(sp,4,crack)) {
+        chooseA=false;uv=crack;cls=4;
+    }
     float4 color;
-    if(cls>=0) color=source_color(chooseA,uv);
-    else {
-        // Disocclusion fill extends the farthest world seed; never a hand.
-        float farthest=0;cls=2;
-        const int2 D[8]={int2(1,0),int2(-1,0),int2(0,1),int2(0,-1),
-                        int2(1,1),int2(-1,1),int2(1,-1),int2(-1,-1)};
-        [loop] for(int r=1;r<=32 && farthest==0;r*=2) {
-            [unroll] for(int k=0;k<8;++k) {
-                const int2 q=clamp(sp+D[k]*r,int2(0,0),seedHi);
-                const float2 az=useA?lzA.Load(int3(q,0)):float2(0,0);
-                const float2 bz=useB?lzB.Load(int3(q,0)):float2(0,0);
-                if(az.y<0.5f && abs(az.x)>farthest) {farthest=abs(az.x);uv=colA.Load(int3(q,0)).xy;chooseA=true;}
-                if(bz.y<0.5f && abs(bz.x)>farthest) {farthest=abs(bz.x);uv=colB.Load(int3(q,0)).xy;chooseA=false;}
+    if(cls>=0) {
+        color=source_color(chooseA,uv);
+        if(cls==1 && useA && !worldOnly && (a.hand || za.y>0.5f)) color.rgb=saturate(color.rgb+held_look(sp));
+    } else if(useB && !worldOnly && hand_crack(sp,8,uv)) {
+        color=source_color(false,uv);cls=4;
+    } else {
+        // Disocclusion fill: the mean of the farthest world surface around the pixel, nearer
+        // seeds first, and this eye's own before the fresh eye's, whose glow around the hands lies
+        // elsewhere. Never a hand, nor a texel beside one: its edge colour would smear.
+        float farthest=0,weight=0;color=float4(0,0,0,0);cls=2;
+        [unroll] for(int k=0;k<8;++k) [unroll] for(int eye=0;eye<2;++eye) {
+            const bool fromA=eye==0;
+            if(fromA?!useA:!useB) continue;
+            [loop] for(int r=1;r<=32;r*=2) {
+                const int3 q=int3(clamp(sp+kAround[k]*r,int2(0,0),seedHi),0);
+                const float2 z=fromA?lzA.Load(q):lzB.Load(q);
+                if(z.x==0 || z.y>0.5f) continue;
+                const float2 s=fromA?colA.Load(q).xy:colB.Load(q).xy;
+                if(beside_hand(fromA,s)) continue;
+                if(abs(z.x)>farthest*1.3f) {farthest=abs(z.x);weight=0;color=float4(0,0,0,0);}
+                if(abs(z.x)*1.3f>=farthest) {const float w=(fromA?8.0f:1.0f)/r;color+=source_color(fromA,s)*w;weight+=w;}
+                break;
             }
         }
-        if(farthest>0) color=source_color(chooseA,uv);
+        if(weight>0) color/=weight;
         else {
             if(!worldOnly) color=rawHeld.SampleLevel(lin,target,0);
             else if(useA && !source_hand(true,target)) color=source_color(true,target);

@@ -1505,7 +1505,12 @@ old picture is now held for 70 ms, past that step, before the empty frames.
 **Looking down at this water.** The HUD is found through the target the scene is drawn into, the one with the most draws.
 The sea's reflection is drawn first into a half-size target with 313-315 draws; the view itself takes 398 looking ahead
 but 232 looking down. The reflection then won, the HUD was not found, and the menu was drawn into the eye image. A target
-of half the frame's width or less no longer counts while the scene is up (`bvr::hud::set_half_size_not_world`).
+of half the frame's width or less no longer counts (`bvr::hud::set_half_size_not_world`).
+The rule was on only under this menu until 2026-12-27. The flooded hall in Welcome does the same in play: at the start of
+the level, looking about 40 degrees down, the reflection took 434 draws and the view 406, and the whole HUD went into
+the eye image. Looking around from where a level starts, the reflection also wins in Fisheries (671 draws against 127),
+SubBay, Arcadia, Recreation and Hephaestus. BS1 now keeps the rule on (the choice: `core/gfx/scene_vote.h`). DLSS SR does
+not trip it, because it makes the game's own back buffer smaller.
 
 The scene ends when the player controller or the `LevelInfo` is another object, or the level's clock goes back. The clock
 alone is not enough: a save made in `0-Lighthouse` loads the same map with a clock that can be ahead of the menu's.

@@ -180,7 +180,7 @@ To copy a real headset, take the `xr: view config recommends` and `xr: headset f
 | `xrsim-install.ps1` | Write the manifest, create the control dir, clear stale files. Throws if the DLL is missing or not x86 |
 | `xrsim-launch.ps1` | Preflight, launch the exe directly with the env var, wait for a live session, assert the runtime name |
 | `xrsim-cmd.ps1` | Send control lines and WAIT for the applied-count acknowledgement. Throws on a rejected command |
-| `xrsim-shot.ps1` | Capture per-eye PNGs + the JSON sidecar; returns a parsed object |
+| `xrsim-shot.ps1` | Capture per-eye PNGs + the JSON sidecar; returns a parsed object. `-Out` also copies the `_marked` and `_src<i>` PNGs when those are on |
 | `xrsim-state.ps1` | Read `state.json`, or wait on a `-For` predicate |
 | `xrsim-run.ps1` | Run a `.xrs` sequence from `tools\xrsim\` |
 | `xrsim-selftest.ps1` | Is the sim healthy? Run before blaming the mod |
@@ -309,6 +309,8 @@ Set `BVR_XRSIM_CONTROLLER_MODEL` to a `.glb` file before the launch, and the sim
 | `shot [name]` | capture the next frame |
 | `capture next <n>` / `every <n>` / `off` | capture scheduling |
 | `capture size <w> <h>` | per-eye pixels (default 1032x1104) |
+| `capture marks on\|off` | also write `<name>_marked.png` (side by side) with every quad layer outlined, at least 16 px: yellow head-locked, magenta thin (laser dots and beam pieces), cyan every other quad (HUD and menu panels, but also the menu sign and the controller models). A laser dot is only a few pixels across at the default size, so this is how to find it by eye. Every shot JSON carries each quad's `footprintL`/`footprintR` (projected eye pixels) whatever this says |
+| `capture sources on\|off` | also write `<name>_src<i>.png`: quad layer `i`'s source subimage as the app released it, alpha kept. Answers "is it already wrong in the app's image, or in the compositing" |
 | `compose always\|oncapture` | whether to composite on non-capture frames (default oncapture, so idle cost is zero) |
 | `preview on\|off\|both\|left\|right` | the headset view window and which eyes it shows (2.11) |
 | `input on\|off`, `input injected on\|off`, `keymap reload` | the mouse-and-keyboard rig; let synthetic input drive it; re-read `keymap.ini` (2.11) |
