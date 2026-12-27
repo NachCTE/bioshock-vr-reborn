@@ -9862,6 +9862,7 @@ void m4_compose(bool late) {
                     } else {
                         s_twoTurnW[h] = 0.0f;
                     }
+                    two_hand::note_turn(tw, now);
                 } else {
                     // (2026-10-21: no more "kept angle" through a reload. It held the two-handed turn of the
                     // moment the hold ended - the front hand already leaving - for the whole reload: the 12:02
@@ -9869,6 +9870,7 @@ void m4_compose(bool late) {
                     // when empty". The free hand is kept on the gun while the grip holds, so a reload no longer
                     // ends the hold by itself; let go, the gun is the gun hand's, as at any other time.)
                     s_twoTurnW[h] = 0.0f;
+                    two_hand::note_turn(0.0f, now);
                     two_hand::publish_none(now);
                 }
                 // ---- 2026-10-19: THE GUNSHOT KICK -------------------------------------------------

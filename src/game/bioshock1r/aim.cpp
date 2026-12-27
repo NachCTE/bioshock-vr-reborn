@@ -19,6 +19,7 @@
 #include "core/input/xinput_bridge.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/barrel_hold.h"
 #include "game/bioshock1r/body.h"
 #include "game/bioshock1r/bones.h"
 #include "game/bioshock1r/grenade_arc.h"
@@ -29,6 +30,7 @@
 #include "game/bioshock1r/handback.h"
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/hands.h"
+#include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/muzzle.h"
 #include "game/bioshock1r/screens.h"
 #include "game/bioshock1r/script_call.h"
@@ -136,6 +138,19 @@ struct Barrel {
     bool held = false;
 };
 Barrel g_barrel;
+// Each gun's barrel at rest in one hand, for the holds (barrel_hold.h). Both parts are in the aim pose's own frame, roll
+// included, so they turn with the wrist.
+struct BarrelRest {
+    void* weapon = nullptr;
+    int hand = -1;
+    bool settled = false;
+    float local[3] = {1, 0, 0};
+    float muzzleCm[3] = {}; // the muzzle from the ray's origin
+};
+BarrelRest g_barrelRests[8];
+int g_barrelRestNext = 0;
+barrel_hold::RestGate g_restGate;
+bool g_barrelTurned = false; // the barrel in use was measured on a gun the other hand turned
 
 // 2026-10-19: AIM HARD-LOCKED TO THE BARREL (the Darkness II mod's rule: the ray IS the gun).
 // With "Shots leave the barrel" and "Aim along the barrel" both on (the defaults), the bullet and
@@ -2170,22 +2185,63 @@ static void update_barrel_direction(const RayBase& b, const float socketAxes[3][
         for (float& c : g_barrel.local) c /= n;
 }
 
+static BarrelRest* find_rest(void* weapon, int hand) {
+    for (BarrelRest& r : g_barrelRests)
+        if (weapon && r.weapon == weapon && r.hand == hand) return &r;
+    return nullptr;
+}
+
+// The barrel just measured becomes this gun's rest. `d` = the muzzle from the ray's origin, world.
+static void store_rest(const RayBase& b, void* weapon, int hand, const float d[3], float uuPerCm, bool settled) {
+    BarrelRest* r = find_rest(weapon, hand);
+    if (!r) {
+        r = &g_barrelRests[g_barrelRestNext];
+        g_barrelRestNext = (g_barrelRestNext + 1) % static_cast<int>(std::size(g_barrelRests));
+    }
+    r->weapon = weapon;
+    r->hand = hand;
+    r->settled = settled;
+    memcpy(r->local, g_barrel.local, sizeof r->local);
+    float ax[3][3];
+    ue_rot_basis(b.aimRot, ax[0], ax[1], ax[2]);
+    for (int k = 0; k < 3; ++k)
+        r->muzzleCm[k] = (d[0] * ax[k][0] + d[1] * ax[k][1] + d[2] * ax[k][2]) / uuPerCm;
+}
+
+// The rest put in use, as a measurement of the gun at rest in the last frame's pose would have it.
+static void use_rest(const RayBase& b, const BarrelRest& r) {
+    float ax[3][3], dir[3], d[3];
+    ue_rot_basis(b.aimRot, ax[0], ax[1], ax[2]);
+    for (int i = 0; i < 3; ++i) {
+        dir[i] = ax[0][i] * r.local[0] + ax[1][i] * r.local[1] + ax[2][i] * r.local[2];
+        d[i] = ax[0][i] * r.muzzleCm[0] + ax[1][i] * r.muzzleCm[1] + ax[2][i] * r.muzzleCm[2];
+    }
+    to_ray_cm(g_barrelAim.load(std::memory_order_relaxed) ? ue_dir_to_rot(dir) : b.rayRot, d, 1.0f, g_barrel.rayCm);
+    memcpy(g_barrel.local, r.local, sizeof r.local);
+    g_barrel.dirValid = true;
+    g_barrel.held = true;
+    g_barrel.hand = r.hand;
+    g_barrelTurned = false;
+}
+
 // The barrel origin for this frame: the held weapon's muzzle socket, measured against the ray
 // that placed the gun (last frame's), in that ray's frame. Only while the controller drives the
 // weapon hand - when the game animates it (a scripted beat, the hand-back) the gun is not where
 // the controller is, and the old origin stands. A short miss holds the last offset.
 // 2026-10-14: while only a clip's own motion of the gun hand is playing on the controller (the
 // recoil, the reload's gun motion - handback::gun_motion) the offset is HELD for as long as it
-// lasts: the shot leaves along the barrel as it was before the kick, where the player points,
+// lasts: the shot leaves along the barrel at rest (barrel_hold.h), where the player points,
 // and a full-auto burst longer than the miss window does not drop to the old origin.
 // 2026-10-20: NOT while two hands are on the gun. The hold keeps the barrel in the weapon hand's
 // controller frame, and two-handed the gun turns with the front hand too - so a full-auto burst
 // froze the reticle where the burst began while the drawn gun moved. Two-handed the barrel is
-// measured every frame, the kick included: the shot leaves along the drawn barrel.
+// measured every frame, the kick included: the shot leaves along the drawn barrel. After letting go the gun takes 150 ms
+// to come back to the controller and is measured until then; a hold that kept its last two-handed barrel left the laser
+// up to 41 degrees off for as long as the shooting went on (#217).
 static void update_barrel(const FrameContext& ctx, uint64_t now) {
     const RayBase& b = g_prevBase;
     const int hand = hands::active_hand() == 0 ? 0 : 1;
-    const bool twoHanded = two_hand::held();
+    const bool turned = two_hand::drawn_turn(now) > 0.0f;
     void* weapon = nullptr;
     // 2026-10-22 evening (the tester: the spray on the reticle two-handed, off left and down one-handed): the
     // block below stands down while a hand-back owns the gun hand - and one-handed, the recoil's hand-back owns it
@@ -2224,32 +2280,28 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
     // socket was turned once, on the spray's first frame, and that offset rode the gun for the rest of it (the log:
     // one "socket turned" line per spray, none after). Two-handed the hold stands down, which is why it was right.
     // The spray is aimed first, every frame; only the barrel origin is held.
-    if (!twoHanded && g_barrel.valid && g_barrel.hand == hand && handback::gun_motion(hand, now) > 0.0f &&
-        handback::weight(hand, now) >= 1.0f && handback::carry(hand, now) <= 0.0f) {
-        g_barrel.stampMs = now;
-        return;
-    }
-    // The reload opens the gun, and the muzzle with it: the barrel stays where it was, in the hand's frame.
-    if (manual_reload::active() && g_barrel.valid && g_barrel.dirValid && g_barrel.hand == hand) {
-        g_barrel.stampMs = now;
-        return;
-    }
     weapon = nullptr;
-    bool ok = (g_barrelOrigin.load(std::memory_order_relaxed) || g_barrelAim.load(std::memory_order_relaxed)) &&
-              g_gameplayView && b.valid && b.hand == hand && hands::active() &&
-              // 2026-10-22 late night (the spray "a little above the reticle" one-handed, right two-handed): the
-              // thrower's one-handed spray is its own hand-back, held for the whole spray - the barrel origin fell
-              // back to the controller and the reticle's ray with it, while the socket aimed at that ray's point
-              // from 21 cm below. The thrower keeps its barrel origin through the spray, so the reticle's ray leaves
-              // the muzzle one-handed as it does two-handed, and the spray runs parallel to it.
-              !(twoHanded ? handback::clip_owns(hand, now) : (handback::active(hand, now) && !thrower)) &&
-              hands::current_holdable(&weapon) && weapon;
-    if (ok && weapon != g_barrel.weapon) {
+    const bool inHand = (g_barrelOrigin.load(std::memory_order_relaxed) || g_barrelAim.load(std::memory_order_relaxed)) &&
+                        g_gameplayView && b.valid && b.hand == hand && hands::active() &&
+                        hands::current_holdable(&weapon) && weapon;
+    // A new world, or the gun handed to the other controller: the rests are of other guns, or of the other controller.
+    static void* s_pc = nullptr;
+    static bool s_left = false;
+    const bool left = bvr::input::left_handed();
+    if (ctx.pc != s_pc || left != s_left) {
+        s_pc = ctx.pc;
+        s_left = left;
+        for (BarrelRest& r : g_barrelRests) r = BarrelRest{};
+        g_restGate.reset();
+        g_barrel.valid = g_barrel.dirValid = g_barrel.held = false;
+    }
+    if (inHand && weapon != g_barrel.weapon) {
         g_barrel.valid = false; // a new weapon: no smoothing across the switch
         g_barrel.weapon = weapon;
         g_barrel.axis = -1;     // and its own barrel axis
         g_barrel.dirValid = false;
         g_barrel.held = false;
+        g_restGate.reset();
     }
     // The gun changed hands (the grab's hand-over): nothing measured against the other
     // controller carries over - its offset and direction were in that controller's frame.
@@ -2258,6 +2310,48 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
         g_barrel.dirValid = false;
         g_barrel.held = false;
     }
+    BarrelRest* rest = inHand && b.aimValid ? find_rest(weapon, hand) : nullptr;
+    barrel_hold::Input in;
+    in.turned = turned;
+    in.recoil = handback::gun_motion(hand, now) > 0.0f && handback::weight(hand, now) >= 1.0f &&
+                handback::carry(hand, now) <= 0.0f;
+    in.reloading = manual_reload::active(); // it opens the gun, and the muzzle with it
+    // A cancelled reload can leave the gun open and idle, and that became its rest. The first idle frame after the next
+    // reload replaces it, so the shots after it do not leave along the open gun.
+    if (in.reloading && rest) rest->settled = false;
+    // 2026-10-22 late night (the spray "a little above the reticle" one-handed, right two-handed): the
+    // thrower's one-handed spray is its own hand-back, held for the whole spray - the barrel origin fell
+    // back to the controller and the reticle's ray with it, while the socket aimed at that ray's point
+    // from 21 cm below. The thrower keeps its barrel origin through the spray, so the reticle's ray leaves
+    // the muzzle one-handed as it does two-handed, and the spray runs parallel to it.
+    in.clipOwns = turned || in.recoil ? handback::clip_owns(hand, now) : (handback::active(hand, now) && !thrower);
+    in.readable = inHand;
+    in.haveRest = rest != nullptr;
+    in.unusable = g_barrelTurned || !g_barrel.held;
+    const barrel_hold::Use use = barrel_hold::choose(in);
+    static barrel_hold::Use s_use = barrel_hold::Use::Measure;
+    if (use == barrel_hold::Use::Rest) {
+        if (s_use != use) {
+            const float* l = g_barrel.local;
+            const float dot = l[0] * rest->local[0] + l[1] * rest->local[1] + l[2] * rest->local[2];
+            const float deg = acosf(dot > 1.0f ? 1.0f : dot < -1.0f ? -1.0f : dot) * 57.29578f;
+            if (g_barrel.dirValid && deg > 3.0f)
+                BVR_LOG("[aim] barrel: back to the gun's rest for a %s, %.1f deg from the last one measured",
+                        in.recoil ? "shot" : in.reloading ? "reload" : "clip", deg);
+        }
+        use_rest(b, *rest);
+    }
+    s_use = use;
+    if (use != barrel_hold::Use::Measure) {
+        g_restGate.reset();
+        // A shot and a reload hold the barrel for as long as they last; anything else is a lapse, below.
+        if ((in.recoil || in.reloading) && g_barrel.held && (g_barrel.valid || use == barrel_hold::Use::Rest)) {
+            g_barrel.valid = true;
+            g_barrel.stampMs = now;
+            return;
+        }
+    }
+    bool ok = inHand && use == barrel_hold::Use::Measure;
     float m[3], socketAxes[3][3], boneAxes[3][3];
     if (ok) ok = muzzle::locate(weapon, m, socketAxes, boneAxes);
     if (ok) {
@@ -2286,6 +2380,11 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
             g_barrel.hand = hand;
             g_barrel.stampMs = now;
             ++g_barrel.hits;
+            g_barrelTurned = turned;
+            const bool idle = !turned && !in.recoil && !in.reloading && g_barrel.dirValid && b.aimValid &&
+                              hands_state::current(hands::hands_actor()) == hands_state::State::Idling;
+            if (g_restGate.store(idle, rest && rest->settled, now))
+                store_rest(b, weapon, hand, d, uuPerCm, g_restGate.settled(now));
             return;
         }
     }

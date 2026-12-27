@@ -863,7 +863,20 @@ first measurement per weapon logs which socket axis lies along the body's +X.
 the axis picked before, so a wrong pick matched its own ray and passed on to every gun drawn after it.
 The simulator reproduced it by cancelling a pistol reload, which left the gun open: `+Z` was picked, 90 degrees off.
 The body's +X was the barrel on the pistol, shotgun, machine gun, grenade launcher, crossbow and chemical thrower.
-While a manual reload is active the barrel is not measured, and the last direction stands in the hand's frame.
+
+**The barrel at rest (#217, second cause).** The barrel is kept in the gun hand's controller frame.
+While the other hand turns the gun, that turn is inside the measured value, so it is only good for the frame it was measured in.
+The holds (recoil, a manual reload, a clip) kept the last measurement, whatever it was.
+Letting go of a two-handed gun while shooting therefore froze the two-handed barrel: a tester's run had the laser up to 41 degrees off for 1.1 s and for 2.8 s, because the recoil lasts 600 ms past the last shot and the next burst extends it.
+A reload within 150 ms of letting go, or straight after an equip, froze a gun still on its way for the whole reload.
+Now each gun's barrel is recorded at rest: idle, in one hand, for 500 ms (an earlier idle frame stands in until then).
+A hold uses that record.
+A gun the other hand turns is measured every frame, in a reload too, until its 150 ms ease-out ends (`two_hand::drawn_turn`).
+A gun never seen at rest is measured through a reload.
+The record holds the muzzle in the aim pose's frame with its roll, so a wrist turned during a hold carries the origin along.
+The decision is `barrel_hold.h`, tested by `tools\tests\barrel-hold-tests.cpp`.
+When a hold goes back to the record from more than 3 degrees away, the log says so (`[aim] barrel: back to the gun's rest`).
+Not yet run in the game.
 
 **The laser drawn into the eye images (third headset look: "still the same").** The run's log
 had the body and socket axes 0.0 deg apart on every weapon - the direction source was never the

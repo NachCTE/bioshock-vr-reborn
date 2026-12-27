@@ -138,6 +138,14 @@ float hold_weight(uint64_t nowMs) {
     return g_weight;
 }
 
+static float s_turn = 0.0f;
+static uint64_t s_turnMs = 0;
+void note_turn(float weight, uint64_t nowMs) {
+    s_turn = weight;
+    s_turnMs = nowMs;
+}
+float drawn_turn(uint64_t nowMs) { return nowMs - s_turnMs < 250 ? s_turn : 0.0f; } // a compose that stopped draws no turn
+
 void shot(int gunPhys, int offPhys, bool shotEvent, uint64_t nowMs) {
     if (!g_shots.load(std::memory_order_relaxed)) return;
     const KickConfig c;
