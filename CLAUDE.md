@@ -54,14 +54,11 @@ One commit is one logical change.
   running, WAIT or POSTPONE the test - do not close the other game. Building, installing,
   packaging and tailing logs do NOT contend and must keep working while BS2 runs. The `-Game bsi`
   harness scripts enforce this via `tools/lib/assert-no-conflict.ps1`.
-- **KEEP THE PER-GAME MODS DECOUPLED. Duplicate code is fine** (user directive, 2026-07-31
-  session 34; the same was said for the BioShock Infinite mod). Copy a BS1 behaviour into
-  `bioshock2r/` and adapt it rather than promoting it to `src/core/` or parameterising the BS1
-  version - BS1 is the headset-accepted baseline and must not be put at risk to serve BS2, and
-  BS1 regressions cost headset time to even detect. Put something in `src/core/` only when it is
-  genuinely game-agnostic AND new; if a core change is unavoidable, keep it purely additive so
-  no BS1 path changes behaviour. Consolidation and de-duplication are deferred to a dedicated
-  "healing" session in the polish milestone.
+- **A problem that several games share gets one abstraction in core.** `src/core/` holds the interface and
+  the common logic, and each adapter holds its own implementation of it; do not copy the code from one
+  adapter to another. What only one game needs stays in that game's adapter. BS1 is the headset-accepted
+  baseline and its regressions cost headset time to even detect, so moving code to core must not change
+  how BS1 behaves: check BS1 in the simulator before and after.
 
 ## Branches
 
