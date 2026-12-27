@@ -1,4 +1,5 @@
 #pragma once
+#include <initializer_list>
 #include <string_view>
 
 // Over a menu that leaves the live world in view, the game's hands or the controllers: one of the two, never both.
@@ -15,6 +16,15 @@ struct MenuHands {
 // `f10`: the F10 panel is up; it has a beam of its own and brings no controllers, so the hands stay.
 constexpr MenuHands menu_hands(bool overWorld, bool controllers, bool drawn, bool f10) {
     return {overWorld && !controllers && drawn, overWorld && controllers && !f10};
+}
+
+// What goes with the hidden hands: the hands and the weapon themselves (`roots`, null for none), and any actor hanging on
+// one of them (`onA`, `onB`: its two attachment links), such as the Tommy Gun's drum, which is no part of the gun's mesh.
+constexpr bool hidden_with(const void* owner, const void* onA, const void* onB, std::initializer_list<const void*> roots) {
+    if (!owner) return false;
+    for (const void* r : roots)
+        if (r && (owner == r || onA == r || onB == r)) return true;
+    return false;
 }
 
 // The player's pawn is dead: ShockPlayer's states from the death to the revival in the Vita-Chamber.
