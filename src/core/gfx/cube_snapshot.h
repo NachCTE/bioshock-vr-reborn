@@ -51,6 +51,8 @@ bool splat(ID3D11DeviceContext* ctx, ID3D11Texture2D* eyeImage, const float q[4]
 // The picture comes from `src`: the image itself, or another texture, stretched to the image when the sizes differ.
 // False: the image is untouched.
 bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src);
+// The same draw with nothing keyed out: `src` with every pixel's alpha 1.
+bool copy_solid(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src);
 
 // Drop the render-target views cached on swapchain images (the images died).
 void forget_images();

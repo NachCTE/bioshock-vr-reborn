@@ -1528,6 +1528,17 @@ in the simulator 1.4-8 s after the fade came up, and in one New Game run no ster
 The flat screen comes up for the loading board, as on any load. Under it the scene's last stereo pair stays in place of the
 room snapshot (`bvr::vr::hold_stereo`, on while the scene's menu is up): a pair is kept every 0.2 s while the menu stands,
 since the last frame before the stop cannot be known in advance. The credits' flat screen stands on the same pair.
+
+**The hack board over the machine** (2026-12-27).
+The hack board stops the world as a load does, and only the room snapshot stood behind it.
+The snapshot is a picture at infinity put together from every spot the player walked, so the machine and the walls near it showed doubled and moved against the board.
+The last stereo pair now stands behind the board, each eye at its own pose.
+The hold is on while the controller's `CurrentHackFocus` is set: the game sets it from the look alone, before the hack button works, and in the logs it stays set until the board closes.
+It is read from the controller in `camera.cpp`, because the copy in `manual_reload.cpp` stops updating with no gun in hand.
+An opaque projection layer covers the whole view, black outside its own field of view.
+So here the pair is copied with solid alpha and blended, and the room snapshot stays under it (`hold_stereo(on, roomAround)`).
+A turned head finds the room past the pair's edges, with a visible step where the two meet.
+Accepted in the headset (Steam Frame through SteamVR, 2026-12-27), with the head turned past the edges too.
 The fade itself is a full-frame movie drawn into the HUD capture.
 Cut into the HUD's pieces, or on the menu's small screen, it showed as a framed square with holes where the pieces were carved.
 While it is up the capture goes whole onto one head-locked quad 1 m ahead and 3.2 m square, past the field of view in every direction, so the fade covers the view in both eyes over the live stereo scene (`hud_elements::set_full_view`).
