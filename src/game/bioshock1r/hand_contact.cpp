@@ -4,10 +4,10 @@
 #include "body.h"
 #include "gun_geometry.h"
 #include "hands.h"
-#include "head_stop.h"
 #include "muzzle.h"
 #include "patterns.h"
 #include "script_call.h"
+#include "surface_stop.h"
 #include "temporal.h"
 #include "core/input/xinput_bridge.h"
 #include "core/util/log.h"
@@ -140,6 +140,21 @@ void* trace(void* from, const float start[3], const float end[3], float extent, 
     memcpy(hit, r.loc, sizeof r.loc);
     if (norm) memcpy(norm, r.norm, sizeof r.norm);
     return r.actor;
+}
+
+// The same for a box, past the invisible walls (surface_stop.h): what it meets that is drawn, or null.
+void* trace_seen(void* from, const float start[3], const float end[3], float extent, uint32_t flags, float hit[3],
+                 float norm[3]) {
+    void* met = nullptr;
+    const auto probe = [&](const float* a, const float* b, float ext) {
+        surface_stop::Hit h;
+        met = trace(from, a, b, ext, flags, h.at, h.normal);
+        h.any = met != nullptr;
+        const wchar_t* cls = met ? patterns::object_class_name(met) : nullptr;
+        h.visible = !cls || wcscmp(cls, L"BlockingVolume") != 0;
+        return h;
+    };
+    return surface_stop::find(start, end, extent, probe, hit, norm) ? met : nullptr;
 }
 
 // True when no world geometry lies between the two points.
@@ -387,8 +402,8 @@ bool solve_hand(void* pawn, const float head[3], const float wrist[3], const flo
     for (int i = 0; i < n; ++i) {
         float p[3];
         for (int k = 0; k < 3; ++k) p[k] = pts[i][k] + corr[k];
-        float hit[3];
-        if (trace(pawn, from, p, i == 2 ? kTipExtentUu : kHandExtentUu, patterns::kTraceWorld, hit)) {
+        float hit[3], norm[3];
+        if (trace_seen(pawn, from, p, i == 2 ? kTipExtentUu : kHandExtentUu, patterns::kTraceWorld, hit, norm)) {
             for (int k = 0; k < 3; ++k) corr[k] += hit[k] - p[k];
             memcpy(from, hit, sizeof from);
             hitAny = true;
@@ -406,7 +421,7 @@ bool solve_hand(void* pawn, const float head[3], const float wrist[3], const flo
         // moving back along it pushed the gun backwards whatever face hit (the owner's 2026-12-15 run, a side or the
         // stock against a wall). A normal that is not one keeps that old way.
         float n[3];
-        if (trace(pawn, kn, p, kTipExtentUu, patterns::kTraceWorld, hit, n)) {
+        if (trace_seen(pawn, kn, p, kTipExtentUu, patterns::kTraceWorld, hit, n)) {
             const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
             const float depth = len > 0.9f && len < 1.1f
                                     ? ((hit[0] - p[0]) * n[0] + (hit[1] - p[1]) * n[1] + (hit[2] - p[2]) * n[2]) / len
@@ -446,17 +461,10 @@ static bool clamp_head_body(void* pawn, const float base[3], float head[3]) {
     const int mode = g_headMode.load(std::memory_order_relaxed);
     float target = 0.0f;
     bool moved = false;
-    float hit[3];
-    const wchar_t* met = nullptr;
-    const auto probe = [&](const float* from, const float* to, float extent) {
-        head_stop::Hit h;
-        void* a = trace(pawn, from, to, extent, patterns::kTraceWorld, h.at, h.normal);
-        h.any = a != nullptr;
-        met = a ? patterns::object_class_name(a) : nullptr;
-        h.visible = !met || wcscmp(met, L"BlockingVolume") != 0;
-        return h;
-    };
-    if (mode != 2 && pawn && head_stop::find(base, head, mode == 1 ? kHeadExtentUu : kFadeExtentUu, probe, hit)) {
+    float hit[3], norm[3];
+    void* met = nullptr;
+    if (mode != 2 && pawn &&
+        (met = trace_seen(pawn, base, head, mode == 1 ? kHeadExtentUu : kFadeExtentUu, patterns::kTraceWorld, hit, norm)) != nullptr) {
         if (mode == 1) {
             memcpy(head, hit, sizeof hit);
             moved = true;
@@ -479,7 +487,8 @@ static bool clamp_head_body(void* pawn, const float base[3], float head[3]) {
     if (g_veilNow > 0.0f && s_inS < 0.0) {
         s_inS = t;
         s_peak = 0.0f;
-        BVR_LOG("[contact] fade in at %S", met ? met : L"nothing");
+        const wchar_t* cls = met ? patterns::object_class_name(met) : nullptr;
+        BVR_LOG("[contact] fade in at %S", cls ? cls : L"nothing");
     }
     if (g_veilNow > s_peak) s_peak = g_veilNow;
     if (g_veilNow == 0.0f && s_inS >= 0.0) {
@@ -571,8 +580,8 @@ static void on_calcview_body(const FrameContext& ctx) {
             const float len = std::sqrt(dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]);
             const float speed = len / static_cast<float>(dt);
             if (speed >= kMinSpeedUuS) {
-                float hit[3] = {};
-                void* a = trace(pawn, h.loc, cur, kHandExtentUu, patterns::kTraceActors, hit);
+                float hit[3] = {}, norm[3];
+                void* a = trace_seen(pawn, h.loc, cur, kHandExtentUu, patterns::kTraceActors, hit, norm);
                 ++g_swings;
                 if (a) g_lastStruck = a;
                 if (a && a != pawn && is_havok_prop(a) && (a != h.lastActor || t - h.lastPushS > kRepushS)) {
