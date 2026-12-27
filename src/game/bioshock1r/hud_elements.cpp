@@ -177,8 +177,11 @@ const Row kRows[] = {
     {"WheelLabel",{0.3350f, 0.7660f, 0.6350f, 0.8120f}, -1, kWheelOpen},  // SELECT WEAPON / SELECT PLASMID
     {"Subtitles", {0.220f, 0.775f, 0.760f, 0.940f}, 3,  kAlways},        // subtitleTextHolder, AreaNameMovie
     {"Tutorial",  {0.220f, 0.650f, 0.760f, 0.755f}, 4,  kAlways},        // trainingTextHolder
-    {"Objective", {0.660f, 0.000f, 1.000f, 0.130f}, 8,  kAlways},        // chatBoxMovie.importantTextHolder
-    {"Messages",  {0.600f, 0.130f, 1.000f, 0.250f}, 9,  kAlways},        // chatBoxMovie.ChatMovie0-5
+    // Measured in HUD dumps: the goal's box is 0.565..0.989 x 0.008..0.152; the group's margin (build_plan) takes its
+    // lower edge. The pickup lines are centred at 0.71 in a field from 0.40, up to six down to y 0.37: too wide for the
+    // right group, so their centre keeps them on the panel (edge_side).
+    {"Objective", {0.560f, 0.000f, 1.000f, 0.130f}, 8,  kAlways},        // chatBoxMovie.importantTextHolder
+    {"Messages",  {0.400f, 0.130f, 1.000f, 0.250f}, 9,  kAlways},        // chatBoxMovie.ChatMovie0-5
     {"Money",     {0.840f, 0.455f, 1.000f, 0.580f}, 10, kAlways},        // rightBox.CreditCount, AdamCount
     {"AudioLog",  {0.800f, 0.700f, 1.000f, 0.930f}, 11, kAlways},        // rightBox.logHolder
     {"Escort",    {0.045f, 0.195f, 0.315f, 0.285f}, 12, kAlways},        // GathererHealth (64..398 x 144..202)
