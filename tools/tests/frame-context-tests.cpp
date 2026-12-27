@@ -105,6 +105,11 @@ int main() {
         c.camX=130;
         at=arms.place(next,c);
         check(dist(at,FVector{126,204,281})<.001f,"the game's next place is taken up",dist(at,FVector{126,204,281}),0);
+        const FVector pull{-10,2,0};
+        for(int i=0;i<3;++i) at=arms.place(i?at:next,c,pull);
+        check(dist(at,FVector{116,206,281})<.001f,"brought back to the body once",dist(at,FVector{116,206,281}),0);
+        at=arms.place(at,c);
+        check(dist(at,FVector{126,204,281})<.001f,"and let go again",dist(at,FVector{126,204,281}),0);
         check(dist(at,next)>20,"without the shift the arms stay behind (control)",dist(at,next),30);
     }
     printf("frame-context: %d checks over %d poses, %d failed (body %.6f uu, wrists %.6f, old shoulders >= %.3f)\n",

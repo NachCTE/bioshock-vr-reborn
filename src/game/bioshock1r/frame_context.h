@@ -62,9 +62,10 @@ inline void set_frame_head_position(FrameContext& ctx, const FVector& render,
 // several times a tick: a place still holding our own write is shifted from the game's, never twice.
 struct SceneArms {
     FVector base{}, wrote{};
-    FVector place(const FVector& live, const FrameContext& ctx) {
+    FVector place(const FVector& live, const FrameContext& ctx, const FVector& pull = {}) {
         if (live.x != wrote.x || live.y != wrote.y || live.z != wrote.z) base = live;
-        wrote = FVector{base.x + (ctx.camX - ctx.baseX), base.y + (ctx.camY - ctx.baseY), base.z + (ctx.camZ - ctx.baseZ)};
+        wrote = FVector{base.x + (ctx.camX - ctx.baseX) + pull.x, base.y + (ctx.camY - ctx.baseY) + pull.y,
+                        base.z + (ctx.camZ - ctx.baseZ) + pull.z};
         return wrote;
     }
 };

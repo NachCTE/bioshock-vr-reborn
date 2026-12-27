@@ -10446,10 +10446,14 @@ bool pivot_probe() { return g_pivotProbe.load(std::memory_order_relaxed); }
 // The arms of a scripted scene (scene_arms): the shoulders in the hands actor's space, for as long as the scene runs.
 struct SceneArmsTarget {
     uint64_t ms = 0;
-    arm_ik::Vec shoulder[2], right, up;
+    arm_ik::Vec shoulder[2], right, up, ahead;
+    float pull = 0.0f, pulled = 0.0f; // component units: for the next frame, and in the shoulders above
+    FVector back{};                   // the world's step for one of them
 };
 SceneArmsTarget g_sceneArms;
 constexpr float kSceneShoulderBackCm = 14.0f, kSceneShoulderDownCm = 12.0f;
+constexpr float kSceneReach = 0.95f;   // of the arm's length: a straight arm reads as too long
+constexpr float kSceneMostPull = 0.4f; // of the arm's length
 
 // Onto the pose the game just evaluated: the sleeves only, the hands stay the game's.
 static void scene_arms_compose() {
@@ -10459,6 +10463,7 @@ static void scene_arms_compose() {
         return;
     namespace ik = arm_ik;
     const Qts* A = g_evCopy;
+    float pull = 0.0f;
     for (int h = 0; h < 2; ++h) {
         const int* sl = h == 1 ? patterns::kBoneRSleeve : patterns::kBoneLSleeve;
         const int w = m4_wrist(h);
@@ -10470,6 +10475,10 @@ static void scene_arms_compose() {
         }
         memcpy(ref.wristP, A[w].p, 12);
         memcpy(ref.wristQ, A[w].q, 16);
+        const ik::Vec wrist = ik::vec(ref.wristP), elbow = ik::vec(ref.fore.p);
+        const float arm = ik::length(elbow - ik::vec(ref.upper.p)) + ik::length(wrist - elbow);
+        pull = (std::max)(pull, ik::scene_pull(wrist - g_sceneArms.shoulder[h] + g_sceneArms.ahead * g_sceneArms.pulled,
+                                               g_sceneArms.ahead, kSceneReach * arm, kSceneMostPull * arm));
         ik::Output o;
         if (!ik::scene_arm(ref, g_sceneArms.shoulder[h], g_sceneArms.right, g_sceneArms.up, h == 1 ? 1.0f : -1.0f,
                            o))
@@ -10484,6 +10493,14 @@ static void scene_arms_compose() {
         }
         g_socketDirtyN = (h + 1) * 5;
     }
+    g_sceneArms.pull = pull;
+}
+
+FVector scene_arms_pull() {
+    if (!g_sceneArms.ms || GetTickCount64() - g_sceneArms.ms > 250) g_sceneArms.pull = 0.0f;
+    const FVector& b = g_sceneArms.back;
+    g_sceneArms.pulled = g_sceneArms.pull;
+    return {b.x * g_sceneArms.pull, b.y * g_sceneArms.pull, b.z * g_sceneArms.pull};
 }
 
 void m4_after_eval() {
@@ -10587,6 +10604,9 @@ void scene_arms(const FrameContext& ctx, void* handsActor, const FVector& at) {
     g_sceneArms.right = arm_ik::vec(v);
     qts_rotate(inv, g_m4.U, v);
     g_sceneArms.up = arm_ik::vec(v);
+    qts_rotate(inv, g_m4.F, v);
+    g_sceneArms.ahead = arm_ik::vec(v);
+    g_sceneArms.back = {-g_m4.F[0] * k, -g_m4.F[1] * k, -g_m4.F[2] * k};
     g_sceneArms.ms = GetTickCount64();
 }
 

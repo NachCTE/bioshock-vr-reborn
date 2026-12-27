@@ -1604,7 +1604,7 @@ void on_calcview(const FrameContext& ctx) {
             FVector live{};
             if (read12(at, &live)) {
                 static SceneArms s_sceneArms;
-                const FVector to = s_sceneArms.place(live, ctx);
+                const FVector to = s_sceneArms.place(live, ctx, bones::scene_arms_pull());
                 write12(at, &to);
                 if (!g_rigWasCollapsed) bones::scene_arms(ctx, rig, to);
             }

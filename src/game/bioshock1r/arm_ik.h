@@ -405,6 +405,14 @@ inline bool pose(const Ref& ref, const Input& in, Output& out) {
     return true;
 }
 
+// How far a scripted scene's hands come back toward the body, against `ahead` (a unit vector), for an arm of `reach` to
+// get to its hand: the game holds them further out than the player's arm goes. `toWrist` is from the shoulder.
+inline float scene_pull(Vec toWrist, Vec ahead, float reach, float most) {
+    const float a = dot(toWrist, ahead);
+    const float aside2 = dot(toWrist, toWrist) - a * a;
+    return std::clamp(a - sqrtf((std::max)(reach * reach - aside2, 0.0f)), 0.0f, most);
+}
+
 // An arm of a scripted scene, drawn from the player's shoulder to the wrist the game animated. The game's arm ends where
 // a flat screen's view ended, so in a headset its open sleeve hangs in the air. The hand is not touched, and the elbow
 // stays on the game's side. A far hand lengthens the sleeve: a shoulder that slid toward it would bring the open end into a
