@@ -30,6 +30,15 @@ enum class Icon : int {
 };
 constexpr int kArtIcons = static_cast<int>(Icon::ThumbRestR) + 1;
 
+// The icon of a stick's sprite: Button_LS, Button_LS_Click, Button_LS_DNA, and the same for RS.
+inline bool stick_icon(const char* sprite, Icon* icon) {
+    const bool left = std::strncmp(sprite, "Button_LS", 9) == 0;
+    if (!left && std::strncmp(sprite, "Button_RS", 9) != 0) return false;
+    const bool click = std::strcmp(sprite + 9, "_Click") == 0;
+    *icon = click ? (left ? Icon::StickClickL : Icon::StickClickR) : (left ? Icon::StickL : Icon::StickR);
+    return true;
+}
+
 // The icon of a Button_* sprite with Steam Frame controllers, whose buttons go straight to the same button on the pad
 // (openxr_input.cpp g_direct), past the Touch button map. False = the sprite is no different there.
 inline bool frame_icon(const char* sprite, Icon* icon) {

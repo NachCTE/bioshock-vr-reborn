@@ -176,6 +176,9 @@ the modifier again, check the census timestamps.
   - **The bitmaps** are 64 x 64 DXT5 in the movies' custom bitmap tag (code 512). The d-pad directions are
     128 x 128.
   - **They are shared:** `Button_LS` and `Button_LS_Click` use the same bitmap, and so do `RS` and `RS_Click`.
+    `Button_LS` shows only a strip of it (rows 22 to 56 of 64) and `Button_RS` rows 22 to 64, so a whole icon put
+    there is cut (2026-12-27). The `NX` frames have a full 32 x 32 shape and a bitmap for each of the four; the mod
+    changes the character id in the `WINDOWS` frame's PlaceObject to that shape and puts the icon in its bitmap.
   - **They are everywhere:** the menus, the HUD and the reticle's use icon (the HUD movie draws it from
     `SetReticleInfo(<type>)`) all place these sprites. Prompts reach them too, through `<img src=Button_X>` tags
     in the training messages and tips, and through `SubstituteKeyMappingTags`.

@@ -89,6 +89,23 @@ int main(int argc, char** argv) {
         check(edge == 0, "stays inside the frame", i);
         for (int j = 0; j < i; ++j) check(icons[i] != icons[j], "differs from an earlier icon", i);
     }
+    // The sticks: the click has its own icon, not the stick's.
+    {
+        const struct {
+            const char* sprite;
+            g::Icon want;
+        } kWant[] = {{"Button_LS", g::Icon::StickL},     {"Button_LS_Click", g::Icon::StickClickL},
+                     {"Button_LS_DNA", g::Icon::StickL}, {"Button_RS", g::Icon::StickR},
+                     {"Button_RS_Click", g::Icon::StickClickR}};
+        for (const auto& w : kWant) {
+            g::Icon got = g::Icon::Count;
+            const bool known = g::stick_icon(w.sprite, &got);
+            if (!known || got != w.want) printf("  %s: icon %d, want %d\n", w.sprite, static_cast<int>(got), static_cast<int>(w.want));
+            check(known && got == w.want, "is the stick's icon", static_cast<int>(w.want));
+        }
+        g::Icon got = g::Icon::Count;
+        check(!g::stick_icon("Button_LB", &got) && got == g::Icon::Count, "control: a bumper is not a stick", -1);
+    }
     // Steam Frame: each pad button shows the button that sends it there, on the hand that has it.
     {
         const struct {

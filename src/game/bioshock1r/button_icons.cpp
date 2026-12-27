@@ -200,10 +200,7 @@ bool icon_for(const std::string& sprite, glyph::Icon* icon) {
     }
     if (sprite == "Button_LT") { *icon = Icon::TriggerL; return true; }
     if (sprite == "Button_RT") { *icon = Icon::TriggerR; return true; }
-    // ponytail: one bitmap serves both the stick and its click (Button_LS and Button_LS_Click share it), so it shows
-    // the stick; the crouch prompt reads "L stick" rather than "L3". Split them if the game ever stops sharing it.
-    if (sprite == "Button_LS") { *icon = physical(Icon::StickL); return true; }
-    if (sprite == "Button_RS") { *icon = physical(Icon::StickR); return true; }
+    if (glyph::stick_icon(sprite.c_str(), icon)) { *icon = physical(*icon); return true; }
     if (sprite == "Button_Start" || sprite == "Button_Back") { *icon = Icon::Menu; return true; }
     // The d-pad's jobs (ammo type, hints) are the right stick click held + a flick in this mod's default controls.
     if (sprite.rfind("Button_DPad", 0) == 0) { *icon = physical(Icon::StickClickR); return true; }
@@ -796,6 +793,8 @@ bool install() {
     std::map<uint16_t, Bitmap> bitmaps;
     std::map<uint16_t, std::vector<uint16_t>> shapes;
     std::map<uint16_t, uint16_t> windowsChar; // sprite -> the character its WINDOWS frame places
+    std::map<uint16_t, size_t> windowsAt;     // sprite -> where in the file that character's id is
+    std::map<uint16_t, uint16_t> switchChar;  // sprite -> the character its NX frame places
     std::map<std::string, uint16_t> exports;
     for (const Tag& t : tags(b, header_end(b), b.size())) {
         if (t.code == 512 && t.len >= 10) {
@@ -807,8 +806,11 @@ bool install() {
             std::string label;
             for (const Tag& s : tags(b, t.body + 4, t.body + t.len)) {
                 if (s.code == 43) label = reinterpret_cast<const char*>(&b[s.body]);
-                else if ((s.code == 26 || s.code == 70) && label == "WINDOWS" && (b[s.body] & 2) && !windowsChar.count(sprite))
-                    windowsChar[sprite] = u16(b, s.body + (s.code == 70 ? 4 : 3));
+                else if ((s.code == 26 || s.code == 70) && (b[s.body] & 2)) {
+                    const size_t at = s.body + (s.code == 70 ? 4 : 3);
+                    if (label == "WINDOWS" && windowsChar.emplace(sprite, u16(b, at)).second) windowsAt[sprite] = at;
+                    if (label == "NX") switchChar.emplace(sprite, u16(b, at));
+                }
             }
         } else if (t.code == 56) {
             const int n = u16(b, t.body);
@@ -832,9 +834,25 @@ bool install() {
         if (e.first.rfind("Button_", 0) != 0 || !icon_for(e.first, &icon)) continue;
         const auto wc = windowsChar.find(e.second);
         if (wc == windowsChar.end()) continue;
-        const auto sh = shapes.find(wc->second);
+        uint16_t shape = wc->second;
+        // The PC's stick shapes show a strip of a bitmap the stick shares with its click (rows 22 to 56 of 64), which cuts
+        // the icon. The sprites' NX (Switch) frames have a whole shape and a bitmap each, so the PC frame places those.
+        // Button_LS_DNA has no NX frame: it keeps the game's own stick, which fits the strip.
+        glyph::Icon stick;
+        const bool isStick = glyph::stick_icon(e.first.c_str(), &stick);
+        if (isStick) {
+            const auto nx = switchChar.find(e.second);
+            if (nx == switchChar.end()) continue;
+            shape = nx->second;
+            Patch p;
+            p.offset = windowsAt[e.second];
+            p.data = {static_cast<uint8_t>(shape), static_cast<uint8_t>(shape >> 8)};
+            p.sprite = e.first;
+            g_patches.push_back(std::move(p));
+        }
+        const auto sh = shapes.find(shape);
         if (sh == shapes.end() || sh->second.empty()) continue;
-        const auto bm = bitmaps.find(sh->second[0]);
+        const auto bm = bitmaps.find(isStick ? sh->second.back() : sh->second[0]); // an NX shape's first fill is empty
         if (bm == bitmaps.end() || done.count(bm->first)) continue;
         const Bitmap& m = bm->second;
         if (m.fmt != 4 || m.w % 4 || m.h % 4 || m.len != static_cast<size_t>(m.w) * m.h) continue;
@@ -857,7 +875,7 @@ bool install() {
         g_patches.clear();
         return false;
     }
-    BVR_LOG("[icons] %zu glyph(s) ready to replace, %s controllers:%s", g_patches.size(), g_frame ? "Steam Frame" : "Touch",
+    BVR_LOG("[icons] %zu glyph(s) ready to replace, %s controllers:%s", done.size(), g_frame ? "Steam Frame" : "Touch",
             summary.c_str());
     // The mod's controls screen is a picture of the Touch controllers. The game's own, an Xbox pad, has the Frame's buttons.
     if (!g_frame) g_controls = std::async(std::launch::async, controls_patches).share();
