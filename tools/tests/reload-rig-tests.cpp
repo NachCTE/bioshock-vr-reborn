@@ -1002,6 +1002,26 @@ int main() {
             check(off(far.at, back) < 0.05f, "the seated hose runs to the shoulder", off(far.at, back), 0);
             check(off(tail, back) > 20.0f, "control: the game's stub does not", off(tail, back), 20);
         }
+        // A gun drawn as its mirror image: the plug is drawn in the palm and the far end at the shoulder all the same.
+        // Placed as on a gun drawn as it is, it lands beside the hand: the control.
+        GunSpace gun;
+        gun.toGun = {{0.36f, -0.48f, 0.0f, 0.8f}};
+        gun.o = {100, -40, 25};
+        gun.p = {3, 1, -2};
+        gun.s = 0.8f;
+        GunSpace mirrored = gun;
+        mirrored.axis = 1;
+        mirrored.plane = 4;
+        const Vec palmW{130, -20, 40}, shoulderW{60, -30, 80}, upW{0, 0, 1};
+        for (const GunSpace& g : {gun, mirrored}) {
+            const auto end = [&](Vec p) {
+                return g.drawn(hose_point(held, tail, upW, p, g.point(palmW), g.dir({0, 0, -1}), 15, g.point(shoulderW), g.dir(upW)).at);
+            };
+            check(off(end(held), palmW) < 0.05f, "the carried plug is drawn in the palm", off(end(held), palmW), 0);
+            check(off(end(tail), shoulderW) < 0.05f, "the carried hose is drawn to the shoulder", off(end(tail), shoulderW), 0);
+        }
+        const Vec beside = mirrored.drawn(gun.point(palmW));
+        check(off(beside, palmW) > 5.0f, "control: with the mirror left in it is beside the hand", off(beside, palmW), 5);
         check(std::fabs(off(n.at, palm) - len) < 0.05f, "the hand at the shoulder: as long as the hose", off(n.at, palm), len);
     }
 

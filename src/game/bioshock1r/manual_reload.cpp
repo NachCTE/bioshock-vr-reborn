@@ -694,23 +694,9 @@ static void place_spare(const HandPlacement& hp) {
     throw_feed(amW);
 }
 
-// A world point or direction in the gun's own space, where its parts are posed. A gun drawn as its mirror image
-// reflects them again, so that is taken out here (bones::gun_reflection).
-struct GunSpace {
-    arm_ik::Quat toGun{};
-    Vec o{}, p{};
-    float s = 1, plane = 0;
-    int axis = -1;
-    Vec flip(Vec v, float about) const {
-        if (axis >= 0) (&v.x)[axis] = 2.0f * about - (&v.x)[axis];
-        return v;
-    }
-    Vec point(Vec w) const { return flip(p + arm_ik::rotate(toGun, w - o) * (1.0f / s), plane); }
-    Vec dir(Vec d) const { return flip(arm_ik::rotate(toGun, d), 0.0f); }
-};
-GunSpace gun_space(const float m[3][3], float s, const float o0[3], const float p0[3]) {
+rr::GunSpace gun_space(const float m[3][3], float s, const float o0[3], const float p0[3]) {
     const float mf[9] = {m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]};
-    GunSpace g;
+    rr::GunSpace g;
     g.toGun = arm_ik::from_matrix(mf);
     g.o = arm_ik::vec(o0);
     g.p = arm_ik::vec(p0);
@@ -774,16 +760,12 @@ void carry(const HandPlacement& hp) {
     // Inside the closed fingers: hp.palm is a knuckle, and a hose hung there runs through the back of the hand.
     const Vec palmWorld =
         aLoc + arm_ik::rotate(qa, (palmAt + arm_ik::rotate(qh, (arm_ik::vec(hp.fist) - palm) * hp.s)) * hp.actorScale);
+    // In the gun's own space, so that a gun drawn as its mirror image has it in the hand too (reload_rig.h, GunSpace).
+    const rr::GunSpace gun = gun_space(m, s, o0, p0);
     const Vec up{0, 0, 1};
     Vec hoseEnd{0, 0, 0}, tail{0, 0, 0}, leave{0, 0, -1};
     if (hose) {
-        int cnt = 0;
-        for_parts(g_carryPart, [&](int i) {
-            float p[3], q[4];
-            if (!bones::weapon_bone_pose(i, p, q)) return;
-            hoseEnd = arm_ik::vec(o0) + arm_ik::rotate(mq, Vec{p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]}) * s;
-            if (!cnt++) tail = hoseEnd;
-        });
+        hose_ends(g_carryPart, &hoseEnd, &tail);
         const Vec across = arm_ik::rotate(qa, arm_ik::rotate(qh, arm_ik::vec(hp.across)));
         if (const float n = arm_ik::length(across); n > 1e-4f) leave = across * (1.0f / n);
         // The held end against the gun's body: let go at the gun, it is seated (reload_rig.h, partGunCm).
@@ -791,7 +773,7 @@ void carry(const HandPlacement& hp) {
             for_parts(b->frame, [&](int i) {
                 float p[3], q[4];
                 if (!bones::weapon_bone_pose(i, p, q)) return;
-                const Vec at = arm_ik::vec(p0) + arm_ik::rotate(mT, palmWorld - arm_ik::vec(o0)) * (1.0f / s);
+                const Vec at = gun.point(palmWorld);
                 const float uu = g_uuPerCm > 1e-4f ? g_uuPerCm : 1.0f;
                 g_partGunCm = gun_geometry::box_distance(*b, arm_ik::vec(p), arm_ik::normalized(arm_ik::quat(q)), at) * s / uu;
                 g_partGunMs = GetTickCount64();
@@ -833,9 +815,9 @@ void carry(const HandPlacement& hp) {
         const Vec moved = g_carryAtPalm && !gp ? palmAt : palmAt + arm_ik::rotate(qh, (comp - palm) * hp.s);
         rr::HosePoint run;
         if (hose)
-            run = rr::hose_point(hoseEnd, tail, arm_ik::rotate(mq, up), world, palmWorld, leave, 15.0f * g_uuPerCm,
-                                 arm_ik::vec(hp.shoulder), up);
-        const Vec world2 = hose ? run.at : aLoc + arm_ik::rotate(qa, moved * hp.actorScale);
+            run = rr::hose_point(hoseEnd, tail, up, arm_ik::vec(p), gun.point(palmWorld), gun.dir(leave),
+                                 15.0f * g_uuPerCm / s, gun.point(arm_ik::vec(hp.shoulder)), gun.dir(up));
+        const Vec world2 = hose ? gun.drawn(run.at) : aLoc + arm_ik::rotate(qa, moved * hp.actorScale);
         if (!fed) { // the part's first bone, for a throw
             fed = true;
             throw_feed(world2);
@@ -844,13 +826,14 @@ void carry(const HandPlacement& hp) {
         // the eject, the gun's own frame), for the Insert - the PART is measured, not the palm, so the
         // hand's orientation does not matter.
         if (i == g_seatBone && g_seatValid) {
-            const Vec seatW = arm_ik::vec(o0) + arm_ik::rotate(mq, arm_ik::vec(g_seatP) - arm_ik::vec(p0)) * s;
+            const Vec seatW = hose ? gun.drawn(arm_ik::vec(g_seatP))
+                                   : arm_ik::vec(o0) + arm_ik::rotate(mq, arm_ik::vec(g_seatP) - arm_ik::vec(p0)) * s;
             const float uu = g_uuPerCm > 1e-4f ? g_uuPerCm : 1.0f;
             g_partSeatCm = arm_ik::length(world2 - seatW) / uu;
             g_partSeatMs = GetTickCount64();
         }
-        const Vec back = arm_ik::rotate(mT, world2 - arm_ik::vec(o0)) * (1.0f / s);
-        const float np[3] = {p0[0] + back.x, p0[1] + back.y, p0[2] + back.z};
+        const Vec back = hose ? run.at : arm_ik::vec(p0) + arm_ik::rotate(mT, world2 - arm_ik::vec(o0)) * (1.0f / s);
+        const float np[3] = {back.x, back.y, back.z};
         if (g_watch.load(std::memory_order_relaxed)) {
             static uint64_t s_ms = 0;
             const uint64_t nowMs = GetTickCount64();
@@ -866,10 +849,11 @@ void carry(const HandPlacement& hp) {
         }
         // Turned with the hand: q' = M^-1 (move) M q - or, gripped by design, the hand's own turn of it:
         // M^-1 qa qh (wrist q_rel).
+        const arm_ik::Quat was = arm_ik::normalized(arm_ik::quat(q));
         const arm_ik::Quat nq =
-            gp ? arm_ik::normalized(arm_ik::mul(mT, arm_ik::mul(qa, arm_ik::mul(qh, compQ))))
-               : arm_ik::normalized(
-                     arm_ik::mul(mT, arm_ik::mul(hose ? run.turn : moveW, arm_ik::mul(mq, arm_ik::normalized(arm_ik::quat(q))))));
+            hose ? arm_ik::normalized(arm_ik::mul(run.turn, was))
+            : gp ? arm_ik::normalized(arm_ik::mul(mT, arm_ik::mul(qa, arm_ik::mul(qh, compQ))))
+                 : arm_ik::normalized(arm_ik::mul(mT, arm_ik::mul(moveW, arm_ik::mul(mq, was))));
         bones::set_weapon_part_pose(i, np, nq.v);
         // Held by a designed grip, the part is drawn at the HAND's size (the grip was solved at the game's own
         // 1:1, hands and gun alike; the gun is drawn smaller than the hand - the pistol's cylinder came out
