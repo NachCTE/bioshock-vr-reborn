@@ -1,4 +1,5 @@
 #include "core/gfx/hud_capture.h"
+#include "core/gfx/scene_vote.h"
 
 #include "core/gfx/blit.h"
 #include "core/gfx/frame_inspector.h" // session 42: edge-armed frame dumps
@@ -64,8 +65,7 @@ UINT g_curW = 0, g_curH = 0;
 DXGI_FORMAT g_curFmt = DXGI_FORMAT_UNKNOWN;
 
 // Scene-RT vote: the resource hosting the most DSV-bound DrawIndexed calls.
-struct Vote { ID3D11Resource* res; unsigned n; };
-Vote g_votes[4] = {};
+SceneVote g_votes[4] = {};
 // s65: the render target we were CONFIDENT about, latched by identity. See the
 // banner on scene_leader() - default off in core, BioShock 1 opts in.
 ID3D11Resource* g_worldRtLatched = nullptr;
@@ -893,9 +893,7 @@ void fov_watch_on_present(ID3D11DeviceContext* ctx) {
 //
 // Default off so BS2 and Infinite keep the pre-s65 rule exactly.
 ID3D11Resource* scene_leader() {
-    Vote* best = nullptr;
-    for (Vote& v : g_votes)
-        if (v.res && (!best || v.n > best->n)) best = &v;
+    const SceneVote* best = busiest(g_votes);
     // A handful of DSV-bound draws is not a scene (the fg rig pass has ~14);
     // the world pass has hundreds. 32 is comfortably between.
     if (best && best->n >= 32) {
@@ -903,7 +901,7 @@ ID3D11Resource* scene_leader() {
         return best->res;
     }
     if (g_sceneLeaderLatch.load(std::memory_order_relaxed) && g_worldRtLatched) {
-        for (Vote& v : g_votes) {
+        for (SceneVote& v : g_votes) {
             if (v.res != g_worldRtLatched || v.n == 0) continue;
             // Same target, still drawing - a thin world, not a menu.
             g_leaderRescues.fetch_add(1, std::memory_order_relaxed);
@@ -1157,22 +1155,9 @@ void on_draw_indexed(ID3D11DeviceContext* ctx) {
         }
     }
 
-    // A water reflection is drawn at half size, and looking down it takes more draws than the view itself: it is never the
-    // world. Only while the adapter asks (set_half_size_not_world), so every other case keeps the count-only rule.
-    if (g_halfSizeNotWorld.load(std::memory_order_relaxed) && g_lbSrcW && g_curW * 2 <= g_lbSrcW) return;
-    for (Vote& v : g_votes) {
-        if (v.res == g_curRt) {
-            ++v.n;
-            return;
-        }
-    }
-    for (Vote& v : g_votes) {
-        if (!v.res) {
-            v.res = g_curRt;
-            v.n = 1;
-            return;
-        }
-    }
+    // Only while the adapter asks (set_half_size_not_world), so every other case keeps the count-only rule.
+    if (never_world(g_halfSizeNotWorld.load(std::memory_order_relaxed), g_curW, g_lbSrcW)) return;
+    count_draw(g_votes, g_curRt);
 }
 
 // ---- Session 30: where does a PassThrough draw actually LAND? ----------------
@@ -1523,10 +1508,7 @@ void on_present(ID3D11DeviceContext* ctx, IDXGISwapChain* swapchain) {
         const uint64_t seen = g_gameplayViewMs.load(std::memory_order_relaxed);
         if (g_sceneLeaderLatch.load(std::memory_order_relaxed) && !g_worldRtLatched &&
             seen && GetTickCount64() - seen < 250 && !scene_leader()) {
-            Vote* best = nullptr;
-            for (Vote& v : g_votes)
-                if (v.res && v.n && (!best || v.n > best->n)) best = &v;
-            if (best) {
+            if (const SceneVote* best = busiest(g_votes)) {
                 g_worldRtLatched = best->res;
                 BVR_LOG("[hud] scene leader seeded from gameplay: %u draws on %p "
                         "(under the 32 a confident interval needs) - seeds so far %u",
