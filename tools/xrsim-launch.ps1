@@ -124,7 +124,9 @@ if ($Inst) {
     $latin1 = [Text.Encoding]::GetEncoding(28591)   # keeps every byte of the game's file
     $text = if (Test-Path $copyIni) { [IO.File]::ReadAllText($copyIni, $latin1) } else { "" }
     if ($text -match '(?m)^MasterVolume=') {
-        [IO.File]::WriteAllText($copyIni, ($text -replace '(?m)^MasterVolume=[^\r\n]*', "MasterVolume=$volume"), $latin1)
+        # No game rumble either: it goes through XInput to the player's real controllers. The mod's own haptics go to the simulator.
+        $text = $text -replace '(?m)^MasterVolume=[^\r\n]*', "MasterVolume=$volume" -replace '(?m)^Vibration=[^\r\n]*', 'Vibration=False'
+        [IO.File]::WriteAllText($copyIni, $text, $latin1)
     } else {
         Write-Warning "no MasterVolume in $copyIni - this copy will be heard"
     }
