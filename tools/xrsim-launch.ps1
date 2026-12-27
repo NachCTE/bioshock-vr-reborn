@@ -134,6 +134,13 @@ if ($Inst) {
     & (Join-Path $PSScriptRoot "launch-game.ps1") -Game $Game -PreflightOnly -Force:$Force | Out-Null
 }
 
+    # The player's own output size, copied with their settings, would win over -vrres once a level is up.
+    $menuIni = Join-Path $instData "menu-settings.ini"
+    if ($RenderSize -match '^(\d+)x(\d+)$' -and (Test-Path $menuIni)) {
+        $keep = @([IO.File]::ReadAllLines($menuIni) | Where-Object { $_ -notmatch '^P Output(Width|Height) ' })
+        $size = $RenderSize -split 'x'
+        [IO.File]::WriteAllLines($menuIni, [string[]]($keep + "P OutputWidth -1 - $($size[0])" + "P OutputHeight -1 - $($size[1])"))
+    }
 # --- guard 3: the installed mod is older than what you just built -------------
 $builtDll = Join-Path $repo "build\src\$config\bioshockvr.dll"
 $instDll  = Join-Path $GamePath "bioshockvr.dll"
