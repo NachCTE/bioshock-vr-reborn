@@ -1512,6 +1512,8 @@ void on_calcview(const FrameContext& ctx) {
     // player drag the rig around mid-scene. Same release path, same reason.
     const bool scriptedScene =
         scripted::freeze_hands_in_scenes() && scripted::scripted_window();
+    // 2026-12-27 (headset: in the plasmid injection the arms come away from the player): the scene's arms follow the head.
+    const bool moveSceneArms = gameplayView && scriptedScene && ctx.vrDriving;
     if (gameplayView && (scriptedScene || (bvr::hud::cinematic_hold() &&
                                            bvr::vr::cine_drive() !=
                                                bvr::vr::CineDrive::Off))) {
@@ -1597,6 +1599,15 @@ void on_calcview(const FrameContext& ctx) {
 
     if (!gameplayView) {
         bones::m4_release(); // s83: a cutscene or scripted scene owns the hands
+        if (void* rig = moveSceneArms ? hands_actor() : nullptr) {
+            uint8_t* at = static_cast<uint8_t*>(rig) + patterns::kActorLocOffset;
+            FVector live{};
+            if (read12(at, &live)) {
+                static SceneArms s_sceneArms;
+                const FVector to = s_sceneArms.place(live, ctx);
+                write12(at, &to);
+            }
+        }
         return;
     }
 

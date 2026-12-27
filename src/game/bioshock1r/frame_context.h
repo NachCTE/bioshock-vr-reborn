@@ -57,6 +57,18 @@ inline void set_frame_head_position(FrameContext& ctx, const FVector& render,
     ctx.camZ = render.z - eyeTranslation.z;
 }
 
+// The arms of a scripted scene, moved with the head. The game places them at its own camera every tick; ours adds the
+// head's offset to that camera, so without the same shift the arms stay behind when the head moves. CalcView runs
+// several times a tick: a place still holding our own write is shifted from the game's, never twice.
+struct SceneArms {
+    FVector base{}, wrote{};
+    FVector place(const FVector& live, const FrameContext& ctx) {
+        if (live.x != wrote.x || live.y != wrote.y || live.z != wrote.z) base = live;
+        wrote = FVector{base.x + (ctx.camX - ctx.baseX), base.y + (ctx.camY - ctx.baseY), base.z + (ctx.camZ - ctx.baseZ)};
+        return wrote;
+    }
+};
+
 struct GamePose {
     FVector loc;
     FRotator rot; // pitch/yaw/roll all filled; consumers zero roll if they want it gone
