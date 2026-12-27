@@ -80,13 +80,17 @@ Against that cap, these features cost nothing visible. `[contact]` logs its own 
   "DrawScale, finally"), x setting x `bones::m4_arm_size()` / 0.78. So the pickups follow "Hands and
   arms size" as the weapons do. A class default outside 0.01-20 is not trusted and the class is left
   alone. The write goes through `bones::write_draw_scale`, the same dirty protocol as the weapons.
-- **The wrench a splicer carries and drops** (2026-12-27). A splicer's weapon is an `AIWeapon`, not a Pickup, and
-  the game keeps it at DrawScale 1.0. The wrench (`SpawnedMeleeThugWrench`, mesh `WP_AI_Wrench`) is 61.0 UU long and
-  the player's (`WP_WrenchMesh`) 49.8, and "Weapon size" makes the player's shorter still. So the same sweep gives
-  the class the held weapon's size times 49.8 / 61.0 (`item_size.h`): both wrenches are equally long. The mesh's
-  origin is in its grip, so it stays in the splicer's hand. The other splicer weapons the player also holds are
-  shorter than the player's own meshes (pistol 31 UU against 48, machine gun 65 against 120) and are left alone, as
-  are the pipe, machete and flashlight (62 to 66 UU), which the player never holds.
+- **Weapons larger than the one in the hand** (2026-12-27). Some weapons lie about as the player's own model at
+  another size, so `item_size.h` gives them the held weapon's length instead of the pickup size: the held weapon's
+  size times the player's mesh over theirs. In UU, longest side: `WrenchPickup` 100.6 and the splicers'
+  `SpawnedMeleeThugWrench` 61.0 against 49.8, `GrenadeLauncherPickup` 124.7 against 82.4, both also as their
+  `...And...Pickup` class. `PistolPickup` and `PistolAndStandardBulletPickup` draw the splicers' `WP_AI_Pistol`, 31.4
+  against 48.0; the first has a class DrawScale of 2 and came out too long, the second has 1 and came out too short,
+  so the class default is not used. The pickups of the other weapons come out no longer than the held ones and keep
+  the pickup size (Tommy Gun and shotgun are the same length as the held mesh).
+- **A splicer's weapon** is an `AIWeapon`, not a Pickup, and the game keeps it at DrawScale 1.0. Its mesh's origin is
+  in its grip, so a smaller one stays in the splicer's hand. Left alone: the pistol and machine gun, shorter than the
+  player's (31 UU, 65), and the pipe and machete (66, 64), which the player never holds and which are of a real size.
 - **Never from the live value.** The game saves an actor's DrawScale, so a save made with resizing on
   holds the written size. Scaling the actor's own value would shrink the item again on every load;
   scaling the class default gives the same target every time. Shortcut: a pickup a mapper gave its

@@ -9,11 +9,11 @@
 using namespace bvr::b1r::item_size;
 
 static int g_checks = 0, g_fails = 0;
-static void kind(const wchar_t* cls, Kind want) {
+static void resized(const wchar_t* cls, bool want) {
     ++g_checks;
-    if (kind_of(cls) != want) {
+    if (rule_of(cls).resized != want) {
         ++g_fails;
-        printf("  FAIL %ls: got kind %d want %d\n", cls ? cls : L"(null)", int(kind_of(cls)), int(want));
+        printf("  FAIL %ls: resized %d want %d\n", cls ? cls : L"(null)", rule_of(cls).resized, want);
     }
 }
 static void close(const char* what, double got, double want) {
@@ -25,24 +25,37 @@ static void close(const char* what, double got, double want) {
 }
 
 int main() {
-    kind(L"PistolPickup", Kind::Pickup);
-    kind(L"wrenchpickup", Kind::Pickup); // the engine keeps the case a name was first seen in
-    kind(L"Smoking_Pipe", Kind::Pickup);
-    kind(L"NarrativeCollectibleItem_Deco", Kind::Pickup);
-    kind(L"SpawnedMeleeThugWrench", Kind::SplicerWrench);
+    resized(L"BandagesPickup", true);
+    resized(L"wrenchpickup", true); // the engine keeps the case a name was first seen in
+    resized(L"Smoking_Pipe", true);
+    resized(L"NarrativeCollectibleItem_Deco", true);
+    resized(L"SpawnedMeleeThugWrench", true);
 
-    kind(nullptr, Kind::None);
-    kind(L"Wrench", Kind::None); // the player's own: bones.cpp sizes it
-    kind(L"SpawnedMeleeThugClub", Kind::None);
-    kind(L"SpawnedRangedAggressorPistolWeapon", Kind::None);
-    kind(L"ElectrifiedThugWrench", Kind::None); // an effect
-    kind(L"PickupSpawner", Kind::None);
+    resized(nullptr, false);
+    resized(L"Wrench", false); // the player's own: bones.cpp sizes it
+    resized(L"SpawnedMeleeThugClub", false);
+    resized(L"SpawnedRangedAggressorPistolWeapon", false);
+    resized(L"ElectrifiedThugWrench", false); // an effect
+    resized(L"PickupSpawner", false);
 
-    // Whatever the weapon size, the splicer's wrench is as long as the player's.
-    for (float held : {1.0f, 0.88f, 0.71f})
-        close("splicer's wrench against the player's, UU", 61.0 * factor(Kind::SplicerWrench, 0.66f, held), 49.8 * held);
-    close("a pickup follows the pickup size only", factor(Kind::Pickup, 0.66f, 0.71f), 0.66);
-    close("anything else keeps its size", factor(Kind::None, 0.66f, 0.71f), 1.0);
+    // As long as the held one, whatever the weapon size, the pickup size and the class's own DrawScale.
+    struct { const wchar_t* cls; double mesh, held; } weapons[] = {
+        {L"SpawnedMeleeThugWrench", 61.0, 49.8},
+        {L"WrenchPickup", 100.6, 49.8},
+        {L"PistolPickup", 31.4, 48.0},
+        {L"PistolAndStandardBulletPickup", 31.4, 48.0},
+        {L"GrenadeLauncherPickup", 124.7, 82.4},
+        {L"GrenadeLauncherAndFragGrenadesPickup", 124.7, 82.4},
+    };
+    for (const auto& w : weapons)
+        for (float held : {1.0f, 0.71f})
+            for (float classDefault : {1.0f, 2.0f}) {
+                char what[96];
+                snprintf(what, sizeof what, "%ls against the held one, UU", w.cls);
+                close(what, w.mesh * draw_scale(rule_of(w.cls), classDefault, 0.66f, held), w.held * held);
+            }
+    close("a pickup follows the pickup size only", draw_scale(rule_of(L"CoffeePickup"), 1.5f, 0.66f, 0.71f), 0.99);
+    close("so does a weapon no longer than the held one", draw_scale(rule_of(L"ShotgunPickup"), 1.0f, 0.66f, 0.71f), 0.66);
 
     printf("item-size-tests: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
