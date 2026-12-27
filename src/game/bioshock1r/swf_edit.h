@@ -88,4 +88,21 @@ inline bool match_halves(std::vector<uint8_t>& body) {
     return true;
 }
 
+// A PlaceObject2 body puts its character `twips` further right. False when it has no place, or no room for the new one.
+inline bool move_right(std::vector<uint8_t>& body, int twips) {
+    if (body.size() < 6 || (body[0] & 6) != 6) return false; // a character and a matrix
+    BitCursor c{body, 5 * 8};
+    for (int i = 0; i < 2; ++i) // scale, then rotation
+        if (c.get(1)) { const int n = static_cast<int>(c.get(5)); c.bit += 2 * static_cast<size_t>(n); }
+    const int bits = static_cast<int>(c.get(5));
+    const size_t at = c.bit;
+    if (bits < 2 || at + 2 * static_cast<size_t>(bits) > body.size() * 8) return false;
+    int x = static_cast<int>(c.get(bits));
+    if (x >> (bits - 1)) x -= 1 << bits;
+    x += twips;
+    if (x < -(1 << (bits - 1)) || x >= 1 << (bits - 1)) return false;
+    c.put(at, bits, static_cast<uint32_t>(x));
+    return true;
+}
+
 } // namespace bvr::b1r::swf
