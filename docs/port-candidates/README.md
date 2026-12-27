@@ -55,8 +55,8 @@ One file per entry in this folder, with the line `Kind: a core behaviour that is
 
 ## BS1-only work that BS2 / Infinite would have to reimplement
 
-Not switches - code that lives in the BS1 adapter only. A problem that several games share gets an abstraction
-in core with an implementation per adapter (`CLAUDE.md`). Listed so the work is findable.
+Not switches - duplicated code, per the "keep the per-game mods decoupled,
+duplicate code is fine" directive. Listed so the work is findable.
 
 One file per entry in this folder, with the line `Kind: BS1-only work that BS2 and Infinite would have to reimplement`; `grep -l "^Kind: BS1-only work" docs/port-candidates/*.md` lists them.
 

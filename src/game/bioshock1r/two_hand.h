@@ -54,6 +54,10 @@ bool pad(bvr::input::PadOverride* pad, int gunPhys, bool busy, bool* changed, bo
 // reach), 0 while holding, -1 no grab point.
 float reach(bool busy);
 bool held();
+// Game thread: how much the other hand turns the gun as last drawn, 0..1. Unlike held() it lasts through the ease-out
+// after letting go. bones.cpp's compose notes it; aim.cpp's barrel reads it.
+void note_turn(float weight, uint64_t nowMs);
+float drawn_turn(uint64_t nowMs);
 // Any thread: the gun in hand is a two-handed one (the last class applicable() saw) - the arbiter's tie rule.
 bool two_handed();
 // The grip arbiter hands this squeeze on (a reload ended under it): the next pad() takes the grip

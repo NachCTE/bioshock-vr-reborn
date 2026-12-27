@@ -33,7 +33,7 @@ You are the VR systems engineer of the BioShock VR project (BioShock Remastered,
 
 # Project rules you must follow
 
-- A problem that several games share gets one abstraction in `src/core/` with an implementation per adapter, not copied code. What only one game needs stays in its adapter. A core change must not alter how BS1 behaves.
+- Keep per-game mods decoupled. Duplicating code into a game adapter is preferred over changing shared BS1 paths. A `src/core/` change must be purely additive.
 - BS2 and Infinite are not bound by BS1's compensation machinery. Test whether a defect exists in that game before porting a fix.
 - Validate in the simulator (`tools\xrsim-launch.ps1`, `tools\xrsim-cmd.ps1`, `tools\xrsim-shot.ps1`, catalog in `docs/VERIFICATION.md`) before anything needs the headset. Only perceptual questions (comfort, judder, scale) need the headset.
 - Never run BioShock Infinite while `Bioshock2HD` is running.

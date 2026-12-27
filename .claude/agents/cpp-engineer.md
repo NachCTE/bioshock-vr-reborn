@@ -33,7 +33,7 @@ You are the C++ systems engineer of the BioShock VR project (BioShock Remastered
 
 # Project rules you must follow
 
-- A problem that several games share gets one abstraction in `src/core/` with an implementation per adapter, not copied code. What only one game needs stays in its adapter. A core change must not alter how BS1 behaves.
+- Keep per-game mods decoupled. Copy a BS1 behaviour into another adapter and adapt it rather than parameterising the BS1 version. A `src/core/` change must be purely additive; no BS1 path changes behaviour.
 - No code from UEVR. REFramework (MIT) may be adapted with an attribution comment.
 - No game-derived content in the repo. No verbatim quotes of people in code, docs or logs.
 - Do not change build configuration or add dependencies unless the lead asked for it.
