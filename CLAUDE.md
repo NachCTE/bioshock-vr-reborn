@@ -157,20 +157,15 @@ OUTPUT (decompiles, databases, extracted meshes, UI movies, script corpora) is g
 and never is. Paid and third-party programs are referenced by path through the local tool
 file, never copied into the tree.
 
-**THE EXE PATHS BELOW ARE ONE MACHINE'S LAYOUT, NOT THE TRUTH.** Since 65f02fa the
-scripts resolve each game per-machine from the Steam library folders, so `-Game bs1`
-finds it wherever it is. Do not hardcode these, and do not trust them when a script
-disagrees - on the machine this was last verified on, BS1 lives under
-`C:\Program Files (x86)\Steam\`, not `K:`. The **appids** and the **data dirs** are
-the parts that are actually fixed.
+The scripts find each game through the Steam library folders on this machine, so `-Game bs1` works
+wherever it is installed. Never hardcode a full path. The **appids** and the **data dirs** below are fixed.
 
 - BioShock 1: `<steam library>\steamapps\common\BioShock Remastered\Build\Final\BioshockHD.exe`
   (32-bit, D3D11, no DRM; Steam appid 409710). Launch through Steam; add `-allowconsole` to
   launch options for the Tab console. Data dir: `%LOCALAPPDATA%\BioshockVR\`.
-- BioShock 2: `D:\SteamLibrary\steamapps\common\BioShock 2 Remastered\Build\Final\Bioshock2HD.exe`
+- BioShock 2: `<steam library>\steamapps\common\BioShock 2 Remastered\Build\Final\Bioshock2HD.exe`
   (appid 409720). Data dir: `%LOCALAPPDATA%\BioshockVR\bs2\` - the games never share files.
-- BioShock Infinite:
-  `D:\SteamLibrary\steamapps\common\BioShock Infinite\Binaries\Win32\BioShockInfinite.exe`
+- BioShock Infinite: `<steam library>\steamapps\common\BioShock Infinite\Binaries\Win32\BioShockInfinite.exe`
   (appid 8870; note UE3's `Binaries\Win32\`, not `Build\Final\`). Data dir:
   `%LOCALAPPDATA%\BioshockVR\bsi\`. **See the BS2-conflict rule in Hard rules before testing.**
 - Full test procedures (incl. Quest 3 / Virtual Desktop setup): `docs/bioshock1/TESTING.md`;
@@ -215,7 +210,7 @@ the parts that are actually fixed.
 | `docs/MODEL_WORKFLOW.md` | **UModel + headless Blender, our BS1 rig/Havok converter, FFDec, the UnrealScript corpus**: what extracts per game, commands, workspace, traps |
 | `docs/MODDING_SDKS.md` | **The Unofficial BioShock SDK and CodeRed** (third-party, cloned to the gitignored `external\`): compiling new classes toward Remastered, CodeRed for Infinite, the open questions |
 | `docs/bioshock1/WEAPON_WHEEL.md` | The weapon and plasmid wheels as a hand dial (the Dishonored VR design, ported): behaviours, stages, the open-state seam, order of work |
-| `docs/bioshock1/GUN_PLASMID.md` | BS1 gun and plasmid at once (branch `feat/bs1-gun-plasmid`): what it does, how, what is open |
+| `docs/bioshock1/GUN_PLASMID.md` | BS1 gun and plasmid at once: what it does, how, what is open |
 | `docs/bioshock1/HAVOK_AND_PACKAGES.md` | BS1's package, skeletal-mesh and Havok packfile formats, and how each was derived |
 | `docs/bioshock1/ENGINE_NOTES.md` | BS1 reverse-engineering knowledge base: the build reference and the index of `docs/bioshock1/engine/`, one topic file each for the port table, rendering, camera, input, aim, HUD, scripted events, hands, arm IK, held guns, plasmids, world interaction, sound and UnrealScript |
 | `docs/bioshock1/TESTING.md` | How to install, launch, verify each milestone; VR setup; crash triage |
