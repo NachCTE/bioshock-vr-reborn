@@ -10547,11 +10547,15 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         // part or a magazine of the manual reload), when the game's left arm is the one that holds it.
         // ...and the game's hand for a whole manual reload: its grips and alignments are built on the game's hand
         // (headset 2026-12-11: drawn with the plasmid hand, the reload's hand sat off its marks).
-        g_gpLeftDrawn = gp && second_hands::actor() && !two_hand::held() && !manual_reload::active() &&
+        // ...and while they are put away (no plasmid owned yet, or between two): HandsOffscreen is a pose never meant
+        // to be seen, and an arm solved from it tears.
+        const bool rig2Up = second_hands::actor() &&
+                            hands_state::current(second_hands::actor()) != hands_state::State::Offscreen;
+        g_gpLeftDrawn = gp && rig2Up && !two_hand::held() && !manual_reload::active() &&
                         !manual_reload::hand_closed_on_part() && !manual_reload::dragging();
         palette::set_second_draws_left(g_gpLeftDrawn);
         rig2_effects_hide(gp && second_hands::actor() && !g_gpLeftDrawn, second_hands::actor());
-        g_gpRightDrawn = gpR && second_hands::actor() && !two_hand::held() && !manual_reload::active() &&
+        g_gpRightDrawn = gpR && rig2Up && !two_hand::held() && !manual_reload::active() &&
                          !manual_reload::hand_closed_on_part() && !manual_reload::dragging();
         palette::set_second_gun_right(g_gpRightDrawn);
         cheats::tick_hands(handsActor); // F10 > Cheats: plasmids, infinite EVE
