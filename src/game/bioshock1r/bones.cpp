@@ -10186,6 +10186,7 @@ void m4_compose(bool late) {
         ik::Input in[2];
         ik::Vec nominal[2];
         bool want[2] = {false, false};
+        constexpr float kShoulderSlideCm = 10.0f, kReachStretchMax = 1.9f;
         for (int h = 0; h < 2; ++h) {
             if (!haveWrist[h]) continue;
             const int w = m4_wrist(h);
@@ -10230,12 +10231,16 @@ void m4_compose(bool late) {
             // move; Dishonored never lengthens an arm - past its reach the SHOULDER slides
             // along the shoulder-wrist line (arm_ik.h solve()), and that is the 1:1 form.
             // A stretched arm is a longer, bigger arm ("the arms were waaay too big").
+            // 2026-12-27: that holds for the first 10 cm of slide. A hand held far out slid the shoulder 40-50 cm,
+            // and the sleeve's open end came into view; from there on the arm lengthens (reach_stretch).
             {
                 const float rig = ik::length(ik::vec(A[sl[2]].p) - ik::vec(A[sl[1]].p)) * I.upperLength +
                                   ik::length(ik::vec(A0[w].p) - ik::vec(A[sl[2]].p)) * I.foreLength;
                 const float reach = rig * I.scale * 0.995f;
                 const float dist = ik::length(I.wrist - I.shoulder);
                 if (!late) g_m4ReachFrac[h] = reach > 1e-3f ? dist / reach : 0.0f;
+                I.lengthScale = ik::reach_stretch(dist, reach, kShoulderSlideCm * g_m4.uuPerCm / k, kReachStretchMax);
+                I.upperRoll = ik::sleeve_roll(dist, reach, side);
             }
             want[h] = true;
         }
@@ -10788,7 +10793,7 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
                 "(stale) | held %s | L %s, R %s | evaluations %u | shoulders from the head: fwd %.1f "
                 "right %.1f up %.1f cm, %.1f cm apart | size %.3f as drawn (actor DrawScale %.2f), upper arm "
                 "x%.2f, forearm x%.2f, weapon %s | arms %s | reach used L %.0f%% R %.0f%%, "
-                "shoulder slid up to %.1f UU (Dishonored: no stretch, the shoulder slides) | head %.1f deg off the bar "
+                "shoulder slid up to %.1f UU (past 10 cm the arm lengthens) | head %.1f deg off the bar "
                 "(recenter yaw %.1f) | solved upper-arm heads, cm fwd/right/up from the bar "
                 "centre: L %.1f %.1f %.1f, R %.1f %.1f %.1f",
                 g_m4Composes.load(), g_m4Late.load(), g_m4Skips.load(), g_m4.held == 1 ? "RIGHT" : "LEFT",
