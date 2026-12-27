@@ -45,6 +45,7 @@ void draw_debug_ui();
 struct HeadPose {
     float px, py, pz;     // meters, XR LOCAL space (right +X, up +Y, fwd -Z)
     float qx, qy, qz, qw; // orientation quaternion
+    uint32_t space = 0;   // which LOCAL space, counted up each time the runtime moves it; 0 = not a live pose
 };
 
 // Latest predicted head pose (located at Present-head for the upcoming
