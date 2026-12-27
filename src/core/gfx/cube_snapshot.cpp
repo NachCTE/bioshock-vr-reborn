@@ -18,6 +18,8 @@ cbuffer SplatCB : register(b0) {
     float4 qInv;   // world -> eye rotation (x y z w)
     float4 tans;   // eye fov tangents: left, right, up, down
     float4 params; // x = face index, y = inset (fraction of the fov kept); key: z = circle radius, w = aspect
+    float4 heldQ;    // backdrop: this eye -> the eye the kept frame was rendered for
+    float4 heldTans; // backdrop: the kept frame's half fov tangents, z = its fade (fraction of it), w = 1: there is one
 };
 struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 VSOut vs_main(uint id : SV_VertexID) {
@@ -125,7 +127,15 @@ float4 ps_backdrop(VSOut i) : SV_Target {
             look = normalize(o + d * t);
         }
     }
-    return float4(roomTex.Sample(samp0, look).rgb, 1);
+    float3 c = roomTex.Sample(samp0, look).rgb;
+    float3 h = rotate_by(heldQ, float3(tx, ty, -1));
+    if (heldTans.w > 0.5 && h.z < 0) {
+        float2 uv = h.xy / -h.z / heldTans.xy * float2(0.5, -0.5) + 0.5;
+        float2 m = min(uv, 1 - uv);
+        // The room was seen from other spots and never meets the frame exactly: it fades into the room.
+        c = lerp(c, eyeTex.SampleLevel(samp0, uv, 0).rgb, smoothstep(0, heldTans.z, min(m.x, m.y)));
+    }
+    return float4(c, 1);
 }
 )";
 
@@ -133,6 +143,8 @@ struct SplatCB {
     float qInv[4];
     float tans[4];
     float params[4];
+    float heldQ[4];
+    float heldTans[4];
 };
 
 ID3D11VertexShader* g_vs = nullptr;
@@ -559,16 +571,13 @@ bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D
     return key_pass(ctx, image, src, g_keyDark, g_corner, g_circle);
 }
 
-bool copy_solid(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src) {
-    return key_pass(ctx, image, src, false, 0.0f, 0.0f);
-}
-
 void set_view_format(DXGI_FORMAT fmt) {
     if (fmt != DXGI_FORMAT_UNKNOWN && !typeless(fmt)) g_viewFmt = fmt;
 }
 
 bool draw_backdrop(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, ID3D11Texture2D* room, ID3D11Texture2D* roomDepth,
-                   const float q[4], float tanL, float tanR, float tanU, float tanD, const float eyeOffsetM[3]) {
+                   const float q[4], float tanL, float tanR, float tanU, float tanD, const float eyeOffsetM[3],
+                   const Held* held) {
     if (!ctx || !dst || !room || !(tanR > tanL) || !(tanU > tanD)) return false;
     ID3D11Device* dev = nullptr;
     ctx->GetDevice(&dev);
@@ -613,6 +622,21 @@ bool draw_backdrop(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, ID3D11Texture
             d2->Release();
         }
     }
+    ID3D11ShaderResourceView* hsrv = nullptr;
+    if (held && held->tex && held->tanH > 0 && held->tanV > 0) {
+        ID3D11Device* d3 = nullptr;
+        ctx->GetDevice(&d3);
+        D3D11_TEXTURE2D_DESC hd{};
+        held->tex->GetDesc(&hd);
+        D3D11_SHADER_RESOURCE_VIEW_DESC hv{};
+        hv.Format = typed(hd.Format);
+        hv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        hv.Texture2D.MipLevels = 1;
+        if (d3) {
+            if (FAILED(d3->CreateShaderResourceView(held->tex, &hv, &hsrv))) hsrv = nullptr;
+            d3->Release();
+        }
+    }
     {
         SavedState saved(ctx);
         ID3D11ShaderResourceView* oldT1 = nullptr;
@@ -622,6 +646,7 @@ bool draw_backdrop(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, ID3D11Texture
         bind_pass(ctx, g_psBackdrop, static_cast<float>(dd.Width), static_cast<float>(dd.Height));
         ctx->PSSetShaderResources(1, 1, &srv);
         ctx->PSSetShaderResources(3, 1, &dsrv);
+        if (hsrv) ctx->PSSetShaderResources(0, 1, &hsrv);
         SplatCB cb{};
         for (int i = 0; i < 4; ++i) cb.qInv[i] = q[i]; // eye -> world, as the shader wants
         cb.tans[0] = tanL;
@@ -633,6 +658,13 @@ bool draw_backdrop(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, ID3D11Texture
             cb.params[1] = eyeOffsetM[0];
             cb.params[2] = eyeOffsetM[1];
             cb.params[3] = eyeOffsetM[2];
+        }
+        if (hsrv) {
+            for (int i = 0; i < 4; ++i) cb.heldQ[i] = held->q[i];
+            cb.heldTans[0] = held->tanH;
+            cb.heldTans[1] = held->tanV;
+            cb.heldTans[2] = 0.1f;
+            cb.heldTans[3] = 1.0f;
         }
         D3D11_MAPPED_SUBRESOURCE m{};
         if (SUCCEEDED(ctx->Map(g_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
@@ -649,6 +681,7 @@ bool draw_backdrop(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, ID3D11Texture
     }
     srv->Release();
     if (dsrv) dsrv->Release();
+    if (hsrv) hsrv->Release();
     return ok;
 }
 

@@ -1530,10 +1530,12 @@ The snapshot is a picture at infinity put together from every spot the player wa
 The last stereo pair now stands behind the board, each eye at its own pose.
 The hold is on while the controller's `CurrentHackFocus` is set: the game sets it from the look alone, before the hack button works, and in the logs it stays set until the board closes.
 It is read from the controller in `camera.cpp`, because the copy in `manual_reload.cpp` stops updating with no gun in hand.
-An opaque projection layer covers the whole view, black outside its own field of view.
-So here the pair is copied with solid alpha and blended, and the room snapshot stays under it (`hold_stereo(on, roomAround)`).
-A turned head finds the room past the pair's edges, with a visible step where the two meet.
-Accepted in the headset (Steam Frame through SteamVR, 2026-12-27), with the head turned past the edges too.
+The pair is drawn into the room's own projection layer, over the room and fading into it in its outer tenth (`draw_backdrop`, `hold_stereo(on, roomAround)`).
+It was a second, blended projection layer first.
+SteamVR and the simulator show the room past the edges of such a layer, but on a Quest 3 through Virtual Desktop the world ended at its rectangle, which causes strong motion sickness.
+VDXR passes the layer's alpha on, so the cut is most likely made by Virtual Desktop's compositor; the simulator does not reproduce it.
+With one layer there is nothing left for a runtime to blend.
+The two-layer version was accepted on the Steam Frame through SteamVR (2026-12-27), with the head turned past the edges too.
 The fade itself is a full-frame movie drawn into the HUD capture.
 Cut into the HUD's pieces, or on the menu's small screen, it showed as a framed square with holes where the pieces were carved.
 While it is up the capture goes whole onto one head-locked quad 1 m ahead and 3.2 m square, past the field of view in every direction, so the fade covers the view in both eyes over the live stereo scene (`hud_elements::set_full_view`).
