@@ -87,6 +87,26 @@ int main() {
         check(d<.001f,"the aim ray's origin carries the head anchor",d,0);
         check(ray.rot.pitch==hand.rot.pitch&&ray.rot.yaw==hand.rot.yaw,"the head anchor does not turn the ray",0,0);
     }
+    // A scripted scene's arms: the game's place plus the head's offset, however often the camera runs in a tick.
+    {
+        FrameContext c;
+        c.baseX=100;c.baseY=200;c.baseZ=300;
+        c.camX=130;c.camY=190;c.camZ=325; // the head 30, -10, 25 off the scene's camera
+        SceneArms arms;
+        const FVector game{95,205,280};
+        FVector at=arms.place(game,c);
+        check(dist(at,FVector{125,195,305})<.001f,"the arms move with the head",dist(at,FVector{125,195,305}),0);
+        for(int i=0;i<3;++i) at=arms.place(at,c);
+        check(dist(at,FVector{125,195,305})<.001f,"not shifted twice in a tick",dist(at,FVector{125,195,305}),0);
+        c.camX=100;c.camY=200;c.camZ=300;
+        at=arms.place(at,c);
+        check(dist(at,game)<.001f,"the head back at the camera: the game's own place",dist(at,game),0);
+        const FVector next{96,204,281};
+        c.camX=130;
+        at=arms.place(next,c);
+        check(dist(at,FVector{126,204,281})<.001f,"the game's next place is taken up",dist(at,FVector{126,204,281}),0);
+        check(dist(at,next)>20,"without the shift the arms stay behind (control)",dist(at,next),30);
+    }
     printf("frame-context: %d checks over %d poses, %d failed (body %.6f uu, wrists %.6f, old shoulders >= %.3f)\n",
         checks,poses,failed,maxBodyError,maxWristDelta,minBadShoulderShift);
     return failed?1:0;
