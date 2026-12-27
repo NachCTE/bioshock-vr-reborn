@@ -533,6 +533,8 @@ re-tested, and two other documents in the tree disagreed with it.
 was the planned fix, would have changed nothing. Anything that fixes the wrench has to act on
 whatever positions the collision phantom, which is NOT a seam we hook today.
 
+(2026-12-26: that code is found and hooked - see "The wrench's hit box" at the end of this file.)
+
 Remaining live candidates for the wrench, in the order they should be tested:
 
 1. **The rig drive** (`vrhands off` A/B). The phantom must be positioned from something; if it
@@ -934,3 +936,29 @@ The launcher's barrel covers the first stretch of the path, and the dots there s
 A view looking exactly along +X with zero pitch (the simulator's start) gives an all-zero rotator, so only the hand origin was substituted and every shot flew along +X.
 `substitute()` now treats an all-zero out-param B as the rotator, since B is the fire rotator in both the weapon and the ability signature.
 `vraim arc` logs the current path: gravity, start, end, point count and length.
+
+## 2026-12-26 - The wrench's hit box
+
+The melee phantom is a box the wrench's tick places itself, so it can be aimed after all.
+
+| What | RVA | Shape |
+|---|---|---|
+| `AWrench` tick | 0x235350 | thiscall, ret 8. For each step of the swing it samples the `PlayerCamera_WrenchSwingACollision` bone, multiplies it by the hands actor's LocalToWorld (pawn+0x724), then calls the two below |
+| The overlap test | 0x234CD0 (`kWrenchHitBoxRva`) | thiscall(wrench, contact collector, `FMatrix*` boxToWorld, `FVector*` full extents), ret 12 |
+| The hits | 0x234500 | thiscall(wrench, collector, view location, view rotation), ret 12. The collector's contacts: array at +8 (stride 0x10), count at +0xC |
+
+Derivation: the native's name string `intAWrenchexecCreateCollisionPhantom` leads to the class, and the string
+`PlayerCamera_WrenchSwingACollision` has one reader, the tick; the two callees were confirmed live by their arguments.
+
+The box is about 182 x 46 x 20 UU (full extents; the test halves them) and stands about 100 UU ahead of the hands actor. That actor carries the
+flat camera's location and the engine's own pitch, which the pitch servo leaves behind the head by design. With the
+player's height offset at 33 UU the box measured against the rendered view:
+
+| Head pitch | Box below the line of sight | Pitch error |
+|---|---|---|
+| level | 44 UU | 7.7 deg low |
+| 25 down | 12 UU | 8.5 deg high |
+| 20 up | 78 UU | 28.7 deg low |
+
+`aim.cpp WrenchBoxDetour` carries the box from the hands actor's frame to the head's view, for a trigger swing and a
+physical one alike. In the flat game the two frames are one, so that is the box's original place.
