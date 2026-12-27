@@ -159,7 +159,7 @@ UpdateInput pump immediately); the marker just also covers the boot probe.
 
 Verified flat procedure (2026-07-25, no physical pad connected):
 1. Game closed -> `.\tools\build.ps1 -Install` (BOTH DLLs are locked while
-   the game runs). Clear a stale `command.txt` before a controlled boot.
+   the game runs).
 2. Launch flat. Log must show `input: bridge registered with proxy seam`,
    and on the first `vrinput on` frame
    `input: game import slot ... hijacked` + `[b1r] input drive: armed`.
@@ -216,13 +216,10 @@ Verified flat procedure (2026-07-31, no headset, `vrpreset` applied):
    game-cmd call -> both swings `BLOCKED ... a grip is held`.
 7. **Off switch**: `vrinput swing off` + `sim 4 200` -> fires unchanged,
    `BLOCKED ... gesture off`.
-8. **Persistence**: set distinctive values, `vrpreset save`, **clear
-   `command.txt`**, relaunch, `vrpreset`, `vrinput swing status` -> the values
-   come back. Skipping the clear re-runs `vrpreset save` at the menu on the next
-   boot and overwrites the file with defaults (this produced a false negative
-   the first time round).
+8. **Persistence**: set distinctive values, `vrpreset save`, relaunch, `vrpreset`,
+   `vrinput swing status` -> the values come back.
 9. Restore: `vrinput swing cooldown 300`, `delay 0`, `log off`,
-   `vraim wkey real`, `vrpreset save`, clear `command.txt`.
+   `vraim wkey real`, `vrpreset save`.
 
 One BLOCKED line per SWING, not per sample - the latch clears when the hand
 slows below the re-arm level. If you see a flood, that latch has regressed.
@@ -388,10 +385,9 @@ Compare runs with the VR menu on and off, on the same map sequence (Continue fro
   and A-presses through the menus until the mod logs the `view state: GAMEPLAY` transition
   (save-agnostic since session 19 - the strict ShockPlayer view predicate, any save). It ends
   with one B press (closes a stray MAP screen); still screenshot-verify before measuring.
-- **Stale command.txt re-applies at boot** (learned 2026-07-24 session 7: a leftover
-  "reentry stereo on" armed hooks at the menu on a fresh launch). Delete
-  `%LOCALAPPDATA%\BioshockVR\command.txt` (or overwrite it) before a launch that must
-  start clean.
+- **A command.txt from before the start is skipped** (since 2026-12-27; before that it ran again at every start).
+  The log says so once.
+  A command sent after the start still runs, even before the first poll.
 - **Window screenshots**: `.\tools\game-shot.ps1 -Out shot.png` captures the game WINDOW
   (PrintWindow, D3D content included), foregrounding it first - the game pauses its boot and
   its presenting while unfocused.

@@ -5,7 +5,7 @@
 # game never reads the file. On bsi the poller is core and ticks from Present
 # (session 35), which does not stop on focus loss - foregrounding is kept anyway
 # because it costs nothing and keeps the three games' flows identical.
-# NOTE for bsi: a command.txt that already exists when the game starts is
+# NOTE for bs1 and bsi: a command.txt from before the game started is
 # SKIPPED, not run. Write it again once the game is up.
 # Usage: .\tools\game-cmd.ps1 "memscani 123" "memlist"
 #        .\tools\game-cmd.ps1 -Game bs2 "recenter"
