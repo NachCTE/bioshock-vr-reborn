@@ -73,6 +73,13 @@ cross-checked against a live hexdump of the player pawn):**
 - `+0x300` float **CollisionHeight**, the body's HALF height (`+0x2FC` CollisionRadius). 2026-12-13, read on the
   live player pawn: 68 standing, 40 crouched, with eye height 60 and 36. Crouching lowered Location by 28, the
   difference of the two, so the pawn's Location is the body's centre and the feet are CollisionHeight below it.
+- `+0x90` byte **Physics** (2 walking, 4 falling, 12 spider) and `+0xB0` **Base**, the actor it stands on, empty in the
+  air. 2026-12-27, from the class's own property table and read live over a jump. `+0x450` on a pawn is its controller.
+- **Stairs** (2026-12-27). A step moves the pawn's Location by up to 18 UU in one frame.
+  The game hides that in `+0x558` **EyeHeight**, which follows with its own ease (`+0x574` keeps the last Z), while
+  `+0x550` BaseEyeHeight stays at 60.
+  The head-bob removal builds the camera from Location and `+0x550`, so it lost that ease and every stair was a jump.
+  `EyeHeight` also carries the bob and the landing dip, so the camera keeps its own ease instead (`step_smooth.h`).
 
 **CLOSED (M7 session 11, 2026-07-25): the PLASMID direction is under our
 control too, through the same rotator out-param.** Session 10's "all-zero
