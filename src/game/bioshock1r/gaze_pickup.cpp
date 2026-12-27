@@ -18,11 +18,23 @@ namespace {
 
 constexpr float kReachUu = 256.0f; // as far as the game's own line goes
 constexpr uint64_t kReportMs = 10000;
+// The game's own help reaches 0.4 (ActionTargetRadius), about 20 degrees around the middle of the view: right for a head,
+// but the eyes rest on what they mean, and would get a thing well beside it. About 8 degrees.
+constexpr float kEyesTargetRadius = 0.15f;
 
 std::atomic<bool> g_on{false};
 const void* g_returnsTo = nullptr; // where the game's call comes back to; null = this build has no such call
 gaze_focus::State g_state;         // game thread, as everything below
 uint64_t g_lastMs = 0;
+
+const void* g_targetsReturnsTo = nullptr; // the same for the game's choice of targets; null = the line alone decides
+bool g_eyesTargets = false;               // the ActionTarget standing now was chosen along the eyes
+struct {
+    bool on = false;
+    void* viewActor = nullptr;
+    FVector loc{};
+    FRotator rot{};
+} g_ask; // while our own call to UpdateTargets runs
 
 // What the log says about the eyes, every ten seconds of play.
 struct Report {
@@ -39,6 +51,90 @@ bool set_at(const void* obj, const wchar_t* field) {
         return *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(obj) + off) != nullptr;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
+    }
+}
+
+bool run_update_targets(void* input) {
+    using Exec = void(__thiscall*)(void* self, void* frame, void* result);
+    const auto exec = reinterpret_cast<Exec>(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) +
+                                             patterns::kUpdateTargetsExecRva);
+    uint32_t frame[16] = {}; // only its Code is touched, and only counted up
+    __try {
+        exec(input, frame, nullptr);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The game's ActionTarget as this view has it. AimTarget (the bullets' help, the enemy's health bar) stays the head's.
+bool choose_action_target(const FrameContext& fc, const FVector& loc, const FRotator& rot) {
+    if (!g_targetsReturnsTo) return false;
+    const int32_t inputAt = script::property_offset(fc.pc, L"PlayerInput");
+    if (inputAt < 0) return false;
+    uint8_t* const pc = static_cast<uint8_t*>(fc.pc);
+    uint8_t* input = nullptr;
+    const void* kind = nullptr; // its vtable: an input object of another class has no room for what is written below
+    uint32_t targets[7] = {}, last[2] = {};
+    __try {
+        input = *reinterpret_cast<uint8_t**>(pc + inputAt);
+        if (!input) return false;
+        kind = *reinterpret_cast<void**>(input);
+        memcpy(targets, pc + patterns::kControllerAimTargetOffset, sizeof(targets));
+        memcpy(last, input + patterns::kInputLastTargetsOffset, sizeof(last));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    static bool s_checked = false;
+    static const void* s_kind = nullptr;
+    static int32_t s_radiusAt = -1;
+    if (!s_checked) {
+        s_checked = true;
+        s_radiusAt = script::property_offset(input, L"ActionTargetRadius");
+        const bool ok = s_radiusAt >= 0 &&
+                        script::property_offset(pc, L"AimTarget") == patterns::kControllerAimTargetOffset &&
+                        script::property_offset(pc, L"ActionTarget") == patterns::kControllerActionTargetOffset;
+        if (!ok) g_targetsReturnsTo = nullptr;
+        BVR_LOG("[gaze] the game's help with aiming at things follows the eyes: %s", ok ? "yes" : "NO, not as expected");
+        if (!ok) return false;
+        s_kind = kind;
+    }
+    if (kind != s_kind) return false;
+    g_ask.viewActor = fc.viewActor;
+    g_ask.loc = loc;
+    g_ask.rot = rot;
+    float radius = 0.0f;
+    __try {
+        radius = *reinterpret_cast<float*>(input + s_radiusAt);
+        *reinterpret_cast<float*>(input + s_radiusAt) = kEyesTargetRadius;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    g_ask.on = true;
+    const bool ran = run_update_targets(input);
+    g_ask.on = false;
+    __try {
+        *reinterpret_cast<float*>(input + s_radiusAt) = radius;
+        targets[1] = *reinterpret_cast<uint32_t*>(pc + patterns::kControllerActionTargetOffset);
+        memcpy(pc + patterns::kControllerAimTargetOffset, targets, sizeof(targets));
+        memcpy(input + patterns::kInputLastTargetsOffset, last, sizeof(last));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    if (!ran) {
+        g_targetsReturnsTo = nullptr;
+        BVR_LOG("[gaze] the game's choice of targets failed, not asked again");
+    }
+    return true;
+}
+
+// The head chooses again. The game picks its targets only while the look stick moves, so the eyes' last one would stand
+// and win over the head's line: it goes.
+void back_to_head(void* pc) {
+    if (!g_eyesTargets || !pc) return;
+    g_eyesTargets = false;
+    __try {
+        *reinterpret_cast<void**>(static_cast<uint8_t*>(pc) + patterns::kControllerActionTargetOffset) = nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
 
@@ -70,17 +166,34 @@ bool enabled() { return g_on.load(std::memory_order_relaxed); }
 
 void init(const void* eventPlayerCalcView) {
     if (!patterns::rva_trusted()) return;
-    const uint8_t* back = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr)) + patterns::kUpdateFocusViewReturnRva;
-    int32_t rel = 0;
-    memcpy(&rel, back - 4, sizeof(rel));
-    const bool ok = back[-5] == 0xE8 && back + rel == eventPlayerCalcView;
-    if (ok) g_returnsTo = back;
-    BVR_LOG("[gaze] the game's look for something to use: %s", ok ? "found" : "NOT where this build should have it, off");
+    const uint8_t* const base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    const auto asks_for_view = [&](uint32_t returnRva) -> const void* {
+        const uint8_t* back = base + returnRva;
+        int32_t rel = 0;
+        memcpy(&rel, back - 4, sizeof(rel));
+        return back[-5] == 0xE8 && back + rel == eventPlayerCalcView ? back : nullptr;
+    };
+    g_returnsTo = asks_for_view(patterns::kUpdateFocusViewReturnRva);
+    g_targetsReturnsTo = asks_for_view(patterns::kUpdateTargetsViewReturnRva);
+    BVR_LOG("[gaze] the game's look for something to use: %s", g_returnsTo ? "found" : "NOT where this build should have it, off");
+    BVR_LOG("[gaze] the game's choice of targets: %s", g_targetsReturnsTo ? "found" : "NOT where this build should have it");
+}
+
+bool answer_targets_view(const void* returnAddress, void** viewActor, FVector* loc, FRotator* rot) {
+    if (!g_ask.on || returnAddress != g_targetsReturnsTo) return false;
+    if (viewActor) *viewActor = g_ask.viewActor;
+    if (loc) *loc = g_ask.loc;
+    if (rot) *rot = g_ask.rot;
+    return true;
 }
 
 void answer_focus_view(const void* returnAddress, const FrameContext& fc, bool gameplay, FVector* loc, FRotator* rot) {
-    if (!g_returnsTo || returnAddress != g_returnsTo || !enabled()) return;
-    if (!gameplay || !fc.pc || !fc.viewActor || !script::ready() || !script::properties_ready(fc.viewActor)) return;
+    if (!g_returnsTo || returnAddress != g_returnsTo) return;
+    if (!enabled() || !gameplay || !fc.pc || !fc.viewActor || !script::ready() ||
+        !script::properties_ready(fc.viewActor)) {
+        back_to_head(fc.pc);
+        return;
+    }
 
     const uint64_t now = GetTickCount64();
     if (now - g_lastMs > 1000) g_state = {}; // a menu, a load, the option just turned on: nothing is held over
@@ -114,9 +227,13 @@ void answer_focus_view(const void* returnAddress, const FrameContext& fc, bool g
                       (g_state.spot[2] - in.eye[2]) * (g_state.spot[2] - in.eye[2])));
     }
     report(now, out, in.gazeValid);
-    if (out.source == gaze_focus::Source::Head) return;
+    if (out.source == gaze_focus::Source::Head) {
+        back_to_head(fc.pc);
+        return;
+    }
     *loc = FVector{in.eye[0], in.eye[1], in.eye[2]};
     *rot = ue_dir_to_rot(out.dir);
+    if (choose_action_target(fc, *loc, *rot)) g_eyesTargets = true;
 }
 
 } // namespace bvr::b1r::gaze_pickup

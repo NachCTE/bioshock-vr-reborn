@@ -125,15 +125,30 @@ F10 Controls > "Look at things to use them" (`GazePickup`, off by default; `gaze
   It asks `eventPlayerCalcView` (`+0x1C37D0`) for the view, clears the controller's focus fields, and traces one line without
   width along that view, about 256 units long.
   What the line meets goes into `CurrentUseFocus`, `CurrentHackFocus` and `CurrentFocus`.
-  `Use()` acts on `CurrentUseFocus` and traces nothing itself, so whatever this one line finds is what the button takes.
+  `Use()` acts on `CurrentUseFocus` and traces nothing itself, so the button takes what this look found.
+- **The game's help with aiming.** With `bUseStickyBasedFocus` (on by default) the controller's `ActionTarget` (`+0x8B8`), when
+  there is one, is taken instead of the line.
+  `GamepadPlayerInput.UpdateTargets` picks it: the usable thing nearest the middle of the view within `ActionTargetRadius` (0.4,
+  about 20 degrees in the headset), from another `eventPlayerCalcView`.
+  The script calls it only while the look stick moves, so the last choice stands while the head turns away; in the simulator a prompt
+  stayed up that way with the head pointing anywhere.
 - **Derivation.** The wide string `intAShockPlayerControllerexecUpdateFocus` is named by the native table entry at
   `+0x1688170`, which the static initializer at `+0x20828` fills with the exec thunk `+0x2C5A10`; the body is `+0x2C5A40`.
   Its call to `eventPlayerCalcView` is the `E8` at `+0x2C5AAD`, so the view hook sees the return address `+0x2C5AB2`
   (`patterns.h` `kUpdateFocusViewReturnRva`).
+  `UpdateTargets` was found the same way: `intUGamepadPlayerInputexecUpdateTargets`, table entry `+0x168B158`, exec thunk
+  `+0x49EB80` with the whole body in it, its call for the view at `+0x49EC81`.
+  It writes only `AimTarget`, `ActionTarget` and five dwords after them in the controller, and the two previous targets in the input
+  object (`+0x1D4`).
   At start the mod checks that those five bytes are a call to the function it hooks, and leaves the option without effect if not.
 - **What the mod changes.** The view hook answers that one caller with the eyes' direction from the head's centre.
   Every other caller, the rendered view among them, gets what it got before.
   The fields are cleared after the view is asked for, so at that moment they still tell what the previous line found.
+- **The same help for the eyes.** Without it the eyes had to be within about 2 degrees of a small pickup, while the head got it from 7.
+  After answering the look, the mod runs `UpdateTargets` itself with the eyes' view and a radius of 0.15 (about 8 degrees), and keeps
+  only its `ActionTarget`.
+  `AimTarget`, which steers bullets and shows an enemy's health, is put back.
+  When the head takes over again the eyes' `ActionTarget` is cleared, or it would stand until the look stick moves.
 - **Keeping the choice.** An eye never rests on one point, and a thin line over a small pickup blinks its prompt.
   Once the eyes' line finds something to use, the line stays on the spot it met until the eyes have been more than 1.5 degrees
   off for 0.35 s, or more than 4 degrees off on two looks in a row.

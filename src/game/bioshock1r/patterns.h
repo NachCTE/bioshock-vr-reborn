@@ -657,6 +657,15 @@ inline constexpr uint8_t kCalculatePhotoHead[24] = {0x53, 0x8B, 0xDC, 0x83, 0xEC
 // ShockPlayerController.UpdateFocus asks eventPlayerCalcView for the view, then traces one line along it. This is where
 // that call returns to, inside the body at +0x2C5A40; the five bytes before it are the call (E8 rel32).
 inline constexpr uint32_t kUpdateFocusViewReturnRva = 0x2C5AB2;
+// GamepadPlayerInput.UpdateTargets, the exec thunk (the native table entry intUGamepadPlayerInputexecUpdateTargets): it
+// picks the controller's AimTarget and ActionTarget, the things nearest the middle of the view it asks
+// eventPlayerCalcView for; that call returns to the second address. It takes no parameters and only steps the frame's
+// Code pointer (+0xC). Written: seven dwords of the controller from AimTarget on, and two of the input object.
+inline constexpr uint32_t kUpdateTargetsExecRva = 0x49EB80;
+inline constexpr uint32_t kUpdateTargetsViewReturnRva = 0x49EC86;
+inline constexpr uint32_t kControllerAimTargetOffset = 0x8B4;    // AimTarget, ActionTarget, -, a point, a distance
+inline constexpr uint32_t kControllerActionTargetOffset = 0x8B8;
+inline constexpr uint32_t kInputLastTargetsOffset = 0x1D4;       // the two targets before this call
 inline constexpr uint32_t kFlashCallMethodRva = 0x432510;
 inline constexpr uint8_t kFlashCallMethodHead[11] = {0x55, 0x8B, 0xEC, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x6A, 0xFF};
 inline constexpr uint32_t kFlashCallMethodTailAt = 0x10; // after the relocated 68 <imm32>
