@@ -117,3 +117,29 @@ the sides went through. Now the gun's box is traced as well (F10 Hands > "Whole 
   upgrades, and the reflection of a gun drawn in the left hand (the box is read off the engine's bones, which are not
   reflected; the boxes are nearly symmetric across the barrel except the chemical thrower's tank).
 
+## 2026-12-27 - The thing to use follows the eyes
+
+F10 Controls > "Look at things to use them" (`GazePickup`, off by default; `gaze_pickup.cpp`, rules in `gaze_focus.h`).
+
+- **How the game chooses.** `ShockPlayerController.UpdateFocus` is native and runs every 0.125 s (`FocusTestInterval`).
+  It asks `eventPlayerCalcView` (`+0x1C37D0`) for the view, clears the controller's focus fields, and traces one line without
+  width along that view, about 256 units long.
+  What the line meets goes into `CurrentUseFocus`, `CurrentHackFocus` and `CurrentFocus`.
+  `Use()` acts on `CurrentUseFocus` and traces nothing itself, so whatever this one line finds is what the button takes.
+- **Derivation.** The wide string `intAShockPlayerControllerexecUpdateFocus` is named by the native table entry at
+  `+0x1688170`, which the static initializer at `+0x20828` fills with the exec thunk `+0x2C5A10`; the body is `+0x2C5A40`.
+  Its call to `eventPlayerCalcView` is the `E8` at `+0x2C5AAD`, so the view hook sees the return address `+0x2C5AB2`
+  (`patterns.h` `kUpdateFocusViewReturnRva`).
+  At start the mod checks that those five bytes are a call to the function it hooks, and leaves the option without effect if not.
+- **What the mod changes.** The view hook answers that one caller with the eyes' direction from the head's centre.
+  Every other caller, the rendered view among them, gets what it got before.
+  The fields are cleared after the view is asked for, so at that moment they still tell what the previous line found.
+- **Keeping the choice.** An eye never rests on one point, and a thin line over a small pickup blinks its prompt.
+  Once the eyes' line finds something to use, the line stays on the spot it met until the eyes have been more than 1.5 degrees
+  off for 0.35 s, or more than 4 degrees off on two looks in a row.
+  The eyes unseen for less than 0.4 s is a blink; longer than that, the head chooses, as in the original.
+- **Where the eyes come from.** `XR_EXT_eye_gaze_interaction`: core turns it on when the runtime offers it and locates the
+  pose only while the option is on (`vr::get_gaze_pose`).
+- **Log.** `xr: eye gaze:` says whether the runtime and the headset have it.
+  While the option is on, a `[gaze]` line every ten seconds of play counts the looks, those with the eyes tracked, and how far the
+  eyes were from the held spot.

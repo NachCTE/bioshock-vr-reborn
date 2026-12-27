@@ -125,6 +125,7 @@ enum class Setting {
     // 2026-12-15: the main menu over the live lighthouse level (menu_scene.h), off by default.
     MenuScene,
     MenuOnlineOff, // the main menu without 2K's online services (menu_online.h), on by default
+    GazePickup, // the thing to use is the one the eyes are on (gaze_pickup.h), off by default
     Count
 };
 struct Spec {

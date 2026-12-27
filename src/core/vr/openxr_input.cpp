@@ -655,6 +655,7 @@ XrSpace g_gripSpaceL = XR_NULL_HANDLE; // session children
 XrSpace g_gripSpaceR = XR_NULL_HANDLE;
 XrSpace g_aimSpaceL = XR_NULL_HANDLE;
 XrSpace g_aimSpaceR = XR_NULL_HANDLE;
+XrSpace g_gazeSpace = XR_NULL_HANDLE;
 XrSpace g_baseSpace = XR_NULL_HANDLE;  // app space, owned by the runtime
 bool g_attached = false;
 bool g_created = false;
@@ -682,6 +683,12 @@ struct HandSlot {
 };
 HandSlot g_hands[2]; // grip pose: 0 = left, 1 = right
 HandSlot g_aims[2];  // aim pose, same indexing
+
+// Where the eyes look (XR_EXT_eye_gaze_interaction), located like a hand and only while a game wants it.
+bool g_gazeExt = false;
+XrAction g_gazePose = XR_NULL_HANDLE;
+std::atomic<bool> g_gazeWanted{false};
+HandSlot g_gaze;
 
 // Session 20 vrrec: sim overlay ON the funnel. While armed, EVERY consumer of
 // input_get_hand_pose (fire ray, viewmodel, laser) reads the injected poses
@@ -778,8 +785,13 @@ void locate_hand(XrSession session, XrAction poseAction, XrSpace space, XrTime w
     }
     XrSpaceLocation sl{XR_TYPE_SPACE_LOCATION};
     if (XR_FAILED(xrLocateSpace(space, g_baseSpace, when, &sl)) ||
-        !(sl.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) ||
+        (!(sl.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) && &slot != &g_gaze) || // the eyes: a direction
         !(sl.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT)) {
+        slot.valid.store(false, std::memory_order_relaxed);
+        return;
+    }
+    // Eyes the headset lost keep a last direction that is valid but no longer tracked: closed, not looking there.
+    if (&slot == &g_gaze && !(sl.locationFlags & XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT)) {
         slot.valid.store(false, std::memory_order_relaxed);
         return;
     }
@@ -798,6 +810,7 @@ void invalidate_hand_slots() {
         g_hands[i].valid.store(false, std::memory_order_relaxed);
         g_aims[i].valid.store(false, std::memory_order_relaxed);
     }
+    g_gaze.valid.store(false, std::memory_order_relaxed);
 }
 
 // s63: WHICH actions are live, by name. A dead stick and a centred stick are
@@ -879,6 +892,8 @@ bool read_vec2(XrSession session, XrAction action, float* x, float* y) {
 }
 
 } // namespace
+
+void input_set_gaze_extension(bool enabled) { g_gazeExt = enabled; }
 
 void input_create(XrInstance instance) {
     XrActionSetCreateInfo asci{XR_TYPE_ACTION_SET_CREATE_INFO};
@@ -1111,6 +1126,16 @@ void input_create(XrInstance instance) {
     BVR_LOG("xr-input: Steam Frame bindings %s (%d)",
             XR_FAILED(r) ? "not supported by this runtime" : "suggested", static_cast<int>(r));
 
+    if (g_gazeExt && make_action("eye_gaze", "Where you look", XR_ACTION_TYPE_POSE_INPUT, &g_gazePose)) {
+        XrActionSuggestedBinding gaze{g_gazePose, path(instance, "/user/eyes_ext/input/gaze_ext/pose")};
+        sb.interactionProfile = path(instance, "/interaction_profiles/ext/eye_gaze_interaction");
+        sb.suggestedBindings = &gaze;
+        sb.countSuggestedBindings = 1;
+        r = xrSuggestInteractionProfileBindings(instance, &sb);
+        BVR_LOG("xr-input: eye gaze binding %s (%d)", XR_FAILED(r) ? "refused" : "suggested", static_cast<int>(r));
+        if (XR_FAILED(r)) g_gazePose = XR_NULL_HANDLE;
+    }
+
     g_created = true;
     // s63: apply BioshockVR.ini on top of the compiled default for THIS game.
     // After the profile is known, so the override lands on the right base.
@@ -1138,6 +1163,9 @@ void input_on_session_created(XrSession session, XrSpace baseSpace) {
     asci.action = g_aimR;
     if (XR_FAILED(xrCreateActionSpace(session, &asci, &g_aimSpaceR)))
         g_aimSpaceR = XR_NULL_HANDLE;
+    asci.action = g_gazePose;
+    if (g_gazePose == XR_NULL_HANDLE || XR_FAILED(xrCreateActionSpace(session, &asci, &g_gazeSpace)))
+        g_gazeSpace = XR_NULL_HANDLE;
 
     XrSessionActionSetsAttachInfo sai{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     sai.countActionSets = 1;
@@ -1161,6 +1189,7 @@ void input_on_session_teardown() {
     if (g_gripSpaceR != XR_NULL_HANDLE) { xrDestroySpace(g_gripSpaceR); g_gripSpaceR = XR_NULL_HANDLE; }
     if (g_aimSpaceL != XR_NULL_HANDLE) { xrDestroySpace(g_aimSpaceL); g_aimSpaceL = XR_NULL_HANDLE; }
     if (g_aimSpaceR != XR_NULL_HANDLE) { xrDestroySpace(g_aimSpaceR); g_aimSpaceR = XR_NULL_HANDLE; }
+    if (g_gazeSpace != XR_NULL_HANDLE) { xrDestroySpace(g_gazeSpace); g_gazeSpace = XR_NULL_HANDLE; }
     g_baseSpace = XR_NULL_HANDLE;
     invalidate_hand_slots();
     g_attached = false;
@@ -1277,6 +1306,10 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
     locate_hand(session, g_poseR, g_gripSpaceR, predictedDisplayTime, g_hands[slotR]);
     locate_hand(session, g_aimL, g_aimSpaceL, predictedDisplayTime, g_aims[slotL]);
     locate_hand(session, g_aimR, g_aimSpaceR, predictedDisplayTime, g_aims[slotR]);
+    if (g_gazeWanted.load(std::memory_order_relaxed))
+        locate_hand(session, g_gazePose, g_gazeSpace, predictedDisplayTime, g_gaze);
+    else
+        g_gaze.valid.store(false, std::memory_order_relaxed);
 
     // Session 31 swing-to-attack: feed the right hand's motion to the detector.
     // Read through input_get_hand_pose rather than off g_hands[1] directly, so
@@ -1710,6 +1743,15 @@ bool input_get_hand_pose_raw(int hand, bool aimPose, float* pos3, float* quat4) 
     if (!s.valid.load(std::memory_order_relaxed)) return false;
     pos3[0] = s.px; pos3[1] = s.py; pos3[2] = s.pz;
     quat4[0] = s.qx; quat4[1] = s.qy; quat4[2] = s.qz; quat4[3] = s.qw;
+    return true;
+}
+
+void input_set_gaze_wanted(bool on) { g_gazeWanted.store(on, std::memory_order_relaxed); }
+
+bool input_get_gaze_pose(float* pos3, float* quat4) {
+    if (!g_gaze.valid.load(std::memory_order_relaxed)) return false;
+    pos3[0] = g_gaze.px; pos3[1] = g_gaze.py; pos3[2] = g_gaze.pz;
+    quat4[0] = g_gaze.qx; quat4[1] = g_gaze.qy; quat4[2] = g_gaze.qz; quat4[3] = g_gaze.qw;
     return true;
 }
 

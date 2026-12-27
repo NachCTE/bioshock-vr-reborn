@@ -116,6 +116,7 @@ struct Globals {
     // The app enabled kFrameExtension, so the rig's controllers are Steam Frame ones.
     // Without it they stay Touch, which is what SteamVR emulates for such an app.
     bool frameControllers = false;
+    bool gazeEnabled = false; // XR_EXT_eye_gaze_interaction was enabled on the instance
 
     // Per-eye view sizes: the Quest 3 panel, or the boot headset profile's. The
     // mod logs them and sizes its Super Resolution eye output from them.

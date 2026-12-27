@@ -653,6 +653,10 @@ inline constexpr uint32_t kClassDefaultsOffset = 0x54C;
 inline constexpr uint32_t kCalculatePhotoRva = 0x26A070;
 inline constexpr uint8_t kCalculatePhotoHead[24] = {0x53, 0x8B, 0xDC, 0x83, 0xEC, 0x08, 0x83, 0xE4, 0xF0, 0x83, 0xC4, 0x04,
                                                     0x55, 0x8B, 0x6B, 0x04, 0x89, 0x6C, 0x24, 0x04, 0x8B, 0xEC, 0x6A, 0xFF};
+// ---- 2026-12-27: WHAT THE PLAYER IS LOOKING AT (world-interaction.md "The thing to use follows the eyes") ----
+// ShockPlayerController.UpdateFocus asks eventPlayerCalcView for the view, then traces one line along it. This is where
+// that call returns to, inside the body at +0x2C5A40; the five bytes before it are the call (E8 rel32).
+inline constexpr uint32_t kUpdateFocusViewReturnRva = 0x2C5AB2;
 inline constexpr uint32_t kFlashCallMethodRva = 0x432510;
 inline constexpr uint8_t kFlashCallMethodHead[11] = {0x55, 0x8B, 0xEC, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x6A, 0xFF};
 inline constexpr uint32_t kFlashCallMethodTailAt = 0x10; // after the relocated 68 <imm32>
