@@ -472,7 +472,8 @@ void hide_screen(uint32_t ms);
 // While on, the stereo eye images are kept, and when the flat screen comes up the last pair stays under it, each eye at
 // its own pose, in place of the room snapshot. For a load that stops the world under a scene that was in stereo. Off
 // (the default) changes nothing. A latch, not a self-expiring publish: it has to outlast the load, when CalcView stops.
-void hold_stereo(bool on);
+// `roomAround`: the room snapshot stays under the kept pair, so a turned head finds the room past its edges, not black.
+void hold_stereo(bool on, bool roomAround = false);
 
 // --- Session 29: what the VR rig does while a cinematic holds ----------------
 // `vrcine drive off|authored|authored+look` (default authored). The verb is

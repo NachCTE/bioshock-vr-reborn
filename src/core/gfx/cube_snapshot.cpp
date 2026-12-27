@@ -533,7 +533,8 @@ bool splat(ID3D11DeviceContext* ctx, ID3D11Texture2D* eyeImage, const float q[4]
     return true;
 }
 
-bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src) {
+static bool key_pass(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src, bool dark, float corner,
+                     float circle) {
     if (!ctx || !image || !src) return false;
     if (!prepare(ctx, image, DXGI_FORMAT_UNKNOWN, false, src)) return false;
     ID3D11RenderTargetView* rtv = image_rtv(ctx, image);
@@ -541,9 +542,9 @@ bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D
     SavedState saved(ctx);
     bind_pass(ctx, g_psKey, static_cast<float>(g_srcW), static_cast<float>(g_srcH));
     SplatCB cb{};
-    cb.params[0] = g_keyDark ? 1.0f : 0.0f;
-    cb.params[1] = g_corner;
-    cb.params[2] = g_circle;
+    cb.params[0] = dark ? 1.0f : 0.0f;
+    cb.params[1] = corner;
+    cb.params[2] = circle;
     cb.params[3] = g_srcH ? static_cast<float>(g_srcW) / static_cast<float>(g_srcH) : 1.0f;
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(ctx->Map(g_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return false;
@@ -552,6 +553,14 @@ bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D
     ctx->OMSetRenderTargets(1, &rtv, nullptr);
     ctx->Draw(3, 0);
     return true;
+}
+
+bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src) {
+    return key_pass(ctx, image, src, g_keyDark, g_corner, g_circle);
+}
+
+bool copy_solid(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src) {
+    return key_pass(ctx, image, src, false, 0.0f, 0.0f);
 }
 
 void set_view_format(DXGI_FORMAT fmt) {

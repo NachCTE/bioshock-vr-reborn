@@ -2485,6 +2485,7 @@ bool room_backdrop_layer(XrCompositionLayerProjection* out, XrCompositionLayerPr
 // main menu's live scene). Only while an adapter holds it (hold_stereo); a game that never does is unchanged.
 // Render thread, but for the two flags.
 std::atomic<bool> g_holdStereo{false};
+std::atomic<bool> g_heldRoomAround{false}; // the room snapshot goes under the kept frame, past its edges
 std::atomic<bool> g_heldOld{false}; // set by each new hold: the frames kept before it are not this scene's
 ID3D11Texture2D* g_heldTex[2] = {};
 XrPosef g_heldPose[2] = {};
@@ -2498,6 +2499,7 @@ XrCompositionLayerProjection g_heldProj{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
 XrCompositionLayerProjectionView g_heldViews[2] = {};
 
 void destroy_held() {
+    bvr::cube_snapshot::forget_images(); // copy_solid had views on them
     for (int e = 0; e < 2; ++e) {
         if (g_heldSwapchains[e] != XR_NULL_HANDLE) xrDestroySwapchain(g_heldSwapchains[e]);
         g_heldSwapchains[e] = XR_NULL_HANDLE;
@@ -2598,6 +2600,9 @@ const XrCompositionLayerBaseHeader* held_layer() {
         g_heldH = d.Height;
         BVR_LOG("xr: held stereo frame under the flat screen (2 x %ux%u)", g_heldW, g_heldH);
     }
+    // With the room under it the frame is blended: solid inside its field of view, clear past it. An opaque projection
+    // layer covers the whole view, black outside its own.
+    bool blend = g_heldRoomAround.load(std::memory_order_relaxed);
     for (int e = 0; e < 2; ++e) {
         uint32_t idx = 0;
         XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
@@ -2605,7 +2610,8 @@ const XrCompositionLayerBaseHeader* held_layer() {
         XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
         wi.timeout = XR_INFINITE_DURATION;
         const bool ready = XR_SUCCEEDED(xrWaitSwapchainImage(g_heldSwapchains[e], &wi)) && idx < g_heldImages[e].size();
-        if (ready) g_context->CopyResource(g_heldImages[e][idx].texture, g_heldTex[e]);
+        if (ready && blend) blend = bvr::cube_snapshot::copy_solid(g_context, g_heldImages[e][idx].texture, g_heldTex[e]);
+        if (ready && !blend) g_context->CopyResource(g_heldImages[e][idx].texture, g_heldTex[e]);
         XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
         if (XR_FAILED(xrReleaseSwapchainImage(g_heldSwapchains[e], &ri)) || !ready) return nullptr;
         g_heldViews[e] = XrCompositionLayerProjectionView{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW};
@@ -2615,6 +2621,7 @@ const XrCompositionLayerBaseHeader* held_layer() {
         g_heldViews[e].subImage.imageRect = {{0, 0}, {static_cast<int32_t>(g_heldW), static_cast<int32_t>(g_heldH)}};
     }
     g_heldProj = XrCompositionLayerProjection{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+    if (blend) g_heldProj.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
     g_heldProj.space = g_space;
     g_heldProj.viewCount = 2;
     g_heldProj.views = g_heldViews;
@@ -5537,7 +5544,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
     // submission so the total never passes 16.
     XrCompositionLayerQuad hudElementQuads[kMaxHudElementQuads] = {};
     XrCompositionLayerQuad screenQuads[2] = {}; // 2026-12-15: the hand screen (picture, frame)
-    const XrCompositionLayerBaseHeader* layers[3 + kMaxLaserDots + 4 + kMaxHudElementQuads + 2 + 1] = {}; // +1 the vignette
+    const XrCompositionLayerBaseHeader* layers[3 + kMaxLaserDots + 4 + kMaxHudElementQuads + 2 + 1 + 1] = {}; // +1 the vignette, +1 the room under a held frame
     uint32_t layerCount = 0;
 
     // Claim the fov the game actually rendered with (adapter readback);
@@ -6272,12 +6279,15 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                             static_cast<float>(g_swapW)};
                     // The room snapshot goes UNDER the screen: the cube first, the
                     // opaque quad over it, so the room shows all around the board.
-                    // A held stereo frame, while there is one, instead of the room.
+                    // A held stereo frame, while there is one, instead of the room, or over it.
                     const bool hidden = GetTickCount64() < g_screenHiddenUntil.load(std::memory_order_relaxed);
                     const XrCompositionLayerBaseHeader* held = hidden ? nullptr : held_layer();
-                    if (const XrCompositionLayerBaseHeader* room =
-                            held ? held : hidden ? nullptr : room_layer(&cube, &roomProj, roomViews, false)) {
-                        layers[layerCount++] = room;
+                    const bool wantRoom = !hidden && (!held || g_heldRoomAround.load(std::memory_order_relaxed));
+                    const XrCompositionLayerBaseHeader* room =
+                        wantRoom ? room_layer(&cube, &roomProj, roomViews, false) : nullptr;
+                    if (room || held) {
+                        if (room) layers[layerCount++] = room;
+                        if (held) layers[layerCount++] = held;
                         // The pace feed re-submits a cube as is; a projection backdrop is
                         // drawn from this frame's eye poses and is not banked.
                         cubeUnderQuad = room == reinterpret_cast<const XrCompositionLayerBaseHeader*>(&cube);
@@ -7523,7 +7533,8 @@ void set_screen_place_mode(int mode) {
 
 float screen_width_m() { return g_screenWidthM.load(std::memory_order_relaxed); }
 void set_screen_aspect(float aspect) { g_screenAspect.store(aspect, std::memory_order_relaxed); }
-void hold_stereo(bool on) {
+void hold_stereo(bool on, bool roomAround) {
+    g_heldRoomAround.store(roomAround, std::memory_order_relaxed);
     if (g_holdStereo.exchange(on, std::memory_order_relaxed) == on) return;
     if (on) g_heldOld.store(true, std::memory_order_relaxed);
     BVR_LOG("xr: hold the last stereo frame under the flat screen: %s", on ? "on" : "off");
@@ -8114,7 +8125,7 @@ void set_screen_distance_m(float) {}
 bool cinematic_stereo() { return false; }
 void set_cinematic_stereo(bool) {}
 void set_screen_aspect(float) {}
-void hold_stereo(bool) {}
+void hold_stereo(bool, bool) {}
 void hide_screen(uint32_t) {}
 void set_keep_picture_on_screen_switch(bool) {}
 void set_screen_one_draw(bool) {}
