@@ -50,6 +50,11 @@ std::mutex g_mutex;
 std::map<HANDLE, int> g_handles; // the game's open handles to those movies -> File
 uint32_t g_reads = 0, g_patchedRanges = 0;
 
+// The icons are Steam Frame ones. The game reads its movies before there is an XR session to ask, so this is what the
+// last session had: a marker file in the data folder (remember_controllers).
+bool g_frame = false;
+std::wstring frame_marker() { return std::wstring(bvr::log::data_dir()) + L"\\steam-frame-controllers"; }
+
 // ---- the SWF ------------------------------------------------------------------------------------------------------
 
 struct Tag {
@@ -182,6 +187,7 @@ bool face_icon(uint16_t padBit, glyph::Icon* icon) {
 // The icon for an exported sprite; false = leave the game's glyph.
 bool icon_for(const std::string& sprite, glyph::Icon* icon) {
     using glyph::Icon;
+    if (g_frame && glyph::frame_icon(sprite.c_str(), icon)) return true;
     if (sprite == "Button_A") return face_icon(XINPUT_GAMEPAD_A, icon);
     if (sprite == "Button_B") return face_icon(XINPUT_GAMEPAD_B, icon);
     if (sprite == "Button_X") return face_icon(XINPUT_GAMEPAD_X, icon);
@@ -206,7 +212,8 @@ bool icon_for(const std::string& sprite, glyph::Icon* icon) {
 
 // ---- the stylized art ---------------------------------------------------------------------------------------------
 
-// assets/ui/icons/buttons-stylized.png (RCDATA 310, tools\icon-atlas.py): one 128 x 128 cell per Icon, in enum order.
+// assets/ui/icons/buttons-stylized.png (RCDATA 310, tools\icon-atlas.py): one 128 x 128 cell per Icon, in enum order, up to
+// kArtIcons.
 constexpr int kArtCell = 128;
 std::vector<uint8_t> g_art; // RGBA, straight alpha; empty = draw the simple icons
 
@@ -251,7 +258,7 @@ bool load_image(int id, std::vector<uint8_t>& out, UINT* outW, UINT* outH) {
 bool load_art() {
     UINT w = 0, h = 0;
     if (!load_image(310, g_art, &w, &h)) return false;
-    if (w == static_cast<UINT>(kArtCell) * static_cast<int>(glyph::Icon::Count) && h == kArtCell) return true;
+    if (w == static_cast<UINT>(kArtCell) * glyph::kArtIcons && h == kArtCell) return true;
     g_art.clear();
     return false;
 }
@@ -264,7 +271,7 @@ std::vector<uint8_t> icon_rgba(glyph::Icon icon, int w, int h) {
     if (!g_art.empty()) {
         size = kArtCell;
         src.resize(static_cast<size_t>(size) * size * 4);
-        const size_t stride = static_cast<size_t>(kArtCell) * static_cast<int>(glyph::Icon::Count) * 4;
+        const size_t stride = static_cast<size_t>(kArtCell) * glyph::kArtIcons * 4;
         for (int y = 0; y < size; ++y)
             memcpy(&src[static_cast<size_t>(y) * size * 4], &g_art[y * stride + static_cast<size_t>(icon) * kArtCell * 4],
                    static_cast<size_t>(size) * 4);
@@ -775,6 +782,7 @@ bool hook(const char* name, void* detour, void** original) {
 } // namespace
 
 bool install() {
+    g_frame = GetFileAttributesW(frame_marker().c_str()) != INVALID_FILE_ATTRIBUTES;
     if (!button_prompts::show_icons()) {
         BVR_LOG("[icons] off (F10 Controls > Buttons) - the game's own button glyphs");
         return false;
@@ -814,7 +822,8 @@ bool install() {
             }
         }
     }
-    if (button_prompts::stylized_icons())
+    // The art has no Steam Frame buttons, and half a set in each style reads worse than the simple one.
+    if (button_prompts::stylized_icons() && !g_frame)
         BVR_LOG("[icons] style: %s", load_art() ? "stylized" : "stylized art failed to load - the simple icons");
     std::set<uint16_t> done;
     std::string summary;
@@ -848,9 +857,30 @@ bool install() {
         g_patches.clear();
         return false;
     }
-    BVR_LOG("[icons] %zu glyph(s) ready to replace:%s", g_patches.size(), summary.c_str());
-    g_controls = std::async(std::launch::async, controls_patches).share();
+    BVR_LOG("[icons] %zu glyph(s) ready to replace, %s controllers:%s", g_patches.size(), g_frame ? "Steam Frame" : "Touch",
+            summary.c_str());
+    // The mod's controls screen is a picture of the Touch controllers. The game's own, an Xbox pad, has the Frame's buttons.
+    if (!g_frame) g_controls = std::async(std::launch::async, controls_patches).share();
     return true;
+}
+
+void remember_controllers() {
+    static bool done = false;
+    if (done) return;
+    const int frame = bvr::input::frame_controllers();
+    if (frame < 0) return;
+    done = true;
+    if ((frame == 1) == g_frame) return;
+    bool ok;
+    if (frame == 1) {
+        const HANDLE f = CreateFileW(frame_marker().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+        ok = f != INVALID_HANDLE_VALUE;
+        if (ok) CloseHandle(f);
+    } else {
+        ok = DeleteFileW(frame_marker().c_str()) != 0;
+    }
+    BVR_LOG("[icons] these are %s controllers - %s", frame == 1 ? "Steam Frame" : "not Steam Frame",
+            ok ? "their icons show from the next launch" : "but that could not be saved, so the icons stay as they are");
 }
 
 std::vector<Label> labels() {

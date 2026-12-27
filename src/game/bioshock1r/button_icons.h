@@ -9,7 +9,8 @@
 //
 // Which icon: the Touch control that sends that pad button - Button_Y (jump) shows the B icon when Touch B jumps
 // (bvr::input::pad_button_bit). The mapping is taken when the game first reads the file, so an F10 change of a button
-// shows from the next launch. F10 Controls > Buttons > "Show your buttons in prompts" (off: the game's own glyphs,
+// shows from the next launch. Steam Frame buttons skip that map and have their own icons (button_glyphs::frame_icon),
+// always in the simple style. F10 Controls > Buttons > "Show your buttons in prompts" (off: the game's own glyphs,
 // also from the next launch).
 //
 // 2026-12-14: F10 "Button icon style" Stylized takes each icon from the owner's painted art instead (RCDATA 310,
@@ -23,6 +24,10 @@ namespace bvr::b1r::button_icons {
 // Adapter init, after the saved preferences are applied (the mapping is read from them). Parses sharedlibrary.swf
 // and hooks the file reads. False (logged) when the file or the hooks are not there: the game keeps its glyphs.
 bool install();
+
+// Game thread, every tick: once the controllers are known, notes whether they are Steam Frame ones, for the icons of the
+// next launch. The game reads its movies before the XR session exists, so this launch keeps what the last one had.
+void remember_controllers();
 
 // What each Touch control does, from the live bindings: the controls screen's labels (issue #79: also the F10
 // Controls tab's controller preview). `part` names the control: trigger, stick, a, b, x, y, menu, grip, thumbrest.
