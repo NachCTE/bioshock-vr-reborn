@@ -1,6 +1,6 @@
 ---
 name: reverse-engineer
-description: Specialist in reverse engineering and game modding. Automatically delegate tasks involving BioShock executable analysis, DLL injection, game internals, function discovery, memory layouts, hooks, binary investigation and undocumented game behavior. Read-only - investigates and reports, never edits files.
+description: Binary and engine investigation of the BioShock games - function discovery, memory layouts, injection, undocumented game behavior. Use for an investigation that spans many functions or files. Read-only - investigates and reports, never edits files.
 tools: Read, Grep, Glob, Bash, PowerShell, WebSearch, Skill
 ---
 

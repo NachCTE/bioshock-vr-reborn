@@ -166,6 +166,9 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     bvr::overlay::set_separate_layer(true);         // F10 stays native; eye processors never see it
     bvr::overlay::set_pad_drive(true);              // ray as cursor, RT as click
 
+    // Looking down at water its half-size reflection takes more draws than the view (Welcome: 434 against 406).
+    bvr::hud::set_half_size_not_world(true);
+
     // Walking into a wall must not look like the pause menu (s65). The world
     // pass is identified by a DSV-bound draw COUNT >= 32, and a view filled by
     // one near surface draws less than that - so screen_only() tripped, core's

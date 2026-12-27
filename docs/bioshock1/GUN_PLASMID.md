@@ -40,6 +40,8 @@ this rather than patching the engine.
 5. **Drawing.** `palette.cpp` draws the second hands' own LEFT arm, placed as the game's left hand
    (`finish_hand(p, 0)`, then mapped into their actor space). The game's mesh folds its left arm away.
    `set_second_draws_left(on)` is set every frame; off takes effect at once, so the swap has no gap.
+   While the second hands are in `HandsOffscreen` (no plasmid owned yet), the game's own left arm is drawn: that
+   state's pose is a put-away one, and an arm solved from it tears.
 6. **The pose the drive composes.** `m4_pose` returns the second hands' left-arm bones (their last sound
    evaluation of the same skeleton, however old: an open wheel pauses them). The drive's corrections are then made
    for the arm that is drawn. The free-hand pose engine (hand_pose) is skipped for that hand, because it rebuilt the
