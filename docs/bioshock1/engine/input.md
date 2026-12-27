@@ -242,4 +242,8 @@ derived in Ghidra and checked in the running game in the simulator.
 - **The pad's movies have the mouse's buttons too** (`Maps.swf`, `hacking.swf`, `craftingStation.swf`, `PlasmiNow.swf`,
   `Bathysphere.swf`, ...): nearly the same count as in their `...PC.swf` twins.
 - A row keeps its highlight while the pointer is between rows. That is the movies' own behaviour.
+- **The piano notes** are the console command `PlayFrontEndSound 1`, which plays one of eight sounds at random with no position (`+0x7BF450`).
+  In `PausePC.swf` a page sends it from its stick handler, `UIHighlightUpSpecialCode` / `UIHighlightDownSpecialCode`. A button the mouse comes onto calls only `SelectSlot`, so the main menu and the options are silent for a mouse in the stock game as well.
+  The mod reads `_root.selectorPos` after each step of the movie, with the interface's `get_variable(path)`: slot 23 (+0x7D7DB0, the root's +0x7DEB70). When the beam changed it, the mod runs the same command.
+  This is only for the pages with a note for the stick and none on their buttons. The main menu's entries 9 and 10, 2K's promotions, have their own.
 

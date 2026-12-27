@@ -715,6 +715,11 @@ inline constexpr uint8_t kMovieInterfaceFrameHead[8] = {0x8B, 0x49, 0x0C, 0x8B, 
 inline constexpr int kMovieInterfaceSetVariableSlot = 22;
 inline constexpr uint8_t kMovieInterfaceSetVariableHead[12] = {0x55, 0x8B, 0xEC, 0x8B, 0x49, 0x0C,
                                                                0x8B, 0x01, 0x5D, 0xFF, 0x60, 0x58};
+// Slot 23 (RVA 0x7D7DB0, a jump to the root's, +0x7DEB70) is const char* __thiscall get_variable(const char* path). The text
+// is the library's own buffer, good until the next call.
+inline constexpr int kMovieInterfaceGetVariableSlot = 23;
+inline constexpr uint8_t kMovieInterfaceGetVariableHead[12] = {0x55, 0x8B, 0xEC, 0x8B, 0x49, 0x0C,
+                                                               0x8B, 0x01, 0x5D, 0xFF, 0x60, 0x5C};
 inline constexpr uint32_t kMovieMouseXOffset = 0xF8;       // int, pixels of the frame
 inline constexpr uint32_t kMovieMouseYOffset = 0xFC;
 inline constexpr uint32_t kMovieMouseButtonOffset = 0x108; // bit 0: the left button is down
