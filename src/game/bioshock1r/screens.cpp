@@ -1,4 +1,5 @@
 #include "screens.h"
+#include "screens_plan.h"
 
 #include <windows.h>
 
@@ -20,17 +21,6 @@
 
 namespace bvr::b1r::screens {
 namespace {
-
-// Substring match, case-insensitive, against the movie's full path. The names
-// the engine reports are like "..\FlashMovies\PausePC.swf", so a substring is
-// the right shape and "Hacking" matches "hackingPC.swf" without a second entry.
-// Ported from BRVR's AnchorMovies list, plus PausePC which that list lacked
-// because its own detector never resolved far enough to see it.
-const char* const kPanelMovies[] = {
-    "PausePC",     "ingamemanual", "Maps",         "craftingstation", "PlasmidTraining",
-    "Hacking",     "GeneBank",     "PlasmidEquip", "PlasmiNow",       "Warning",
-};
-constexpr int kPanelMovieCount = static_cast<int>(sizeof(kPanelMovies) / sizeof(kPanelMovies[0]));
 
 // Extra names the user can add live without a rebuild.
 char g_extra[8][32];
@@ -230,14 +220,6 @@ bool try_read_string(const void* p, char* out, size_t outSz) {
     return false;
 }
 
-bool contains_ci(const char* hay, const char* needle) {
-    const size_t nl = strlen(needle);
-    if (!nl) return false;
-    for (const char* p = hay; *p; ++p)
-        if (_strnicmp(p, needle, nl) == 0) return true;
-    return false;
-}
-
 std::atomic<int> g_kind{0};
 
 PanelKind classify_panel(const char* name) {
@@ -249,9 +231,8 @@ PanelKind classify_panel(const char* name) {
     return PanelKind::Other;
 }
 
-bool is_panel_movie(const char* name) {
-    for (int i = 0; i < kPanelMovieCount; ++i)
-        if (contains_ci(name, kPanelMovies[i])) return true;
+bool is_panel(const char* name) {
+    if (is_panel_movie(name)) return true;
     for (int i = 0; i < g_extraN; ++i)
         if (contains_ci(name, g_extra[i])) return true;
     return false;
@@ -583,7 +564,7 @@ static void on_calcview_impl(void* pc, void* viewActor) {
 
     strncpy_s(g_top, name, _TRUNCATE);
     // (2026-12-12: the first-death popup, Warning.swf, stays a panel - full-view it was too large to read.)
-    const bool panel = is_panel_movie(name);
+    const bool panel = is_panel(name);
     g_kind.store(static_cast<int>(panel ? classify_panel(name) : PanelKind::None), std::memory_order_relaxed);
     // Every movie but the gameplay HUD covers the screen: the menus, the loading screens, the videos.
     bvr::vr::set_screen_aspect(contains_ci(name, "HUD") ? 0.0f : ui_aspect_value());
@@ -609,8 +590,8 @@ void* gui_controller() { return looks_like_object(g_ctrl) ? g_ctrl : nullptr; }
 
 void handle_command(const char* args) {
     if (strncmp(args, "list", 4) == 0) {
-        for (int i = 0; i < kPanelMovieCount; ++i)
-            BVR_LOG("[b1r] screens: panel movie \"%s\"", kPanelMovies[i]);
+        for (const char* m : kPanelMovies)
+            BVR_LOG("[b1r] screens: panel movie \"%s\"", m);
         for (int i = 0; i < g_extraN; ++i)
             BVR_LOG("[b1r] screens: panel movie \"%s\" (added)", g_extra[i]);
     } else if (strncmp(args, "add ", 4) == 0) {
