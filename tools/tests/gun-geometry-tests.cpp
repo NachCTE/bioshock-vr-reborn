@@ -173,6 +173,17 @@ int main() {
         check(std::fabs(c[7][1] - 2 * b.hi.x) < 1e-4f && std::fabs(c[7][2] - 2 * b.hi.z) < 1e-4f, "corner 7 is hi",
               c[7][1], 2 * b.hi.x);
         check(std::fabs(c[1][1] - 2 * b.hi.x) < 1e-4f && std::fabs(c[1][2] - 2 * b.lo.z) < 1e-4f, "bit 0 picks hi on X");
+        // In the hand, the gun is measured; left behind by a scripted scene (recorded: 270 and 1500 uu away), it is not.
+        for (const wchar_t* cls : {L"Pistol", L"MachineGun", L"Shotgun", L"GrenadeLauncher", L"ChemicalThrower", L"Crossbow"}) {
+            const gg::Bounds& g = *gg::find_bounds(cls);
+            const float at[3] = {-9400, 3770, 2180}, id[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+            gg::box_corners(g, at, id, 1.0f, c);
+            const float in[3] = {at[0] + 8, at[1], at[2] - 8}, aside[3] = {at[0] - 270, at[1] + 42, at[2] - 20},
+                        away[3] = {at[0] - 1040, at[1] + 41, at[2] - 1045};
+            check(gg::box_in_hand(g, 1.0f, c, in, 15.0f), "a gun in the hand is measured");
+            check(!gg::box_in_hand(g, 1.0f, c, aside, 15.0f), "a gun 270 uu away is not in the hand");
+            check(!gg::box_in_hand(g, 1.0f, c, away, 15.0f), "a gun 1500 uu away is not in the hand");
+        }
     }
 
     // ---- a point's distance from the box (2026-12-27) ----

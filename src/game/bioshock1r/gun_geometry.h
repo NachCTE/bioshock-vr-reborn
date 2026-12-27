@@ -159,6 +159,15 @@ inline float box_distance(const Bounds& b, Vec frameP, arm_ik::Quat frameQ, Vec 
     return arm_ik::length(Vec{out(l.x, b.lo.x, b.hi.x), out(l.y, b.lo.y, b.hi.y), out(l.z, b.lo.z, b.hi.z)});
 }
 
+// The drawn gun is in the hand `hand` (world, the aim pose's origin): no corner is farther from it than the box is long
+// plus `slackUu`. A scripted scene, a hack or a teleport leaves the gun where it was last drawn, thousands of uu away.
+inline bool box_in_hand(const Bounds& b, float scale, const float corners[8][3], const float hand[3], float slackUu) {
+    const float reach = arm_ik::length(b.hi - b.lo) * scale + slackUu;
+    for (int i = 0; i < 8; ++i)
+        if (arm_ik::length(Vec{corners[i][0] - hand[0], corners[i][1] - hand[1], corners[i][2] - hand[2]}) > reach) return false;
+    return true;
+}
+
 // ---- the mirror ---------------------------------------------------------------------------------
 // The gun in the left hand is the right-hand pose mirrored with the gun's sideways axis u flipped about
 // its centre plane (mirror_math.h mirrored_solid_u), so a point of the gun given in the grip's frame is

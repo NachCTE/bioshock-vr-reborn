@@ -124,3 +124,7 @@ the sides went through. Now the gun's box is traced as well (F10 Hands > "Whole 
   upgrades, and the reflection of a gun drawn in the left hand (the box is read off the engine's bones, which are not
   reflected; the boxes are nearly symmetric across the barrel except the chemical thrower's tank).
 
+**Only a gun that is in the hand is measured** (2026-12-27). The box is read from the drawn gun. In the first frames
+after a scripted scene, a hack or a teleport the gun is still drawn where it was before, and a box taken there reached
+into a wall far off. While a hand counts as held at a wall its box is not measured again, so the hand and the gun stayed
+up to 75 m away, still firing, until another weapon was drawn. `box_in_hand` (gun_geometry.h) refuses such a box.

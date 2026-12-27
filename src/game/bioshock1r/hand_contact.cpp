@@ -282,8 +282,10 @@ struct GunBox {
 };
 GunBox g_box;
 
-// The box on the drawn gun now, world. False when a bone is missing or the drawn gun does not match the table.
-bool drawn_box(void* weapon, const gun_geometry::Bounds& b, float out[8][3]) {
+// The box on the drawn gun now, world. False when a bone is missing, the drawn gun does not match the table, or it is not
+// in the hand at `hand` (a scene or a hack just ended): latched from there, the box held the hand far off for good.
+constexpr float kInHandSlackUu = 15.0f; // the aim pose to the grip, about 15 cm
+bool drawn_box(void* weapon, const gun_geometry::Bounds& b, const float hand[3], float out[8][3]) {
     static const gun_geometry::Bounds* s_row = nullptr;
     static int32_t s_frame = -1, s_ref = -1;
     if (s_row != &b) {
@@ -310,7 +312,7 @@ bool drawn_box(void* weapon, const gun_geometry::Bounds& b, float out[8][3]) {
     }
     if (err > 0.15f * dist3(o, r)) return false;
     gun_geometry::box_corners(b, o, ax, scale, out);
-    return true;
+    return gun_geometry::box_in_hand(b, scale, out, hand, kInHandSlackUu);
 }
 
 // The held gun's corners in world this frame, into `out`; how many (0: none).
@@ -329,7 +331,7 @@ int gun_box(int slot, bool mayMeasure, const float aimOrg[3], const FRotator& ai
     const gun_geometry::Bounds* b = nullptr;
     float w[8][3];
     if (mayMeasure && hands::current_holdable(&weapon) && weapon &&
-        (b = gun_geometry::find_bounds(patterns::object_class_name(weapon))) != nullptr && drawn_box(weapon, *b, w)) {
+        (b = gun_geometry::find_bounds(patterns::object_class_name(weapon))) != nullptr && drawn_box(weapon, *b, aimOrg, w)) {
         const float a = g_box.valid ? 0.3f : 1.0f;
         for (int i = 0; i < 8; ++i) {
             const float d[3] = {w[i][0] - aimOrg[0], w[i][1] - aimOrg[1], w[i][2] - aimOrg[2]};
