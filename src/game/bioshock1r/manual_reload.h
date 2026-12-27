@@ -31,6 +31,7 @@ struct Frame {
     float gripQ[4] = {0, 0, 0, 1};
     float gripScale = 1;
     bool inPouch = false;       // the free hand is at the waist
+    float aheadCm = 0, belowCm = 0, eyeCm = 1e6f; // the free hand from the eyes: along the body's forward, down, in all
     float gunDegPerSec = 0;     // how fast the gun hand turns
     int gunPhys = 1, freePhys = 0; // physical controllers, for haptics
     float bodyF[3] = {1, 0, 0}, bodyR[3] = {0, 1, 0}; // the body's forward/right (world), the watch line
@@ -53,6 +54,9 @@ struct HandPlacement {
     // The free hand's wrist bone in the clip's component space: a designed grip (grips.h) puts the part
     // against it instead of where the clip's hand has it.
     float wristP[3] = {}, wristQ[4] = {0, 0, 0, 1};
+    float fist[3] = {};     // the middle of the finger joints, what a closed hand holds (the clip's component space)
+    float across[3] = {};   // from the index finger's root to the little finger's
+    float shoulder[3] = {}; // behind the free hand's shoulder, in the world: where the chemical thrower's hose runs to
 };
 // Game thread: a designed grip for the part the free hand carries now (grips.h), or null - bones.cpp
 // curls that hand's fingers by it, carry() places the part by it.

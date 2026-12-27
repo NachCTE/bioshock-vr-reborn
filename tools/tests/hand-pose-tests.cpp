@@ -80,6 +80,12 @@ int main() {
         in.designedGrip = false;
         d = resolve_free(in);
         check(d.fingers == Fingers::Clip && d.rule == 5, "carried with no table (the Tommy's drum): the clip's hold");
+        Inputs hose = base(K::Chem);
+        hose.gun.stage = St::Carrying;
+        hose.gun.carryingPart = true;
+        hose.hasRestPose = true;
+        d = resolve_free(hose);
+        check(d.wrist == Wrist::Controller && d.fingers == Fingers::Rest && d.rule == 5, "the thrower's hose: a closed fist");
     }
     // ---- part ----
     {

@@ -444,7 +444,7 @@ void apply_parts(const rr::Output& o, const Frame& f) {
     // goes - long enough to see it drop, short of the floor it cannot lie on.
     const gun_state::Kind k = gun_state::kind_of(g_cls);
     const float kOwnFallS =
-        (k == gun_state::Kind::Launcher || k == gun_state::Kind::Crossbow || k == gun_state::Kind::Chem) ? 0.5f : 0.12f;
+        (k == gun_state::Kind::Launcher || k == gun_state::Kind::Crossbow) ? 0.5f : 0.12f;
     const bool copyIsPart = g_havokCopy && !g_copyRounds;
     const bool falling = o.carry == 3 && !copyIsPart && o.fallS < kOwnFallS;
     if (o.carry == 3 && !falling) g_carryMode = 2;
@@ -707,35 +707,30 @@ void carry(const HandPlacement& hp) {
     // qa qh qg^-1 qa^-1.
     const arm_ik::Quat moveW =
         arm_ik::normalized(arm_ik::mul(arm_ik::mul(qa, arm_ik::mul(qh, arm_ik::conj(qg))), arm_ik::conj(qa)));
-    // 2026-12-14 (headset: nothing came out of the pouch for the chemical thrower): a part of several bones carried
-    // at the palm had EVERY bone put on the palm - the thrower's three-bone tube folded into the hand. It is carried
-    // whole: the bones keep their places against each other and the part's middle is at the palm. (The thrower only:
-    // the launcher's box and pack were accepted as they are.)
-    const bool wholeAtPalm = g_carryAtPalm && g_cls && !_wcsicmp(g_cls, L"ChemicalThrower");
-    Vec palmShift{0, 0, 0};
-    if (wholeAtPalm) {
-        Vec sum{0, 0, 0};
+    // The chemical thrower's hose (three bones) is held by its last bone, the end that goes into the tank, and runs
+    // back over the shoulder (reload_rig.h, hose_point).
+    const bool hose = g_carryAtPalm && g_cls && !_wcsicmp(g_cls, L"ChemicalThrower");
+    // Inside the closed fingers: hp.palm is a knuckle, and a hose hung there runs through the back of the hand.
+    const Vec palmWorld =
+        aLoc + arm_ik::rotate(qa, (palmAt + arm_ik::rotate(qh, (arm_ik::vec(hp.fist) - palm) * hp.s)) * hp.actorScale);
+    const Vec up{0, 0, 1};
+    Vec hoseEnd{0, 0, 0}, tail{0, 0, 0}, leave{0, 0, -1};
+    if (hose) {
         int cnt = 0;
         for_parts(g_carryPart, [&](int i) {
             float p[3], q[4];
             if (!bones::weapon_bone_pose(i, p, q)) return;
-            const Vec world = arm_ik::vec(o0) + arm_ik::rotate(mq, Vec{p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]}) * s;
-            const Vec drawn = arm_ik::rotate(arm_ik::conj(qa), world - aLoc) * (1.0f / hp.actorScale);
-            const float ratio = hp.gunRatio > 1e-3f ? hp.gunRatio : 1.0f;
-            const Vec sock = arm_ik::vec(hp.socket);
-            const Vec sockDrawn = gunPalmAt + arm_ik::rotate(qg, (sock - gunPalm) * hp.gunS);
-            const Vec comp = sock + arm_ik::rotate(arm_ik::conj(qg), drawn - sockDrawn) * (1.0f / (hp.gunS * ratio));
-            sum = sum + (palmAt + arm_ik::rotate(qh, (comp - palm) * hp.s));
-            ++cnt;
+            hoseEnd = arm_ik::vec(o0) + arm_ik::rotate(mq, Vec{p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]}) * s;
+            if (!cnt++) tail = hoseEnd;
         });
-        if (cnt > 0) palmShift = palmAt - sum * (1.0f / static_cast<float>(cnt));
-        // The tube's middle against the gun's body: let go at the gun, it is seated (reload_rig.h, partGunCm).
+        const Vec across = arm_ik::rotate(qa, arm_ik::rotate(qh, arm_ik::vec(hp.across)));
+        if (const float n = arm_ik::length(across); n > 1e-4f) leave = across * (1.0f / n);
+        // The held end against the gun's body: let go at the gun, it is seated (reload_rig.h, partGunCm).
         if (const gun_geometry::Bounds* b = gun_geometry::find_bounds(g_cls)) {
             for_parts(b->frame, [&](int i) {
                 float p[3], q[4];
                 if (!bones::weapon_bone_pose(i, p, q)) return;
-                const Vec middle = aLoc + arm_ik::rotate(qa, palmAt * hp.actorScale);
-                const Vec at = arm_ik::vec(p0) + arm_ik::rotate(mT, middle - arm_ik::vec(o0)) * (1.0f / s);
+                const Vec at = arm_ik::vec(p0) + arm_ik::rotate(mT, palmWorld - arm_ik::vec(o0)) * (1.0f / s);
                 const float uu = g_uuPerCm > 1e-4f ? g_uuPerCm : 1.0f;
                 g_partGunCm = gun_geometry::box_distance(*b, arm_ik::vec(p), arm_ik::normalized(arm_ik::quat(q)), at) * s / uu;
                 g_partGunMs = GetTickCount64();
@@ -774,10 +769,12 @@ void carry(const HandPlacement& hp) {
         }
         // ... and on through the free hand's, which carries it. At the palm: the part's pivot in the
         // palm itself (the clip's hand is not holding it now).
-        const Vec moved = wholeAtPalm && !gp     ? palmAt + arm_ik::rotate(qh, (comp - palm) * hp.s) + palmShift
-                          : g_carryAtPalm && !gp ? palmAt
-                                                 : palmAt + arm_ik::rotate(qh, (comp - palm) * hp.s);
-        const Vec world2 = aLoc + arm_ik::rotate(qa, moved * hp.actorScale);
+        const Vec moved = g_carryAtPalm && !gp ? palmAt : palmAt + arm_ik::rotate(qh, (comp - palm) * hp.s);
+        rr::HosePoint run;
+        if (hose)
+            run = rr::hose_point(hoseEnd, tail, arm_ik::rotate(mq, up), world, palmWorld, leave, 15.0f * g_uuPerCm,
+                                 arm_ik::vec(hp.shoulder), up);
+        const Vec world2 = hose ? run.at : aLoc + arm_ik::rotate(qa, moved * hp.actorScale);
         if (!fed) { // the part's first bone, for a throw
             fed = true;
             throw_feed(world2);
@@ -811,7 +808,7 @@ void carry(const HandPlacement& hp) {
         const arm_ik::Quat nq =
             gp ? arm_ik::normalized(arm_ik::mul(mT, arm_ik::mul(qa, arm_ik::mul(qh, compQ))))
                : arm_ik::normalized(
-                     arm_ik::mul(mT, arm_ik::mul(moveW, arm_ik::mul(mq, arm_ik::normalized(arm_ik::quat(q))))));
+                     arm_ik::mul(mT, arm_ik::mul(hose ? run.turn : moveW, arm_ik::mul(mq, arm_ik::normalized(arm_ik::quat(q))))));
         bones::set_weapon_part_pose(i, np, nq.v);
         // Held by a designed grip, the part is drawn at the HAND's size (the grip was solved at the game's own
         // 1:1, hands and gun alike; the gun is drawn smaller than the hand - the pistol's cylinder came out
@@ -1191,7 +1188,8 @@ void tick(const Frame& f) {
     in.grip = g_gripDown.load(std::memory_order_relaxed);
     in.gripRise = presses != g_seenPresses;
     g_seenPresses = presses;
-    in.inPouch = f.inPouch;
+    in.inPouch = in.entryProgram && in.entryProgram->partBehind ? rr::behind_shoulder(f.aheadCm, f.belowCm, f.eyeCm)
+                                                                : f.inPouch;
     in.gunDegPerSec = f.gunDegPerSec;
     in.canReload = !g_machine.active() && in.entryProgram ? can_reload(f.weapon, f.now) : true;
     // A reload that began without the reload button (the gun ran dry): the game's own, but it waits
@@ -1397,7 +1395,8 @@ void tick(const Frame& f) {
     }
     if (o.carry == 3 && !g_seatValid && o.fallS > 0.06f && o.part) {
         g_seatBone = -1;
-        for_parts(o.part, [&](int i) { if (g_seatBone < 0) g_seatBone = i; });
+        // (The thrower's hose is held by its last bone: that one goes home.)
+        for_parts(o.part, [&](int i) { if (g_seatBone < 0 || in.entryProgram->partBehind) g_seatBone = i; });
         float sq[4];
         g_seatValid = g_seatBone >= 0 && bones::weapon_bone_pose(g_seatBone, g_seatP, sq);
     }

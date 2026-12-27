@@ -10039,6 +10039,9 @@ void m4_compose(bool late) {
                     // body. g_m4.F is the body's forward; while it is unset (zero) the test passes as before.
                     const float fwd = -(dx * g_m4.F[0] + dy * g_m4.F[1] + dz * g_m4.F[2]); // (hand - cam) . F, cm
                     mf.inPouch = dz > 38.0f && dz < 100.0f && std::sqrt(dx * dx + dy * dy) < 50.0f && fwd < 20.0f;
+                    mf.aheadCm = fwd;
+                    mf.belowCm = dz;
+                    mf.eyeCm = std::sqrt(dx * dx + dy * dy + dz * dz);
                 }
                 static ik::Quat s_gunQ;
                 static uint64_t s_gunMs = 0;
@@ -10062,6 +10065,10 @@ void m4_compose(bool late) {
                 manual_reload::HandPlacement hp = mrPlace;
                 memcpy(hp.wristP, A[m4_wrist(h)].p, 12);
                 memcpy(hp.wristQ, A[m4_wrist(h)].q, 16);
+                for (int c = 0; c < 3; ++c) { // the four fingers, three bones each after the thumb's (grip_*.h)
+                    hp.across[c] = A[m4_wrist(h) + 13].p[c] - A[m4_wrist(h) + 4].p[c];
+                    for (int j = 4; j < 16; ++j) hp.fist[c] += A[m4_wrist(h) + j].p[c] / 12.0f;
+                }
                 memcpy(hp.actorLoc, aLoc, 12);
                 memcpy(hp.actorQ, qa, 16);
                 hp.actorScale = k;
@@ -10069,6 +10076,11 @@ void m4_compose(bool late) {
                 ik::put(palmAt, hp.palmAt);
                 for (int c = 0; c < 4; ++c) hp.q[c] = qb.v[c];
                 hp.s = sb;
+                // 20 cm below the eyes, 15 behind them and 18 to the hand's own side.
+                const float side = m4_phys(h) == 1 ? 18.0f : -18.0f;
+                for (int c = 0; c < 3; ++c)
+                    hp.shoulder[c] = g_m4.camWorld[c] + (g_m4.R[c] * side - g_m4.F[c] * 15.0f - (c == 2 ? 20.0f : 0.0f)) *
+                                                            g_m4.uuPerCm;
                 manual_reload::carry(hp);
             }
             // s88: the hand-back trace (30 Hz per hand while it is in effect): where the drawn

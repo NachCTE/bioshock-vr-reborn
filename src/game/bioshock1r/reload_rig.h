@@ -104,7 +104,39 @@ struct Program {
     // squeeze at the lever with bolts still in the box began a whole reload, and with the lever up it could only go on
     // by pulling the box off - "stuck with the lever up"); its reload begins with X or when it runs dry.
     bool gripStarts = true;
+    // The part taken off hangs behind the player's shoulder and is taken back from there (behind_shoulder), not from
+    // the pouch: the chemical thrower's hose, which leads to the fuel on the player's back.
+    bool partBehind = false;
 };
+
+// The free hand reaches over a shoulder, either one: level with the head or a little below it, not ahead of the eyes.
+// `ahead` along the body's forward from the eyes, `below` them, `dist` from them, all in cm.
+inline bool behind_shoulder(float ahead, float below, float dist) {
+    return ahead < 0.0f && below > -30.0f && below < 35.0f && dist < 50.0f;
+}
+
+// The hose in the hand: the end that goes into the tank (`held`) is in the palm, and the rest leaves the fist on the
+// little finger's side (`leave`, a unit vector, for `lead`) and bends back over the shoulder. Where the point `p` of
+// the hose, as the gun has it, is drawn, and the turn it is drawn with. All in one space; `up` is the gun's own up
+// there and `worldUp` the world's, so that turning the gun does not twist the hose.
+struct HosePoint {
+    Vec at{};
+    arm_ik::Quat turn{};
+};
+inline HosePoint hose_point(Vec held, Vec tail, Vec up, Vec p, Vec palm, Vec leave, float lead, Vec shoulder,
+                            Vec worldUp) {
+    const Vec was = tail - held;
+    const float len = arm_ik::length(was);
+    Vec end = shoulder - palm;
+    const float d = arm_ik::length(end);
+    if (d < len) end = d > 1e-3f ? end * (len / d) : leave * len; // never shorter than the hose is
+    const float t = len > 1e-4f ? std::fmin(arm_ik::length(p - held) / len, 1.0f) : 0.0f;
+    const Vec mid = leave * std::fmin(lead, 0.5f * std::fmax(d, len));
+    HosePoint r;
+    r.at = palm + mid * (2.0f * t * (1.0f - t)) + end * (t * t);
+    r.turn = arm_ik::frame_delta(was, up, mid * (1.0f - t) + (end - mid) * t, worldUp);
+    return r;
+}
 
 // ---- the programs ------------------------------------------------------------------------------
 // Tommy Gun ('Reload', 3.33 s): the drum down and out, a new drum up and in, the bolt racked.
@@ -252,26 +284,20 @@ inline constexpr Phase kShotgunEnd[] = {
 // (the gun's root frame is the grip's). The fuel tube out of the back of the tank (three bones all named Bone_Hose, a rigid
 // chain) is the magazine: the clip's hand turns the wrench at 0.40-0.65 s and the tube comes out of the tank, back
 // and to the right (its middle 46 units); it hangs there and goes back in at 1.10-1.50; the hand then works the wrench
-// (1.5-3.0 s, Bone_Wrench 160 -> 121 deg at 1.80-2.10). The paths are the tube's middle (between Hose1 and Hose3)
-// and the wrench handle's end, where the hand holds it in the Fire clip ((3.5 25.9 0) in the wrench's frame). The
-// clip's hand never holds the tube, so the tube is carried at the palm. The wrench is turned only when the gun ran
-// dry, as the Tommy Gun's bolt.
+// (1.5-3.0 s). The paths are the tube's middle (between Hose1 and Hose3). The clip's hand never holds the tube, so the
+// tube is carried at the palm. 2026-12-27: the tube is a hose to the fuel on the back, so it is taken back from behind
+// the shoulder (Program::partBehind). The wrench is not a step: it is what the two-handed grip holds.
 inline constexpr Pt kChemTubeOut[] = {
     {0.40f, {-36.1f, 8.6f, 3.9f}}, {0.50f, {-45.1f, 18.4f, 4.7f}}, {0.55f, {-57.1f, 31.6f, 5.7f}},
     {0.65f, {-69.7f, 45.5f, 6.8f}}};
 inline constexpr Pt kChemTubeIn[] = {
     {1.10f, {-65.6f, 41.0f, 6.5f}}, {1.30f, {-61.9f, 37.0f, 6.2f}}, {1.45f, {-58.6f, 33.3f, 5.9f}},
     {1.50f, {-36.1f, 8.6f, 3.9f}}};
-inline constexpr Pt kChemWrench[] = {
-    {1.80f, {2.8f, -15.2f, 31.5f}}, {1.90f, {-1.7f, -16.2f, 32.9f}}, {2.00f, {-11.4f, -16.9f, 33.3f}},
-    {2.10f, {-18.4f, -16.6f, 31.4f}}};
 inline constexpr Phase kChem[] = {
-    {Kind::Pull, 0.40f, 0.65f, kChemTubeOut, 4, "Bone_Hose", "pull the tube out"},
-    {Kind::Carry, 0.65f, 0.65f, nullptr, 0, "Bone_Hose", "drop the spent tube", true},
-    {Kind::Fetch, 1.10f, 1.10f, nullptr, 0, "Bone_Hose", "take a tube from the pouch", true},
-    {Kind::Insert, 1.10f, 1.50f, kChemTubeIn, 4, "Bone_Hose", "push the tube in", true},
-    {Kind::Pull, 1.80f, 2.10f, kChemWrench, 4, nullptr, "turn the wrench", false, false, 1.0f, -1.0f, 0.0f, -1.0f, true},
-    {Kind::Play, 2.10f, 2.90f, nullptr, 0, nullptr, "the valve settles", false, false, 1.0f, -1.0f, 0.0f, -1.0f, true},
+    {Kind::Pull, 0.40f, 0.65f, kChemTubeOut, 4, "Bone_Hose", "pull the hose off"},
+    {Kind::Carry, 0.65f, 0.65f, nullptr, 0, "Bone_Hose", "let the hose go", true},
+    {Kind::Fetch, 1.10f, 1.10f, nullptr, 0, "Bone_Hose", "take the hose from behind the shoulder", true},
+    {Kind::Insert, 1.10f, 1.50f, kChemTubeIn, 4, "Bone_Hose", "push the hose in", true},
     {Kind::Finish, 4.30f, 4.50f, nullptr, 0, nullptr, "done"}};
 
 inline constexpr Program kPrograms[] = {
@@ -291,7 +317,7 @@ inline constexpr Program kPrograms[] = {
     // box on in the clip - the box falls, the reload waits at the pouch.
     {L"Crossbow", L"Reload", 3.00f, kCrossbow, 7, false, 1.95f, "X_AmmoBox", false, false},
     // 2026-12-14: the chemical thrower (its tube the magazine, the gun's own bones).
-    {L"ChemicalThrower", L"Reload", 4.50f, kChem, 7, false, 0.40f, "Bone_Hose"},
+    {L"ChemicalThrower", L"Reload", 4.50f, kChem, 5, false, 0.40f, "Bone_Hose", false, true, true},
     // The crossbow's Fire clip is a program too (the lever between shots); after the Reload, which is the entry.
     {L"Crossbow", L"Fire", 2.00f, kCrossbowCock, 3, false},
 };
@@ -370,7 +396,7 @@ struct Input {
     Vec hand{};                 // the free hand's palm, grip frame, rig units (the recorded frame)
     float unitsPerCm = 1;       // rig units per centimetre
     bool grip = false, gripRise = false; // the free hand's grip
-    bool inPouch = false;       // the free hand is at the waist
+    bool inPouch = false;       // the free hand is where the new part is: at the waist, or behind the shoulder
     float gunDegPerSec = 0;     // the gun hand's turn rate
     bool adopt = false;         // a reload the GAME began (the gun ran dry), not the reload button:
                                 // it waits for the hands like one they began

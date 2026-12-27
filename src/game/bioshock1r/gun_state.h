@@ -17,8 +17,8 @@ namespace bvr::b1r::gun_state {
 // its grenade pack is the magazine, off the gun, a new one from the pouch and slapped on; the gun stays together.
 // Crossbow (2026-10-22 late, step 4): the lever is the shotgun's pump - worked by hand after every shot and at the
 // reload's two ends; the bolt box is the magazine, off the gun, a new one from the pouch and seated.
-// Chem (2026-12-14): the chemical thrower - its fuel tube out of the back of the tank is the magazine, pulled
-// out, a new one from the pouch pushed in, and the wrench turned when it ran dry.
+// Chem (2026-12-14): the chemical thrower - the hose out of the back of its tank is the magazine, pulled off, taken
+// back from behind the shoulder and pushed in.
 enum class Kind : uint8_t { Other, Pistol, Tommy, Shotgun, Launcher, Crossbow, Chem };
 // Where the gun's magazine is. In: in the gun (rounds or not). Out: dropped, or the gun was left without one.
 // InHand: a new one rides the free hand on its way in.

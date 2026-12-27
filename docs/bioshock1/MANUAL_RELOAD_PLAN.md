@@ -135,9 +135,11 @@ Each step is one commit with its host tests, built and installed; the simulator 
    `bs2gltf.py` from `ShockGame.U`): the clip's hand turns the wrench at 0.40-0.65 s and the fuel tube out of the
    back of the tank (three bones the game names `Bone_Hose` alike - the glTF export numbers them `Bone_Hose1-3` - a rigid chain) comes out, back and to the right; it hangs
    there and goes back in at 1.10-1.50 s, then the hand works the wrench (1.5-3.0 s). The program: pull the tube
-   out (its middle's path, 0.40-0.65), drop it, a new one from the pouch carried at the palm (the clip's hand
-   never holds the tube), push it in (1.10-1.50), turn the wrench by its handle (1.80-2.10, only when the gun ran
-   dry, as the Tommy Gun's bolt), then the clip ends. The gun's root frame is the grip's (`palm_in_gun` equals
+   out (its middle's path, 0.40-0.65), let it go, take it back from behind either shoulder carried at the palm (the
+   clip's hand never holds the tube), push it in (1.10-1.50), then the clip ends. It came from the pouch until
+   2026-12-27: the tube is a hose to the fuel on the player's back, so a loose piece of it at the waist looked wrong.
+   In the hand the third `Bone_Hose` (the end that goes into the tank) is in the fist, the other two run back to the
+   shoulder (`hose_point`). The wrench is no step: the two-handed grip holds it. The gun's root frame is the grip's (`palm_in_gun` equals
    `palm_in_grip` on every frame).
    The original plan for this step: Fetch a tank (the `ChemicalThrower_*`
    ammunition is the tank; the ammo model socket is to be found - the class names no
