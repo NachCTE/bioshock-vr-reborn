@@ -337,4 +337,17 @@ inline GamePose ray_pose_from_xr(const FrameContext& ctx, const float pos[3],
     return out;
 }
 
+// Its inverse: a ray in the game as the headset shows it, XR metres and a unit direction.
+inline void game_ray_to_xr(const FrameContext& ctx, const FVector& origin, const FRotator& rot, float start[3], float dir[3]) {
+    float d[3], end[3];
+    ue_rot_to_dir(rot, d);
+    const FVector a{origin.x - ctx.anchorX, origin.y - ctx.anchorY, origin.z - ctx.anchorZ};
+    const float metre = ctx.worldScale != 0.0f ? ctx.worldScale : 100.0f;
+    game_point_to_xr(ctx, a, start);
+    game_point_to_xr(ctx, FVector{a.x + d[0] * metre, a.y + d[1] * metre, a.z + d[2] * metre}, end);
+    const float v[3] = {end[0] - start[0], end[1] - start[1], end[2] - start[2]};
+    const float len = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    for (int k = 0; k < 3; ++k) dir[k] = v[k] / len;
+}
+
 } // namespace bvr::b1r
