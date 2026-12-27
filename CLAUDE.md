@@ -11,9 +11,9 @@ The two remasters are Vengeance (UE2.5). **BioShock Infinite is Unreal Engine 3 
 different engine, so no number transfers, and even shapes are suspect.
 
 **This repo is a fork** (`origin` = NachCTE/bioshock-vr-reborn) of VR-Stereo-Hub/bioshock-trilogy-vr
-(`upstream`). Its trunk is **`main`**: branch every session off `main` and merge back into it locally
-when the work is tested. `upstream` is a source to pull from (its `staging` carries BioVRDev's BS1
-work), never a PR target. See "Branches" below. The old per-game branches (`bioshock-2`,
+(`upstream`). Its trunk is **`main`**. Branch new work off the fork's `staging`; it reaches `main` through
+a pull request. `upstream` is a source to pull from (its own `staging` carries BioVRDev's BS1 work), never
+a PR target. See "Branches" below. The old per-game branches (`bioshock-2`,
 `bioshock-infinite`) are historical; do not start work on them.
 
 One commit is one logical change.
@@ -66,11 +66,18 @@ One commit is one logical change.
 ## Branches
 
 ```
-feature branch --(local merge)--> main --> push origin
+origin/main --(merged in after every change)--> origin/staging --(branch off)--> feature branch
+feature branch --(pull request)--> main
 upstream/staging, upstream/main --(pull in when wanted)--> feature branch
 ```
 
-- `main` is the fork's trunk. Feature branches merge into it locally once tested; no PRs needed.
+- `main` is the fork's trunk, and every pull request targets it.
+- `staging` is `main` plus the work of the open pull requests, for testing them together. New branches start
+  from it.
+- `staging` always contains the latest `origin/main`: when `main` moves, merge it into `staging` and push.
+  `git rev-list --count origin/staging..origin/main` must print 0.
+- A pull request holds only its own commits. Before opening one, move the branch from `staging` onto `main`:
+  `git rebase --onto origin/main origin/staging <branch>`.
 - `main` and the `v*` release tags are protected by GitHub rulesets ("Protect main", "Protect release
   tags", 2026-12-14). Contributors reach `main` only through a pull request with one approval, with every
   review thread resolved, and an approval given after the last push. Nobody can force-push or delete `main`,
@@ -89,8 +96,8 @@ upstream/staging, upstream/main --(pull in when wanted)--> feature branch
   is in `docs/ROADMAP.md`.
 - **START**: pick the task on the board (`gh issue list -R NachCTE/bioshock-vr-reborn -l backlog`,
   or `gh project item-list 3 --owner NachCTE -L 300 --format json`), read its issue, its parent
-  and what blocks it, then `git log --oneline -10`. **ALWAYS BRANCH FROM `main`** - every game
-  ships from the same trunk; there is no per-game branch to hunt for. The old session log
+  and what blocks it, then `git log --oneline -10`. **ALWAYS BRANCH FROM `staging`** (see
+  "Branches") - every game ships from the same trunk; there is no per-game branch to hunt for. The old session log
   `STATUS.md` and the full milestone text are frozen in `docs/archive/`.
 - Touching engine internals? Read the game's `docs/<game>/ENGINE_NOTES.md` first
   (`docs/bioshock1/`, `docs/bioshock2/` or `docs/bioshockinfinite/`). BS1's is an index of the
