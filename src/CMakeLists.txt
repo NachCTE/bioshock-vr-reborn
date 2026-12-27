@@ -127,6 +127,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/button_icons.cpp
     game/bioshock1r/menu_blur.cpp
     game/bioshock1r/swap_hold.cpp
+    game/bioshock1r/swf_purge.cpp
     game/bioshock1r/wheel_state.h
     game/bioshock1r/wheel_mirror.h
     game/bioshock1r/wheel_dial.h

@@ -20,6 +20,7 @@
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/dial_input.h"
 #include "game/bioshock1r/menu_blur.h"
+#include "game/bioshock1r/swf_purge.h"
 #include "game/bioshock1r/menu_pointer.h"
 #include "game/bioshock1r/menu_online.h"
 #include "game/bioshock1r/menu_scene.h"
@@ -257,6 +258,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     menu_online::install(image); // the main menu without 2K's services (F10 Display > Main menu)
     mem_probe::start();          // issue #79: address-space peak per map, logged as [memprobe]
     menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)
+    swf_purge::install(image);   // the double delete that ends the game while a save loads
     // The blur (behind F10 too) belongs over the view: on the HUD panel it is a box that fills the pieces' cut-outs.
     bvr::hud::set_depth_of_field(bvr::hud::DepthOfField::View);
     dial_input::init();       // pick from those wheels with the hand (F10 > Controls; on by default)
