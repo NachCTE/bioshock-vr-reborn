@@ -1634,6 +1634,7 @@ void place_head(void* pawn, const FVector& eye, const FRotator& view) {
 
 void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
                                FVector* loc, FRotator* rot) {
+    if (gaze_pickup::answer_targets_view(_ReturnAddress(), viewActor, loc, rot)) return;
     // 2026-12-15: the research camera's photo asks for the view (CalculatePhoto, patterns.h): the camera in the hand
     // answers, and nothing else of this frame's camera work runs a second time.
     if (research_camera::photo_view(nullptr, nullptr)) {

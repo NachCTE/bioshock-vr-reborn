@@ -16,6 +16,10 @@ bool enabled();
 void init(const void* eventPlayerCalcView);
 // The end of every view the hook answers. When that call asked (`returnAddress`) and the eyes are tracked, the view it
 // gets back is the eyes'; everyone else's, and its own in every other case, stays as it is. Game thread.
+// It also has the game choose its ActionTarget (the thing near the middle of the view, which wins over the line) again,
+// along the eyes.
 void answer_focus_view(const void* returnAddress, const FrameContext& fc, bool gameplay, FVector* loc, FRotator* rot);
+// The start of every view the hook answers: true when that choice asked, and the view is filled in already.
+bool answer_targets_view(const void* returnAddress, void** viewActor, FVector* loc, FRotator* rot);
 
 } // namespace bvr::b1r::gaze_pickup
