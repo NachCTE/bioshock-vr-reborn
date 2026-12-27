@@ -460,6 +460,10 @@ void set_screen_width_m(float m);
 // Width / height of the screen the game draws its full-screen pictures for, when it stretches them over a narrower frame:
 // the flat screen is shown in that shape. 0 (the default) = the shape of the frame.
 void set_screen_aspect(float aspect);
+// The switch between the view and the flat screen takes a few presents to settle. On: the frames of the wait are not
+// shown, so a full-screen board never fills the view, and never gets into the room snapshot, before its screen is up,
+// and the world is not shown on the screen after it. Off (the default): they are shown.
+void set_keep_picture_on_screen_switch(bool on);
 // No flat screen for the next `ms`: the picture on it is not to be seen. It comes back by itself.
 void hide_screen(uint32_t ms);
 // While on, the stereo eye images are kept, and when the flat screen comes up the last pair stays under it, each eye at
