@@ -185,7 +185,7 @@ To copy a real headset, take the `xr: view config recommends` and `xr: headset f
 | `xrsim-run.ps1` | Run a `.xrs` sequence from `tools\xrsim\` |
 | `xrsim-selftest.ps1` | Is the sim healthy? Run before blaming the mod |
 | `xrsim-manual-check.ps1` | Does the mouse-and-keyboard rig work end to end? Drives the real hooks with synthetic input on a running `-Interactive` game (2.11) |
-| `instance.ps1` | Make a BS1 copy in `Build\<name>\` with its own mod build, for a run in parallel with another copy. Start it from that folder with `-bvrinst=<name> -changevideo`; its log, `command.txt` and sim state are then in `<data>\inst\<name>\`, so pass that `xrsim` folder as `-Dir` |
+| `instance.ps1` | Make a BS1 copy in `Build\<name>\` with its own mod build, for a run in parallel with other copies. Start it with `xrsim-launch.ps1 -Inst <name>`, then pass the returned `Dir` to `xrsim-cmd.ps1`, `xrsim-shot.ps1` and `xrsim-state.ps1`, and use `game-cmd.ps1 -Inst <name>`. Its log, `command.txt` and sim state are in `<data>\inst\<name>\`, its game settings and saves in `<user>\.bvr\<name>\` |
 
 Two existing scripts gained one flag each:
 
