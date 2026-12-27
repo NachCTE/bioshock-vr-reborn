@@ -876,7 +876,7 @@ A gun never seen at rest is measured through a reload.
 The record holds the muzzle in the aim pose's frame with its roll, so a wrist turned during a hold carries the origin along.
 The decision is `barrel_hold.h`, tested by `tools\tests\barrel-hold-tests.cpp`.
 When a hold goes back to the record from more than 3 degrees away, the log says so (`[aim] barrel: back to the gun's rest`).
-Not yet run in the game.
+Played in the headset on 2026-12-27 and accepted; that run's log holds no such line.
 
 **The laser drawn into the eye images (third headset look: "still the same").** The run's log
 had the body and socket axes 0.0 deg apart on every weapon - the direction source was never the

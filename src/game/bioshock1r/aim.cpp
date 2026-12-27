@@ -19,6 +19,7 @@
 #include "core/input/xinput_bridge.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/barrel_axis.h"
 #include "game/bioshock1r/barrel_hold.h"
 #include "game/bioshock1r/body.h"
 #include "game/bioshock1r/bones.h"
@@ -2121,29 +2122,12 @@ static void aim_spray(void* weapon, const float m[3], const RayBase& b, float wo
     }
 }
 
-// The signed axis of `axes` nearest `fwd` (0..5 = +X -X +Y -Y +Z -Z) and its dot; -1 when the
-// set is degenerate.
-static int nearest_axis(const float axes[3][3], const float fwd[3], float* dot) {
-    if (axes[0][0] == 0.0f && axes[0][1] == 0.0f && axes[0][2] == 0.0f) return -1;
-    int best = -1;
-    float bestDot = -2.0f;
-    for (int k = 0; k < 6; ++k) {
-        const float* v = axes[k / 2];
-        const float d = (k & 1 ? -1.0f : 1.0f) * (v[0] * fwd[0] + v[1] * fwd[1] + v[2] * fwd[2]);
-        if (d > bestDot) { bestDot = d; best = k; }
-    }
-    *dot = bestDot;
-    return best;
-}
-
 // After the first headset look the socket's axis was off the drawn barrel by a different amount
 // per weapon: a socket's rotation is authored for its effect. The gun body's own frame (the bone
 // the socket hangs on) is how the mesh was built - the shotgun's skeleton is identity-ish along
 // +X (session 20) - so the direction comes from there by default; `vraim barrel src socket`
 // switches back, to the socket axis nearest the body's +X.
-// The gun body's +X is the barrel on every BS1 gun. It is never picked by the fire ray: that ray is
-// itself locked to the last pick, so one wrong pick (a gun still open from a cancelled reload, a fast
-// hand mid equip) agreed with itself and passed on to every gun drawn after it (#217).
+// The axis is barrel_axis.h's pick: the gun body's +X, never the one nearest the fire ray (#217).
 // The direction is kept in the aim pose's own frame, smoothed like the origin (`a`).
 static void update_barrel_direction(const RayBase& b, const float socketAxes[3][3], const float boneAxes[3][3],
                                     float a) {
@@ -2154,8 +2138,8 @@ static void update_barrel_direction(const RayBase& b, const float socketAxes[3][
         return;
     }
     if (g_barrel.axis < 0) {
-        const int sock = nearest_axis(socketAxes, boneAxes[0], &g_barrel.axisDot);
-        g_barrel.axis = !useSocket ? 0 : sock >= 0 && g_barrel.axisDot >= 0.5f ? sock : 6;
+        int sock = -1;
+        g_barrel.axis = barrel_axis::pick(socketAxes, boneAxes, useSocket, &sock, &g_barrel.axisDot);
         static const char* kNames[6] = {"+X", "-X", "+Y", "-Y", "+Z", "-Z"};
         BVR_LOG("[aim] barrel direction from the %s: muzzle socket %s lies along the gun body's +X (%.2f)%s",
                 useSocket ? "muzzle socket" : "gun body", sock >= 0 ? kNames[sock] : "?", g_barrel.axisDot,
