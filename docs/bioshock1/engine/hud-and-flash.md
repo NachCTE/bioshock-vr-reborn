@@ -648,6 +648,12 @@ stays on the panel until the text is gone: two pictures over each other have no 
 `SubYOffset` is set from 100 to 120, which clears a diary's title of the first subtitle line. Known
 limit: a hint of three lines with a last line over nine tenths of the field reaches the radio.
 
+**Thin strokes (2026-12-27).** The capture is 2048 rows and the 4:3 panel shows it about three
+times smaller in height (2.4 x 3.2 capture pixels an eye pixel on a Quest 3 at the default size),
+through a swapchain with one mip level. One bilinear tap skips rows, so level strokes of the hint
+could disappear and the text looked cut in height. `smoothed_hud` averages the capture over that
+footprint before the pieces are cut from it; near full size it does nothing.
+
 ### The pieces rendered whole, and how each pair separates (HUDRadial, merged with its art)
 
 `tools\flash-merge.py` puts sharedlibrary.swf's 370 symbols into HUDRadial so FFDec draws the

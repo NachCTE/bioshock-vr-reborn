@@ -28,6 +28,11 @@ bool alpha_premul(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst,
 bool process(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst,
              ID3D11ShaderResourceView* src, UINT dstW, UINT dstH);
 
+// Average src over rowsX by rowsY texels around every pixel, blending off, sizes equal: for a picture shown that many
+// times smaller than it is, through a sampler that reads one texel (no mip levels) and would drop thin strokes.
+bool smooth(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst, ID3D11ShaderResourceView* src, UINT w, UINT h,
+            float rowsX, float rowsY);
+
 // Stretch a horizontal BAND of src ([topFrac .. topFrac + heightFrac] in v)
 // across the FULL destination, blending off.
 //
