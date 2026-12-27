@@ -63,6 +63,7 @@ struct ElementCfg {
     // size, so a panel on a hand keeps its scale). All zero = `rect`, and in a group a margin around it.
     float cut[4] = {};
     float lift = 0.0f;       // the game draws it this much higher now (of the height); `rect` and `cut` are its resting place
+    bool liftForRoom = false; // the lift is the mod's own, to clear pixels for another piece: a group shows it where it rests
     bool text = false;       // shown now and stays on the panel, `cut` exact: a piece it runs into stays with it
     bool overGroups = false; // owns its overlaps by priority even with a hand or edge group (#203)
 };
@@ -345,7 +346,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         home[3] = home[3] + my < H ? home[3] + my : H;
         if (exact) {
             const uint32_t up = static_cast<uint32_t>(els[i].lift * H + 0.5f);
-            if (side[i] > 4) {
+            if (side[i] > 4 || els[i].liftForRoom) {
                 rest[i] = up;
             } else {
                 home[1] = home[1] > up ? home[1] - up : 0;
@@ -386,7 +387,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         if (stay[i]) side[i] = 0;
     bool raised[kGroups] = {}; // the game made room below for subtitles: the spread must not push the group back into it
     for (int i = 0; i < count; ++i)
-        if (side[i] && els[i].lift > 0.0f) raised[side[i] - 1] = true;
+        if (side[i] && els[i].lift > 0.0f && !els[i].liftForRoom) raised[side[i] - 1] = true;
     auto add = [&](uint32_t (*list)[4], int* n, const uint32_t r[4]) {
         if (*n >= kOps) { ++stats->dropped; return false; }
         for (int k = 0; k < 4; ++k) list[*n][k] = r[k];
