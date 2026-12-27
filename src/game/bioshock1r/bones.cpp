@@ -2758,13 +2758,18 @@ float weapon_scale() {
 
 bool write_draw_scale(void* actor, float v) { return ds_write(actor, v); }
 
-void wskel_drive() {
+float held_weapon_size() {
     float ws = g_wScale.load(std::memory_order_relaxed);
-    g_wDrawnScale.store(1.0f, std::memory_order_relaxed); // authored, until the skeleton lane writes below
     // s86: `weapon size` is the weapon against a 0.8 hand (BRVR's HandsScale, which the 0.8
     // GunScale default was set beside), so at size 0.8 it is exactly itself.
     if (g_m4On.load(std::memory_order_relaxed) && g_m4WeaponFollows.load(std::memory_order_relaxed))
         ws *= g_m4ArmSize.load(std::memory_order_relaxed) / 0.8f;
+    return ws;
+}
+
+void wskel_drive() {
+    const float ws = held_weapon_size();
+    g_wDrawnScale.store(1.0f, std::memory_order_relaxed); // authored, until the skeleton lane writes below
     if (ws == 1.0f && !g_wPartAny) { // a part riding a hand needs the lane (the manual reload)
         // 1.0 is a total drop on BOTH lanes - no adoption, no writes, no cached
         // pointers. A lane only ever exists while the knob is off 1.0. This is
