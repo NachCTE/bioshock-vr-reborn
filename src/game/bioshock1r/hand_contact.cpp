@@ -4,6 +4,7 @@
 #include "body.h"
 #include "gun_geometry.h"
 #include "hands.h"
+#include "head_stop.h"
 #include "muzzle.h"
 #include "patterns.h"
 #include "script_call.h"
@@ -19,6 +20,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 
 namespace bvr::b1r::hand_contact {
 namespace {
@@ -445,7 +447,16 @@ static bool clamp_head_body(void* pawn, const float base[3], float head[3]) {
     float target = 0.0f;
     bool moved = false;
     float hit[3];
-    if (mode != 2 && pawn && trace(pawn, base, head, mode == 1 ? kHeadExtentUu : kFadeExtentUu, patterns::kTraceWorld, hit)) {
+    const wchar_t* met = nullptr;
+    const auto probe = [&](const float* from, const float* to, float extent) {
+        head_stop::Hit h;
+        void* a = trace(pawn, from, to, extent, patterns::kTraceWorld, h.at, h.normal);
+        h.any = a != nullptr;
+        met = a ? patterns::object_class_name(a) : nullptr;
+        h.visible = !met || wcscmp(met, L"BlockingVolume") != 0;
+        return h;
+    };
+    if (mode != 2 && pawn && head_stop::find(base, head, mode == 1 ? kHeadExtentUu : kFadeExtentUu, probe, hit)) {
         if (mode == 1) {
             memcpy(head, hit, sizeof hit);
             moved = true;
@@ -468,7 +479,7 @@ static bool clamp_head_body(void* pawn, const float base[3], float head[3]) {
     if (g_veilNow > 0.0f && s_inS < 0.0) {
         s_inS = t;
         s_peak = 0.0f;
-        BVR_LOG("[contact] fade in");
+        BVR_LOG("[contact] fade in at %S", met ? met : L"nothing");
     }
     if (g_veilNow > s_peak) s_peak = g_veilNow;
     if (g_veilNow == 0.0f && s_inS >= 0.0) {
