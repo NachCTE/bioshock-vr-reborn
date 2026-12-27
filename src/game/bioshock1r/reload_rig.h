@@ -378,6 +378,7 @@ struct Input {
                                 // opens and its magazine drops, then the reload waits at the
                                 // program's first Fetch (a new one from the pouch)
     bool ejectAdopted = false;  // and a reload the game began (the gun ran dry) ejects the same way
+    float partGunCm = -1;       // the carried part's distance from the gun's body (cm), -1: it must reach its seat
     float partSeatCm = -1;      // the carried part's distance from where it sits in the gun (cm), -1
                                 // unknown (no eject recorded the seat): the palm's path decides
     bool chambered = false;     // the gun still had a round in it when this reload began
@@ -1013,7 +1014,11 @@ private:
                 // (The path's END: an insert path can begin far from the gun - the Tommy Gun's at the waist.)
                 const bool nearPath = in.partSeatCm < 0 && p.n > 0 &&
                                       arm_ik::length(in.hand - p.path[p.n - 1].p) <= 0.75f * c.slapCm * in.unitsPerCm;
-                if (!in.grip && (sub_ == Sub::Guided || nearPath || (in.partSeatCm >= 0 && in.partSeatCm <= c.slapCm))) {
+                // 2026-12-27 (headset: the thrower's tube fell out of the hand on every try): its seat is under the
+                // rear of the tank, out of the player's sight, and the tube was let go at the top of the tank, 0-13 cm
+                // from the gun and 40 cm from the seat. A part that reports partGunCm is seated from anywhere at the gun.
+                const bool atGun = in.partGunCm >= 0 && in.partGunCm <= c.slapCm;
+                if (!in.grip && (sub_ == Sub::Guided || nearPath || atGun || (in.partSeatCm >= 0 && in.partSeatCm <= c.slapCm))) {
                     snap_ = true;
                     playT_ = T(p.n > 1 ? p.path[p.n - 2].t : p.t0);
                     if (sub_ == Sub::Guided && T(lastT_) > playT_) playT_ = T(lastT_);

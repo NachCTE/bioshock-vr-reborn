@@ -326,6 +326,8 @@ float g_seatP[3] = {};
 // the gun - it was read from idle frames every 0.5 s, keyed by nothing (HELD_GUN_AUDIT.md 1.4).
 float g_partSeatCm = -1.0f;
 uint64_t g_partSeatMs = 0;
+float g_partGunCm = -1.0f; // the carried tube against the gun's body, cm
+uint64_t g_partGunMs = 0;
 float g_uuPerCm = 1.0f;
 bool g_fallInit = false;        // the gun's own part falling: where it let go (world), and the floor
 Vec g_fallStart{};
@@ -727,6 +729,18 @@ void carry(const HandPlacement& hp) {
             ++cnt;
         });
         if (cnt > 0) palmShift = palmAt - sum * (1.0f / static_cast<float>(cnt));
+        // The tube's middle against the gun's body: let go at the gun, it is seated (reload_rig.h, partGunCm).
+        if (const gun_geometry::Bounds* b = gun_geometry::find_bounds(g_cls)) {
+            for_parts(b->frame, [&](int i) {
+                float p[3], q[4];
+                if (!bones::weapon_bone_pose(i, p, q)) return;
+                const Vec middle = aLoc + arm_ik::rotate(qa, palmAt * hp.actorScale);
+                const Vec at = arm_ik::vec(p0) + arm_ik::rotate(mT, middle - arm_ik::vec(o0)) * (1.0f / s);
+                const float uu = g_uuPerCm > 1e-4f ? g_uuPerCm : 1.0f;
+                g_partGunCm = gun_geometry::box_distance(*b, arm_ik::vec(p), arm_ik::normalized(arm_ik::quat(q)), at) * s / uu;
+                g_partGunMs = GetTickCount64();
+            });
+        }
     }
     bool fed = false;
     for_parts(g_carryPart, [&](int i) {
@@ -1249,6 +1263,7 @@ void tick(const Frame& f) {
     in.ejectAdopted = ejectable;
     // The carried part's distance from its latch (carry(), last frame), while one is known.
     in.partSeatCm = g_seatValid && f.now - g_partSeatMs < 150 ? g_partSeatCm : -1.0f;
+    in.partGunCm = f.now - g_partGunMs < 150 ? g_partGunCm : -1.0f;
     in.magOut = g_magOut && g_magOut == f.weapon;
 
     const bool wasActive = g_machine.active();
