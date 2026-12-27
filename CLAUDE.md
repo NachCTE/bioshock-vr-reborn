@@ -11,8 +11,8 @@ The two remasters are Vengeance (UE2.5). **BioShock Infinite is Unreal Engine 3 
 different engine, so no number transfers, and even shapes are suspect.
 
 **This repo is a fork** (`origin` = NachCTE/bioshock-vr-reborn) of VR-Stereo-Hub/bioshock-trilogy-vr
-(`upstream`). Its trunk is **`main`**: branch every session off `main` and merge back into it locally
-when the work is tested. `upstream` is a source to pull from (its `staging` carries BioVRDev's BS1
+(`upstream`). Its trunk is **`main`**: new branches start from `staging` and reach `main` through
+a pull request. `upstream` is a source to pull from (its `staging` carries BioVRDev's BS1
 work), never a PR target. See "Branches" below. The old per-game branches (`bioshock-2`,
 `bioshock-infinite`) are historical; do not start work on them.
 
@@ -66,11 +66,14 @@ One commit is one logical change.
 ## Branches
 
 ```
-feature branch --(local merge)--> main --> push origin
+staging --> feature branch --(pull request)--> main
 upstream/staging, upstream/main --(pull in when wanted)--> feature branch
 ```
 
-- `main` is the fork's trunk. Feature branches merge into it locally once tested; no PRs needed.
+- Start every new branch from `staging`, and open its pull request to `main` with only its own commits.
+- `staging` is always in sync with the remote `main`: it holds the latest `main` plus the open pull requests.
+  When `main` moves, bring `staging` up to date before branching from it.
+- BS2 work goes on a branch of its own, separate from BS1 work.
 - `main` and the `v*` release tags are protected by GitHub rulesets ("Protect main", "Protect release
   tags", 2026-12-14). Contributors reach `main` only through a pull request with one approval, with every
   review thread resolved, and an approval given after the last push. Nobody can force-push or delete `main`,
@@ -89,8 +92,8 @@ upstream/staging, upstream/main --(pull in when wanted)--> feature branch
   is in `docs/ROADMAP.md`.
 - **START**: pick the task on the board (`gh issue list -R NachCTE/bioshock-vr-reborn -l backlog`,
   or `gh project item-list 3 --owner NachCTE -L 300 --format json`), read its issue, its parent
-  and what blocks it, then `git log --oneline -10`. **ALWAYS BRANCH FROM `main`** - every game
-  ships from the same trunk; there is no per-game branch to hunt for. The old session log
+  and what blocks it, then `git log --oneline -10`. **Branch from `staging`** - every game
+  ships from the same trunk, `main`. The old session log
   `STATUS.md` and the full milestone text are frozen in `docs/archive/`.
 - Touching engine internals? Read the game's `docs/<game>/ENGINE_NOTES.md` first
   (`docs/bioshock1/`, `docs/bioshock2/` or `docs/bioshockinfinite/`). BS1's is an index of the
@@ -157,20 +160,15 @@ OUTPUT (decompiles, databases, extracted meshes, UI movies, script corpora) is g
 and never is. Paid and third-party programs are referenced by path through the local tool
 file, never copied into the tree.
 
-**THE EXE PATHS BELOW ARE ONE MACHINE'S LAYOUT, NOT THE TRUTH.** Since 65f02fa the
-scripts resolve each game per-machine from the Steam library folders, so `-Game bs1`
-finds it wherever it is. Do not hardcode these, and do not trust them when a script
-disagrees - on the machine this was last verified on, BS1 lives under
-`C:\Program Files (x86)\Steam\`, not `K:`. The **appids** and the **data dirs** are
-the parts that are actually fixed.
+The scripts find each game through the Steam library folders on this machine, so `-Game bs1` works
+wherever it is installed. Never hardcode a full path. The **appids** and the **data dirs** below are fixed.
 
 - BioShock 1: `<steam library>\steamapps\common\BioShock Remastered\Build\Final\BioshockHD.exe`
   (32-bit, D3D11, no DRM; Steam appid 409710). Launch through Steam; add `-allowconsole` to
   launch options for the Tab console. Data dir: `%LOCALAPPDATA%\BioshockVR\`.
-- BioShock 2: `D:\SteamLibrary\steamapps\common\BioShock 2 Remastered\Build\Final\Bioshock2HD.exe`
+- BioShock 2: `<steam library>\steamapps\common\BioShock 2 Remastered\Build\Final\Bioshock2HD.exe`
   (appid 409720). Data dir: `%LOCALAPPDATA%\BioshockVR\bs2\` - the games never share files.
-- BioShock Infinite:
-  `D:\SteamLibrary\steamapps\common\BioShock Infinite\Binaries\Win32\BioShockInfinite.exe`
+- BioShock Infinite: `<steam library>\steamapps\common\BioShock Infinite\Binaries\Win32\BioShockInfinite.exe`
   (appid 8870; note UE3's `Binaries\Win32\`, not `Build\Final\`). Data dir:
   `%LOCALAPPDATA%\BioshockVR\bsi\`. **See the BS2-conflict rule in Hard rules before testing.**
 - Full test procedures (incl. Quest 3 / Virtual Desktop setup): `docs/bioshock1/TESTING.md`;
@@ -215,7 +213,7 @@ the parts that are actually fixed.
 | `docs/MODEL_WORKFLOW.md` | **UModel + headless Blender, our BS1 rig/Havok converter, FFDec, the UnrealScript corpus**: what extracts per game, commands, workspace, traps |
 | `docs/MODDING_SDKS.md` | **The Unofficial BioShock SDK and CodeRed** (third-party, cloned to the gitignored `external\`): compiling new classes toward Remastered, CodeRed for Infinite, the open questions |
 | `docs/bioshock1/WEAPON_WHEEL.md` | The weapon and plasmid wheels as a hand dial (the Dishonored VR design, ported): behaviours, stages, the open-state seam, order of work |
-| `docs/bioshock1/GUN_PLASMID.md` | BS1 gun and plasmid at once (branch `feat/bs1-gun-plasmid`): what it does, how, what is open |
+| `docs/bioshock1/GUN_PLASMID.md` | BS1 gun and plasmid at once: what it does, how, what is open |
 | `docs/bioshock1/HAVOK_AND_PACKAGES.md` | BS1's package, skeletal-mesh and Havok packfile formats, and how each was derived |
 | `docs/bioshock1/ENGINE_NOTES.md` | BS1 reverse-engineering knowledge base: the build reference and the index of `docs/bioshock1/engine/`, one topic file each for the port table, rendering, camera, input, aim, HUD, scripted events, hands, arm IK, held guns, plasmids, world interaction, sound and UnrealScript |
 | `docs/bioshock1/TESTING.md` | How to install, launch, verify each milestone; VR setup; crash triage |

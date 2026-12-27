@@ -1,6 +1,5 @@
 #include "game/bioshock1r/menu_scene.h"
 
-#include "core/gfx/hud_capture.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/attach_census.h"
@@ -435,7 +434,6 @@ void on_calcview(void* pc, void* viewActor) {
         g_menuUp = false;
         g_pc = pc;
         g_level = level;
-        bvr::hud::set_half_size_not_world(true); // the sea's reflection, looking down
         g_state = State::Active;
         return;
     }
@@ -496,7 +494,6 @@ void on_calcview(void* pc, void* viewActor) {
         g_state = State::Idle;
         g_numCulled = 0; // they went with the level
         g_cullPending = false;
-        bvr::hud::set_half_size_not_world(false);
         bvr::vr::reset_room_snapshot(); // or the crashed plane stands around the intro's screen
         BVR_LOG("[menuscene] the menu is left (map %ls)", map);
         return;
