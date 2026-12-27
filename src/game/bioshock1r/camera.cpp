@@ -40,6 +40,7 @@
 #include "core/gfx/anim_shots.h"
 #include "game/bioshock1r/scripted.h"
 #include "game/bioshock1r/quick_boot.h"
+#include "game/bioshock1r/recenter_plan.h"
 #include "game/bioshock1r/recorder.h"
 #include "game/bioshock1r/scenedraw.h"
 #include "game/bioshock1r/scene_laser.h"
@@ -376,6 +377,7 @@ uint64_t g_lastHeartbeatMs = 0;
 uint32_t g_heartbeatBaseCount = 0;
 bool g_haveRecenter = false;
 bvr::vr::HeadPose g_recenterPose{};
+RecenterPlanner g_recenterPlanner;
 // The seated frame's yaw zero, in ROTATOR UNITS (65536/turn), not radians.
 // Integer because the M7.5 body yaw transfer moves it: the camera and the
 // whole controller-to-world mapping are functions of (gameYaw - recenterYaw),
@@ -1837,10 +1839,13 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // differences over time, and any fixed offset cancels in a difference,
         // so raw is both correct and the only version that cannot self-cancel.
         headYawRelRad = a.yawRad;
-        if (g_recenterRequested.exchange(false, std::memory_order_relaxed) || !g_haveRecenter) {
-            const bool standing = g_recenterStanding.load(std::memory_order_relaxed) != 0;
-            const bool heightPending = standing && g_standingHeightPending.exchange(false, std::memory_order_relaxed);
-            const bool setHeight = !g_haveRecenter || !standing || heightPending;
+        const bool standing = g_recenterStanding.load(std::memory_order_relaxed) != 0;
+        const RecenterPlan recenter =
+            g_recenterPlanner.plan(hp.space, g_recenterRequested.exchange(false, std::memory_order_relaxed), g_haveRecenter,
+                                   standing, g_standingHeightPending.load(std::memory_order_relaxed));
+        if (recenter.take) {
+            if (standing) g_standingHeightPending.store(false, std::memory_order_relaxed);
+            const bool setHeight = recenter.height;
             const float keptHeight = g_recenterPose.py; // XR +Y is up
             g_recenterPose = hp;
             if (!setHeight) g_recenterPose.py = keptHeight;
