@@ -87,6 +87,11 @@ int main() {
         check(d<.001f,"the aim ray's origin carries the head anchor",d,0);
         check(ray.rot.pitch==hand.rot.pitch&&ray.rot.yaw==hand.rot.yaw,"the head anchor does not turn the ray",0,0);
     }
+    // The right stick's Y: the head's in play, the menu's while one is up, the head's again in a scene.
+    check(head_owns_pitch(true,false,false),"in play the stick does not pitch the view",0,1);
+    check(!head_owns_pitch(true,true,false),"the journal scrolls with the right stick",1,0);
+    check(head_owns_pitch(true,true,true),"a bathysphere ride's pause movie is no menu",0,1);
+    check(!head_owns_pitch(false,false,false),"no head drive, no claim",1,0);
     printf("frame-context: %d checks over %d poses, %d failed (body %.6f uu, wrists %.6f, old shoulders >= %.3f)\n",
         checks,poses,failed,maxBodyError,maxWristDelta,minBadShoulderShift);
     return failed?1:0;

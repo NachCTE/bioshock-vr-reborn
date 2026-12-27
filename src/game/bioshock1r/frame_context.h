@@ -57,6 +57,11 @@ inline void set_frame_head_position(FrameContext& ctx, const FVector& render,
     ctx.camZ = render.z - eyeTranslation.z;
 }
 
+// The head owns the view's pitch, so the right stick's Y never reaches the game - except in a menu screen over the live
+// world, which scrolls its text with it (the journal, the manual). `panel`: a menu screen is up; a scripted scene or a
+// bathysphere ride (`scene`) pushes the pause movie with no menu to scroll.
+constexpr bool head_owns_pitch(bool driving, bool panel, bool scene) { return driving && (!panel || scene); }
+
 struct GamePose {
     FVector loc;
     FRotator rot; // pitch/yaw/roll all filled; consumers zero roll if they want it gone
