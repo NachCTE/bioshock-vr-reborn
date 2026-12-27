@@ -30,6 +30,7 @@ int main() {
     resized(L"Smoking_Pipe", true);
     resized(L"NarrativeCollectibleItem_Deco", true);
     resized(L"SpawnedMeleeThugWrench", true);
+    resized(L"SpawnedMeleeThugFlashlight", true);
 
     resized(nullptr, false);
     resized(L"Wrench", false); // the player's own: bones.cpp sizes it
