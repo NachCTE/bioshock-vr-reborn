@@ -28,6 +28,7 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <thread>
@@ -74,9 +75,11 @@ struct FrameProbe {
     XrActionSet set = XR_NULL_HANDLE;
     XrAction bumper = XR_NULL_HANDLE;
     XrAction touchOnly = XR_NULL_HANDLE;
-    XrAction make(const char* name) {
+    XrAction pose[2] = {}; // left grip and aim, Touch only
+    XrSpace space[2] = {};
+    XrAction make(const char* name, XrActionType type = XR_ACTION_TYPE_BOOLEAN_INPUT) {
         XrActionCreateInfo ci{XR_TYPE_ACTION_CREATE_INFO};
-        ci.actionType = XR_ACTION_TYPE_BOOLEAN_INPUT;
+        ci.actionType = type;
         strcpy_s(ci.actionName, name);
         strcpy_s(ci.localizedActionName, name);
         XrAction a = XR_NULL_HANDLE;
@@ -94,8 +97,18 @@ struct FrameProbe {
         xrCreateActionSet(g_instance, &si, &set);
         bumper = make("bumper");
         touchOnly = make("touch_only");
-        const XrResult touch = suggest("/interaction_profiles/oculus/touch_controller", touchOnly,
-                                       "/user/hand/left/input/x/click");
+        pose[0] = make("grip", XR_ACTION_TYPE_POSE_INPUT);
+        pose[1] = make("aim", XR_ACTION_TYPE_POSE_INPUT);
+        for (int i = 0; i < 2; ++i) {
+            XrActionSpaceCreateInfo sci{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+            sci.action = pose[i];
+            sci.poseInActionSpace.orientation.w = 1.0f;
+            xrCreateActionSpace(session, &sci, &space[i]);
+        }
+        const XrActionSuggestedBinding tb[] = {{touchOnly, path("/user/hand/left/input/x/click")},
+                                               {pose[0], path("/user/hand/left/input/grip/pose")},
+                                               {pose[1], path("/user/hand/left/input/aim/pose")}};
+        const XrResult touch = ::suggest("/interaction_profiles/oculus/touch_controller", tb, 3);
         const XrResult frame = suggest("/interaction_profiles/valve/frame_controller_valve", bumper,
                                        "/user/hand/left/input/bumper/click");
         XrSessionActionSetsAttachInfo ai{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
@@ -114,12 +127,12 @@ struct FrameProbe {
         xrGetActionStateBoolean(session, &gi, &st);
         return st;
     }
-    bool pressed(XrSession session) {
+    bool pressed(XrSession session, XrAction button) {
         XrActiveActionSet active{set, XR_NULL_PATH};
         XrActionsSyncInfo si{XR_TYPE_ACTIONS_SYNC_INFO};
         si.countActiveActionSets = 1;
         si.activeActionSets = &active;
-        return xrSyncActions(session, &si) == XR_SUCCESS && read(session, bumper).currentState;
+        return xrSyncActions(session, &si) == XR_SUCCESS && read(session, button).currentState;
     }
 };
 
@@ -612,6 +625,8 @@ struct PredictProbe {
 
 int main(int argc, char** argv) {
     const bool frameTest = argc > 1 && strcmp(argv[1], "--frame") == 0;
+    // A headset profile whose runtime offers the Steam Frame extension while Touch controllers are held.
+    const bool questTest = argc > 1 && strcmp(argv[1], "--quest") == 0;
     const bool syncTest = argc > 1 && strcmp(argv[1], "--sync") == 0;
     const bool orderTest = argc > 1 && strcmp(argv[1], "--order") == 0;
     const bool profileTest = argc > 1 && strcmp(argv[1], "--profile") == 0;
@@ -634,6 +649,7 @@ int main(int argc, char** argv) {
     for (const auto& e : exts)
         if (strcmp(e.extensionName, XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0) hasD3D11 = true;
     printf("runtime extensions: %u (XR_KHR_D3D11_enable: %s)\n", extCount, hasD3D11 ? "YES" : "NO");
+    for (const auto& e : exts) printf("  offers %s\n", e.extensionName);
     if (!hasD3D11) {
         printf("FAIL: runtime lacks D3D11 support\n");
         return 1;
@@ -647,7 +663,7 @@ int main(int argc, char** argv) {
     ici.applicationInfo.applicationVersion = 1;
     strcpy_s(ici.applicationInfo.engineName, "bioshock-vr");
     ici.applicationInfo.apiVersion = XR_API_VERSION_1_0;
-    ici.enabledExtensionCount = frameTest ? 2 : 1;
+    ici.enabledExtensionCount = questTest || frameTest ? 2 : 1;
     ici.enabledExtensionNames = enabled;
     r = xrCreateInstance(&ici, &g_instance);
     if (XR_FAILED(r)) {
@@ -751,8 +767,8 @@ int main(int argc, char** argv) {
     }
     printf("session created\n");
     FrameProbe probe;
-    bool frameOk = !frameTest;
-    if (frameTest && !probe.bind(session)) {
+    bool frameOk = !frameTest && !questTest;
+    if ((frameTest || questTest) && !probe.bind(session)) {
         xrDestroyInstance(g_instance);
         return 1;
     }
@@ -811,17 +827,26 @@ int main(int argc, char** argv) {
             xrEndFrame(session, &fei);
             ++frames;
             if (frameTest && frames == 30 && !sim_command("btn bumper_l down\n")) break;
+            if (questTest && frames == 30 && !sim_command("btn x down\n")) break;
             if (syncTest && frames == 30 && !sim_command("btn x down\ntrigger r 0.5\n")) break;
             if (!syncProbe.done) syncProbe.step(session, frames);
             if (!profileProbe.done) profileProbe.step(session, frames);
-            if (!frameOk && probe.pressed(session)) {
+            if (!frameOk && probe.pressed(session, questTest ? probe.touchOnly : probe.bumper)) {
                 frameOk = true;
                 XrInteractionProfileState ps{XR_TYPE_INTERACTION_PROFILE_STATE};
                 xrGetCurrentInteractionProfile(session, path("/user/hand/left"), &ps);
                 char profile[XR_MAX_PATH_LENGTH] = "";
                 uint32_t len = 0;
                 xrPathToString(g_instance, ps.interactionProfile, sizeof(profile), &len, profile);
-                printf("frame: bumper pressed at frame %d on %s, Touch-only action %s\n", frames,
+                if (questTest) {
+                    XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION};
+                    xrLocateSpace(probe.space[1], probe.space[0], fs.predictedDisplayTime, &loc);
+                    printf("quest: X pressed at frame %d on %s, Frame-only action %s, aim in grip pitch %.1f at %.3f %.3f %.3f\n",
+                           frames, profile, FrameProbe::read(session, probe.bumper).isActive ? "ACTIVE" : "inactive",
+                           2.0f * atan2f(loc.pose.orientation.x, loc.pose.orientation.w) * 57.29578f,
+                           loc.pose.position.x, loc.pose.position.y, loc.pose.position.z);
+                } else
+                    printf("frame: bumper pressed at frame %d on %s, Touch-only action %s\n", frames,
                        profile, FrameProbe::read(session, probe.touchOnly).isActive ? "ACTIVE" : "inactive");
             }
         } else {

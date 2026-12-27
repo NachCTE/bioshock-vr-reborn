@@ -170,6 +170,30 @@ fovDown=-55
 ```
 
 FOV angles are in degrees, left and down negative.
+Two optional sections describe the runtime and the controllers; without them nothing changes:
+
+```ini
+[runtime]
+; layers and extensions offered: cube (1), frameExtension (0; Touch stays in the hands)
+cube=0
+frameExtension=1
+; 1: an action bound only for other controllers stays dead, as on VDXR (0)
+oneProfile=1
+[controllers]
+; the aim pose in the grip pose's frame: degrees, and meters with y up and z back (-40 and 0)
+aimPitch=-60
+aimX=0
+aimY=-0.0673
+aimZ=-0.0735
+```
+
+**`xrsim-launch.ps1 -Headset quest3`** starts the sim as a Quest 3 through Virtual Desktop, from `tools/xrsim/quest3-vdxr.ini`, where each number has its source.
+It takes the Touch controllers and VDXR, so it refuses `-Controllers` and `-Runtime`; an `-Inst` copy still runs at 20 Hz, and `-Hz 72`, `80`, `90` or `120` gives a rate the headset has.
+The runtime name stays `bvr-xrsim`, because the launcher checks it and the mod only looks for `SteamVR` in it.
+The eye size is the panel's: the size VDXR recommends follows Virtual Desktop's quality setting and is not measured.
+`hand <h> point` drops the profile's grip-to-aim turn, so the gun, which follows the grip, does not follow it: to aim level, pitch the grip up instead (`hand r grip pose 0.18 1.35 -0.35 0 60 0`).
+It cannot show VDXR's frame timing, the stream (compression, latency, dropped frames), Virtual Desktop's own overlay, hand tracking, or comfort.
+
 To copy a real headset, take the `xr: view config recommends` and `xr: headset fov half-angles` lines from the mod log on that headset.
 `reset` and `fov profile` go back to the profile's FOV; `fov quest3` sets the built-in Quest 3 one.
 
