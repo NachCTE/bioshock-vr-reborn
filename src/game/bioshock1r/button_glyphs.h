@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 
 namespace bvr::b1r::button_glyphs {
 
@@ -56,6 +57,17 @@ inline bool frame_icon(const char* sprite, Icon* icon) {
     if (std::strncmp(sprite, "Button_DPad", 11) != 0) return false;
     *icon = Icon::DPad;
     return true;
+}
+
+// SteamVR's settings (steamvr.vrsettings) name the last headset it ran, as "HMDModel" in "LastKnown". "Deckard" is the
+// Steam Frame.
+inline bool steamvr_knows_frame(std::string_view settings) {
+    size_t at = settings.find("\"HMDModel\"");
+    if (at == std::string_view::npos) return false;
+    at = settings.find('"', at + 10); // the value's opening quote
+    if (at == std::string_view::npos) return false;
+    const std::string_view model = settings.substr(at + 1, settings.find('"', at + 1) - at - 1);
+    return model.find("Deckard") != std::string_view::npos || model.find("Frame") != std::string_view::npos;
 }
 
 namespace detail {
