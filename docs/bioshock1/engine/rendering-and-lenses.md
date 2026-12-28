@@ -1351,6 +1351,12 @@ tester's request).
   Accepted in the headset on 2026-12-12.
 - **A captured room** ("Capture this room now") is saved per level as `%LOCALAPPDATA%\BioshockVR\rooms\<map>.cube`
   and reloads for that level every time. Delete the file to get rid of it.
+- **The key pass draws straight from the backbuffer** (2026-12-27, `set_screen_one_draw`, BS1 only).
+  The game leaves its own alpha in the frame: under the hack board's machinery about a fifth of it is below 1.
+  The frame used to be copied into the swapchain image first and keyed over it after.
+  On the Steam Frame single frames of the board showed the room through its machinery, the picture that raw alpha gives.
+  The likely cause is the compositor, a separate process, reading the image between the two steps; the simulator does not reproduce the race.
+  With one draw the image never holds the raw alpha, and the flicker was gone in the headset (Steam Frame, 2026-12-27).
 
 ## 2026-12-13 - The start-up windows in the headset
 
@@ -1522,6 +1528,19 @@ in the simulator 1.4-8 s after the fade came up, and in one New Game run no ster
 The flat screen comes up for the loading board, as on any load. Under it the scene's last stereo pair stays in place of the
 room snapshot (`bvr::vr::hold_stereo`, on while the scene's menu is up): a pair is kept every 0.2 s while the menu stands,
 since the last frame before the stop cannot be known in advance. The credits' flat screen stands on the same pair.
+
+**The hack board over the machine** (2026-12-27).
+The hack board stops the world as a load does, and only the room snapshot stood behind it.
+The snapshot is a picture at infinity put together from every spot the player walked, so the machine and the walls near it showed doubled and moved against the board.
+The last stereo pair now stands behind the board, each eye at its own pose.
+The hold is on while the controller's `CurrentHackFocus` is set: the game sets it from the look alone, before the hack button works, and in the logs it stays set until the board closes.
+It is read from the controller in `camera.cpp`, because the copy in `manual_reload.cpp` stops updating with no gun in hand.
+The pair is drawn into the room's own projection layer, over the room and fading into it in its outer tenth (`draw_backdrop`, `hold_stereo(on, roomAround)`).
+It was a second, blended projection layer first.
+SteamVR and the simulator show the room past the edges of such a layer, but on a Quest 3 through Virtual Desktop the world ended at its rectangle, which causes strong motion sickness.
+VDXR passes the layer's alpha on, so the cut is most likely made by Virtual Desktop's compositor; the simulator does not reproduce it.
+With one layer there is nothing left for a runtime to blend.
+The two-layer version was accepted on the Steam Frame through SteamVR (2026-12-27), with the head turned past the edges too.
 The fade itself is a full-frame movie drawn into the HUD capture.
 Cut into the HUD's pieces, or on the menu's small screen, it showed as a framed square with holes where the pieces were carved.
 While it is up the capture goes whole onto one head-locked quad 1 m ahead and 3.2 m square, past the field of view in every direction, so the fade covers the view in both eyes over the live stereo scene (`hud_elements::set_full_view`).

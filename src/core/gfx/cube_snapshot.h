@@ -43,12 +43,14 @@ bool splat(ID3D11DeviceContext* ctx, ID3D11Texture2D* eyeImage, const float q[4]
            float tanR, float tanU, float tanD, DXGI_FORMAT fmt, ID3D11ShaderResourceView* linearZ = nullptr,
            float uuPerM = 0.0f);
 
-// The flat screen over the room: write `image` back over itself with its alpha
+// The flat screen over the room: write the picture into `image` with its alpha
 // keyed off luminance - black transparent, anything lit opaque, premultiplied -
 // so a loading board or a menu floats in the room instead of sitting on the
 // black frame the game drew it on. The image must be renderable (an eye
 // swapchain image). Render thread only.
-bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image);
+// The picture comes from `src`: the image itself, or another texture, stretched to the image when the sizes differ.
+// False: the image is untouched.
+bool key_black(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, ID3D11Texture2D* src);
 
 // Drop the render-target views cached on swapchain images (the images died).
 void forget_images();
@@ -62,8 +64,16 @@ void set_view_format(DXGI_FORMAT fmt);
 // tangents - for runtimes without XR_KHR_composition_layer_cube (2026-10-23). With
 // `roomDepth` the eye stands `eyeOffsetM` (metres, the cube's frame) off its centre
 // and sees the room with its own parallax: stereo.
+// `held` lies over the room, fading into it at its edges: a frame rendered for an eye that this eye's rays reach
+// through the rotation `q` (this eye to that one), with these half fov tangents.
+struct Held {
+    ID3D11Texture2D* tex; // needs D3D11_BIND_SHADER_RESOURCE
+    float q[4];
+    float tanH, tanV;
+};
 bool draw_backdrop(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, ID3D11Texture2D* room, ID3D11Texture2D* roomDepth,
-                   const float q[4], float tanL, float tanR, float tanU, float tanD, const float eyeOffsetM[3]);
+                   const float q[4], float tanL, float tanR, float tanU, float tanD, const float eyeOffsetM[3],
+                   const Held* held = nullptr);
 
 // The circle the keyed screen is cut to: radius in fractions of the frame's
 // height, centred; 0 = the whole frame.

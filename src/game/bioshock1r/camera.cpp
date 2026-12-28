@@ -1454,6 +1454,15 @@ bool read_ptr(const void* base, int32_t off, void** out) {
     }
 }
 
+// A machine the hack button would open. The game sets it from the look alone, whatever is in the hands, and keeps it
+// until the board is closed.
+bool hack_in_reach(void* pc, void* pawn) {
+    if (!pc || !pawn || !script::ready() || !script::properties_ready(pawn)) return false;
+    void* focus = nullptr;
+    const int32_t off = script::property_offset(pc, L"CurrentHackFocus");
+    return off >= 0 && read_ptr(pc, off, &focus) && focus;
+}
+
 // The F10 menu pauses the game with the call the weapon wheel uses, which keeps the world and the hands drawing.
 // A pause somebody else holds (a wheel, the pause menu) stays theirs. Game thread.
 void menu_pause(void* pc, void* pawn, bool gameplay) {
@@ -2681,7 +2690,11 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     bvr::vr::publish_ui_pause((uiPause && !rides) || (menu_scene::menu_up() && !panelUp && !leavingScene));
     // The load stops the world on a frame of its own and brings up the flat screen for its board: the scene's last stereo
     // frame stays under it, and under the credits, instead of the room.
-    bvr::vr::hold_stereo(menu_scene::menu_up());
+    // The hack board stops the world too, over the machine the player stands at: the room snapshot is a picture at
+    // infinity put together from every spot walked, so near things showed doubled and moved against the board. It stays
+    // only past the frame's edges.
+    const bool hackNear = !menu_scene::menu_up() && hack_in_reach(self, viewActor ? *viewActor : nullptr);
+    bvr::vr::hold_stereo(menu_scene::menu_up() || hackNear, hackNear);
     // The fade covers the whole view in both eyes, one layer over the scene, not the HUD's pieces (#71).
     hud_elements::set_full_view(leavingScene);
     // The paused game's blurred backdrop (F10 HUD > Menus): skipped while a menu
