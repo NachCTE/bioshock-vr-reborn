@@ -26,6 +26,7 @@ foreach ($g in 'BioshockHD', 'Bioshock2HD', 'BioShockInfinite') {
 $out = Join-Path $repo "build\gpu-tests"
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 . (Join-Path $PSScriptRoot "lib\msvc.ps1")
+Build-BvrAfwShaders $repo $out
 $failed = @()
 foreach ($s in $suites) {
     $text = Get-Content -LiteralPath $s.FullName -Raw
@@ -59,7 +60,7 @@ foreach ($s in $suites) {
     try {
         $exe = Join-Path $out ($s.BaseName + ".exe")
         Write-Output "=== $($s.BaseName)"
-        & $msvc.Cl /nologo /EHsc /W4 /O2 /std:c++17 /permissive- @defs /I (Join-Path $repo "src") `
+        & $msvc.Cl /nologo /EHsc /W4 /O2 /std:c++17 /permissive- @defs /I (Join-Path $repo "src") /I $out `
             /I (Join-Path $repo "third_party\imgui") /I (Join-Path $repo "third_party\OpenXR-SDK\include") `
             /I (Join-Path $repo "third_party\minhook\include") "/Fe:$exe" $s.FullName @srcs `
             /link d3d11.lib dxgi.lib d3dcompiler.lib user32.lib @libs |
