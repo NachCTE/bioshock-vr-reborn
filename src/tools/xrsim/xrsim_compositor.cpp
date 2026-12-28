@@ -22,6 +22,7 @@
 #include "xrsim_internal.h"
 
 #include <d3dcompiler.h>
+#include <dxgi1_3.h>
 #include <wincodec.h>
 
 #include <algorithm>
@@ -331,6 +332,10 @@ bool ensure_targets(uint32_t w, uint32_t h) {
 // the window is what an agent's PNG shows: both eyes, every quad layer.
 constexpr double kPreviewMinGapMs = 1000.0 / 60.0;
 IDXGISwapChain1* g_pvChain = nullptr;
+// The chain's own frame queue. Without it the chain shares the device's with the game's window, and while the game keeps the
+// GPU full that queue never has room: every picture was dropped and the view froze until the game lost the focus.
+HANDLE g_pvReady = nullptr;
+bool g_pvSlot = false; // a place in that queue is taken and not used yet
 HWND g_pvHwnd = nullptr;
 UINT g_pvW = 0, g_pvH = 0;
 double g_pvLastMs = 0.0;
@@ -338,6 +343,9 @@ uint32_t g_pvFailures = 0;   // consecutive; the preview gives up at kPreviewMax
 constexpr uint32_t kPreviewMaxFailures = 5;
 
 void release_preview() {
+    if (g_pvReady) CloseHandle(g_pvReady);
+    g_pvReady = nullptr;
+    g_pvSlot = false;
     if (g_pvChain) {
         g_pvChain->Release();
         g_pvChain = nullptr;
@@ -375,9 +383,16 @@ bool ensure_preview_chain(HWND hwnd, UINT w, UINT h) {
         d.Scaling = DXGI_SCALING_STRETCH;   // the window keeps the aspect (WM_SIZING)
         d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         d.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+        d.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         HRESULT hr = factory->CreateSwapChainForHwnd(g_device, hwnd, &d, nullptr, nullptr, &g_pvChain);
         if (SUCCEEDED(hr)) {
             factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_WINDOW_CHANGES);
+            IDXGISwapChain2* chain2 = nullptr;
+            if (SUCCEEDED(g_pvChain->QueryInterface(IID_PPV_ARGS(&chain2)))) {
+                chain2->SetMaximumFrameLatency(2);
+                g_pvReady = chain2->GetFrameLatencyWaitableObject();
+                chain2->Release();
+            }
             g_pvHwnd = hwnd;
             g_pvW = w;
             g_pvH = h;
@@ -399,6 +414,8 @@ bool ensure_preview_chain(HWND hwnd, UINT w, UINT h) {
 void present_preview(HWND hwnd, int eyeMode) {
     const UINT w = (eyeMode == 0) ? g_rtW * 2 : g_rtW;
     if (!ensure_preview_chain(hwnd, w, g_rtH)) return;
+    if (g_pvReady && !g_pvSlot && WaitForSingleObject(g_pvReady, 0) != WAIT_OBJECT_0) return; // never waits: see below
+    g_pvSlot = true;
     ID3D11Texture2D* back = nullptr;
     if (FAILED(g_pvChain->GetBuffer(0, IID_PPV_ARGS(&back)))) return;
     if (eyeMode == 0) {
@@ -417,6 +434,7 @@ void present_preview(HWND hwnd, int eyeMode) {
     // frame count. Present1 is a different entry point the mod does not hook.
     DXGI_PRESENT_PARAMETERS pp{};
     const HRESULT hr = g_pvChain->Present1(0, DXGI_PRESENT_DO_NOT_WAIT, &pp);
+    if (SUCCEEDED(hr)) g_pvSlot = false; // a dropped picture keeps its place
     if (FAILED(hr) && hr != DXGI_ERROR_WAS_STILL_DRAWING) {
         XRSIM_LOG_ONCE("xrsim: preview Present failed (hr 0x%08lX) - recreating", hr);
         release_preview();
