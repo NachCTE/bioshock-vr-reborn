@@ -51,6 +51,7 @@ int main() {
     check("a game that never asked: as before", t.without, 10);
     check("due, no depth: waits", room_due::take(100, true, false), false);
     check("the same image where nothing waits: taken", room_due::take(100, false, false), true);
+    check("a fade or the HUD in the image: never taken, however long the wait", room_due::take(5000, true, true, true), false);
     std::printf("room-due: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

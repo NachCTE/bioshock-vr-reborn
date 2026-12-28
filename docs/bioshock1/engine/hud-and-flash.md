@@ -880,9 +880,26 @@ Addresses: the crash stack gave the purge and the Run by return address; the cre
     HUD panel, where it floated as a screen in the middle of the view. `bvr::hud::set_all_in_frame` keeps every
     HUD-target draw in the frame. The first death's `Warning.swf` opens in the middle of this, so the routing lets go
     while a screen is up: in the frame the message filled the whole view (2026-12-27).
-  - **The resurrection's white fade** outlasts the death states, so the in-frame routing is held 4 s longer.
-    Accepted in the headset.
+  - **The resurrection's white fade** is the depth-of-field pass (it samples a copy of the depth buffer), which the
+    core draws over the whole view by itself. The in-frame routing ends with the death states: held longer, it drew
+    the HUD of the next seconds over the whole view too, the prompt for the chamber's doors with it.
   - **The closed Vita-Chamber.** The pawn is back in `ShockPlayer` while its chamber is still shut.
     The pawn's `ClosestResurrectionStation` names that chamber, and the chamber's own state is `DoorClosed` until the
     player opens it (`DoorOpening`, then `DoorOpen`).
     The aim lasers stay hidden from the death until that state changes (`menu_hands.h` `out_of_play`).
+
+## 2026-12-28 - Films and fades over the live view
+
+- **Two movies cover the whole view during play.** `GenericBinkContainer.swf` plays a film over it, such as the green one of a
+  harvested Little Sister. `Fadeout.swf` and `FadeIn.swf` darken it, such as before a bathysphere leaves.
+- **On the HUD target they were cut up with the HUD's pieces,** so the player saw black or green rectangles.
+  `screens_plan.h` `is_view_film` names them, and while one is on top of the movie stack `set_all_in_frame` keeps the HUD
+  target's draws in the eye images. The lasers hide meanwhile. A screen that opens over a film still gets its panel.
+- **A fade has the HUD under it, which the game goes on drawing.** In the eye images it was laid out over the whole view until
+  the fade grew dark. So a fade over the live view stays on the HUD target, and `hud_elements` `fill_fade` shows only a few
+  texels of its corner, where nothing but the fade draws, stretched over the view. The HUD hides until the fade is over. On the
+  flat screen a fade is still drawn into the frame, as the game has it.
+- **The fade out of the main menu** has its own path (`set_full_view`), so the rule leaves the menu's scene alone.
+- **`Bathysphere.swf`, the board of stations, is a screen with a list to choose from,** so it gets a panel like the pause menu.
+- **The room snapshot is not taken while the HUD is drawn into the eye images.** It would otherwise keep a darkened picture and
+  show it behind the loading card.

@@ -19,7 +19,7 @@ static void check(bool got, bool want, const char* what) {
 int main() {
     // As the engine names them. A screen that is not known is cut into the HUD's pieces.
     for (const char* m : {"PausePC", "Maps", "craftingstation", "PlasmiNow", "PlasmidEquip", "GeneBank", "Hacking", "Warning",
-                          "PlasmidTrainingContainer", "ingamemanual", "combolock"}) {
+                          "PlasmidTrainingContainer", "ingamemanual", "combolock", "Bathysphere"}) {
         char path[64];
         snprintf(path, sizeof(path), "..\\FlashMovies\\%s.swf", m);
         check(is_panel_movie(path), true, m);
@@ -27,11 +27,22 @@ int main() {
     for (const char* m : {"..\\FlashMovies\\HUDRadial.swf", "..\\FlashMovies\\HUDPC.swf", "..\\FlashMovies\\Fadeout.swf", ""})
         check(is_panel_movie(m), false, m);
 
-    check(hud_in_frame(false, false, false), false, "in play the HUD is on its panel");
+    check(is_view_film("..\\FlashMovies\\GenericBinkContainer.swf"), true, "the harvest's film is over the view");
+    check(is_view_film("..\\FlashMovies\\Fadeout.swf"), true, "the fade before a bathysphere leaves is over the view");
+    check(is_view_fade("..\\FlashMovies\\Fadeout.swf"), true, "a fade is shown alone, without the HUD under it");
+    check(is_view_fade("..\\FlashMovies\\GenericBinkContainer.swf"), false, "a film is no fade: it stays in the frame");
+    for (const char* m : {"..\\FlashMovies\\HUDRadial.swf", "..\\FlashMovies\\PlasmidTrainingContainer.swf", ""})
+        check(is_view_film(m), false, m);
+
+    check(hud_in_frame(false, false, false), false, "in play, from the revival on, the HUD is on its panel");
     check(hud_in_frame(true, false, false), true, "the death's effects stay in the frame");
-    check(hud_in_frame(false, true, false), true, "its white fade does too");
     check(hud_in_frame(true, false, true), false, "the first death's message is a panel");
-    check(hud_in_frame(false, true, true), false, "a menu opened under the fade is a panel");
+    check(hud_in_frame(false, true, false), true, "a film stays in the frame");
+    check(hud_in_frame(false, true, true), false, "a screen over a film is a panel");
+
+    // Where the "VR settings" button shows.
+    for (int page : {1, 47, 28, -1}) check(is_menu_list_page(page), true, "a list page");
+    for (int page : {18, 5, 4, 2, 3, 0, 48}) check(is_menu_list_page(page), false, "a sub-page"); // 18 Load Game, 5 Options
 
     printf("screens: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails != 0;

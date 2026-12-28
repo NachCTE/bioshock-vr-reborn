@@ -59,6 +59,11 @@ PanelKind panel_kind();
 // From the player's death until the Vita-Chamber opens (menu_hands.h out_of_play). Game thread, set by on_calcview.
 bool player_out_of_play();
 
+// A film or a fade covers the whole view (screens_plan.h is_view_film): nothing of ours belongs over it. Game thread.
+bool view_covered();
+// That is a fade over the live view, not on the flat screen: hud_elements shows it.
+bool view_fading();
+
 // Located LevelInfo, for anything else that needs it. Null until found.
 void* level();
 

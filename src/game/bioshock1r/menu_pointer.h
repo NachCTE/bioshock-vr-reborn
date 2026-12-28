@@ -14,4 +14,7 @@ void install(const bvr::pattern_scan::ProcessImage& image);
 // The pad filter: while the beam is on a menu the triggers click it and do not reach the game. True = `pad` changed.
 bool filter_pad(bvr::input::PadOverride* pad);
 
+// The page PausePC.swf showed after its last step, from 0. -1: another movie is up, or the page cannot be read.
+int page();
+
 } // namespace bvr::b1r::menu_pointer

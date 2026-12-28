@@ -691,6 +691,9 @@ inline constexpr uint32_t kCreateOnlineContextSizeAt = 0x33;
 inline constexpr uint8_t kCreateOnlineContextSize[8] = {0x68, 0xF8, 0x05, 0x00, 0x00, 0xC1, 0xFE, 0x03};
 // PausePC.swf's frame with the main menu's list, from 0: the only one with the clip NXAccountOption.
 inline constexpr int kMainMenuPage = 28;
+// Its frames with the pause menu's own list: "Pause" and "Pause No DLC" by their frame labels.
+inline constexpr int kPausePage = 1;
+inline constexpr int kPauseNoDlcPage = 47;
 
 // The camera's post-effect runner (tools\ida\mb1_menu_blur.py, ENGINE_NOTES "The blur behind the
 // menus"): void __thiscall Run(this), which draws every effect in the list at this+0x28 onto the
