@@ -540,12 +540,13 @@ float4 refined_compose(float4 pos) {
             cls=3;
         }
     }
+    const bool hand=cls==4 || (cls==0 && a.hand);
     if(compose.y>0.5f) {
         if(cls==0 && a.hand) cls=5;
         color.rgb*=cls==1?float3(0.6,0.7,1.4):cls==4?float3(0.6,1.4,0.6):cls==5?float3(1.4,1.4,0.5):
                    cls==2?float3(1.4,0.5,1.4):cls==3?float3(1.5,0.4,0.4):cls==8?float3(0.5,1.3,1.3):float3(1,1,1);
     }
-    color.a=1;return color;
+    color.a=hand?1:0;return color;
 }
 
 float4 vsfull(uint id : SV_VertexID) : SV_Position {
@@ -553,7 +554,7 @@ float4 vsfull(uint id : SV_VertexID) : SV_Position {
     return float4(p * float2(2, -2) + float2(-1, 1), 0, 1);
 }
 
-float4 pscompose(float4 pos : SV_Position) : SV_Target {
+float4 composed(float4 pos) {
     if(refineFlags.x>0.5f) {
         float4 c=refined_compose(pos);
         if(outDims.z>0.5f) {
@@ -619,6 +620,7 @@ float4 pscompose(float4 pos : SV_Position) : SV_Target {
             c = rawHeld.SampleLevel(lin, (float2(p) + 0.5f) / outDims.xy, 0);
         }
     }
+    const bool hand = cls == 4 || ((cls == 0 || cls == 6) && fgA) || (cls == 7 && fgB);
     if (compose.y > 0.5f) {
         // blue = from the other eye, green = its hands, yellow = the held eye's own hands kept,
         // orange / cyan = a stretched sheet of A / B, magenta = fill, red = nothing, natural =
@@ -628,8 +630,16 @@ float4 pscompose(float4 pos : SV_Position) : SV_Target {
                : cls == 6 ? float3(1.5, 0.9, 0.4) : cls == 7 ? float3(0.5, 1.3, 1.3) : cls == 2 ? float3(1.4, 0.5, 1.4)
                : cls == 3 ? float3(1.5, 0.4, 0.4) : float3(1, 1, 1);
     }
-    c.a = 1.0f;
+    c.a = hand ? 1.0f : 0.0f;
     return c;
+}
+// The eye image is opaque: a runtime may take its alpha as it is. The hands image keeps the mask.
+struct CO { float4 image : SV_Target0; float4 hands : SV_Target1; };
+CO pscompose(float4 pos : SV_Position) {
+    CO o;
+    o.hands = composed(pos);
+    o.image = float4(o.hands.rgb, 1);
+    return o;
 }
 )";
 
@@ -787,6 +797,7 @@ void WarpGpu::release_targets() {
     }
     rel(zbDsv_); rel(zb_);
     rel(outRtv_); rel(out_);
+    rel(handsRtv_); rel(hands_);
     w_ = h_ = seedW_ = seedH_ = 0;
     refine_ = hdr_ = false;
 }
@@ -971,7 +982,18 @@ bool WarpGpu::run(ID3D11Device* dev, ID3D11DeviceContext* ctx, const Source& hel
     if (FAILED(ctx->Map(cb_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { put(why, cap, "map"); return false; }
     memcpy(m.pData, &cb, sizeof(cb));
     ctx->Unmap(cb_, 0);
-    ctx->OMSetRenderTargets(1, &outRtv_, nullptr);
+    if (p.handsImage && !hands_) {
+        D3D11_TEXTURE2D_DESC d = {};
+        out_->GetDesc(&d);
+        d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        if (FAILED(dev->CreateTexture2D(&d, nullptr, &hands_)) ||
+            FAILED(dev->CreateRenderTargetView(hands_, nullptr, &handsRtv_))) {
+            rel(handsRtv_); rel(hands_);
+        }
+    }
+    handsWritten_ = p.handsImage && hands_ && p.handsFromFresh && fresh.mask && (!haveA || held.mask);
+    ID3D11RenderTargetView* targets[2] = {outRtv_, handsWritten_ ? handsRtv_ : nullptr};
+    ctx->OMSetRenderTargets(2, targets, nullptr);
     ctx->OMSetDepthStencilState(dsOff_, 0);
     ID3D11ShaderResourceView* srv[13] = {colSrv_[0], lzSrv_[0], colSrv_[1], lzSrv_[1],
         held.valid && held.color ? held.color : fresh.color,held.depth,fresh.depth,held.color,fresh.color,

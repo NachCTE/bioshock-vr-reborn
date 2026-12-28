@@ -4,6 +4,7 @@
 #include "game/bioshock1r/attach_census.h"
 #include "game/bioshock1r/bones.h"
 #include "game/bioshock1r/hands.h"
+#include "game/bioshock1r/item_size.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/script_call.h"
 
@@ -26,12 +27,16 @@ std::atomic<float> g_scale{0.76f};
 // F10 Hands > Pickup size (on by default). Off: the sweep writes nothing, so the game's own sizes stay in its saves.
 std::atomic<bool> g_on{true};
 std::atomic<bool> g_restore{false}; // turned off: put back the class default on what the sweep wrote
-float g_wroteScale = 0.0f;          // game thread: the size last written; 0 = nothing written this session
+struct Sizes {
+    float pickups, heldWeapon;
+};
+Sizes g_wrote{}; // game thread: the sizes last written; 0 = nothing written this session
 constexpr uint64_t kSweepMs = 250;
 
 struct ClassInfo {
     int32_t name;      // the class's FName index: a freed class's address can be reused
-    float defaultSize; // 0 = not a pickup
+    float defaultSize; // 0 = not resized
+    item_size::Rule rule;
 };
 std::unordered_map<void*, ClassInfo> g_classes;
 std::vector<void*> g_actors, g_actorClasses;
@@ -62,14 +67,6 @@ bool read4(const void* base, uint32_t off, void* out) {
     }
 }
 
-// Every subclass of ShockGame's Pickup that is placed or dropped in the maps, plus the collectibles.
-bool is_pickup_name(const wchar_t* name) {
-    if (!name) return false;
-    const size_t len = wcslen(name);
-    return (len >= 6 && !_wcsicmp(name + len - 6, L"Pickup")) || !_wcsicmp(name, L"Smoking_Pipe") ||
-           !_wcsnicmp(name, L"NarrativeCollectibleItem", 24);
-}
-
 ClassInfo class_info(void* actor, void* cls) {
     int32_t name = 0;
     if (!read4(cls, patterns::kUObjectNameIndexOffset, &name)) return {};
@@ -77,20 +74,25 @@ ClassInfo class_info(void* actor, void* cls) {
     if (it != g_classes.end() && it->second.name == name) return it->second;
     float size = 0.0f;
     const wchar_t* text = patterns::object_class_name(actor);
-    if (is_pickup_name(text)) {
+    const item_size::Rule rule = item_size::rule_of(text);
+    if (rule.resized) {
         void* defs = script::class_defaults(cls);
         if (!defs || !read4(defs, patterns::kActorDrawScaleOffset, &size) || !(size > 0.01f && size < 20.0f))
             size = 0.0f;
         BVR_LOG("[items] %ls: the game's size %.3f%s", text, size, size > 0.0f ? "" : " (not read, left alone)");
     }
-    return g_classes[cls] = {name, size};
+    return g_classes[cls] = {name, size, rule};
+}
+
+float target(const ClassInfo& c, const Sizes& s) {
+    return item_size::draw_scale(c.rule, c.defaultSize, s.pickups, s.heldWeapon);
 }
 
 bool same(float a, float b) { return fabsf(a - b) < 0.002f; }
 
 // False when the level's actor list cannot be read yet (no hands: the main menu, a load).
 template <typename F>
-bool for_each_pickup(F&& fn) {
+bool for_each_item(F&& fn) {
     void** actors = nullptr;
     int num = 0;
     void* hands = hands::hands_actor();
@@ -109,15 +111,14 @@ bool for_each_pickup(F&& fn) {
 // Once, after the toggle goes off: the pickups still at the size the sweep wrote go back to their class's size. Others
 // are left alone, and so is every level not loaded now (a save made with the toggle on keeps its sizes there).
 void restore() {
-    const float wrote = g_wroteScale;
     int back = 0;
-    const bool read = for_each_pickup([&](void* actor, const ClassInfo& c, float cur) {
-        if (same(cur, c.defaultSize * wrote) && !same(cur, c.defaultSize))
+    const bool read = for_each_item([&](void* actor, const ClassInfo& c, float cur) {
+        if (same(cur, target(c, g_wrote)) && !same(cur, c.defaultSize))
             back += bones::write_draw_scale(actor, c.defaultSize);
     });
     if (!read) return; // tried again on the next sweep
     g_restore.store(false, std::memory_order_relaxed);
-    g_wroteScale = 0.0f;
+    g_wrote = {};
     BVR_LOG("[items] resizing off: %d pickup(s) back to the game's size", back);
 }
 
@@ -143,26 +144,28 @@ void tick() {
     if (now < next) return;
     next = now + kSweepMs;
     if (!enabled()) {
-        if (g_restore.load(std::memory_order_relaxed) && g_wroteScale > 0.0f) restore();
+        if (g_restore.load(std::memory_order_relaxed) && g_wrote.pickups > 0.0f) restore();
         return;
     }
-    const float scale = get() * bones::m4_arm_size() / kHandsSize;
+    const Sizes sizes{get() * bones::m4_arm_size() / kHandsSize, bones::held_weapon_size()};
     int wrote = 0;
     // The target comes from the CLASS default, never from the actor's own value: a saved game keeps
     // the DrawScale written here, and scaling that again would shrink the item on every load.
     // shortcut: an item a mapper gave its own size gets the class's size instead; keep a per-actor
     // record of the authored value if one of those looks wrong.
-    const bool read = for_each_pickup([&](void* actor, const ClassInfo& c, float cur) {
-        const float target = c.defaultSize * scale;
-        if (!same(cur, target)) wrote += bones::write_draw_scale(actor, target);
+    const bool read = for_each_item([&](void* actor, const ClassInfo& c, float cur) {
+        const float size = target(c, sizes);
+        if (!same(cur, size)) wrote += bones::write_draw_scale(actor, size);
     });
-    if (read) g_wroteScale = scale;
-    if (wrote) BVR_LOG("[items] %d pickup(s) set to %.2f of the game's size", wrote, scale);
+    if (read) g_wrote = sizes;
+    if (wrote)
+        BVR_LOG("[items] %d item(s) set: pickups to %.2f of the game's size, weapons to the held one's %.2f",
+                wrote, sizes.pickups, sizes.heldWeapon);
 }
 
 void log_items() {
     int n = 0;
-    for_each_pickup([&](void* actor, const ClassInfo& c, float cur) {
+    for_each_item([&](void* actor, const ClassInfo& c, float cur) {
         float loc[3] = {};
         for (int i = 0; i < 3; ++i) read4(actor, patterns::kActorLocOffset + 4 * i, &loc[i]);
         BVR_LOG("[items]   %ls %p at %.0f %.0f %.0f: DrawScale %.3f, class %.3f", patterns::object_class_name(actor),

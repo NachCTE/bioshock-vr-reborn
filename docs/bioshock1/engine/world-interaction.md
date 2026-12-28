@@ -63,6 +63,11 @@ core's comfort veil: a head-locked 32 x 32 quad whose opacity follows the depth.
 the sim barely reaches a wall, because the body follows the head and the pawn's collision stops it first. Test with
 the floor (`head pos 0 0.1 0`).
 
+**Blocking volumes.** `BlockingVolume` has bWorldGeometry on and bBlockZeroExtentTraces off (its script defaults), so
+a box trace with the world flags stops at it and a line passes through. The head's box therefore met invisible walls:
+on 1-Medical, camera (-21781.7, 1806.8, 7654.8), one stands 33 UU behind the body and the drawn wall about 170.
+`surface_stop.h` looks past a volume with a line, for the head, the hands, the gun's box and the swing that pushes props.
+
 **Measure frame rate on Release only.** The Debug DLL ran the sim at about 80 fps against Release's 90 cap.
 Against that cap, these features cost nothing visible. `[contact]` logs its own game-thread cost every 5 s.
 
@@ -80,6 +85,18 @@ Against that cap, these features cost nothing visible. `[contact]` logs its own 
   "DrawScale, finally"), x setting x `bones::m4_arm_size()` / 0.78. So the pickups follow "Hands and
   arms size" as the weapons do. A class default outside 0.01-20 is not trusted and the class is left
   alone. The write goes through `bones::write_draw_scale`, the same dirty protocol as the weapons.
+- **Weapons larger than the one in the hand** (2026-12-27). Some weapons lie about as the player's own model at
+  another size, so `item_size.h` gives them the held weapon's length instead of the pickup size: the held weapon's
+  size times the player's mesh over theirs. In UU, longest side: `WrenchPickup` 100.6 and the splicers'
+  `SpawnedMeleeThugWrench` 61.0 against 49.8, `GrenadeLauncherPickup` 124.7 against 82.4, both also as their
+  `...And...Pickup` class. `PistolPickup` and `PistolAndStandardBulletPickup` draw the splicers' `WP_AI_Pistol`, 31.4
+  against 48.0; the first has a class DrawScale of 2 and came out too long, the second has 1 and came out too short,
+  so the class default is not used. The pickups of the other weapons come out no longer than the held ones and keep
+  the pickup size (Tommy Gun and shotgun are the same length as the held mesh).
+- **A splicer's weapon** is an `AIWeapon`, not a Pickup, and the game keeps it at DrawScale 1.0. Its mesh's origin is
+  in its grip, so a smaller one stays in the splicer's hand. The flashlight (`SpawnedMeleeThugFlashlight`) is 62.4 UU
+  long, far more than a real one, and the player holds none: it takes the pickup size. Left alone: the pistol and machine gun, shorter than the
+  player's (31 UU, 65), and the pipe and machete (66, 64), which the player never holds and which are of a real size.
 - **Never from the live value.** The game saves an actor's DrawScale, so a save made with resizing on
   holds the written size. Scaling the actor's own value would shrink the item again on every load;
   scaling the class default gives the same target every time. Shortcut: a pickup a mapper gave its
@@ -116,6 +133,11 @@ the sides went through. Now the gun's box is traced as well (F10 Hands > "Whole 
 - **Not covered:** the wrench (a static mesh, still a line), the Tommy Gun's drum (a separate model on a socket), theper
   upgrades, and the reflection of a gun drawn in the left hand (the box is read off the engine's bones, which are not
   reflected; the boxes are nearly symmetric across the barrel except the chemical thrower's tank).
+
+**Only a gun that is in the hand is measured** (2026-12-27). The box is read from the drawn gun. In the first frames
+after a scripted scene, a hack or a teleport the gun is still drawn where it was before, and a box taken there reached
+into a wall far off. While a hand counts as held at a wall its box is not measured again, so the hand and the gun stayed
+up to 75 m away, still firing, until another weapon was drawn. `box_in_hand` (gun_geometry.h) refuses such a box.
 
 ## 2026-12-27 - The thing to use follows the eyes
 

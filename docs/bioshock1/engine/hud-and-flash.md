@@ -603,9 +603,9 @@ Sister), `EnemyHealth_RedBar` (the arc above the crosshair), `Big_Box_Frame` (qu
 
 **Traps found reading it.** (1) The HUD hides its own pieces by state: `HideAllExceptMessages` /
 `ShowAll` (busy) and `ShowWidescreenBars` hide the bars, ammo, selectors and crosshair - visibility
-is game state, never a reason to classify draws. (2) `SetSubtitleTimings` lifts `logHolder`,
-`ammoScrollBar` and `CurrentAbilityName` by `SubYOffset` while a subtitle shows (not at 4:3), so
-those rectangles need room for both heights. (3) Several clips rest OFF the stage and animate in
+is game state, never a reason to classify draws. (2) `HUDMessage` lifts `logHolder`,
+`ammoScrollBar` and `CurrentAbilityName` by `SubYOffset` while a subtitle shows (only at 4:3, the
+shape the mod draws the HUD in; wider, it dims them), so those pieces have two heights. (3) Several clips rest OFF the stage and animate in
 (`ammoScrollBar` y 901, `hypoScrollBar`, `SubDrop`, the selector bars), so authored bounds are
 not screen rectangles. (4) A movie's static frame is placeholder art; the game fills it at run time.
 
@@ -617,6 +617,38 @@ per moved piece into a strip below the capture, one `ClearView` for the places t
 one quad layer per piece sampling a sub-rectangle of the same image. No per-draw work, no new
 capture target, no readback; the plan is arithmetic over 13 rows. The cost is that two pieces
 whose rectangles overlap cannot be separated - the rectangles are chosen not to.
+
+**What each piece draws now (2026-12-27).** One rectangle per piece with a safety margin cut its
+neighbours: the radio, long hints and subtitles, the ADAM count, the Little Sister's health, a
+diary's title, the "new diary" box. The table (`hud_elements_rows.h`) now holds the drawn box of
+each, measured in HUD dumps, and `on_movie_advanced` asks the movie after each of its steps where
+its clips are (`get_variable`, about 60 us a step):
+
+| Read | Tells |
+|---|---|
+| `rightBox.logHolder._y` against `logHolderDefaultY` | how far the ammo, the plasmid and the radio are lifted |
+| `_currentframe` above 1 on `logHolder`, `flipTimer`, `centerBox.{subtitleTextHolder,trainingTextHolder,AreaNameMovie}`, `rightBox.chatBoxMovie.ChatMovie0..5`, the three `*UnreadLogsIndicator*` clips | the piece is up; frame 1 is its rest |
+| `_visible` on `GathererHealth`, `dlcTimerMovie`, `ammoScrollBar` | the same, for clips with one frame |
+| `textWidth` of the hint's and the subtitle's field | how wide the centred text is (it stays set after a hint is gone) |
+| `textWidth` of `ammoScrollBar.SelectedAmmoIcon.description.holder.nText`, `CurrentAbilityName.holder.abilityName` | where the name ends |
+
+**The ammo's box (2026-12-27).** A weapon with one kind of ammo (the camera) draws one gear. With more kinds
+the gear moves to the upper, middle or lower one of three rings, so the art reaches from 0.757 to
+0.951 of the height, not 0.807 to 0.904. The name runs past the clip: "Armor-piercing Auto Rounds"
+ends at 0.446 of the width while `ammoScrollBar._width` stays at 238 pixels for every such weapon, and
+`CurrentAbilityName._width` at 165 for every plasmid. The name's `textWidth` is exact for the
+ammo and up to a quarter too wide for a plasmid. Measured over six weapons and five plasmids.
+
+`get_variable` answers no `textHeight`, `getBounds` or `localToGlobal`. A piece that text runs into
+stays on the panel until the text is gone: two pictures over each other have no line between them.
+`SubYOffset` is set from 100 to 120, which clears a diary's title of the first subtitle line. Known
+limit: a hint of three lines with a last line over nine tenths of the field reaches the radio.
+
+**Thin strokes (2026-12-27).** The capture is 2048 rows and the 4:3 panel shows it about three
+times smaller in height (2.4 x 3.2 capture pixels an eye pixel on a Quest 3 at the default size),
+through a swapchain with one mip level. One bilinear tap skips rows, so level strokes of the hint
+could disappear and the text looked cut in height. `smoothed_hud` averages the capture over that
+footprint before the pieces are cut from it; near full size it does nothing.
 
 ### The pieces rendered whole, and how each pair separates (HUDRadial, merged with its art)
 
@@ -654,6 +686,21 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   `abilityScrollBar`, "SELECT WEAPON" / "SELECT PLASMID"), both at (-393,209) inside HandsIcons
   (root 19.2+160, -25.95, scale 1.75): the wheel's centre is stage (662, 340), open size about
   366 x 466. The pad opens it while a bumper is HELD (a tap only swaps the raised hand).
+- **The area name crosses the ammo, the plasmid and the radio.** `HUDMessage` with `MapHUDRegion` shows `AreaNameMovie`:
+  the name at y .88-.90 on a dark backing 604 px wide, .165-.805 x .81-1.0 of the movie. No rectangle parts them, so the
+  mod makes the room the movie makes for subtitles: while the area name is up, `rightBox.logHolder`, `ammoScrollBar` and
+  `CurrentAbilityName` stand `SubYOffset` (120 px) above their `...DefaultY`. The movie does not raise them for the area
+  name itself, and shows no area name while a subtitle is up. In a group beside the view such a piece is shown where it
+  rests, so the player sees nothing move.
+- **The radio and the audio diary stand on black** (sharedlibrary.swf, 2026-12-27): `Radio_Anim` and `Logs_Anim` each
+  start with one unnamed shape (DefineShape3 1521 and 1531) of black linear gradients, a ribbon under the name and a block
+  that darkens towards the right edge of the screen. It is the same for every portrait, and no script path reaches it.
+  `button_icons.cpp` makes its gradient stops transparent as the game reads the file; nothing on disk changes.
+- **The area name's backing is cut by the bottom of the screen**: one shape of two radial gradients, the upper half 56 px
+  high, the lower 248 px high and centred 12 px lower, so it is still dark at the last row of the movie. The mod makes them
+  the halves of one ellipse, in the same way as the radio's backing. The shape is in HUDRadial.swf (126) and in HUDPC.swf
+  (144). The one on screen is HUDPC's, although the movie stack names HUDRadial: with only HUDRadial's changed the picture
+  stays the same.
 - **Other gameplay pieces found and left on the panel:** the Little Sister rescue/harvest prompt
   (`centerBox.Gatherer{Save,Kill,Collect}Focus`, 0.16..0.69 x 0.49..0.63 - it crosses the
   crosshair, so no rectangle takes it alone), the unread-log indicator (`rightBox.
@@ -663,9 +710,16 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
 - **Menus are other movies on the same stack**: `PausePC` (pause), `Maps`, the machines
   (`craftingstation`, `PlasmiNow`, `PlasmidEquip`, `GeneBank`), `Hacking` (its Gui.ini entry sets
   `ShouldPauseGameRenderingWhileActive`, so the world stops - it can only be a flat screen),
-  `ingamemanual`, `PlasmidTraining*`, `Warning`. The pause menu and the machines draw over a live
+  `ingamemanual`, `PlasmidTraining*`, `Warning`, `ComboLock` (the keypad of a door). `screens_plan.h` lists them: a movie
+  it does not know is taken for the HUD and cut into the HUD's pieces, its dark backing with it.
+  The pause menu and the machines draw over a live
   world through the same gameswf path, so they land in the HUD capture: that is why they can ride
   the HUD panel or the world instead of the flat screen (F10 > HUD > Menus).
+- **`PlasmiNow` cuts its own LB glyph.** Its `SetRes` puts the whole movie at x = -160 in the 4:3 branch, the one the VR
+  build gets, and moves only `centerBox` and `rightBox` to suit. The prompt for choosing a slot (`LBRB`, characters
+  123 and 124, and its text in `LBRBInfo`) stands on the root from x = 146, so its first 14 px were off the screen.
+  `button_icons.cpp` moves these three placements (characters 125, 122, 116) 24 px right as the game reads the file.
+  Moving the root by less instead does not work: the slots and texts follow, their frames do not.
 
 ## 2026-10-15 - The weapon and plasmid wheels: slots, stages, input
 
@@ -781,6 +835,34 @@ and the last one (Shotgun).
 - **With the live lighthouse** the stock game shows the "connecting" box over the scene: replaying the title page connects again, and the tick, which works on the menu only while the map is Entry, is late to take the box off. The account status then reads OFFLINE.
 - **Testing it.** Compare a start with the setting on and one with it off, about 1 s after the menu shows. The log has one `[menuonline] 2K services:` line a run.
 
+### The crash while a save loads (2026-12-27, a minidump and Ghidra)
+
+A heap failure (0xC0000374, a block freed twice) on the loading screen's own thread, while the game thread was
+loading the HUD movie. No code of the mod is on the stack.
+
+- **The list.** `FD3DGameSWFRenderHandler11` (vtable `0x11B60EC`) keeps every Flash texture in an array: data at
+  `+0xDC`, count at `+0xE0`, capacity at `+0xE4`. A texture's `+0x2C` is 1 while a movie holds it;
+  `~FBitmapInfoD3d11` (`0x7712A0`) sets it to 0.
+- **The purge, `0x772290`,** walks the array from the end. For each texture with `+0x2C` at 0 it calls the deleting
+  destructor, moves the rest down and then lowers the count. The start of every draw (`0x772BA0`) and the
+  handler's destructor (`0x771620`) call it.
+- **The appends** are inline in the texture creators (`0x772590`, `0x772710`, `0x7728B0`, `0x772A00`): read the count,
+  write count + 1, store the pointer in the old last slot. Neither side takes a lock.
+- **The loading screen, `0x590700`,** is the Run of `FShockLoadingMovie`'s thread (slot 1 of its vtable). It draws its
+  movie every 33 ms while the game thread loads the level and its movies, so the purge and the appends overlap.
+- **What the dump proves.** The purge reached the free through `0x3F0B40`, the deleting destructor of the base class
+  (vtable `0x1169FD0`), not through the texture's own (`0x770B20`, vtable `0x11B15C0`). A texture carries the base
+  vtable only after its own destructor has run, so the list named a texture that was already deleted.
+- **What is inferred.** The order that gets there: the game thread reads the count, the purge removes an entry and
+  lowers it, the game thread writes its old count + 1. The slot the move left behind counts again, and it still
+  names the texture that was last: that one is in the list twice.
+
+The fix (`swf_purge.cpp`) hooks the Run to learn its thread, and the purge to skip it on that thread. The next draw
+from any other thread deletes what has gathered. The creators found are called from the game thread only during a load.
+
+Addresses: the crash stack gave the purge and the Run by return address; the creators are the other users of
+`+0xDC`/`+0xE0` in the same class; both prologues are checked before the hooks go in.
+
 ## 2026-12-12 - Enemy health arc mask, and the death sequence in the headset
 
 - **gameswf masks were leaking into the HUD capture.** `hud_capture.cpp` `fix_blend_alpha` forced the alpha write
@@ -795,6 +877,11 @@ and the last one (Shotgun).
     `screens.cpp` `death_watch` turns on stereo cinematics for the stretch.
   - **The effect's full-screen draw** samples a texture of its own size, so the HUD capture redirected it to the
     HUD panel, where it floated as a screen in the middle of the view. `bvr::hud::set_all_in_frame` keeps every
-    HUD-target draw in the frame.
+    HUD-target draw in the frame. The first death's `Warning.swf` opens in the middle of this, so the routing lets go
+    while a screen is up: in the frame the message filled the whole view (2026-12-27).
   - **The resurrection's white fade** outlasts the death states, so the in-frame routing is held 4 s longer.
     Accepted in the headset.
+  - **The closed Vita-Chamber.** The pawn is back in `ShockPlayer` while its chamber is still shut.
+    The pawn's `ClosestResurrectionStation` names that chamber, and the chamber's own state is `DoorClosed` until the
+    player opens it (`DoorOpening`, then `DoorOpen`).
+    The aim lasers stay hidden from the death until that state changes (`menu_hands.h` `out_of_play`).

@@ -291,7 +291,10 @@ const BindingEntry kFrame[] = {
 // slots (first-writer), preserving the s62 typo-catcher without letting a
 // SteamVR-family suggestion steal a resolved touch control. With Steam Frame
 // controllers only the Frame table resolves anything: an action it leaves out must
-// read inactive, as on the device, so no other table may fill the gap.
+// read inactive, as on the device, so no other table may fill the gap. With Touch
+// controllers the Frame table fills none either: the mod tells the two apart by it.
+// g.oneProfile (a headset profile's `oneProfile`) lets no table fill a gap: VDXR reads
+// the bindings of the one profile it picked, so an action without a Touch one is dead.
 const BindingEntry kGaze[] = {{"/user/eyes_ext/input/gaze_ext/pose", VC_POSE_GAZE, -1}};
 
 struct ProfileEntry {
@@ -506,7 +509,7 @@ static XrResult impl_SuggestInteractionProfileBindings(
     const char* profile = path_str(info->interactionProfile);
     const ProfileEntry* pe = nullptr;
     for (const ProfileEntry& cand : kProfiles) {
-        if (cand.table == kFrame && !g.frameControllers) continue; // extension not enabled
+        if (cand.table == kFrame && !g.frameEnabled) continue; // extension not enabled
         if (cand.table == kGaze && !g.gazeEnabled) continue;
         if (profile && strcmp(profile, cand.profile) == 0) {
             pe = &cand;
@@ -536,8 +539,10 @@ static XrResult impl_SuggestInteractionProfileBindings(
         if (!a) return XR_ERROR_HANDLE_INVALID;
 
         // Which table may resolve a control: see the registry's comment.
-        if (pe->table == kGaze || (g.frameControllers ? pe->table == kFrame
-                                                      : pe->table == kTouch || a->control == VC_NONE)) {
+        if (pe->table == kGaze ||
+            (g.frameControllers ? pe->table == kFrame
+                                : pe->table == kTouch ||
+                                      (pe->table != kFrame && !g.oneProfile && a->control == VC_NONE))) {
             a->control = e->control;
             a->hand = e->hand;
         }

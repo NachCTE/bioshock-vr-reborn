@@ -1390,11 +1390,16 @@ int g_socketDirty[2 * 6] = {};
 int g_socketDirtyN = 0;
 void __cdecl ev_pre() {
     if (!g_socketDirtyN || !g_bones || !g_evCopyValid) return;
+    if (g_evCopyInst != g_skelInst) { // another rig since: these values are not its own
+        g_socketDirtyN = 0;
+        return;
+    }
     for (int k = 0; k < g_socketDirtyN; ++k) {
         const int i = g_socketDirty[k];
         if (i < 0 || i >= g_evCopyCount) continue;
         write_n(g_bones[i].p, g_evCopy[i].p, 12);
         write_n(g_bones[i].q, g_evCopy[i].q, 16);
+        write_n(g_bones[i].s, g_evCopy[i].s, 12); // scene_arms_compose lengthens the sleeve by it
     }
     g_socketDirtyN = 0;
 }
@@ -2758,13 +2763,18 @@ float weapon_scale() {
 
 bool write_draw_scale(void* actor, float v) { return ds_write(actor, v); }
 
-void wskel_drive() {
+float held_weapon_size() {
     float ws = g_wScale.load(std::memory_order_relaxed);
-    g_wDrawnScale.store(1.0f, std::memory_order_relaxed); // authored, until the skeleton lane writes below
     // s86: `weapon size` is the weapon against a 0.8 hand (BRVR's HandsScale, which the 0.8
     // GunScale default was set beside), so at size 0.8 it is exactly itself.
     if (g_m4On.load(std::memory_order_relaxed) && g_m4WeaponFollows.load(std::memory_order_relaxed))
         ws *= g_m4ArmSize.load(std::memory_order_relaxed) / 0.8f;
+    return ws;
+}
+
+void wskel_drive() {
+    const float ws = held_weapon_size();
+    g_wDrawnScale.store(1.0f, std::memory_order_relaxed); // authored, until the skeleton lane writes below
     if (ws == 1.0f && !g_wPartAny) { // a part riding a hand needs the lane (the manual reload)
         // 1.0 is a total drop on BOTH lanes - no adoption, no writes, no cached
         // pointers. A lane only ever exists while the knob is off 1.0. This is
@@ -7002,6 +7012,8 @@ std::atomic<bool> g_trueMirror{true};
 // unmirror_grip_point. Game thread.
 float g_mirU[3] = {0, 1, 0};
 float g_mirPlane = 0.0f;
+int g_gunReflAxis = -1; // the held gun is drawn reflected: its axis and plane, as given to the palette
+float g_gunReflPlane = 0.0f;
 // 2026-10-23: the drawn gun's correction as published this frame, written into a pose recording (the
 // left-handed crossbow's offset could not be measured from a recording without it: the replay does not
 // rebuild the mirror, and the gun's drawn place was nowhere in the file).
@@ -7578,6 +7590,8 @@ const Qts* m4_pose(const Qts* A, int n) {
         const bool want = g_m4.mirror && b && weapon && row && row->trueMirror &&
                           g_trueMirror.load(std::memory_order_relaxed);
         palette::set_gun_reflection(want ? weapon : nullptr, uAxis, plane * khOut / kwOut);
+        g_gunReflAxis = want ? uAxis : -1;
+        g_gunReflPlane = plane * khOut / kwOut;
     }
     // 2026-10-25 (the owner: only the hand that casts plays the fire animation): with one plasmid in hand the
     // game's cast clip moves BOTH hands; the free right hand keeps the pose it had before the cast. (Dual plasmids
@@ -10039,6 +10053,9 @@ void m4_compose(bool late) {
                     // body. g_m4.F is the body's forward; while it is unset (zero) the test passes as before.
                     const float fwd = -(dx * g_m4.F[0] + dy * g_m4.F[1] + dz * g_m4.F[2]); // (hand - cam) . F, cm
                     mf.inPouch = dz > 38.0f && dz < 100.0f && std::sqrt(dx * dx + dy * dy) < 50.0f && fwd < 20.0f;
+                    mf.aheadCm = fwd;
+                    mf.belowCm = dz;
+                    mf.eyeCm = std::sqrt(dx * dx + dy * dy + dz * dz);
                 }
                 static ik::Quat s_gunQ;
                 static uint64_t s_gunMs = 0;
@@ -10062,6 +10079,10 @@ void m4_compose(bool late) {
                 manual_reload::HandPlacement hp = mrPlace;
                 memcpy(hp.wristP, A[m4_wrist(h)].p, 12);
                 memcpy(hp.wristQ, A[m4_wrist(h)].q, 16);
+                for (int c = 0; c < 3; ++c) { // the four fingers, three bones each after the thumb's (grip_*.h)
+                    hp.across[c] = A[m4_wrist(h) + 13].p[c] - A[m4_wrist(h) + 4].p[c];
+                    for (int j = 4; j < 16; ++j) hp.fist[c] += A[m4_wrist(h) + j].p[c] / 12.0f;
+                }
                 memcpy(hp.actorLoc, aLoc, 12);
                 memcpy(hp.actorQ, qa, 16);
                 hp.actorScale = k;
@@ -10069,6 +10090,13 @@ void m4_compose(bool late) {
                 ik::put(palmAt, hp.palmAt);
                 for (int c = 0; c < 4; ++c) hp.q[c] = qb.v[c];
                 hp.s = sb;
+                // 20 cm below the eyes, 15 behind them and 18 to the hand's own side.
+                const float side = m4_phys(h) == 1 ? 18.0f : -18.0f;
+                for (int c = 0; c < 3; ++c) {
+                    const float mid = g_m4.camWorld[c] - (g_m4.F[c] * 15.0f + (c == 2 ? 20.0f : 0.0f)) * g_m4.uuPerCm;
+                    hp.shoulder[c] = mid + g_m4.R[c] * side * g_m4.uuPerCm;
+                    hp.hoseShoulder[c] = mid + g_m4.R[c] * (g_gunReflAxis < 0 ? 18.0f : -18.0f) * g_m4.uuPerCm;
+                }
                 manual_reload::carry(hp);
             }
             // s88: the hand-back trace (30 Hz per hand while it is in effect): where the drawn
@@ -10442,7 +10470,70 @@ void set_pivot_probe(bool on) {
 }
 bool pivot_probe() { return g_pivotProbe.load(std::memory_order_relaxed); }
 
-void m4_after_eval() { m4_compose(false); }
+// The arms of a scripted scene (scene_arms): the shoulders in the hands actor's space, for as long as the scene runs.
+struct SceneArmsTarget {
+    uint64_t ms = 0;
+    arm_ik::Vec shoulder[2], right, up, ahead;
+    float pull = 0.0f, pulled = 0.0f; // component units: for the next frame, and in the shoulders above
+    FVector back{};                   // the world's step for one of them
+};
+SceneArmsTarget g_sceneArms;
+constexpr float kSceneShoulderBackCm = 14.0f, kSceneShoulderDownCm = 12.0f;
+constexpr float kSceneReach = 0.95f;   // of the arm's length: a straight arm reads as too long
+constexpr float kSceneMostPull = 0.4f; // of the arm's length
+
+// Onto the pose the game just evaluated: the sleeves only, the hands stay the game's.
+static void scene_arms_compose() {
+    if (g_m4.active || !g_sceneArms.ms || GetTickCount64() - g_sceneArms.ms > 250) return;
+    if (!g_skelInst || !g_bones || !g_evCopyValid || g_evCopyInst != g_skelInst ||
+        g_evCopyCount < patterns::kHandsRigBoneCount)
+        return;
+    namespace ik = arm_ik;
+    const Qts* A = g_evCopy;
+    float pull = 0.0f;
+    for (int h = 0; h < 2; ++h) {
+        const int* sl = h == 1 ? patterns::kBoneRSleeve : patterns::kBoneLSleeve;
+        const int w = m4_wrist(h);
+        ik::Ref ref;
+        ik::Bone* rb[5] = {&ref.clavicle, &ref.upper, &ref.fore, &ref.twist[0], &ref.twist[1]};
+        for (int j = 0; j < 5; ++j) {
+            memcpy(rb[j]->p, A[sl[j]].p, 12);
+            memcpy(rb[j]->q, A[sl[j]].q, 16);
+        }
+        memcpy(ref.wristP, A[w].p, 12);
+        memcpy(ref.wristQ, A[w].q, 16);
+        const ik::Vec wrist = ik::vec(ref.wristP), elbow = ik::vec(ref.fore.p);
+        const float arm = ik::length(elbow - ik::vec(ref.upper.p)) + ik::length(wrist - elbow);
+        pull = (std::max)(pull, ik::scene_pull(wrist - g_sceneArms.shoulder[h] + g_sceneArms.ahead * g_sceneArms.pulled,
+                                               g_sceneArms.ahead, kSceneReach * arm, kSceneMostPull * arm));
+        ik::Output o;
+        if (!ik::scene_arm(ref, g_sceneArms.shoulder[h], g_sceneArms.right, g_sceneArms.up, h == 1 ? 1.0f : -1.0f,
+                           o))
+            continue;
+        const ik::Bone* ob[5] = {&o.clavicle, &o.upper, &o.fore, &o.twist[0], &o.twist[1]};
+        for (int j = 0; j < 5; ++j) {
+            const float sv[3] = {A[sl[j]].s[0] * ob[j]->s[0], A[sl[j]].s[1] * ob[j]->s[1], A[sl[j]].s[2] * ob[j]->s[2]};
+            write_n(g_bones[sl[j]].p, ob[j]->p, 12);
+            write_n(g_bones[sl[j]].q, ob[j]->q, 16);
+            write_n(g_bones[sl[j]].s, sv, 12);
+            g_socketDirty[h * 5 + j] = sl[j];
+        }
+        g_socketDirtyN = (h + 1) * 5;
+    }
+    g_sceneArms.pull = pull;
+}
+
+FVector scene_arms_pull() {
+    if (!g_sceneArms.ms || GetTickCount64() - g_sceneArms.ms > 250) g_sceneArms.pull = 0.0f;
+    const FVector& b = g_sceneArms.back;
+    g_sceneArms.pulled = g_sceneArms.pull;
+    return {b.x * g_sceneArms.pull, b.y * g_sceneArms.pull, b.z * g_sceneArms.pull};
+}
+
+void m4_after_eval() {
+    m4_compose(false);
+    scene_arms_compose();
+}
 
 void m4_late() { m4_compose(true); }
 
@@ -10482,6 +10573,68 @@ void m4_release() {
     g_m4On.store(false, std::memory_order_relaxed);
     set_dirty(1); // the engine rebuilds its own pose on the next evaluation
     BVR_LOG("[bones] hands released - the engine owns the hands again");
+}
+
+// The two shoulders below the head, for a body that faces `yawRad` (world), into g_m4.
+static void place_shoulders(const FrameContext& ctx, float yawRad, float uuPerCm) {
+    const float cy = cosf(yawRad), sy = sinf(yawRad);
+    const float F[3] = {cy, sy, 0.0f}, R[3] = {-sy, cy, 0.0f}, U[3] = {0.0f, 0.0f, 1.0f};
+    memcpy(g_m4.F, F, 12);
+    memcpy(g_m4.R, R, 12);
+    memcpy(g_m4.U, U, 12);
+    // s83b: one centre, one width - the same two shoulders whichever hand is held.
+    // s86: from the eye (the banner at g_m4ShFwdCm).
+    const float f = g_m4ShFwdCm.load(std::memory_order_relaxed) * uuPerCm;
+    const float r = g_m4ShRightCm.load(std::memory_order_relaxed) * uuPerCm;
+    const float u = g_m4ShUpCm.load(std::memory_order_relaxed) * uuPerCm;
+    const float hw = 0.5f * g_m4ShWidthCm.load(std::memory_order_relaxed) * uuPerCm;
+    // s86b: from the head's PIVOT, not the eye. The eyes sit ~9 cm in front of the
+    // neck joint the head turns about, so a 90 deg head turn moves the eye 9 cm sideways
+    // while the shoulders (and the hands, placed in the room) do not: the arm changed
+    // length with the head. Dishonored measures from the eye and lives with it; this
+    // takes the eye's orbit out - cam - 9 cm along the head's forward (pitch included),
+    // put back along the BODY's forward - so at a level head facing the body it is
+    // exactly Dishonored's origin, and a head turn moves nothing.
+    float hfw[3], hrt[3], hup[3];
+    ue_rot_basis(FRotator{ctx.camPitch, ctx.camYaw, 0}, hfw, hrt, hup);
+    const float eye = kM4EyeToPivotCm * uuPerCm;
+    const float o[3] = {ctx.camX - (hfw[0] - F[0]) * eye, ctx.camY - (hfw[1] - F[1]) * eye,
+                        ctx.camZ - (hfw[2] - F[2]) * eye};
+    const float c[3] = {o[0] + F[0] * f + R[0] * r, o[1] + F[1] * f + R[1] * r, o[2] + u};
+    for (int h = 0; h < 2; ++h) {
+        const float side = h == 1 ? 1.0f : -1.0f; // left on -R
+        for (int i = 0; i < 3; ++i) g_m4.shoulder[h][i] = c[i] + R[i] * hw * side;
+    }
+}
+
+void scene_arms(const FrameContext& ctx, void* handsActor, const FVector& at) {
+    int32_t rot[3];
+    float k = 1.0f;
+    if (!handsActor || !locate(handsActor) || (!g_evCreated && !ev_install()) ||
+        !read_n(static_cast<uint8_t*>(handsActor) + patterns::kActorViewDirOffset, rot, 12))
+        return;
+    if (!ds_read(handsActor, &k) || !(k > 0.01f)) k = 1.0f;
+    const float uuPerCm = ctx.worldScale / 100.0f;
+    place_shoulders(ctx, static_cast<float>(rot[1]) / kRotUnitsPerDegree * (3.14159265f / 180.0f), uuPerCm);
+    float q[4], inv[4], v[3];
+    ue_rot_to_quat(FRotator{rot[0], rot[1], rot[2]}, q);
+    quat_conj(q, inv);
+    // Further back and lower than in play: the sleeve has no cloth near the shoulder, and a scene is watched looking down.
+    const float back = kSceneShoulderBackCm * uuPerCm, down = kSceneShoulderDownCm * uuPerCm;
+    for (int h = 0; h < 2; ++h) {
+        const float* s = g_m4.shoulder[h];
+        const float d[3] = {s[0] - g_m4.F[0] * back - at.x, s[1] - g_m4.F[1] * back - at.y, s[2] - down - at.z};
+        qts_rotate(inv, d, v);
+        g_sceneArms.shoulder[h] = arm_ik::vec(v) * (1.0f / k);
+    }
+    qts_rotate(inv, g_m4.R, v);
+    g_sceneArms.right = arm_ik::vec(v);
+    qts_rotate(inv, g_m4.U, v);
+    g_sceneArms.up = arm_ik::vec(v);
+    qts_rotate(inv, g_m4.F, v);
+    g_sceneArms.ahead = arm_ik::vec(v);
+    g_sceneArms.back = {-g_m4.F[0] * k, -g_m4.F[1] * k, -g_m4.F[2] * k};
+    g_sceneArms.ms = GetTickCount64();
 }
 
 bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool valid[2],
@@ -10720,34 +10873,7 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         const float bodyYawRad = s_body.valid ? s_body.yaw : ctx.recenterHeadYawRad;
         const float yawRad = (static_cast<float>(ctx.camYaw) / kRotUnitsPerDegree) * (3.14159265f / 180.0f) -
                              ctx.driveYawOffsetRad - ctx.recenterYawRad + bodyYawRad;
-        const float cy = cosf(yawRad), sy = sinf(yawRad);
-        const float F[3] = {cy, sy, 0.0f}, R[3] = {-sy, cy, 0.0f}, U[3] = {0.0f, 0.0f, 1.0f};
-        memcpy(g_m4.F, F, 12);
-        memcpy(g_m4.R, R, 12);
-        memcpy(g_m4.U, U, 12);
-        // s83b: one centre, one width - the same two shoulders whichever hand is held.
-        // s86: from the eye (the banner at g_m4ShFwdCm).
-        const float f = g_m4ShFwdCm.load(std::memory_order_relaxed) * uuPerCm;
-        const float r = g_m4ShRightCm.load(std::memory_order_relaxed) * uuPerCm;
-        const float u = g_m4ShUpCm.load(std::memory_order_relaxed) * uuPerCm;
-        const float hw = 0.5f * g_m4ShWidthCm.load(std::memory_order_relaxed) * uuPerCm;
-        // s86b: from the head's PIVOT, not the eye. The eyes sit ~9 cm in front of the
-        // neck joint the head turns about, so a 90 deg head turn moves the eye 9 cm sideways
-        // while the shoulders (and the hands, placed in the room) do not: the arm changed
-        // length with the head. Dishonored measures from the eye and lives with it; this
-        // takes the eye's orbit out - cam - 9 cm along the head's forward (pitch included),
-        // put back along the BODY's forward - so at a level head facing the body it is
-        // exactly Dishonored's origin, and a head turn moves nothing.
-        float hfw[3], hrt[3], hup[3];
-        ue_rot_basis(FRotator{ctx.camPitch, ctx.camYaw, 0}, hfw, hrt, hup);
-        const float eye = kM4EyeToPivotCm * uuPerCm;
-        const float o[3] = {ctx.camX - (hfw[0] - F[0]) * eye, ctx.camY - (hfw[1] - F[1]) * eye,
-                            ctx.camZ - (hfw[2] - F[2]) * eye};
-        const float c[3] = {o[0] + F[0] * f + R[0] * r, o[1] + F[1] * f + R[1] * r, o[2] + u};
-        for (int h = 0; h < 2; ++h) {
-            const float side = h == 1 ? 1.0f : -1.0f; // left on -R
-            for (int i = 0; i < 3; ++i) g_m4.shoulder[h][i] = c[i] + R[i] * hw * side;
-        }
+        place_shoulders(ctx, yawRad, uuPerCm);
         // s86: ONE size for both sides, absolute on the rig (the per-hand scale pair is a
         // mode 2/3 lane and no longer enters). "Both arms should scale together without
         // setting an option."
@@ -12054,6 +12180,13 @@ void set_weapon_part_pose(int i, const float p[3], const float q[4]) {
     g_wPartOn[i] = true;
     g_wPartPose[i] = true;
     g_wPartAny = true;
+}
+bool gun_reflection(int* axis, float* plane) {
+    const float ws = weapon_written_scale();
+    if (g_gunReflAxis < 0 || !(ws > 1e-4f)) return false;
+    *axis = g_gunReflAxis;
+    *plane = g_gunReflPlane / ws;
+    return true;
 }
 float weapon_written_scale() { return g_wHoldable && g_wWrittenValid ? g_wWrittenScale : 1.0f; }
 void arm_pose_capture(const wchar_t* dir, uint32_t delayMs, int frames) {

@@ -472,6 +472,35 @@ int main() {
                 check(heldGhosts>4000 && freshGhosts<heldGhosts*.02,
                       "confirmed-foreground reuse still discards an object that moved away",
                       "ghosts %zu; held-only control %zu",freshGhosts,heldGhosts);
+                // The hands image: the rebuilt picture with its own hands mask in the alpha, for the
+                // layer that keeps the hands in front of a menu. The mask must cover the hand this
+                // picture shows, not the place where this eye last saw it, and the eye image itself
+                // stays opaque.
+                for(bool refine:{true,false}) {
+                    af::Params q=p;q.refine=refine;q.handsImage=true;
+                    size_t hand=0,bare=0,extra=0,old=0,open=0;
+                    const bool ran=warp.run(dev,ctx,A,M,q,why,sizeof(why)) && warp.hands();
+                    if(ran) {
+                        const auto out=readback(warp.out()),hands=readback(warp.hands());
+                        for(size_t i=0;i<(size_t)W*H;++i) {
+                            const bool marked=hands[i*4+3]>.5f;
+                            hand+=marked;
+                            bare+=!marked && hands[i*4]<.35f;
+                            extra+=marked && hands[i*4]>.8f;
+                            old+=marked && ca.mask[i] && !truth.mask[i];
+                            open+=out[i*4+3]<1 || std::fabs(out[i*4]-hands[i*4])>.002f;
+                        }
+                    }
+                    check(ran && hand>4000 && bare<hand*.02 && extra<hand*.05 && old<hand*.02 && open==0,
+                          refine?"the hands image marks the hand its picture shows"
+                                :"the mesh-only rebuild marks it too",
+                          "%zu marked, %zu dark pixels bare, %zu bright marked, %zu at the old place, "
+                          "%zu eye pixels not opaque or different",hand,bare,extra,old,open);
+                    q.handsFromFresh=false;
+                    const bool plain=warp.run(dev,ctx,A,M,q,why,sizeof(why));
+                    check(plain && !warp.hands(),"without the masks there is no hands image","run %d, hands image %s",
+                          plain,warp.hands()?"written":"absent");
+                }
                 // The player walks/turns with the cylinder. Its relative eye
                 // images stay the same, but the world-space cameras change.
                 // The far side is visible only to A, so B alone cannot fill it.

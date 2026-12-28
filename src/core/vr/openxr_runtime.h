@@ -45,6 +45,7 @@ void draw_debug_ui();
 struct HeadPose {
     float px, py, pz;     // meters, XR LOCAL space (right +X, up +Y, fwd -Z)
     float qx, qy, qz, qw; // orientation quaternion
+    uint32_t space = 0;   // which LOCAL space, counted up each time the runtime moves it; 0 = not a live pose
 };
 
 // Latest predicted head pose (located at Present-head for the upcoming
@@ -400,7 +401,17 @@ void set_room_sweep_display(bool on);
 // (R32F, uu along the view axis, the image's size) of the eye image being captured,
 // handed over from inside the processor call; the room's splat of that image keeps its
 // distances too, and the backdrop draws each eye with its own parallax. Render thread.
-void provide_room_depth(ID3D11ShaderResourceView* linearZ, float uuPerM);
+// `hands`: a mask of the player's hands and gun in it (above 0), left out of the room.
+void provide_room_depth(ID3D11ShaderResourceView* linearZ, float uuPerM, ID3D11ShaderResourceView* hands = nullptr);
+// The room passes over an image that came without depth, so without the hands mask, for up to a second
+// (core/vr/room_due.h). Off (the default): it takes any image.
+void set_room_waits_for_depth(bool on);
+// Will the room take one of the next images? An adapter that makes the depth for nothing else makes it then. Render
+// thread.
+bool room_wants_depth();
+// From inside the same call, before the adapter draws a laser or a reticle on the eye image: the room takes the
+// picture as it is now. Never called: the finished image, as before.
+void provide_room_image(ID3D11Texture2D* image);
 // Rooms on disk, one file per level: 1 = save the live cube to `path`, 2 = load
 // `path` as the room shown in place of the live cube, 3 = drop the loaded room.
 // Carried out on the present thread; result 1 ok, -1 failed, 0 pending.
@@ -464,12 +475,20 @@ void set_screen_width_m(float m);
 // Width / height of the screen the game draws its full-screen pictures for, when it stretches them over a narrower frame:
 // the flat screen is shown in that shape. 0 (the default) = the shape of the frame.
 void set_screen_aspect(float aspect);
+// The switch between the view and the flat screen takes a few presents to settle. On: the frames of the wait are not
+// shown, so a full-screen board never fills the view, and never gets into the room snapshot, before its screen is up,
+// and the world is not shown on the screen after it. Off (the default): they are shown.
+void set_keep_picture_on_screen_switch(bool on);
+// The flat screen over the room is keyed in one draw from the backbuffer, so its image never holds the game's raw alpha.
+// Off (the default): the frame is copied into the image and keyed over itself.
+void set_screen_one_draw(bool on);
 // No flat screen for the next `ms`: the picture on it is not to be seen. It comes back by itself.
 void hide_screen(uint32_t ms);
 // While on, the stereo eye images are kept, and when the flat screen comes up the last pair stays under it, each eye at
 // its own pose, in place of the room snapshot. For a load that stops the world under a scene that was in stereo. Off
 // (the default) changes nothing. A latch, not a self-expiring publish: it has to outlast the load, when CalcView stops.
-void hold_stereo(bool on);
+// `roomAround`: the room snapshot stays under the kept pair, so a turned head finds the room past its edges, not black.
+void hold_stereo(bool on, bool roomAround = false);
 
 // --- Session 29: what the VR rig does while a cinematic holds ----------------
 // `vrcine drive off|authored|authored+look` (default authored). The verb is
@@ -559,9 +578,11 @@ struct HeldFrame {
     ID3D11Texture2D* dst = nullptr;
     uint32_t w = 0, h = 0;
     float tanH = 0, tanV = 0;
+    bool wantHands = false;           // a world screen is up: the hands go over it in a layer of their own
+    ID3D11Texture2D* hands = nullptr; // out, when wanted: the rebuilt image with its mask in alpha (as EyeAlphaFn's)
 };
 using HeldReadyFn = bool (*)(int held);
-using HeldRebuildFn = int (*)(ID3D11DeviceContext* ctx, const HeldFrame& frame);
+using HeldRebuildFn = int (*)(ID3D11DeviceContext* ctx, HeldFrame& frame);
 void set_held_rebuild(HeldReadyFn ready, HeldRebuildFn rebuild);
 
 // --- M4 rung 2: SequentialReentry stereo ------------------------------------
@@ -687,7 +708,12 @@ void set_laser(const LaserConfig& cfg);
 // A beam from a controller to the picture a menu is on: the flat screen, or the HUD's quad while a menu rides the HUD.
 // The adapter asks for it on every frame the menu is up (hand 0 left, 1 right); it goes 250 ms after the last call. The
 // aim laser's suppression does not apply to it. Nothing happens in a game that never calls this.
-void request_menu_pointer(int hand);
+// `ray` is for a game that draws the player's hands behind the menu: the beam starts at the drawn hand, and the controller
+// models stay away. Without it the beam comes from the controller, and the models are drawn.
+struct MenuPointerRay {
+    float start[3] = {}, dir[3] = {0.0f, 0.0f, -1.0f}; // LOCAL space, metres; dir a unit vector
+};
+void request_menu_pointer(int hand, const MenuPointerRay* ray = nullptr);
 // Where the beam met the picture at the last submitted frame: 0..1 from its top left corner. False = it missed.
 bool menu_pointer_hit(float* u, float* v);
 

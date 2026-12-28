@@ -162,6 +162,7 @@ struct Rig {
     Vec3 handOffset[2];   // head-local (right, up, forward) when following
     float aimTrimPitch[2];
     float aimTrimYaw[2];
+    Vec3 aimOffset;       // the aim pose's place in the grip pose's frame, meters
 
     float stick[2][2];    // [hand][x,y]
     float trigger[2];
@@ -183,6 +184,8 @@ void rig_defaults(Rig& r);
 // profile's pair, which rig_defaults uses instead once it is set.
 void quest3_fov(Fov out[2]);
 void rig_set_boot_fov(const Fov fov[2]);
+// The headset profile's aim pose against the grip pose, for rig_defaults.
+void rig_set_boot_aim(float pitchDeg, const Vec3& offset);
 
 // A zero-extent field of view renders nothing. Callers use this to refuse a bad
 // value rather than hand back a black capture that looks like a mod bug.

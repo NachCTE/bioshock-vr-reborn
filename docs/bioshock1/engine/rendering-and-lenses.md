@@ -1351,6 +1351,12 @@ tester's request).
   Accepted in the headset on 2026-12-12.
 - **A captured room** ("Capture this room now") is saved per level as `%LOCALAPPDATA%\BioshockVR\rooms\<map>.cube`
   and reloads for that level every time. Delete the file to get rid of it.
+- **The key pass draws straight from the backbuffer** (2026-12-27, `set_screen_one_draw`, BS1 only).
+  The game leaves its own alpha in the frame: under the hack board's machinery about a fifth of it is below 1.
+  The frame used to be copied into the swapchain image first and keyed over it after.
+  On the Steam Frame single frames of the board showed the room through its machinery, the picture that raw alpha gives.
+  The likely cause is the compositor, a separate process, reading the image between the two steps; the simulator does not reproduce the race.
+  With one draw the image never holds the raw alpha, and the flicker was gone in the headset (Steam Frame, 2026-12-27).
 
 ## 2026-12-13 - The start-up windows in the headset
 
@@ -1406,7 +1412,7 @@ tester's request).
   the top until the first camera call. Now the engine reads the full size from GetClientRect and centres the logos
   (see "2026-12-13 - The game window on the desktop"), so the screen shows the whole frame again.
 
-## 2026-12-13 - Water on the lens, a flat sheet in the headset
+## 2026-12-13 - The effects held in front of the camera: water, injection, flashbacks
 
 As the player surfaces after the crash, the map script plays the effect event `WaterOnCamera`. It spawns the emitter class
 `FXClass.Int_SheetingWater` on the player, plus the camera shake `FXcameraClass.WaveWash`. The emitter has two sprite
@@ -1414,26 +1420,51 @@ emitters with `CoordinateSystem` 3, the camera's own space: one 150x300 sprite 5
 `WaterOnCamera_Shader`, alive for 5 s and fading from 2 s, and a 1 s burst of splash sprites. It covers a monitor; in the
 headset's field of view its edges show. `FXClass.sheetingwater` is the same sheet, present in all 20 story maps.
 
-`lens_water.cpp` makes the sheet 750x750. The game's covers 0.87 by 1.7 of the view's tangent, against about 3.4 both ways
-for the world lens in the headset. The size is the sprite emitter's `StartSizeRange` (X min, max, Y min, max, Z min, max),
-and it has to be written in two places:
+Thirty classes of `FXClass` work this way (2026-12-27, found by reading `CoordinateSystem` from the emitter exports), all
+50 units ahead: `Rec_EyeVeins` (the first plasmid: a red flash of 300x250 with two layers of lightning),
+`GathererSaveWhiteOut`, `GathererHarvestBlood`, `GathererSlugSpray`, `ScreenDrips`, `Int_Drips`, `Med_HeadSteam`,
+`Rec_FrostOver`, `Damage_Left`/`Damage_Right` (where a hit came from), `PlayerDeathOverlay`, `GhostStatic`, `Int_blackout`,
+`Int_TitleCard` and the fourteen flashbacks `FB_*` and `RYFB_*`. Post effects (double vision, blur, glow, desaturation and
+so on) work on the whole frame and need nothing.
 
-- The template inside the class, `FXClass.Int_SheetingWater.SpriteEmitter20` and `FXClass.sheetingwater.SpriteEmitter38`.
+`lens_effects.cpp` lays every one out over the headset's view by one rule. Measured in the simulator at 50 units: a sprite
+of 300x250 covers a monitor and one of 850x850 the view of a Quest 3 eye; places are in other units, the monitor's edge at
+38x29 and the view's at 59x51. So sizes grow 3.7 times, places 1.6 times across and 1.75 times down. The "1960" card is a
+picture, not a cover, and keeps its size. While a scene is on the flat screen the effects have the game's own layout. The
+size is the sprite emitter's `StartSizeRange` (X min, max, Y min, max, Z min, max), the place its `StartLocationRange` and
+`StartLocationOffset`. A sprite does not use the size's Z, which marks one already laid out. It has to be written in two
+places:
+
+- The template inside the class, reached through the `Emitters` of the class's default values.
   An emitter spawned later copies it. A load brings the template back as it was.
 - The emitter already in the level. A saved game brings back its own copy, so the template does nothing for it. Found by
   class in the level's actor list, then through `AEmitter::Emitters`.
 
-The templates are found with `StaticFindObject(UClass*, UObject* Outer, const TCHAR* name, BOOL exactClass)`, cdecl, RVA
+The classes are found with `StaticFindObject(UClass*, UObject* Outer, const TCHAR* name, BOOL exactClass)`, cdecl, RVA
 0x6E7520. Derivation: the console's SET handler reports `Unrecognized class %s`; the call that decides it, at RVA 0x6EA910,
 goes there with `UClass::StaticClass` (0x1B5CF0) as the first argument. A null outer takes a dotted path, a null class any
 class.
 
-Checked in the simulator for `Int_SheetingWater`, from a saved game and from the start of the level. `sheetingwater` has
-the same sheet and was only seen to take the new size.
+To play one: `exec summon FXClass.Rec_EyeVeins` in the command file, in a map that holds the class (`exece` does not reach
+the summon handler). The short ones need `exec slomo 0.1` first.
 
-Other emitters use the same camera space and are left alone: `Damage_Left`/`Damage_Right`, `ScreenDrips`, `Int_Drips`,
-`Int_TitleCard`, `Int_blackout`, `PlayerDeathOverlay`, `GhostStatic`, the `Gatherer*` ones, `Med_HeadSteam`,
-`Rec_EyeVeins`, `Rec_FrostOver` and the `FB_*` ghost scenes. Found by reading `CoordinateSystem` from the emitter exports.
+## 2026-12-27 - Telekinesis' whirlpool
+
+A pull fires the effect event `TelekinesisActive` on the hands actor, which spawns `FXClass.TK_Vortex` (1.25 s, a static mesh
+with the distortion material `TelekinVortex_Shader`) and the emitter `FXClass.TK_VortexEm` (streaks 200 units ahead, in its
+own space). A throw spawns `FXClass.TK_Burst`. All three have the hands actor as `Base` and no bone. The mesh, read from its
+vertices, is a straight cone: its mouth is 28 wide with the middle at Y -17.4, its end 5 wide at X 108, Y 1.
+
+On a monitor the hands actor is at the eye with the view's rotation, so the cone is seen from inside. In the headset the actor
+stays at the game's eye, and with a height of 28 the headset is at the cone's wall: only the lower half of the view was
+distorted, with a hard edge at the horizon. `lens_effects.cpp` now puts the cone around the headset's eye every frame, with
+its end on the casting hand's aim ray. Two more things were needed, both seen in the simulator: with the eye in the plane of
+the mouth, the rim crossed the view of one eye, so the eye is 20 units inside; and at its own size the cone's wall was
+nearer than the hands and distorted them, so it is 2.5 times larger. Seen from the eye that changes nothing else.
+
+`Location`, `Rotation` and `DrawScale` written in place are drawn on the same frame. To see it, `exec slomo 0.12` before the
+trigger; `vrhands attach find TK_` lists the actors and where they are.
+
 ## 2026-12-13 - Streaming 4096 textures
 
 **Only textures embedded in the map file count** toward the 4095 MB of address space. The HD `1-Welcome` embeds 43
@@ -1522,6 +1553,24 @@ in the simulator 1.4-8 s after the fade came up, and in one New Game run no ster
 The flat screen comes up for the loading board, as on any load. Under it the scene's last stereo pair stays in place of the
 room snapshot (`bvr::vr::hold_stereo`, on while the scene's menu is up): a pair is kept every 0.2 s while the menu stands,
 since the last frame before the stop cannot be known in advance. The credits' flat screen stands on the same pair.
+
+**The hack board over the machine** (2026-12-27).
+The hack board stops the world as a load does, and only the room snapshot stood behind it.
+The snapshot is a picture at infinity put together from every spot the player walked, so the machine and the walls near it showed doubled and moved against the board.
+The last stereo pair now stands behind the board, each eye at its own pose.
+The hold is on while the controller's `CurrentHackFocus` is set: the game sets it from the look alone, before the hack button works, and in the logs it stays set until the board closes.
+It is read from the controller in `camera.cpp`, because the copy in `manual_reload.cpp` stops updating with no gun in hand.
+The pair is drawn into the room's own projection layer, over the room and fading into it in its outer tenth (`draw_backdrop`, `hold_stereo(on, roomAround)`).
+It was a second, blended projection layer first.
+SteamVR and the simulator show the room past the edges of such a layer, but on a Quest 3 through Virtual Desktop the world ended at its rectangle, which causes strong motion sickness.
+VDXR passes the layer's alpha on, so the cut is most likely made by Virtual Desktop's compositor; the simulator does not reproduce it.
+With one layer there is nothing left for a runtime to blend.
+The two-layer version was accepted on the Steam Frame through SteamVR (2026-12-27), with the head turned past the edges too.
+The room snapshot used to copy the whole eye image, so each turn of the head left another gun, hand and laser in it, and they stood beside the board (headset, 2026-12-27).
+Now `temporal.cpp` hands it the hands mask of the guides and the eye image as it was before the laser and the reticle.
+Where the room was never seen without the hands, the picture around them fills their shape.
+The mask comes from the temporal pass, which in Stereo with DLSS and TAA off runs only for the images the room is about to take, and writes nothing there (`room_wants_depth`).
+An image that came without depth is passed over for up to a second (`core/vr/room_due.h`).
 The fade itself is a full-frame movie drawn into the HUD capture.
 Cut into the HUD's pieces, or on the menu's small screen, it showed as a framed square with holes where the pieces were carved.
 While it is up the capture goes whole onto one head-locked quad 1 m ahead and 3.2 m square, past the field of view in every direction, so the fade covers the view in both eyes over the live stereo scene (`hud_elements::set_full_view`).

@@ -1,4 +1,5 @@
 #include "screens.h"
+#include "screens_plan.h"
 
 #include <windows.h>
 
@@ -11,6 +12,7 @@
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/mem_probe.h"
+#include "game/bioshock1r/menu_hands.h"
 #include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
 #include "core/gfx/hud_capture.h"
@@ -20,17 +22,6 @@
 
 namespace bvr::b1r::screens {
 namespace {
-
-// Substring match, case-insensitive, against the movie's full path. The names
-// the engine reports are like "..\FlashMovies\PausePC.swf", so a substring is
-// the right shape and "Hacking" matches "hackingPC.swf" without a second entry.
-// Ported from BRVR's AnchorMovies list, plus PausePC which that list lacked
-// because its own detector never resolved far enough to see it.
-const char* const kPanelMovies[] = {
-    "PausePC",     "ingamemanual", "Maps",         "craftingstation", "PlasmidTraining",
-    "Hacking",     "GeneBank",     "PlasmidEquip", "PlasmiNow",       "Warning",
-};
-constexpr int kPanelMovieCount = static_cast<int>(sizeof(kPanelMovies) / sizeof(kPanelMovies[0]));
 
 // Extra names the user can add live without a rebuild.
 char g_extra[8][32];
@@ -230,14 +221,6 @@ bool try_read_string(const void* p, char* out, size_t outSz) {
     return false;
 }
 
-bool contains_ci(const char* hay, const char* needle) {
-    const size_t nl = strlen(needle);
-    if (!nl) return false;
-    for (const char* p = hay; *p; ++p)
-        if (_strnicmp(p, needle, nl) == 0) return true;
-    return false;
-}
-
 std::atomic<int> g_kind{0};
 
 PanelKind classify_panel(const char* name) {
@@ -249,9 +232,8 @@ PanelKind classify_panel(const char* name) {
     return PanelKind::Other;
 }
 
-bool is_panel_movie(const char* name) {
-    for (int i = 0; i < kPanelMovieCount; ++i)
-        if (contains_ci(name, kPanelMovies[i])) return true;
+bool is_panel(const char* name) {
+    if (is_panel_movie(name)) return true;
     for (int i = 0; i < g_extraN; ++i)
         if (contains_ci(name, g_extra[i])) return true;
     return false;
@@ -460,6 +442,7 @@ void fill_menu_backdrop(void* pc, bool on) {
 // then drops to the flat screen). For that stretch the stereo-cinematics mode keeps the projection; it goes back as it
 // was when the player lives again. The first death's popup (Warning.swf) stays a readable panel.
 bool g_dying = false;
+bool g_outOfPlay = false; // menu_hands.h out_of_play()
 bool g_stereoWas = false;
 // The resurrection's white fade outlasts the death states by a few seconds (headset: with no popup to stretch the
 // sequence, it showed as a white square on the HUD panel once the player lived again), so the in-frame routing is
@@ -467,15 +450,20 @@ bool g_stereoWas = false;
 constexpr uint64_t kFadeGraceMs = 4000; // ponytail: a measured guess; lengthen if the square still shows at the end
 uint64_t g_inFrameUntil = 0;
 void death_watch(void* pc) {
-    if (!g_dying && g_inFrameUntil && GetTickCount64() >= g_inFrameUntil) {
-        g_inFrameUntil = 0;
-        bvr::hud::set_all_in_frame(false);
-    }
     void* pawn = nullptr;
     const int32_t off = pc ? script::property_offset(pc, L"Pawn") : -1;
     if (off >= 0) read_ptr_at(pc, static_cast<size_t>(off), &pawn);
     const wchar_t* st = pawn ? hands_state::current_name(pawn) : nullptr;
-    const bool dying = st && (!wcsncmp(st, L"Dying", 5) || !wcsncmp(st, L"Dead", 4) || !wcsncmp(st, L"Teleporting", 11));
+    const bool dying = st && dead_state(st);
+    if (dying || g_outOfPlay) {
+        void* chamber = nullptr;
+        const int32_t at = pawn ? script::property_offset(pawn, L"ClosestResurrectionStation") : -1;
+        if (at >= 0) read_ptr_at(pawn, static_cast<size_t>(at), &chamber);
+        const wchar_t* door = chamber ? hands_state::current_name(chamber) : L"";
+        const bool out = out_of_play(g_outOfPlay, dying, door);
+        if (g_outOfPlay && !out) BVR_LOG("[b1r] screens: the lasers are back (Vita-Chamber state '%ls')", door);
+        g_outOfPlay = out;
+    }
     if (dying == g_dying) return;
     g_dying = dying;
     if (dying) {
@@ -484,21 +472,19 @@ void death_watch(void* pc) {
     } else {
         bvr::vr::set_cinematic_stereo(g_stereoWas);
     }
-    // The Vita-Chamber's full-screen effect is no HUD: it stays in the eye images instead of floating on the HUD panel
-    // (headset 2026-12-12: the death still showed it as a screen in the middle with the projection held).
-    if (dying) {
-        g_inFrameUntil = 0;
-        bvr::hud::set_all_in_frame(true);
-    } else {
-        g_inFrameUntil = GetTickCount64() + kFadeGraceMs; // released by the check above
-    }
+    g_inFrameUntil = dying ? 0 : GetTickCount64() + kFadeGraceMs;
     g_lastTop = nullptr; // the top movie is judged again with the new answer
     BVR_LOG("[b1r] screens: the player %s (pawn state %ls) - %s", dying ? "is DYING" : "lives again", st ? st : L"?",
             dying ? "the Vita-Chamber stays in stereo" : "stereo cinematics back as they were");
 }
 
+bool player_out_of_play() { return g_outOfPlay; }
+
 void on_calcview(void* pc, void* viewActor) {
     on_calcview_impl(pc, viewActor);
+    // The Vita-Chamber's full-screen effect is no HUD: it stays in the eye images instead of floating on the HUD panel
+    // (headset 2026-12-12: the death still showed it as a screen in the middle with the projection held).
+    bvr::hud::set_all_in_frame(hud_in_frame(g_dying, GetTickCount64() < g_inFrameUntil, panel_screen_up()));
     if (g_level && pc) update_map(pc);
     // Continue fades out over the menu (Fadeout.swf on top) with the backdrop still showing (#48).
     fill_menu_backdrop(pc, (panel_kind() == PanelKind::Pause || contains_ci(g_top, "Fadeout")) && !wcscmp(g_map, L"Entry"));
@@ -583,7 +569,7 @@ static void on_calcview_impl(void* pc, void* viewActor) {
 
     strncpy_s(g_top, name, _TRUNCATE);
     // (2026-12-12: the first-death popup, Warning.swf, stays a panel - full-view it was too large to read.)
-    const bool panel = is_panel_movie(name);
+    const bool panel = is_panel(name);
     g_kind.store(static_cast<int>(panel ? classify_panel(name) : PanelKind::None), std::memory_order_relaxed);
     // Every movie but the gameplay HUD covers the screen: the menus, the loading screens, the videos.
     bvr::vr::set_screen_aspect(contains_ci(name, "HUD") ? 0.0f : ui_aspect_value());
@@ -609,8 +595,8 @@ void* gui_controller() { return looks_like_object(g_ctrl) ? g_ctrl : nullptr; }
 
 void handle_command(const char* args) {
     if (strncmp(args, "list", 4) == 0) {
-        for (int i = 0; i < kPanelMovieCount; ++i)
-            BVR_LOG("[b1r] screens: panel movie \"%s\"", kPanelMovies[i]);
+        for (const char* m : kPanelMovies)
+            BVR_LOG("[b1r] screens: panel movie \"%s\"", m);
         for (int i = 0; i < g_extraN; ++i)
             BVR_LOG("[b1r] screens: panel movie \"%s\" (added)", g_extra[i]);
     } else if (strncmp(args, "add ", 4) == 0) {

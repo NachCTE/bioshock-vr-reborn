@@ -405,6 +405,34 @@ inline bool pose(const Ref& ref, const Input& in, Output& out) {
     return true;
 }
 
+// How far a scripted scene's hands come back toward the body, against `ahead` (a unit vector), for an arm of `reach` to
+// get to its hand: the game holds them further out than the player's arm goes. `toWrist` is from the shoulder.
+inline float scene_pull(Vec toWrist, Vec ahead, float reach, float most) {
+    const float a = dot(toWrist, ahead);
+    const float aside2 = dot(toWrist, toWrist) - a * a;
+    return std::clamp(a - sqrtf((std::max)(reach * reach - aside2, 0.0f)), 0.0f, most);
+}
+
+// An arm of a scripted scene, drawn from the player's shoulder to the wrist the game animated. The game's arm ends where
+// a flat screen's view ended, so in a headset its open sleeve hangs in the air. The hand is not touched, and the elbow
+// stays on the game's side. A far hand lengthens the sleeve: a shoulder that slid toward it would bring the open end into a
+// view that looks down. All in component space; `side` +1 right.
+inline bool scene_arm(const Ref& game, Vec shoulder, Vec right, Vec up, float side, Output& out) {
+    Input in;
+    in.shoulder = shoulder;
+    in.wrist = vec(game.wristP);
+    std::copy(game.wristQ, game.wristQ + 4, in.wristQ);
+    const Vec elbow = vec(game.fore.p);
+    const float reach = (length(elbow - vec(game.upper.p)) + length(in.wrist - elbow)) * 0.995f;
+    if (!(reach > 1e-3f)) return false;
+    in.pole = (elbow - shoulder) * (1.0f / reach) + up * -0.2f;
+    in.outward = right * side;
+    const float dist = length(in.wrist - shoulder);
+    in.lengthScale = reach_stretch(dist, reach, 0.0f, 1.9f);
+    in.upperRoll = sleeve_roll(dist, reach, side);
+    return pose(game, in, out);
+}
+
 // The wrist's position once the forearm is posed: where the solved forearm puts the
 // reference wrist. Equals Input::wrist for every successful pose - the join check.
 inline Vec posed_wrist(const Ref& ref, const Output& o) {

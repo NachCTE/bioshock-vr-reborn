@@ -102,6 +102,8 @@ struct FrameSnapshot {
 // Globals
 // ---------------------------------------------------------------------------
 
+double start_hz();   // BVR_XRSIM_HZ, else 90: the rate a run starts at and `reset` returns to
+
 struct Globals {
     // Identity. Overridable by command so a log-parity test can make the sim
     // claim to be VirtualDesktopXR; the launcher's assertion uses the default.
@@ -116,6 +118,7 @@ struct Globals {
     // The app enabled kFrameExtension, so the rig's controllers are Steam Frame ones.
     // Without it they stay Touch, which is what SteamVR emulates for such an app.
     bool frameControllers = false;
+    bool frameEnabled = false; // kFrameExtension was enabled, whatever controllers are held
     bool gazeEnabled = false; // XR_EXT_eye_gaze_interaction was enabled on the instance
 
     // Per-eye view sizes: the Quest 3 panel, or the boot headset profile's. The
@@ -125,9 +128,13 @@ struct Globals {
     uint32_t maxWidth[2] = {16384, 16384};
     uint32_t maxHeight[2] = {16384, 16384};
     char headsetProfile[MAX_PATH] = "built-in Quest 3";
+    // What the headset profile's runtime offers, whatever the headset has.
+    bool offerCube = true;
+    bool offerFrame = false;
+    bool oneProfile = false; // only the held controllers' own bindings count
 
     Hazards hazards{};
-    Pacing pacing{PaceMode::Free, 90.0, 0, kStepStarveMsDefault, true, 0, kIdleMaxMsDefault};
+    Pacing pacing{PaceMode::Free, start_hz(), 0, kStepStarveMsDefault, true, 0, kIdleMaxMsDefault};
     FocusPolicy focusPolicy = FocusPolicy::Vdxr;
     uint32_t focusFrames = 3;
     // Session 54, the VDXR park model. norender: while the session is not

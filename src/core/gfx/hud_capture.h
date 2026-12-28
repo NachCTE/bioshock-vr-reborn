@@ -345,6 +345,8 @@ bool backbuffer_dims(unsigned* w, unsigned* h);
 //   postfx_count  lifetime count of post-tonemap draws left IN-FRAME because
 //                 they sample a backbuffer-sized texture (alcohol blur etc.).
 bool screen_only();
+// The same verdict for the interval that ends with this present, without the hysteresis. Render thread, before on_present.
+bool screen_in_interval();
 
 // s65: keep calling a render target "the world" while it still draws anything,
 // once it has been confidently identified as the world pass. Without it a near

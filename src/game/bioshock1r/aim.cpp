@@ -323,7 +323,7 @@ void sync_legacy_style() {
     g_aimStyle[0].store(st, std::memory_order_relaxed);
     g_aimStyle[1].store(st, std::memory_order_relaxed);
 }
-std::atomic<bool> g_aidsSuppressed{false}; // camera.cpp aim_suppressed(): nothing in the hands, or a scene
+std::atomic<bool> g_aidsSuppressed{false}; // menu_hands.h aids_hidden(): nothing in the hands, a scene, or a menu
 // 2026-10-25: the reticle where its ray meets the scene (laser_draw measure; BO3 Zombies VR and Darkness II VR
 // trace for it), the distance above only until a measurement comes in. F10 Aim > Reticle.
 std::atomic<bool> g_dotDynamic{true};
@@ -361,6 +361,7 @@ std::atomic<int32_t> g_dumpBudget{0}; // per-seam detailed log budget
 struct Ray {
     bool valid = false;
     bool synthetic = false; // came from a `vraim test` slot
+    bool palm = false;      // out of the plasmid hand's palm
     FVector origin{};
     FRotator rot{};
 };
@@ -891,13 +892,14 @@ int __fastcall AbilityInitDetour(void* self, void* edx, int32_t nameIndex, int32
 // hand's (its plasmid aim mirrored) for the second hands' own object. Off VR aim, or with no ray: the game's own.
 Slot g_tkRay{"tkRay"};
 std::atomic<uint32_t> g_tkRays[2] = {0, 0};
+std::atomic<int> g_tkHand{0};
 void __fastcall TkRayDetour(void* self, void* edx, float* outOrigin, float* outDir) {
     using RayFn = void(__fastcall*)(void*, void*, float*, float*);
     const RayFn orig = reinterpret_cast<RayFn>(g_tkRay.original);
     const int hand = second_hands::is_right_ability(self) ? second_hands::role() : 0;
+    g_tkHand.store(hand, std::memory_order_relaxed);
     float o[3], d[3];
-    const bool ok = g_enabled.load(std::memory_order_relaxed) && outOrigin && outDir &&
-                    (hand ? plasmid_ray_right(o, d) : hand_ray(0, o, d));
+    const bool ok = outOrigin && outDir && telekinesis_ray(hand, o, d);
     if (!ok) {
         orig(self, edx, outOrigin, outDir);
         return;
@@ -1944,6 +1946,11 @@ bool hand_ray(int hand, float origin[3], float dir[3]) {
     return true;
 }
 
+int telekinesis_hand() { return g_tkHand.load(std::memory_order_relaxed); }
+bool telekinesis_ray(int hand, float origin[3], float dir[3]) {
+    return g_enabled.load(std::memory_order_relaxed) && (hand ? plasmid_ray_right(origin, dir) : hand_ray(0, origin, dir));
+}
+
 void init(const bvr::pattern_scan::ProcessImage& image, const patterns::Symbols& symbols) {
     g_imageBase = image.base;
     g_image = image;
@@ -2410,6 +2417,21 @@ void __fastcall WrenchBoxDetour(void* self, void* edx, void* contacts, float* bo
 }
 } // namespace
 
+void pointing_ray_xr(int hand, float start[3], float dir[3]) {
+    const Ray& r = g_ray[hand ? 1 : 0];
+    if (g_haveCtx && g_gameplayView && r.valid && !r.synthetic && !r.palm && GetTickCount64() - g_rayStampMs <= 250) {
+        game_ray_to_xr(g_lastCtx, r.origin, r.rot, start, dir);
+        return;
+    }
+    bvr::vr::HeadPose hp{};
+    if (!bvr::vr::get_hand_pose(hand, true, hp)) return;
+    const float fwd[3] = {0.0f, 0.0f, -1.0f};
+    start[0] = hp.px;
+    start[1] = hp.py;
+    start[2] = hp.pz;
+    quat_rotate(hp.qx, hp.qy, hp.qz, hp.qw, fwd, dir);
+}
+
 void on_calcview(const FrameContext& ctx) {
     uint64_t now = GetTickCount64();
     g_rayStampMs = now;
@@ -2531,7 +2553,7 @@ void on_calcview(const FrameContext& ctx) {
             const GamePose pg = ray_pose_from_xr(ctx, pp, q2, 0.0f, 0.0f);
             out.origin = pg.loc;
             out.rot = pg.rot;
-            palm = true;
+            palm = out.palm = true;
         }
 
         // Muzzle ray (session 20, right hand only): the bullet leaves along
@@ -2636,7 +2658,7 @@ void on_calcview(const FrameContext& ctx) {
     // The second ray: the right hand's plasmid with the plasmids dual-wielded (mirrored aim); the left hand's with a
     // gun + plasmid (the plasmid's cast aim). The second laser and reticle stand on it.
     const Ray* r2 = g_plasmidRayR.valid ? &g_plasmidRayR
-                    : loadout::left_ray_beside_gun(gun_plasmid(), second_hands::holds_plasmid(),
+                    : loadout::left_ray_beside_gun(gun_plasmid(), second_hands::holds_plasmid(), two_hand::held(),
                                                    g_ray[0].valid && !g_ray[0].synthetic)
                         ? &g_ray[0]
                         : nullptr;

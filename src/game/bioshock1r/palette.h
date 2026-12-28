@@ -65,7 +65,7 @@ bool enabled();
 // held weapon's palettes, and the weapon's static-mesh draw, put far below the world. Works
 // whether or not the drive is enabled; the hook is what hides.
 // `weaponActor` names the held weapon when the hands module has it; `camLoc` (UE units) is
-// the camera, for the fallback that hides any static mesh drawn within arm's reach of it.
+// the camera, for the fallback that hides any static mesh drawn within arm's reach of it; null leaves the fallback out.
 void set_hide_all(bool on, void* weaponActor, const float camLoc[3]);
 bool hide_all();
 // True once the hook is installed AND enabled: the drive then publishes instead of writing bones.
@@ -156,6 +156,7 @@ void set_second_gun_right(bool on);
 // drawn pose is the right's mirrored), identity for the right. False when the hands were not skinned in the last
 // 250 ms, or for the left before the mirror is measured. Any thread.
 bool hand_skin(bool left, mirror::Aff* skin, mirror::Aff* mx);
+bool hands_drawn(); // the game's hands were drawn in the last 250 ms, and not hidden. Any thread.
 // A world point (uu) in the game's hands' mesh space: their actor's frame and DrawScale, as the second hands' space
 // map reads it. False with no hands published. Game thread.
 bool world_to_hands(const float w[3], float out[3]);

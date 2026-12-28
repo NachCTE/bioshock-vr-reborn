@@ -125,6 +125,7 @@ enum class Setting {
     // 2026-12-15: the main menu over the live lighthouse level (menu_scene.h), off by default.
     MenuScene,
     MenuOnlineOff, // the main menu without 2K's online services (menu_online.h), on by default
+    MenuHands, // the game's hands or the controllers in a menu over the world (hud_elements.h)
     GazePickup, // the thing to use is the one the eyes are on (gaze_pickup.h), off by default
     Count
 };
@@ -171,13 +172,15 @@ struct ControllerLabel {
     float x = 0, y = 0;  // 0..1 from the picture's top left
 };
 struct ControllerPreview {
-    uint64_t image = 0; // an ImTextureID: both controllers side by side, twice as wide as high. 0 = no models (text only)
+    uint64_t image = 0; // an ImTextureID: both controllers side by side. 0 = no models (text only)
+    float high = 0.5f; // its height, in widths
     std::vector<ControllerLabel> labels;
 };
 struct Backend {
     virtual ~Backend() = default;
     // False = no preview at all (the offscreen renderer).
     virtual bool controller_preview(ControllerPreview&) { return false; }
+    virtual void controller_preview_tuning() {} // Debug level: the picture's sliders
     virtual float read(Setting id, int hand) const = 0;
     // Changes are live; commit is true for a toggle/choice or slider release.
     virtual void edit(Setting id, int hand, float value, bool commit) = 0;

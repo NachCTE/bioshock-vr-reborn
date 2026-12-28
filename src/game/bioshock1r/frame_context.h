@@ -57,6 +57,23 @@ inline void set_frame_head_position(FrameContext& ctx, const FVector& render,
     ctx.camZ = render.z - eyeTranslation.z;
 }
 
+// The head owns the view's pitch, so the right stick's Y never reaches the game - except in a menu screen over the live
+// world, which scrolls its text with it (the journal, the manual). `panel`: a menu screen is up; a scripted scene or a
+// bathysphere ride (`scene`) pushes the pause movie with no menu to scroll.
+constexpr bool head_owns_pitch(bool driving, bool panel, bool scene) { return driving && (!panel || scene); }
+// The arms of a scripted scene, moved with the head. The game places them at its own camera every tick; ours adds the
+// head's offset to that camera, so without the same shift the arms stay behind when the head moves. CalcView runs
+// several times a tick: a place still holding our own write is shifted from the game's, never twice.
+struct SceneArms {
+    FVector base{}, wrote{};
+    FVector place(const FVector& live, const FrameContext& ctx, const FVector& pull = {}) {
+        if (live.x != wrote.x || live.y != wrote.y || live.z != wrote.z) base = live;
+        wrote = FVector{base.x + (ctx.camX - ctx.baseX) + pull.x, base.y + (ctx.camY - ctx.baseY) + pull.y,
+                        base.z + (ctx.camZ - ctx.baseZ) + pull.z};
+        return wrote;
+    }
+};
+
 struct GamePose {
     FVector loc;
     FRotator rot; // pitch/yaw/roll all filled; consumers zero roll if they want it gone
@@ -335,6 +352,19 @@ inline GamePose ray_pose_from_xr(const FrameContext& ctx, const float pos[3],
     out.loc.y += ctx.anchorY;
     out.loc.z += ctx.anchorZ;
     return out;
+}
+
+// Its inverse: a ray in the game as the headset shows it, XR metres and a unit direction.
+inline void game_ray_to_xr(const FrameContext& ctx, const FVector& origin, const FRotator& rot, float start[3], float dir[3]) {
+    float d[3], end[3];
+    ue_rot_to_dir(rot, d);
+    const FVector a{origin.x - ctx.anchorX, origin.y - ctx.anchorY, origin.z - ctx.anchorZ};
+    const float metre = ctx.worldScale != 0.0f ? ctx.worldScale : 100.0f;
+    game_point_to_xr(ctx, a, start);
+    game_point_to_xr(ctx, FVector{a.x + d[0] * metre, a.y + d[1] * metre, a.z + d[2] * metre}, end);
+    const float v[3] = {end[0] - start[0], end[1] - start[1], end[2] - start[2]};
+    const float len = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    for (int k = 0; k < 3; ++k) dir[k] = v[k] / len;
 }
 
 } // namespace bvr::b1r

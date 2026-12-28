@@ -146,6 +146,7 @@ float scale(int hand);
 // and world change are handled internally).
 void set_weapon_scale(float ws);
 float weapon_scale();
+float held_weapon_size(); // what it comes to with the hands' size followed: the held weapon's DrawScale
 // Any actor's DrawScale, written with the render-dirty protocol. Game thread.
 bool write_draw_scale(void* actor, float v);
 void wskel_drive();
@@ -270,6 +271,9 @@ bool weapon_rest_bone_pose(int i, float p[3], float q[4]);
 void set_weapon_part_offset(int i, const float d[3]);
 // The whole pose of a part instead (weapon space, before the weapon size): the part a hand carries.
 void set_weapon_part_pose(int i, const float p[3], const float q[4]);
+// The held gun is drawn as its mirror image (the left-held thrower): its axis and centre plane in weapon_bone_pose's
+// space. A part posed there is drawn reflected with it. False: drawn as it is.
+bool gun_reflection(int* axis, float* plane);
 void clear_weapon_part_offsets();
 // A posed part's own size factor (on top of the weapon size) until cleared - a part held by a designed
 // grip is drawn at the hand's size, the size the grip was solved at.
@@ -329,6 +333,11 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
 void m4_after_eval();
 void m4_late();
 void m4_release();
+// Every CalcView of a scripted scene whose arms follow the head, with the hands actor at `at`: joins the scene's hands to
+// the player's shoulders. The game's arms end inside a headset's view.
+void scene_arms(const FrameContext& ctx, void* handsActor, const FVector& at);
+// What brings the scene's hands within an arm's reach (world units), from the last pose; add it to `at` above.
+FVector scene_arms_pull();
 // s86g: `vrhands pivotprobe on|off` - the written palm read back from the engine's array,
 // taken to world, against the controller's grip point, 5 Hz per hand (PIVOT_SIM_PROTOCOL.md).
 void set_pivot_probe(bool on);

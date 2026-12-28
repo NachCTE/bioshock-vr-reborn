@@ -2,7 +2,7 @@
 
 Kind: a core switch BS1 opts into; BS2 and Infinite keep the old default.
 
-**Opt-in line:** rides on `bvr::vr::request_menu_pointer(hand)`: the held controllers are drawn only while the menu pointer is requested
+**Opt-in line:** rides on `bvr::vr::request_menu_pointer(hand)`: the held controllers are drawn only while the menu pointer is requested without a drawn hand's ray
 
 **Core default:** no models
 
