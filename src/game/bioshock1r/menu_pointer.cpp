@@ -138,6 +138,8 @@ void play_hover_note(uint8_t* movie, bool pointed) {
 }
 
 void __fastcall advance_detour(uint8_t* movie, void*, float dt, int32_t mouse) {
+    // The hack board's flow runs on its movie's clock, which a pause of the world does not stop.
+    if (bvr::vr::focus_lost() && strstr(screens::top_movie(), "Hacking")) dt = 0.0f;
     const bool pointed = point(movie);
     if (pointed) {
         // While the pad is in use the engine passes 0 and the movie library ignores the mouse. Both are lifted for this one
