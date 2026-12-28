@@ -1412,7 +1412,7 @@ tester's request).
   the top until the first camera call. Now the engine reads the full size from GetClientRect and centres the logos
   (see "2026-12-13 - The game window on the desktop"), so the screen shows the whole frame again.
 
-## 2026-12-13 - Water on the lens, a flat sheet in the headset
+## 2026-12-13 - The effects held in front of the camera: water, injection, flashbacks
 
 As the player surfaces after the crash, the map script plays the effect event `WaterOnCamera`. It spawns the emitter class
 `FXClass.Int_SheetingWater` on the player, plus the camera shake `FXcameraClass.WaveWash`. The emitter has two sprite
@@ -1420,26 +1420,34 @@ emitters with `CoordinateSystem` 3, the camera's own space: one 150x300 sprite 5
 `WaterOnCamera_Shader`, alive for 5 s and fading from 2 s, and a 1 s burst of splash sprites. It covers a monitor; in the
 headset's field of view its edges show. `FXClass.sheetingwater` is the same sheet, present in all 20 story maps.
 
-`lens_water.cpp` makes the sheet 750x750. The game's covers 0.87 by 1.7 of the view's tangent, against about 3.4 both ways
-for the world lens in the headset. The size is the sprite emitter's `StartSizeRange` (X min, max, Y min, max, Z min, max),
-and it has to be written in two places:
+Thirty classes of `FXClass` work this way (2026-12-27, found by reading `CoordinateSystem` from the emitter exports), all
+50 units ahead: `Rec_EyeVeins` (the first plasmid: a red flash of 300x250 with two layers of lightning),
+`GathererSaveWhiteOut`, `GathererHarvestBlood`, `GathererSlugSpray`, `ScreenDrips`, `Int_Drips`, `Med_HeadSteam`,
+`Rec_FrostOver`, `Damage_Left`/`Damage_Right` (where a hit came from), `PlayerDeathOverlay`, `GhostStatic`, `Int_blackout`,
+`Int_TitleCard` and the fourteen flashbacks `FB_*` and `RYFB_*`. Post effects (double vision, blur, glow, desaturation and
+so on) work on the whole frame and need nothing.
 
-- The template inside the class, `FXClass.Int_SheetingWater.SpriteEmitter20` and `FXClass.sheetingwater.SpriteEmitter38`.
+`lens_effects.cpp` lays every one out over the headset's view by one rule. Measured in the simulator at 50 units: a sprite
+of 300x250 covers a monitor and one of 850x850 the view of a Quest 3 eye; places are in other units, the monitor's edge at
+38x29 and the view's at 59x51. So sizes grow 3.7 times, places 1.6 times across and 1.75 times down. The "1960" card is a
+picture, not a cover, and keeps its size. While a scene is on the flat screen the effects have the game's own layout. The
+size is the sprite emitter's `StartSizeRange` (X min, max, Y min, max, Z min, max), the place its `StartLocationRange` and
+`StartLocationOffset`. A sprite does not use the size's Z, which marks one already laid out. It has to be written in two
+places:
+
+- The template inside the class, reached through the `Emitters` of the class's default values.
   An emitter spawned later copies it. A load brings the template back as it was.
 - The emitter already in the level. A saved game brings back its own copy, so the template does nothing for it. Found by
   class in the level's actor list, then through `AEmitter::Emitters`.
 
-The templates are found with `StaticFindObject(UClass*, UObject* Outer, const TCHAR* name, BOOL exactClass)`, cdecl, RVA
+The classes are found with `StaticFindObject(UClass*, UObject* Outer, const TCHAR* name, BOOL exactClass)`, cdecl, RVA
 0x6E7520. Derivation: the console's SET handler reports `Unrecognized class %s`; the call that decides it, at RVA 0x6EA910,
 goes there with `UClass::StaticClass` (0x1B5CF0) as the first argument. A null outer takes a dotted path, a null class any
 class.
 
-Checked in the simulator for `Int_SheetingWater`, from a saved game and from the start of the level. `sheetingwater` has
-the same sheet and was only seen to take the new size.
+To play one: `exec summon FXClass.Rec_EyeVeins` in the command file, in a map that holds the class (`exece` does not reach
+the summon handler). The short ones need `exec slomo 0.1` first.
 
-Other emitters use the same camera space and are left alone: `Damage_Left`/`Damage_Right`, `ScreenDrips`, `Int_Drips`,
-`Int_TitleCard`, `Int_blackout`, `PlayerDeathOverlay`, `GhostStatic`, the `Gatherer*` ones, `Med_HeadSteam`,
-`Rec_EyeVeins`, `Rec_FrostOver` and the `FB_*` ghost scenes. Found by reading `CoordinateSystem` from the emitter exports.
 ## 2026-12-13 - Streaming 4096 textures
 
 **Only textures embedded in the map file count** toward the 4095 MB of address space. The HD `1-Welcome` embeds 43

@@ -50,7 +50,7 @@
 #include "game/bioshock1r/second_hands.h"
 #include "game/bioshock1r/cheats.h"
 #include "game/bioshock1r/vrtest_kit.h"
-#include "game/bioshock1r/lens_water.h"
+#include "game/bioshock1r/lens_effects.h"
 #include "game/bioshock1r/research_camera.h"
 #include "game/shared/ue_math.h"
 
@@ -1691,7 +1691,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     input_drive::on_frame(now);
     assert_crosshair(now); // M8 part 2: flat crosshair hidden by default
     assert_lockon(now);    // session 22: pad aim magnetism off by default
-    lens_water::tick(self);
+    lens_effects::tick(self);
 #ifdef BVR_DEVTOOLS
     // Developer builds: the VRTest kit. Here, not with the hands' bones: those run only while the hands are
     // drawn, and the kit is what gives the player something to draw.
