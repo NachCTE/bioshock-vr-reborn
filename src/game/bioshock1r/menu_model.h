@@ -171,13 +171,15 @@ struct ControllerLabel {
     float x = 0, y = 0;  // 0..1 from the picture's top left
 };
 struct ControllerPreview {
-    uint64_t image = 0; // an ImTextureID: both controllers side by side, twice as wide as high. 0 = no models (text only)
+    uint64_t image = 0; // an ImTextureID: both controllers side by side. 0 = no models (text only)
+    float high = 0.5f; // its height, in widths
     std::vector<ControllerLabel> labels;
 };
 struct Backend {
     virtual ~Backend() = default;
     // False = no preview at all (the offscreen renderer).
     virtual bool controller_preview(ControllerPreview&) { return false; }
+    virtual void controller_preview_tuning() {} // Debug level: the picture's sliders
     virtual float read(Setting id, int hand) const = 0;
     // Changes are live; commit is true for a toggle/choice or slider release.
     virtual void edit(Setting id, int hand, float value, bool commit) = 0;

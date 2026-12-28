@@ -943,6 +943,10 @@ constexpr PartNames kPartNames[] = {
     {"thumbrest", {"thumbrest", nullptr, nullptr}},
 };
 
+static_assert(std::size(kPartNames) == std::size(kPreviewParts)); // PreviewTune::part is in this order
+
+PreviewTune g_pvTune;
+constexpr PreviewTune kRuntimeTune{0.5f, 0.25f, 0.0f, 0.0f, 0.0f, 0.0f, 4.0f, {{0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}}};
 std::mutex g_pvMutex; // the picture: drawn on the present thread, freed from whichever thread sees it idle
 ID3D11Texture2D *g_pvColor = nullptr, *g_pvDepthTex = nullptr, *g_pvResolved = nullptr;
 ID3D11RenderTargetView* g_pvRtv = nullptr;
@@ -961,7 +965,7 @@ bool preview_target(ID3D11Device* d, uint32_t tile) {
     preview_free();
     D3D11_TEXTURE2D_DESC td{};
     td.Width = tile * 2;
-    td.Height = tile;
+    td.Height = static_cast<UINT>(tile * kPreviewTall);
     td.MipLevels = td.ArraySize = 1;
     td.Format = DXGI_FORMAT_R8G8B8A8_UNORM; // the panel's canvas is UNORM too: ImGui blends in gamma space
     td.SampleDesc.Count = kSamples;
@@ -999,7 +1003,7 @@ void look_at(const float eye[3], const float at[3], float out[16], const float u
     const float view[16] = {r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0,
                             -(r[0] * eye[0] + r[1] * eye[1] + r[2] * eye[2]), -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]),
                             f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2], 1};
-    const float proj[16] = {1 / kViewTan, 0, 0, 0, 0, 1 / kViewTan, 0, 0, 0, 0, -kFar / (kFar - kNear), -1,
+    const float proj[16] = {1 / kViewTan, 0, 0, 0, 0, 1 / (kViewTan * kPreviewTall), 0, 0, 0, 1 / kPreviewTall - 1, -kFar / (kFar - kNear), -1,
                             0, 0, -kFar * kNear / (kFar - kNear), 0};
     glb::multiply(proj, view, out);
 }
@@ -1034,10 +1038,11 @@ void preview_render(ID3D11DeviceContext* c, const Model* byHand[2], std::vector<
     c->PSSetSamplers(0, 1, &g_sampler);
     c->IASetInputLayout(g_layout);
     c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    const PreviewTune& t = g_usingBuiltin ? g_pvTune : kRuntimeTune;
     for (int hand = 0; hand < 2; ++hand) {
         if (!byHand[hand]) continue;
         const Asset& a = *byHand[hand]->asset;
-        const D3D11_VIEWPORT vp{static_cast<float>(hand * g_pvTile), 0, static_cast<float>(g_pvTile), static_cast<float>(g_pvTile), 0, 1};
+        const D3D11_VIEWPORT vp{static_cast<float>(hand * g_pvTile), 0, static_cast<float>(g_pvTile), g_pvTile * kPreviewTall, 0, 1};
         c->RSSetViewports(1, &vp);
         Constants k{};
         const float away = 1.05f * a.radius / sinf(atanf(kViewTan));
@@ -1060,10 +1065,19 @@ void preview_render(ID3D11DeviceContext* c, const Model* byHand[2], std::vector<
             for (int i = 0; i < 3; ++i) head[i] -= d * view[i], hl += head[i] * head[i];
             hl = sqrtf(hl);
             if (vl > 1e-4f && hl > 1e-4f) {
+                for (int i = 0; i < 3; ++i) up[i] = head[i] / hl;
+                // Outward in the picture: the viewer's right for the right controller.
+                const float out[3] = {side * (up[1] * view[2] - up[2] * view[1]), side * (up[2] * view[0] - up[0] * view[2]),
+                                      side * (up[0] * view[1] - up[1] * view[0])};
                 float el = 0.0f;
-                for (int i = 0; i < 3; ++i) up[i] = head[i] / hl, view[i] += 0.25f * up[i], el += view[i] * view[i];
+                for (int i = 0; i < 3; ++i) view[i] += t.tilt * up[i] + t.yaw * out[i], el += view[i] * view[i];
                 el = sqrtf(el);
-                for (int i = 0; i < 3; ++i) k.eye[i] = face[i] + 0.5f * away * view[i] / el, target[i] = face[i]; // closer: the face fills it
+                const float cr = cosf(t.roll * 0.0174533f), sr = sinf(t.roll * 0.0174533f);
+                for (int i = 0; i < 3; ++i) {
+                    target[i] = face[i] - a.radius * (t.shiftX * out[i] + t.shiftY * up[i]); // the camera goes the other way
+                    k.eye[i] = target[i] + t.distance * away * view[i] / el; // closer: the face fills it
+                    up[i] = cr * up[i] - sr * out[i]; // the camera against the roll, so the model's head leans outward
+                }
             }
         }
         look_at(k.eye, target, k.viewProj, up);
@@ -1081,7 +1095,7 @@ void preview_render(ID3D11DeviceContext* c, const Model* byHand[2], std::vector<
             memcpy(k.world, world, sizeof k.world);
             memcpy(k.color, p.color, sizeof k.color);
             if (!image) // an untextured dark shell (ours) reads black on the dark panel: lifted, here only
-                for (int i = 0; i < 3; ++i) k.color[i] = (std::min)(1.0f, k.color[i] * 4.0f + 0.04f);
+                for (int i = 0; i < 3; ++i) k.color[i] = (std::min)(1.0f, k.color[i] * t.brightness + 0.04f);
             k.textured = image ? 1.0f : 0.0f;
             c->UpdateSubresource(g_constants, 0, nullptr, &k, 0, 0);
             const UINT stride = sizeof(glb::Vertex), offset = 0;
@@ -1098,7 +1112,9 @@ void preview_render(ID3D11DeviceContext* c, const Model* byHand[2], std::vector<
             const float x = m[0] * at[0] + m[4] * at[1] + m[8] * at[2] + m[12], y = m[1] * at[0] + m[5] * at[1] + m[9] * at[2] + m[13],
                         w = m[3] * at[0] + m[7] * at[1] + m[11] * at[2] + m[15];
             if (w <= 0.0f) continue;
-            anchors.push_back({hand, part.part, (hand + 0.5f + 0.5f * x / w) * 0.5f, 0.5f - 0.5f * y / w});
+            const float* off = t.part[&part - kPartNames];
+            anchors.push_back({hand, part.part, (hand + 0.5f + 0.5f * x / w + (hand ? off[0] : -off[0])) * 0.5f,
+                               0.5f - 0.5f * y / w + off[1] / kPreviewTall});
         }
     }
     c->ResolveSubresource(g_pvResolved, 0, g_pvColor, 0, DXGI_FORMAT_R8G8B8A8_UNORM);
@@ -1313,6 +1329,8 @@ void release() {
 }
 
 void set_session(XrSession session) { g_session = session; }
+
+PreviewTune& preview_tune() { return g_pvTune; }
 
 ID3D11ShaderResourceView* preview(ID3D11Device* device, ID3D11DeviceContext* context, uint32_t tile,
                                   std::vector<Anchor>& anchors) {

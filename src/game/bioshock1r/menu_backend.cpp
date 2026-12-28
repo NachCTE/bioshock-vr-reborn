@@ -57,8 +57,47 @@ std::atomic<int> g_level{0};
 Preferences g_preferences;
 bool g_loaded=false;
 std::mutex g_mutex;
+
+// Issue #212: the controller picture's debug sliders, kept in controller-preview.ini until their values become the defaults.
+struct TuneRow { std::string key,label; float* value; float min,max; };
+std::vector<TuneRow>& tune_rows() {
+    static std::vector<TuneRow> rows=[]{
+        auto& t=vr::controller_models::preview_tune();
+        std::vector<TuneRow> r={
+            {"Distance","Camera distance",&t.distance,.25f,1.5f},{"Tilt","Camera tilt",&t.tilt,-1.5f,1.5f},
+            {"Yaw","Camera to the side",&t.yaw,-1.5f,1.5f},{"Roll","Roll (degrees)",&t.roll,-90,90},
+            {"ShiftX","Move outward",&t.shiftX,-1,1},{"ShiftY","Move up",&t.shiftY,-1,1},
+            {"Brightness","Brightness",&t.brightness,1,16}};
+        size_t i=0;
+        for(const char* part:vr::controller_models::kPreviewParts) {
+            const std::string name=part;
+            r.push_back({name+"_x","Point, "+name+": outward",&t.part[i][0],-.5f,.5f});
+            r.push_back({name+"_y","Point, "+name+": down",&t.part[i][1],-1,1});
+            ++i;
+        }
+        return r;
+    }();
+    return rows;
+}
+std::wstring tune_path() {return std::wstring(log::data_dir())+L"\\controller-preview.ini";}
+void load_tune() {
+    static bool s_loaded=false;
+    if(s_loaded) return;
+    s_loaded=true;
+    const std::wstring path=tune_path();
+    for(auto& r:tune_rows()) {
+        wchar_t text[32]={};float v;
+        GetPrivateProfileStringW(L"Preview",std::wstring(r.key.begin(),r.key.end()).c_str(),L"",text,32,path.c_str());
+        if(swscanf_s(text,L"%f",&v)==1 && v>=r.min && v<=r.max) *r.value=v;
+    }
+}
+void save_tune(const TuneRow& r) {
+    wchar_t text[32];swprintf_s(text,L"%.3f",*r.value);
+    const bool ok=WritePrivateProfileStringW(L"Preview",std::wstring(r.key.begin(),r.key.end()).c_str(),text,tune_path().c_str())!=FALSE;
+    BVR_LOG("[menu] controller preview %s = %.3f%s",r.key.c_str(),*r.value,ok?"":" (NOT saved)");
+}
 std::atomic<ID3D11Device*> g_device{nullptr}; // the game's, for the Controls tab's controller preview
-constexpr uint32_t kPreviewTile = 512; // one controller's square of the picture
+constexpr uint32_t kPreviewTile = 512; // one controller's half of the picture, across
 std::string g_profile;
 int g_profileHand=-1;
 std::string g_notice;
@@ -410,7 +449,30 @@ public:
         if(tab==Tab::HUD) overlay::keep_hud();
         if(tab!=Tab::Controls) vr::controller_models::preview_release_if_idle(0); // not drawn this frame: free it now
     }
+    // One slider at a time, above the picture: the page has no room for all of them with the picture still in view.
+    void controller_preview_tuning() override {
+        static size_t s_row=0;
+        auto& rows=tune_rows();
+        const float w=theme::unit(70);
+        if(theme::button("<##tune",ImVec2(w,0))) s_row=(s_row+rows.size()-1)%rows.size();
+        ImGui::SameLine();
+        if(theme::button(">##tune",ImVec2(w,0))) s_row=(s_row+1)%rows.size();
+        ImGui::SameLine();
+        if(theme::button("Reset##tune",ImVec2(w*2,0))) {
+            vr::controller_models::preview_tune()=vr::controller_models::PreviewTune{};
+            DeleteFileW(tune_path().c_str());
+        }
+        ImGui::SameLine();
+        auto& r=rows[s_row];
+        ImGui::Text("%u/%u %s",static_cast<unsigned>(s_row+1),static_cast<unsigned>(rows.size()),r.label.c_str());
+        ImGui::PushID(r.key.c_str()); // its own id: a drag never carries over to the next value
+        ImGui::SetNextItemWidth(-1);
+        theme::slider("##value",r.value,r.min,r.max,"%.3f");
+        if(ImGui::IsItemDeactivatedAfterEdit()) save_tune(r);
+        ImGui::PopID();
+    }
     bool controller_preview(ControllerPreview& p) override {
+        load_tune();
         const auto labels=button_icons::labels();
         for(const auto& l:labels) p.labels.push_back({l.right,l.main,l.sub});
         ID3D11Device* device=g_device.load();
@@ -418,6 +480,7 @@ public:
         ID3D11DeviceContext* context=nullptr;device->GetImmediateContext(&context);
         static std::vector<vr::controller_models::Anchor> anchors;
         if(ID3D11ShaderResourceView* image=vr::controller_models::preview(device,context,kPreviewTile,anchors)) {
+            p.high=.5f*vr::controller_models::kPreviewTall;
             p.image=static_cast<uint64_t>(reinterpret_cast<uintptr_t>(image));
             for(size_t i=0;i<p.labels.size() && i<labels.size();++i)
                 for(const auto& a:anchors)
