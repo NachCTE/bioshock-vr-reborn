@@ -44,6 +44,21 @@ int main() {
     check(hud_in_frame(false, true, false), true, "a film stays in the frame");
     check(hud_in_frame(false, true, true), false, "a screen over a film is a panel");
 
+    for (const char* m : {"..\\FlashMovies\\EndingMovieSavedGatherers.swf", "..\\FlashMovies\\EndingMovieHarvestedGatherers.swf",
+                          "..\\FlashMovies\\CreditsContainer.swf"})
+        check(is_ending(m), true, m);
+    for (const char* m : {"..\\FlashMovies\\PausePC.swf", "..\\FlashMovies\\GenericBinkContainer.swf", ""})
+        check(is_ending(m), false, m);
+    for (const bool scene : {false, true}) {
+        const PanelPlan end = panel_plan(true, true, scene, false, true);
+        check(end.pause && !end.rides, true, "the ending is on the flat screen, in a scripted scene or not");
+    }
+    check(panel_plan(true, false, false, true, true).rides, true, "the pause menu goes where its row says");
+    check(panel_plan(true, false, false, true, false).rides, false, "the flat screen, if its row says so");
+    check(panel_plan(true, false, true, false, true).pause, false, "a panel a scene pushed is no pause");
+    check(panel_plan(true, false, true, true, true).pause, true, "a pause the player makes in a scene is one");
+    check(panel_plan(false, true, false, true, true).pause, false, "no panel, no pause");
+
     // Where the "VR settings" button shows.
     for (int page : {1, 47, 28, -1}) check(is_menu_list_page(page), true, "a list page");
     for (int page : {18, 5, 4, 2, 3, 0, 48}) check(is_menu_list_page(page), false, "a sub-page"); // 18 Load Game, 5 Options

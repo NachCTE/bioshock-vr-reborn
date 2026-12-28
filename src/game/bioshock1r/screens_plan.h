@@ -35,6 +35,21 @@ inline bool is_panel_movie(const char* name, bool menuScene = false) {
     return false;
 }
 
+// The film at the end of the game and the credits after it.
+inline bool is_ending(const char* name) { return contains_ci(name, "EndingMovie") || contains_ci(name, "Credits"); }
+
+struct PanelPlan {
+    bool pause; // the world stops being shown: the flat screen, unless the panel rides
+    bool rides; // the panel goes where the HUD's Menus row says, over the live world
+};
+// `scene`: a scripted scene is on; it pushes PausePC.swf by itself, which is no pause unless the `player` opened it.
+// `canRide`: the Menus row is not the flat screen. The ending is a film. The game hides the HUD first, plays it from a
+// scripted scene, and draws no world under it: without the flat screen it is stretched over the view.
+inline PanelPlan panel_plan(bool up, bool ending, bool scene, bool player, bool canRide) {
+    const bool pause = up && (ending || !scene || player);
+    return {pause, pause && !ending && canRide};
+}
+
 // PausePC.swf's page is one of its first lists, not a page opened from one. An unreadable page (-1) counts as a list.
 inline bool is_menu_list_page(int page) {
     return page < 0 || page == patterns::kPausePage || page == patterns::kPauseNoDlcPage || page == patterns::kMainMenuPage;
