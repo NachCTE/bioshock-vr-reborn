@@ -710,7 +710,9 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
 - **Menus are other movies on the same stack**: `PausePC` (pause), `Maps`, the machines
   (`craftingstation`, `PlasmiNow`, `PlasmidEquip`, `GeneBank`), `Hacking` (its Gui.ini entry sets
   `ShouldPauseGameRenderingWhileActive`, so the world stops - it can only be a flat screen),
-  `ingamemanual`, `PlasmidTraining*`, `Warning`. The pause menu and the machines draw over a live
+  `ingamemanual`, `PlasmidTraining*`, `Warning`, `ComboLock` (the keypad of a door). `screens_plan.h` lists them: a movie
+  it does not know is taken for the HUD and cut into the HUD's pieces, its dark backing with it.
+  The pause menu and the machines draw over a live
   world through the same gameswf path, so they land in the HUD capture: that is why they can ride
   the HUD panel or the world instead of the flat screen (F10 > HUD > Menus).
 - **`PlasmiNow` cuts its own LB glyph.** Its `SetRes` puts the whole movie at x = -160 in the 4:3 branch, the one the VR
