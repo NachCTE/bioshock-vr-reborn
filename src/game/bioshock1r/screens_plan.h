@@ -25,8 +25,8 @@ inline bool is_panel_movie(const char* name) {
     return false;
 }
 
-// The death's full-screen effects stay in the eye images, and `fading` for the seconds its white fade outlasts it. A
-// screen that opens meanwhile (the first death's message) is there to be read: it keeps its panel.
-inline bool hud_in_frame(bool dying, bool fading, bool panelUp) { return (dying || fading) && !panelUp; }
+// The death's full-screen effects stay in the eye images. A screen that opens meanwhile (the first death's message) is
+// there to be read: it keeps its panel. The revival ends this at once: the HUD is back, with the prompt for the doors.
+inline bool hud_in_frame(bool dying, bool panelUp) { return dying && !panelUp; }
 
 } // namespace bvr::b1r::screens

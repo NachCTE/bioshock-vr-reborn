@@ -27,11 +27,10 @@ int main() {
     for (const char* m : {"..\\FlashMovies\\HUDRadial.swf", "..\\FlashMovies\\HUDPC.swf", "..\\FlashMovies\\Fadeout.swf", ""})
         check(is_panel_movie(m), false, m);
 
-    check(hud_in_frame(false, false, false), false, "in play the HUD is on its panel");
-    check(hud_in_frame(true, false, false), true, "the death's effects stay in the frame");
-    check(hud_in_frame(false, true, false), true, "its white fade does too");
-    check(hud_in_frame(true, false, true), false, "the first death's message is a panel");
-    check(hud_in_frame(false, true, true), false, "a menu opened under the fade is a panel");
+    check(hud_in_frame(false, false), false, "in play, from the revival on, the HUD is on its panel");
+    check(hud_in_frame(true, false), true, "the death's effects stay in the frame");
+    check(hud_in_frame(true, true), false, "the first death's message is a panel");
+    check(hud_in_frame(false, true), false, "a menu is a panel");
 
     printf("screens: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails != 0;
