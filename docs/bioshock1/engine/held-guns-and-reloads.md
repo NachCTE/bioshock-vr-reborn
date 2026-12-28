@@ -1433,15 +1433,22 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
 - **Each eye's pass, as the draw stream shows it (2026-12-16 g).** A depth + stencil clear of the eye's depth, then
   the hands' base pass (two hands draws), then shadow maps and the world, then the hands' additive light passes (six
   draws). The hands draw with viewport depth 0..0.01 (`hand_contact` may move them into the world's range). The world
-  is never drawn behind the hands; dropping the base pass leaves the hands see-through (tried). So the screen's
-  picture copy, taken at the first light pass, holds the hands' unlit base, and the depth copied right after the
-  base pass holds only the hands over the clear: that is the hands' mask, and the screen fills masked pixels from
-  the world around them. The camera is drawn with the light passes only, so it is never in the copy.
+  is never drawn behind the hands; dropping the base pass leaves the hands see-through (tried). The depth
+  copied right after the base pass holds only the hands and the camera over the clear: that is the hands' mask.
+- **The screen sees through the hands (2026-12-28).** The hand and the camera cover just what the lens is aimed at, and
+  filling those pixels from around them showed scraps of the wall in the middle of the screen.
+  In the one eye the picture comes from, the base pass is copied aside and erased (colour 0, depth 1) at the first
+  world draw, so the game draws the world whole.
+  At the first light pass the scene is copied for the screen, and the base pass goes back by depth.
+  The put-back cannot wait for a target without depth: the game binds the scene's colour without depth several times
+  in the middle of a scene.
+  An eye is set aside only when the last eye with hands had a light pass, since that pass is what puts them back.
+  Clears with no hands after them come between the eyes and do not count.
 - **The photo on the card (2026-12-28).** The card's window is see-through in the movie: on the flat screen the frozen
   view behind it is the photo.
   In the world it showed whatever stood behind the card, with the player's own hand and camera across it.
-  At the shutter the mod draws the lens' view into a texture of its own from one eye pass with the foreground's draws
-  left out (viewport MaxDepth 0.5 or less), so no hand is in it.
+  At the shutter the mod draws the lens' view into a texture of its own from the same copy of the scene as
+  the screen's, so no hand is in it.
   It then draws that texture under the card's own art in the HUD capture, as a sepia print (`draw_card_photo`).
   The window is x 0.085 to 0.915 and y 0.115 to 0.895 of the capture.
   The hands and the held gun are not drawn while the card is up.
