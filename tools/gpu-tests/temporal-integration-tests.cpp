@@ -158,7 +158,12 @@ void sr_push_eye(int sign) { stub::srTags.push_back(sign); }
 void set_sr_drift_resync(bool on) { stub::driftResync = on; }
 } // namespace bvr::vr
 namespace bvr::b1r::camera {
-void get_recenter_state(bvr::vr::HeadPose* pose, int32_t* yaw, float* ws) { *pose = {}; *yaw = 0; *ws = 100.0f; }
+// Every output is optional, as in camera.cpp: temporal.cpp asks for the world scale alone.
+void get_recenter_state(bvr::vr::HeadPose* pose, int32_t* yaw, float* ws) {
+    if (pose) *pose = {};
+    if (yaw) *yaw = 0;
+    if (ws) *ws = 100.0f;
+}
 float eye_half_separation_uu() { return 3.2f; }
 float foreground_lens_gain() { return 1.0f; }   // the pretend game draws its hand with the world's lens
 void request_game_resolution(uint32_t, uint32_t) {}
@@ -569,11 +574,14 @@ int main(int argc, char** argv) {
     // 1. SequentialReentry + DLAA.
     tp::handle_command("dlss", "dlaa");
     check(stub::tap && stub::processor, "dlss on arms the tap and the processor", "");
-    int frame = 0, upAt = -1, attempts = 0, processed = 0;
+    // The camera holds still while the helper starts, which takes seconds: every later step then
+    // sees the same path on any PC. One of the boxes hides the hand on frames 37-87; the first
+    // image that is scored comes 20 frames after the start, past it.
+    int frame = 75, ticks = 0, upAt = -1, attempts = 0, processed = 0;
     bool helperUp = false, guidesChecked = false;
     struct KeptDlaa { Cam head, eye; std::vector<float> got, in; };
     std::vector<KeptDlaa> kept;
-    for (; frame < 300 && kept.size() < 8; ++frame) {
+    for (; ticks < 300 && kept.size() < 8; ++ticks, frame += helperUp) {
         const Cam h = head_at(frame);
         for (int eye = 0; eye < 2; ++eye) {
             const int sign = eye == 0 ? -1 : 1;
@@ -627,7 +635,7 @@ int main(int argc, char** argv) {
         errIn += error_of(k.in, truth, W, H);
     }
     tp::Telemetry t = tp::telemetry();
-    check(helperUp, "the helper comes up on its worker", "state %d after %d ticks", t.helperState, frame);
+    check(helperUp, "the helper comes up on its worker", "state %d after %d ticks", t.helperState, ticks);
     check(t.lastWorldDraws == 100 && t.lastFgDraws == 17, "the world pass is the depth, the hands pass is the foreground",
           "world %u draws (want 100), foreground %u (want 17)", t.lastWorldDraws, t.lastFgDraws);
     check(t.noCamera == 0, "every SR image found its camera", "%llu misses", (unsigned long long)t.noCamera);
@@ -922,7 +930,9 @@ int main(int argc, char** argv) {
     stub::overlayVisible=true;
     tp::handle_command("dlss", "dlaa");
     const uint64_t d0 = tp::telemetry().dlssFrames, r0 = tp::telemetry().afwRebuilds;
-    for (int k = 0; k < 30; ++k, ++frame) {
+    // The helper restarts here: the camera holds still again, then 30 frames from its first image.
+    int afwFrames = 0, dlssAt = -1;
+    for (; afwFrames < (dlssAt < 0 ? 300 : dlssAt + 30); ++afwFrames, frame += dlssAt >= 0) {
         const Cam h = head_at(frame);
         const FrameViews fv = calc_views(h);
         const Cam c = fv.render;
@@ -938,10 +948,12 @@ int main(int argc, char** argv) {
             hf.held = eye ^ 1; hf.fresh = eye; hf.dst = g.swap[eye ^ 1]; hf.w = f.dstW; hf.h = f.dstH; hf.tanH = f.tanH; hf.tanV = f.tanV;
             stub::heldRebuild(ctx, hf);
         }
+        if (dlssAt < 0 && tp::telemetry().dlssFrames > d0) dlssAt = afwFrames;
     }
     t = tp::telemetry();
-    check(t.dlssFrames > d0 && t.afwRebuilds == r0+30, "F10 up: DLAA and all 30 AFW rebuilds continue", "%llu DLSS, %llu rebuilds",
-          (unsigned long long)(t.dlssFrames - d0), (unsigned long long)(t.afwRebuilds - r0));
+    check(t.dlssFrames > d0 && t.afwRebuilds == r0 + afwFrames, "F10 up: DLAA and every AFW rebuild continue",
+          "%llu DLSS, %llu rebuilds of %d frames", (unsigned long long)(t.dlssFrames - d0),
+          (unsigned long long)(t.afwRebuilds - r0), afwFrames);
 
     stub::overlayVisible=false;
 
