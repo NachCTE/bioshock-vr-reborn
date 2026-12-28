@@ -260,7 +260,7 @@ The reaches (read from code):
 
 | Grab | Reach | Note |
 |---|---|---|
-| hand-over | controllers' distance / 12 cm | only when no wheel/overlay is up |
+| hand-over | controllers' distance / 12 cm | only when no wheel, overlay or menu is up |
 | two-handed | `distCm` / 12 cm; 0 while held; -1 when paused, stale, or no grab point | the grab point is the latched anchor (1.4) |
 | manual reload, idle machine | `Output::reach`: Pull start distance / 12 cm; pouch zone 0.5; spare zone 0.25; -1 none | |
 | manual reload, active machine | 0 if the machine claims this frame, else -1 | NOT a distance: an active reload's claim always wins while the hand is within the part's reach (Pull/Slide) or at the pouch (Fetch) |

@@ -6,7 +6,9 @@
 #include "holster.h"
 #include "manual_reload.h"
 #include "second_hands.h"
+#include "hud_elements.h"
 #include "menu_pointer.h"
+#include "menu_scene.h"
 #include "grip_owner.h"
 #include "bones.h"
 #include "aim.h"
@@ -141,6 +143,7 @@ bool grab(bvr::input::PadOverride* pad) {
     const bool lhPad = pad->leftHanded;   // the mapping THESE bits were composed with
     const int gunPhys = lhPad ? 0 : 1;   // the controller holding the weapon role
     const bool busy = wheel_state::open_kind() >= 0 || bvr::overlay::visible();
+    const bool menu = hud_elements::menu_over_hands() || menu_scene::active();
     // 2026-10-19: the two-handed grip goes first (its own F10 switch). While the hand without
     // the gun is at the gun's second grip (or holding it), that grip is the two-handed grip's and
     // the hand-over leaves it alone - reaching for a fore-end cannot hand the gun over.
@@ -164,7 +167,7 @@ bool grab(bvr::input::PadOverride* pad) {
     const float grabCm = g_grabCm.load(std::memory_order_relaxed);
     if (freeGrip && !s_freeWas) {
         grip_owner::Reaches r;
-        r.handOver = g_grabOn.load(std::memory_order_relaxed) && tracked && !busy && grabCm > 0.0f ? cm / grabCm : -1.0f;
+        r.handOver = grip_owner::hand_over(g_grabOn.load(std::memory_order_relaxed), tracked, busy, menu, cm, grabCm);
         r.twoHand = two_hand::reach(busy);
         r.reload = manual_reload::reach();
         r.spare = manual_reload::spare_reach();
@@ -197,7 +200,8 @@ bool grab(bvr::input::PadOverride* pad) {
         g_eligible = false;
         return changed;
     }
-    g_eligible = tracked && !busy && cm < (g_grabPhys >= 0 ? grabCm + kReleaseExtraCm : grabCm);
+    g_eligible = grip_owner::in_reach(grip_owner::hand_over(true, tracked, busy, menu, cm,
+                                                           g_grabPhys >= 0 ? grabCm + kReleaseExtraCm : grabCm));
     g_liveDistCm.store(tracked ? cm : -1.0f, std::memory_order_relaxed);
     const uint64_t now = GetTickCount64();
     bool swap = false;

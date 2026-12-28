@@ -36,6 +36,12 @@ int main() {
     check(decide(Reaches{-1.0f, -1.0f, 1.0f, -1.0f}, one) == Owner::Reload, "exactly one radius is in reach");
     check(decide(Reaches{-1.0f, -1.0f, 1.01f, -1.0f}, one) == Owner::Game, "just past it is not");
     check(decide(Reaches{-1.0f, 0.0f, 0.5f, -1.0f}, two) == Owner::TwoHand, "already holding (0): the hold keeps the squeeze");
+    // ---- the hand-over's offer ----
+    auto grip = [&](bool busy, bool menu) { return decide(Reaches{hand_over(true, true, busy, menu, 6.0f, 12.0f), -1.0f, -1.0f, -1.0f}, one); };
+    check(grip(false, false) == Owner::HandOver, "in play, the hands 6 cm apart: the gun changes hands (control)");
+    check(grip(false, true) == Owner::Game, "the same squeeze in a menu: it does not");
+    check(grip(true, false) == Owner::Game, "nor under a wheel or F10");
+    check(hand_over(true, false, false, false, -1.0f, 12.0f) == -1.0f, "a hand not tracked: no offer");
     // ---- tie ----
     check(decide(Reaches{-1.0f, 0.6f, 0.4f, -1.0f}, two) == Owner::TwoHand, "fore-grip 0.2 radii behind the drum: the fore-grip wins the tie");
     check(decide(Reaches{-1.0f, 0.65f, 0.4f, -1.0f}, two) == Owner::TwoHand, "a quarter radius: still the fore-grip");
