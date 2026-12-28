@@ -724,6 +724,9 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   The pause menu and the machines draw over a live
   world through the same gameswf path, so they land in the HUD capture: that is why they can ride
   the HUD panel or the world instead of the flat screen (F10 > HUD > Menus).
+- **The button in the "New Diary" prompt is stretched in the game's own file.**
+  `HUDPC.swf` places `UnreadLogsIndicatorButton` (character 388, in `rightBox.UnreadLogsIndicator_console`) at 0.703 wide and 0.790 high; every other button in the HUD movies is placed evenly.
+  `button_icons.cpp` makes the height follow the width as the game reads the file.
 - **`PlasmiNow` cuts its own LB glyph.** Its `SetRes` puts the whole movie at x = -160 in the 4:3 branch, the one the VR
   build gets, and moves only `centerBox` and `rightBox` to suit. The prompt for choosing a slot (`LBRB`, characters
   123 and 124, and its text in `LBRBInfo`) stands on the root from x = 146, so its first 14 px were off the screen.
