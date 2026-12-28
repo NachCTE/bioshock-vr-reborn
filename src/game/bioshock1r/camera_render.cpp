@@ -262,11 +262,20 @@ float3 soft(float2 t, float radius) {
     }
     return sum / 24;
 }
+// The mark in the middle, the size the game's own camera view gives it (its HUD's CameraOverlay, a 720-line stage): a
+// thin grey circle round a dark see-through ring, clear in the middle.
+float3 mark(float3 col, float2 at) {
+    float r = length(at), w = max(fwidth(r), 1e-4);
+    col *= 1 - 0.557 * smoothstep(0.039 - w, 0.039 + w, r) * (1 - smoothstep(0.155 - w, 0.155 + w, r));
+    float ring = smoothstep(0.149 - w, 0.149 + w, r) * (1 - smoothstep(0.155 - w, 0.155 + w, r));
+    return lerp(col, float3(0.37, 0.37, 0.37), 0.75 * ring);
+}
 float4 ps_screen(SO i) : SV_Target {
     float d = i.d;
     float3 v = normalize(i.toEye);
     // The picture lies behind the glass, so it moves against the frame as the eye does and each eye sees it deeper.
     float2 at = i.uv - v.xy / max(v.z, 0.25) * 0.25;
+    float3 marked = mark(float3(1, 1, 1), at), dark = mark(float3(0, 0, 0), at);
     float3 col;
     if (d < kGlass) {
         // In focus in the middle and soft towards the frame, as the game's own camera view is; out of focus as a whole
@@ -275,8 +284,7 @@ float4 ps_screen(SO i) : SV_Target {
         float4 all = pic.SampleLevel(clampSmp, 0.5, 16);
         float away = saturate(max(pic.SampleLevel(clampSmp, t, 4).a, 1.6 * all.a));
         col = soft(t, 0.016 * smoothstep(0.35, 0.88, d) + 0.085 * away);
-        float2 a = abs(at);
-        if ((a.x < 0.006 && a.y < 0.08) || (a.y < 0.006 && a.x < 0.08)) col = col * 0.6 + 0.35; // the cross
+        col = dark + col * (marked - dark);
         col *= 1 - smoothstep(0.85, 1.05, shape(at)); // past the picture's edge, the dark inside of the camera
         // Convex glass: the light above slides over it as the camera turns, and its rim mirrors the room. Both are as
         // bright as the room is.

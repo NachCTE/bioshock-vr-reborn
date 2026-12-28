@@ -1418,6 +1418,8 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   is skipped while the camera is in the hand and cannot run on the lens alone.
   The finder is a real shape (2026-12-28): `vs_screen` builds a bulging glass in a rounded frame that stands out of the back face, 64 segments round, with no vertex buffer.
   The picture lies a little behind the glass, so it moves against the frame with the eye and the two eyes see it deeper.
+  The mark in its middle has the proportions of the game's own camera view (`CameraOverlay` in the HUD movie): a grey outline 0.176 of the view's half height, a dark see-through ring inside it, and a clear hole of 0.044.
+  It is drawn in the shader and lies in the picture's plane.
   `ps_screen` gives the lens its look: sharp in the middle, soft towards the frame, with the glint and the rim of a
   convex glass, lit by the picture's own mean brightness so that a dark room gives none.
 - **Held up, not pointed.** A camera held up like a real one does not point along the controller's aim pose. The
