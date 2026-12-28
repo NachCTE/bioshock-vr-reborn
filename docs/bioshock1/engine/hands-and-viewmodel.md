@@ -56,6 +56,8 @@ rewrote much of the mechanism knowledge (each item live-proven):**
   In VR its view rotation carries the head's yaw but no pitch and no lean, so the hands stayed level while the head looked up or down.
   `HeadHands` (`frame_context.h`) carries the place over from the game's view to the head's.
   The headset's own menu takes the controllers away too, but there the world is held and the gun would not come along, so the hands are drawn from the controllers' last poses until it closes (`HeldPose`).
+  With only the free hand's controller off, the drive runs for the other hand, and the free one stayed at the game's place in the world while the head turned.
+  It now takes a resting pose low in front of the head, as if a controller were there (`resting_hand`), so its arm and its plasmid come along.
 - **The eye->gun offset, measured live**: the equipped pistol's actor sits at
   ~(+49 fwd, +27 right, -20 down) UU from the camera, with its own slightly
   canted rotation. That is the LEVER ARM: rotating the AHands actor swings the

@@ -8,6 +8,7 @@
 // milestone exists to remove - so the context and the XR-pose-to-game-space
 // mapping live here, once, in the same spirit as ue_math.h.
 
+#include "core/util/xr_math.h"
 #include "game/shared/ue_math.h"
 
 #include <cstdint>
@@ -102,6 +103,23 @@ template <class Pose> struct HeldPose {
         return tracked || (hold && have);
     }
 };
+
+// Where the free hand is while only its controller is off (XR space, a grip pose): low in front of the head and moving
+// with it. Left where the game puts it, it stood in the world while the head turned.
+template <class Pose>
+Pose resting_hand(const Pose& head, int hand) {
+    const float side = hand == 1 ? 1.0f : -1.0f;
+    const float at[3] = {0.22f * side, -0.22f, -0.42f};
+    const float turn[4] = {0.337f, -0.163f * side, 0.059f * side, 0.925f}; // 40 deg up, 20 deg inward
+    const float h[4] = {head.qx, head.qy, head.qz, head.qw};
+    float d[3], q[4];
+    quat_rotate(h[0], h[1], h[2], h[3], at, d);
+    quat_mul(h, turn, q);
+    Pose p{};
+    p.px = head.px + d[0]; p.py = head.py + d[1]; p.pz = head.pz + d[2];
+    p.qx = q[0]; p.qy = q[1]; p.qz = q[2]; p.qw = q[3];
+    return p;
+}
 
 // The hands with no controller tracked. The game places them before its own view every tick, and that view never pitches
 // or leans (the head owns both): the same place before the head's view instead. As above, never twice in a tick.

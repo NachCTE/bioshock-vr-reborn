@@ -1878,7 +1878,14 @@ void on_calcview(const FrameContext& ctx) {
             for (int h = 0; h < 2; ++h) {
                 if (h != heldMesh && !bones::off_hand_tracked()) continue;
                 bvr::vr::HeadPose hp2{};
-                if (!drawn_pose(mirrored ? 1 - h : h, /*aimPose=*/false, hp2)) continue;
+                const int ctrl = mirrored ? 1 - h : h;
+                if (!drawn_pose(ctrl, /*aimPose=*/false, hp2)) {
+                    bvr::vr::HeadPose head{};
+                    if (h == heldMesh || !bvr::vr::peek_head_pose(head)) continue;
+                    static bvr::vr::HeadPose s_rest[2]; // stands still under the headset's own menu
+                    if (!bvr::vr::focus_lost() || s_rest[ctrl].qw == 0.0f) s_rest[ctrl] = resting_hand(head, ctrl);
+                    hp2 = s_rest[ctrl];
+                }
                 const float p2[3] = {hp2.px, hp2.py, hp2.pz};
                 const float q2[4] = {hp2.qx, hp2.qy, hp2.qz, hp2.qw};
                 float trimP = 0.0f, trimY = 0.0f, trimR = 0.0f;

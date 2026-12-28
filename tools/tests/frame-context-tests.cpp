@@ -155,6 +155,16 @@ int main() {
     game_point_to_xr(a,seen_point(a,FVector{a.baseX+3,a.baseY-5,a.baseZ+28}),at);
     const float off=sqrtf((at[0]-.2f)*(at[0]-.2f)+(at[1]-1.6f)*(at[1]-1.6f)+(at[2]+.3f)*(at[2]+.3f));
     check(off<.001f,"a point at the anchored camera is at the head",off,0);
+    // Only the free hand's controller is off: the hand keeps its place before the head, whichever way that looks.
+    struct Xr { float px,py,pz,qx,qy,qz,qw; };
+    const Xr level{1,2,3,0,0,0,1}, left90{1,2,3,0,.70710678f,0,.70710678f}, down90{1,2,3,-.70710678f,0,0,.70710678f};
+    Xr r=resting_hand(level,0);
+    check(fabsf(r.px-.78f)+fabsf(r.py-1.78f)+fabsf(r.pz-2.58f)<.001f,"left hand: left, below, ahead",r.px,r.py);
+    r=resting_hand(level,1);check(fabsf(r.px-1.22f)<.001f,"right hand: on the right",r.px,1.22f);
+    r=resting_hand(left90,0);
+    check(fabsf(r.px-.58f)+fabsf(r.py-1.78f)+fabsf(r.pz-3.22f)<.001f,"head turned left: the hand with it",r.px,r.pz);
+    r=resting_hand(down90,0);
+    check(fabsf(r.py-1.58f)+fabsf(r.pz-3.22f)<.001f,"head looking down: the hand below it",r.py,r.pz);
     // The headset's menu opens (the controllers are lost, the world is held): the hand stays. Without the menu it does not.
     HeldPose<float> held;
     float p=5;
