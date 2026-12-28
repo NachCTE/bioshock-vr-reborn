@@ -2476,14 +2476,13 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
         use_rest(b, *rest);
     }
     s_use = use;
-    // #141: the muzzle composed on the grip socket as drawn. Not through a one-handed kick: the socket carries the
-    // kick, and the shot leaves along the barrel at rest on the controller (the hold below).
+    // #141: the muzzle composed on the grip socket as drawn, a shot's kick included, one-handed as two-handed: the laser
+    // and the shot leave along the barrel on screen. The hold below only keeps the kick out of the controller-frame copy.
     g_drawn = Drawn{};
-    g_drawn.why = in.recoil && !turned ? "a shot's kick: the hold" : "the gun is not in hand";
+    g_drawn.why = "the gun is not in hand";
     if (inHand) {
         g_drawn.weapon = weapon;
-        if (!in.recoil || turned)
-            compose_drawn(weapon, b.rayOrigin, (ctx.worldScale > 1.0f ? ctx.worldScale : 100.0f) / 100.0f);
+        compose_drawn(weapon, b.rayOrigin, (ctx.worldScale > 1.0f ? ctx.worldScale : 100.0f) / 100.0f);
     }
     if (use != barrel_hold::Use::Measure) {
         g_restGate.reset();

@@ -917,15 +917,16 @@ Simulator: both eyes drawn with everything off and with DLAA + AFW, grenade laun
 A world read of the weapon's socket is 0-2 bone composes older than the pose it is compared with: in the simulator a 90 deg/s wrist turn put 0.95 deg into the barrel axis.
 `muzzle = S * R * L` (`barrel_compose.h`, `tools\tests\barrel-compose-tests.cpp`):
 - `S`, the grip socket (bone 43) in the world as each compose drew it (`bones::drawn_sockets`); the ray takes the newest scene-build one.
-- `R` is seeded per weapon class (`kGripSeeds`, measured in the simulator), so a gun is composed from its first frame, moving or not.
-  Simulator: 90 deg/s turns, weapon switches with the hand always moving and a two-handed grip kept the composed muzzle on the gun; the headset is not yet checked.
-- `R`, the weapon actor's turn on that socket, is then measured once per gun against whichever recent compose the actor is within 0.3 uu of, and only while those composes agree within 0.5 deg.
+- `R`, the weapon actor's turn on that socket.
+  It is seeded per weapon class (`kGripSeeds`, measured in the simulator), so a gun is composed from its first frame, moving or not.
+  It is then measured once per gun against whichever recent compose the actor is within 0.3 uu of, and only while those composes agree within 0.5 deg.
 - `L`, the muzzle and axis in the weapon actor's space (`muzzle::local`): the written pose of the bone the socket aliases (`+0xF4`) with the socket's offset (`+0x100`), or the engine's answer inverted through the actor when the size lane does not write the gun.
-A one-handed kick keeps the hold below, as the socket carries the kick.
+A shot's kick is composed too, one-handed as two-handed (2026-12-28): the laser and the shot follow the drawn barrel, so full-auto climbs with the kick.
+This replaces the one-handed "shots leave along the barrel at rest" of "The barrel at rest"; the hold remains for the measured fallback.
 The copy kept in the controller's frame (holds, rest) is updated only on the render view's CalcView, where the newest compose and the last ray are one controller pose.
 When the composed barrel is unavailable the measured world read is used, and the log names the reason once per gun.
 `vraim barrel trace on` logs both.
-Not yet run in the simulator or the headset.
+Simulator: 90 deg/s turns, weapon switches with the hand always moving and a two-handed grip kept the composed muzzle on the gun.
 
 **The real cause (fourth look: the in-image laser sat exactly where the quads had).** The barrel
 origin ADDED the per-weapon F10 origin sliders on top of the muzzle, as trims - and the tester's
