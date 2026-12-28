@@ -478,6 +478,9 @@ void set_screen_aspect(float aspect);
 // shown, so a full-screen board never fills the view, and never gets into the room snapshot, before its screen is up,
 // and the world is not shown on the screen after it. Off (the default): they are shown.
 void set_keep_picture_on_screen_switch(bool on);
+// On: when the left present of a stereo pair gets no XR frame, the right one goes without too (pair_drop.h). Off (the
+// default): the right one takes the next frame alone, and without focus the left eye can keep an old picture for seconds.
+void set_pair_shares_missed_frame(bool on);
 // The flat screen over the room is keyed in one draw from the backbuffer, so its image never holds the game's raw alpha.
 // Off (the default): the frame is copied into the image and keyed over itself.
 void set_screen_one_draw(bool on);

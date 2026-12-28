@@ -68,6 +68,7 @@ add_library(bioshockvr SHARED
     core/vr/builtin_controller.h
     core/vr/openxr_input.cpp
     core/vr/keep_picture.h
+    core/vr/pair_drop.h
     core/vr/room_due.h
     core/vr/local_moves.h
     core/vr/openxr_input.h
