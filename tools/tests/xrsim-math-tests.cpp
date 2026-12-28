@@ -61,6 +61,29 @@ int main() {
         printf("  FAIL NEGATIVE CONTROL: the pre-fix basis should miss badly, worst only %.6f m\n", worstOld);
         ++fails;
     }
+    // A Touch controller lying still, its grip and aim poses as recorded by VDXR's author for that runtime's calibration
+    // (action.cpp, rebindControllerActions). The headset profile tools/xrsim/quest3-vdxr.ini states them as an angle and an offset.
+    Pose grip, aim;
+    grip.q = Quat{-0.406630576f, -0.480359077f, -0.434706628f, 0.644155979f};
+    grip.p = Vec3{0.755659044f, 0.849373817f, 0.065275185f};
+    aim.q = Quat{-0.674230397f, -0.198649853f, -0.616646528f, 0.354540110f};
+    aim.p = Vec3{0.711199582f, 0.760591149f, 0.057151683f};
+    const auto off_by = [&](const Pose& p, float& meters) {
+        meters = v3_len(v3_sub(p.p, aim.p));
+        return v3_len(v3_sub(quat_rotate(p.q, Vec3{0.0f, 0.0f, -1.0f}), quat_rotate(aim.q, Vec3{0.0f, 0.0f, -1.0f})));
+    };
+    float mQuest = 0.0f, mPlain = 0.0f;
+    const float dQuest = off_by(aim_from_grip(grip, 0.0f, -60.0f, Vec3{0.0f, -0.0673f, -0.0735f}), mQuest);
+    const float dPlain = off_by(aim_from_grip(grip, 0.0f, -40.0f, Vec3{}), mPlain);
+    if (!(mQuest < 1e-3f && dQuest < 2e-3f)) {
+        printf("  FAIL VDXR aim from grip: %.4f m and %.4f (unit ray) off the recorded pose\n", mQuest, dQuest);
+        ++fails;
+    }
+    if (!(mPlain > 0.05f && dPlain > 0.3f)) {
+        printf("  FAIL NEGATIVE CONTROL: the default 40 degree trim should miss, off by %.4f m and %.4f\n", mPlain, dPlain);
+        ++fails;
+    }
+    printf("xrsim-math: VDXR aim from grip %.1e m off (default trim: %.3f m)\n", mQuest, mPlain);
     printf("xrsim-math: %d eye poses, worst error %.2e m (pre-fix basis: %.3f m), %d failed\n",
            cases, worstNew, worstOld, fails);
     return fails ? 1 : 0;

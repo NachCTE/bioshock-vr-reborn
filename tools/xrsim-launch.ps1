@@ -17,6 +17,7 @@
 #   $g = .\tools\xrsim-launch.ps1 -Game bs1
 #   .\tools\xrsim-launch.ps1 -Game bs1 -AllowStale -WaitSeconds 120
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Controllers frame   # Steam Frame controllers
+#   .\tools\xrsim-launch.ps1 -Inst a -Headset quest3       # a Quest 3 through Virtual Desktop (tools\xrsim\quest3-vdxr.ini)
 #   .\tools\xrsim-launch.ps1 -Game bs1 -FpsCap 0            # BS1's desktop window at every frame
 #   .\tools\xrsim-launch.ps1 -Game bs1 -RenderSize 3024x3024 # BS1 at the headset's render size
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Interactive          # play it: headset view window + mouse and keyboard
@@ -36,6 +37,9 @@ param(
     # A named BS1 copy (tools\instance.ps1): its own folder, log, settings and simulator state, so several run at once.
     [ValidatePattern('^[A-Za-z0-9_-]{0,32}$')][string]$Inst = "",
     [ValidateSet("touch", "frame")][string]$Controllers = "touch",
+    # quest3: a Quest 3 through Virtual Desktop - view sizes and angles, Touch poses, the extensions VDXR offers.
+    # "" keeps the simulator's own headset (or a headset.ini in -Dir).
+    [ValidateSet("", "quest3")][string]$Headset = "",
     # Which real runtime the sim answers like: Virtual Desktop's VDXR, or our SteamVR shim (bvr_steamvr32) (issue #184).
     [ValidateSet("vdxr", "steamvr")][string]$Runtime = "vdxr",
     # No cube layer in the VDXR answer, as the VDXR 1.1.0 measured on a Quest 3 (issue #190).
@@ -81,6 +85,9 @@ $modLog = switch ($Game) { "bs2" { "$env:LOCALAPPDATA\BioshockVR\bs2\bioshockvr.
 if (-not $GamePath) {
     . (Join-Path $PSScriptRoot "lib\resolve-game-path.ps1")
     $GamePath = Resolve-BvrGamePath -Game $Game -Quiet
+}
+if ($Headset -and ($Controllers -ne "touch" -or $Runtime -ne "vdxr")) {
+    throw "-Headset $Headset is Touch controllers through VDXR; drop -Controllers and -Runtime"
 }
 $gameUser = $env:USERPROFILE
 $gameRoaming = $env:APPDATA
@@ -234,6 +241,7 @@ public static class BvrXrSimWin {
 $savedRuntime = $env:XR_RUNTIME_JSON
 $savedDir     = $env:BVR_XRSIM_DIR
 $savedControllers = $env:BVR_XRSIM_CONTROLLERS
+$savedHeadset = $env:BVR_XRSIM_HEADSET
 $savedPreview = $env:BVR_XRSIM_PREVIEW
 $savedInput   = $env:BVR_XRSIM_INPUT
 $savedFull    = $env:BVR_XRSIM_PREVIEW_FULL
@@ -249,6 +257,7 @@ try {
     $env:APPDATA         = $gameRoaming
     $env:BVR_XRSIM_DIR   = $Dir
     $env:BVR_XRSIM_CONTROLLERS = $Controllers
+    if ($Headset) { $env:BVR_XRSIM_HEADSET = Join-Path $PSScriptRoot "xrsim\$Headset-vdxr.ini" }
     $env:BVR_XRSIM_PREVIEW = if ($Preview -or $Interactive) { "1" } else { $null }
     $env:BVR_XRSIM_INPUT   = if ($Interactive) { "1" } else { $null }
     $env:BVR_XRSIM_PREVIEW_FULL = if ($Fullscreen) { "1" } else { $null }
@@ -273,6 +282,7 @@ try {
     $env:XR_RUNTIME_JSON = $savedRuntime
     $env:BVR_XRSIM_DIR   = $savedDir
     $env:BVR_XRSIM_CONTROLLERS = $savedControllers
+    $env:BVR_XRSIM_HEADSET = $savedHeadset
     $env:BVR_XRSIM_PREVIEW = $savedPreview
     $env:BVR_XRSIM_INPUT   = $savedInput
     $env:BVR_XRSIM_PREVIEW_FULL = $savedFull

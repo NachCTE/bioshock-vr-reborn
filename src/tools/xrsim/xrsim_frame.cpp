@@ -102,11 +102,7 @@ void compose_snapshot(FrameSnapshot& snap, const Rig& rig) {
         // along the controller handle. On Touch those differ by tens of degrees
         // (ENGINE_NOTES, M6), so the sim applies the same trim rather than
         // handing the mod two identical poses it could never tell apart.
-        const Quat trim = quat_from_ypr(deg2rad(rig.aimTrimYaw[h]),
-                                        deg2rad(rig.aimTrimPitch[h]), 0.0f);
-        Pose aim = snap.gripWorld[h];
-        aim.q = quat_norm(quat_mul(aim.q, trim));
-        snap.aimWorld[h] = aim;
+        snap.aimWorld[h] = aim_from_grip(snap.gripWorld[h], rig.aimTrimYaw[h], rig.aimTrimPitch[h], rig.aimOffset);
     }
     snap.state = current_session_state();
 }
