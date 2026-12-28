@@ -19,7 +19,7 @@ static void check(bool got, bool want, const char* what) {
 int main() {
     // As the engine names them. A screen that is not known is cut into the HUD's pieces.
     for (const char* m : {"PausePC", "Maps", "craftingstation", "PlasmiNow", "PlasmidEquip", "GeneBank", "Hacking", "Warning",
-                          "PlasmidTrainingContainer", "ingamemanual", "combolock"}) {
+                          "PlasmidTrainingContainer", "ingamemanual", "combolock", "Bathysphere"}) {
         char path[64];
         snprintf(path, sizeof(path), "..\\FlashMovies\\%s.swf", m);
         check(is_panel_movie(path), true, m);
