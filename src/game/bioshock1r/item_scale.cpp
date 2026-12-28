@@ -36,7 +36,7 @@ constexpr uint64_t kSweepMs = 250;
 struct ClassInfo {
     int32_t name;      // the class's FName index: a freed class's address can be reused
     float defaultSize; // 0 = not resized
-    item_size::Kind kind;
+    item_size::Rule rule;
 };
 std::unordered_map<void*, ClassInfo> g_classes;
 std::vector<void*> g_actors, g_actorClasses;
@@ -74,18 +74,18 @@ ClassInfo class_info(void* actor, void* cls) {
     if (it != g_classes.end() && it->second.name == name) return it->second;
     float size = 0.0f;
     const wchar_t* text = patterns::object_class_name(actor);
-    const item_size::Kind kind = item_size::kind_of(text);
-    if (kind != item_size::Kind::None) {
+    const item_size::Rule rule = item_size::rule_of(text);
+    if (rule.resized) {
         void* defs = script::class_defaults(cls);
         if (!defs || !read4(defs, patterns::kActorDrawScaleOffset, &size) || !(size > 0.01f && size < 20.0f))
             size = 0.0f;
         BVR_LOG("[items] %ls: the game's size %.3f%s", text, size, size > 0.0f ? "" : " (not read, left alone)");
     }
-    return g_classes[cls] = {name, size, kind};
+    return g_classes[cls] = {name, size, rule};
 }
 
 float target(const ClassInfo& c, const Sizes& s) {
-    return c.defaultSize * item_size::factor(c.kind, s.pickups, s.heldWeapon);
+    return item_size::draw_scale(c.rule, c.defaultSize, s.pickups, s.heldWeapon);
 }
 
 bool same(float a, float b) { return fabsf(a - b) < 0.002f; }
@@ -159,7 +159,7 @@ void tick() {
     });
     if (read) g_wrote = sizes;
     if (wrote)
-        BVR_LOG("[items] %d item(s) set: pickups to %.2f of the game's size, splicers' wrenches to the held weapon's %.2f",
+        BVR_LOG("[items] %d item(s) set: pickups to %.2f of the game's size, weapons to the held one's %.2f",
                 wrote, sizes.pickups, sizes.heldWeapon);
 }
 
