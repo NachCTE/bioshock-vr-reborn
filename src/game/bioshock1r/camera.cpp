@@ -2826,6 +2826,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // core applies only to a rotated stick) reached the pause menu bent by
         // the camera-to-pawn angle - inverted once that angle passes 90 degrees.
         // Nobody walks under a panel, so an explicit 0 there loses nothing.
+        if (vrDrove && !panelUp) bvr::input::publish_walking();
         const bool walkRotates = vrDrove && body::move_dir_instant() && !panelUp;
         bvr::input::publish_move_yaw_offset(
             walkRotates
