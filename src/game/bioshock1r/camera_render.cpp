@@ -554,7 +554,10 @@ void draw(ID3D11DeviceContext* ctx) {
         ctx->GetDevice(&dev);
         g_ready = dev && create(dev);
         rel(dev);
-        if (!g_ready) BVR_LOG("[camdraw] could not make the camera's D3D objects - no camera drawn");
+        if (!g_ready) {
+            BVR_LOG("[camdraw] could not make the camera's D3D objects - no camera drawn");
+            g_modelState.store(-1, std::memory_order_release);
+        }
     }
     if (!g_ready) return;
     const D3D11_COMPARISON_FUNC func = base_pass_func(ctx);
@@ -622,6 +625,8 @@ void set_camera(const Camera& c) {
     std::lock_guard<std::mutex> lock(g_camMutex);
     g_cam = c;
 }
+
+bool failed() { return g_modelState.load(std::memory_order_acquire) < 0; }
 
 // The depth right after the hands' base pass: the hands' mask. D24S8 is copied as R24G8 and read as R24 unorm;
 // another format, and the screen shows the hands.

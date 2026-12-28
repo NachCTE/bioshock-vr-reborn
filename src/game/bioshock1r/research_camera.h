@@ -27,7 +27,7 @@ void init(const bvr::pattern_scan::ProcessImage& image);
 void on_calcview(const FrameContext& ctx);
 // Game thread, the camera hook: inside CalculatePhoto, `loc` and `rot` become the camera's (true).
 bool photo_view(FVector* loc, FRotator* rot);
-// The HUD movie's call `method` is to be dropped (ShowCameraOverlay while the camera is in the hand).
+// Game thread, each of the HUD movie's calls: `method` is to be dropped (camera_lens.h, and the HUD's shutter).
 bool drop_hud_call(const char* method);
 // `vrcam on|off|status|probe|body <fwd> <right> <up>|turn <pitch> <yaw> <roll>|screen <x> <y> <z>|size <m>|fov <deg>|
 // mesh <path>`. Game thread.
