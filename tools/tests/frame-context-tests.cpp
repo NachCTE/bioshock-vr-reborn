@@ -117,6 +117,35 @@ int main() {
         check(dist(at,FVector{126,204,281})<.001f,"and let go again",dist(at,FVector{126,204,281}),0);
         check(dist(at,next)>20,"without the shift the arms stay behind (control)",dist(at,next),30);
     }
+    // No controller tracked: the hands keep their place before the view, wherever the head turns and leans.
+    {
+        FrameContext c;
+        c.baseX=100;c.baseY=200;c.baseZ=300;
+        const float ahead=20,aside=6,above=-9; // the game's offset, along its own view
+        auto before=[](const FVector& eye,const FRotator& r,float a,float s,float t) {
+            float f[3],rt[3],up[3];ue_rot_basis(r,f,rt,up);
+            return FVector{eye.x+f[0]*a+rt[0]*s+up[0]*t,eye.y+f[1]*a+rt[1]*s+up[1]*t,eye.z+f[2]*a+rt[2]*s+up[2]*t};
+        };
+        HeadHands hands;
+        float worst=0,left=0;
+        for(int pitch=-12000;pitch<=12000;pitch+=4000)
+        for(int yaw=0;yaw<65536;yaw+=8192)
+        for(int roll=-4000;roll<=4000;roll+=4000) {
+            const FRotator level{0,yaw,0}; // the game's view: the head's yaw only
+            const GamePose game{before(FVector{100,200,300},level,ahead,aside,above),level};
+            c.camPitch=pitch;c.camYaw=yaw+500;c.camRoll=roll;
+            c.camX=112;c.camY=195;c.camZ=280;
+            const FRotator head{c.camPitch,c.camYaw,c.camRoll};
+            const FVector want=before(FVector{112,195,280},head,ahead,aside,above);
+            GamePose at=hands.place(game,c);
+            for(int i=0;i<2;++i) at=hands.place(at,c); // the camera runs again in the tick
+            const float e=dist(at.loc,want)+static_cast<float>(abs(at.rot.pitch-pitch)+abs(at.rot.yaw-head.yaw)+abs(at.rot.roll-roll));
+            if(e>worst) worst=e;
+            if(dist(game.loc,want)>left) left=dist(game.loc,want);
+        }
+        check(worst<.01f,"the hands stay before the head's view",worst,0);
+        check(left>20,"where the game leaves them they do not (control)",left,20);
+    }
     // The camera stands the head anchor away from the pose map's place: what is drawn at the camera is at the head.
     FrameContext a;
     a.baseX=-24310;a.baseY=2995;a.baseZ=7740;a.worldScale=100;

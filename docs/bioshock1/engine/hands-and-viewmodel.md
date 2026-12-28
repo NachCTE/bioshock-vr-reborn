@@ -52,6 +52,9 @@ rewrote much of the mechanism knowledge (each item live-proven):**
   SetRotation(NewRotation)` - via the INDEXED natives (SetLocation = 267,
   SetRotation = 299), i.e. script-driven per tick. The AHands origin is the EYE
   ANCHOR, and the whole visible mesh hangs off it.
+  With no controller tracked this placement is what is drawn (2026-12-28).
+  In VR its view rotation carries the head's yaw but no pitch and no lean, so the hands stayed level while the head looked up or down.
+  `HeadHands` (`frame_context.h`) carries the place over from the game's view to the head's.
 - **The eye->gun offset, measured live**: the equipped pistol's actor sits at
   ~(+49 fwd, +27 right, -20 down) UU from the camera, with its own slightly
   canted rotation. That is the LEVER ARM: rotating the AHands actor swings the

@@ -79,6 +79,27 @@ struct GamePose {
     FRotator rot; // pitch/yaw/roll all filled; consumers zero roll if they want it gone
 };
 
+// The hands with no controller tracked. The game places them before its own view every tick, and that view never pitches
+// or leans (the head owns both): the same place before the head's view instead. As above, never twice in a tick.
+struct HeadHands {
+    GamePose game{}, wrote{};
+    GamePose place(const GamePose& live, const FrameContext& ctx) {
+        if (live.loc.x != wrote.loc.x || live.loc.y != wrote.loc.y || live.loc.z != wrote.loc.z) game = live;
+        float g[3][3], h[3][3];
+        ue_rot_basis(game.rot, g[0], g[1], g[2]);
+        wrote.rot = FRotator{ctx.camPitch, ctx.camYaw, ctx.camRoll};
+        ue_rot_basis(wrote.rot, h[0], h[1], h[2]);
+        const float d[3] = {game.loc.x - ctx.baseX, game.loc.y - ctx.baseY, game.loc.z - ctx.baseZ};
+        float at[3] = {ctx.camX, ctx.camY, ctx.camZ};
+        for (int a = 0; a < 3; ++a) {
+            const float along = d[0] * g[a][0] + d[1] * g[a][1] + d[2] * g[a][2];
+            for (int i = 0; i < 3; ++i) at[i] += h[a][i] * along;
+        }
+        wrote.loc = FVector{at[0], at[1], at[2]};
+        return wrote;
+    }
+};
+
 // Map an XR-space controller pose (meters + quaternion, as core reports it) into
 // game space through EXACTLY the transform this frame's camera drive used: the
 // same recenter pose, the same game yaw, the same world scale.

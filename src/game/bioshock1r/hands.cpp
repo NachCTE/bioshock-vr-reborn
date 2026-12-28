@@ -1687,6 +1687,17 @@ void on_calcview(const FrameContext& ctx) {
             bool aimPose = g_useAimPose.load(std::memory_order_relaxed);
             if (!ctx.vrDriving || !bvr::vr::get_hand_pose(hand, aimPose, hp)) {
                 second_hands::tick_no_controller(target);
+                if (ctx.vrDriving) {
+                    static HeadHands s_headHands;
+                    auto* at = static_cast<uint8_t*>(target);
+                    GamePose live{};
+                    if (read12(at + patterns::kActorLocOffset, &live.loc) &&
+                        read12(at + patterns::kActorViewDirOffset, &live.rot)) {
+                        const GamePose to = s_headHands.place(live, ctx);
+                        write12(at + patterns::kActorLocOffset, &to.loc);
+                        write12(at + patterns::kActorViewDirOffset, &to.rot);
+                    }
+                }
                 return;
             }
             pos[0] = hp.px;
