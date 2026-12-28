@@ -55,6 +55,7 @@ add_library(bioshockvr SHARED
     core/hooks/pattern_scan.h
     core/input/swing.cpp
     core/input/swing.h
+    core/input/turn_curve.h
     core/input/xinput_bridge.cpp
     core/input/xinput_bridge.h
     core/ui/overlay.cpp
@@ -66,6 +67,9 @@ add_library(bioshockvr SHARED
     core/vr/builtin_controller.cpp
     core/vr/builtin_controller.h
     core/vr/openxr_input.cpp
+    core/vr/keep_picture.h
+    core/vr/room_due.h
+    core/vr/local_moves.h
     core/vr/openxr_input.h
     core/vr/openxr_runtime.cpp
     core/vr/openxr_runtime.h
@@ -104,6 +108,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/bones.cpp
     game/bioshock1r/bones.h
     game/bioshock1r/camera.cpp
+    game/bioshock1r/comfort_vignette.cpp
     game/bioshock1r/camera.h
     game/bioshock1r/console_exec.cpp
     game/bioshock1r/game_ini.cpp
@@ -127,6 +132,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/button_icons.cpp
     game/bioshock1r/menu_blur.cpp
     game/bioshock1r/swap_hold.cpp
+    game/bioshock1r/swf_purge.cpp
     game/bioshock1r/wheel_state.h
     game/bioshock1r/wheel_mirror.h
     game/bioshock1r/wheel_dial.h
@@ -136,6 +142,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/dropped_part.cpp
     game/bioshock1r/research_camera.cpp
     game/bioshock1r/menu_version.cpp
+    game/bioshock1r/menu_online.cpp
     game/bioshock1r/menu_version.h
     game/bioshock1r/camera_render.cpp
     game/bioshock1r/camera_model.cpp
@@ -160,7 +167,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/item_scale.cpp
     game/bioshock1r/muzzle.cpp
     game/bioshock1r/muzzle.h
-    game/bioshock1r/lens_water.cpp
+    game/bioshock1r/lens_effects.cpp
     game/bioshock1r/laser_draw.cpp
     game/bioshock1r/laser_draw.h
     game/bioshock1r/hands_state.cpp
@@ -171,6 +178,8 @@ add_library(bioshockvr SHARED
     game/bioshock1r/patterns.cpp
     game/bioshock1r/patterns.h
     game/bioshock1r/recorder.cpp
+    game/bioshock1r/step_smooth.h
+    game/bioshock1r/recenter_plan.h
     game/bioshock1r/recorder.h
     game/bioshock1r/scenedraw.cpp
     game/bioshock1r/scenedraw.h

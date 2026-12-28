@@ -132,6 +132,16 @@ driver crashes under BS1's alternate frame warp. Fixed in `core/gfx/frame_inspec
 detours act on the game's device's contexts only). If a driver crash on a worker thread
 recurs under any game, scan every thread of the dump for mod frames before reading anything
 into the faulting one (`docs/TOOLS.md`, the dump row).
+
+### The right eye trembles on head turns after a save - FIXED 2026-12-27 (#218)
+
+Seen on a Steam Frame through SteamVR, in Stereo and in AFW, and gone after a resolution change.
+Each eye has its own swapchain with 3 images, and a flat frame (a save, a load, a menu) went through the left one only.
+The two rings then stood on different images until a resolution change rebuilt them.
+In the headset, holding the rings one or two images apart starts the trembling and bringing them level stops it.
+The simulator never shows the trembling, but its capture JSON gives each eye's `image` index, which must match within a frame.
+`core/vr/eye_step.h` counts the difference, and the right eye's swapchain takes the missing turn before the next stereo frame.
+
 ### F10 panel swallow of the right trigger and stick - FIXED in s74 for BS2
 
 The s63 controller-driven panel zeroed RT and the right stick for the game while

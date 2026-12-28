@@ -20,6 +20,10 @@ namespace bvr::b1r::input_drive {
 // enable/disable edges (SetUseController TRUE/FALSE) itself.
 void on_frame(uint64_t nowMs);
 
+// The turn speed above full tilt (core/input/turn_curve.h), written to this player controller's own input object.
+// Its class defaults stay as they are: the game saves those to User.ini.
+void apply_turn_gain(void* playerController);
+
 // One status line for the adapter overlay section.
 void draw_debug_ui();
 

@@ -368,6 +368,7 @@ bones.cpp fills them for every free-hand bone the substitution changed (`A` agai
   bone axis nearest the aim ray. At 23:21:57 it was chosen mid equip (`gun body -Y (0.77 with the aim
   ray)`) and kept until the weapon changed. It is now chosen only from a gun lined up with the ray (dot
   >= 0.9); until then the direction stays the controller's and the next frame tries again.
+  Superseded (#217): the axis is always the gun body's +X (aim-and-fire.md).
 - **The shotgun's left arm stretched as it emptied:** the free hand kept on the gun through a reload's
   start was kept against the gun hand's WRIST, and the reload clip moves the gun in that hand - the kept
   palm landed 27 units off the pump, past the muzzle (capture afw-...232138: palm in the grip frame 59.6
@@ -563,8 +564,8 @@ is `[bones] mirror: the held weapon's sideways axis is its SOCKET axis Y (...); 
 Still latched, on purpose for now: the shotgun's gun-in-hand rest (sockets 43/44 against the wrist,
 `GunRest`, per gun per hand with its 0.5 s settle), the AmmoModel-against-bone offset (`g_amRel`, to be
 derived from the ammunition socket record once a live measurement confirms it), and the free hand's
-last-frame pose through a reload's start clip. The barrel axis stays chosen once per weapon from a lined-up
-frame.
+last-frame pose through a reload's start clip. The barrel axis is always the gun
+body's +X (#217).
 
 ## 2026-10-21 - The gun's state as one record; the dry click as one rule
 
@@ -1323,7 +1324,7 @@ over the whole view. `research_camera.cpp` replaces them with the camera in the 
   (`[cam] in the cone: ...`).
 - **The lens overlay** is dropped at the Flash call (`wheel_state.cpp`'s ExternalInterface detour drops
   `ShowCameraOverlay` on the HUD movie while the camera is held). The depth-of-field pass is set to Skip
-  (`hud_capture::set_depth_of_field`), and back to Panel when the camera is put away.
+  (`hud_capture::set_depth_of_field`), and back to View when the camera is put away.
 - **The model** is the world pickup's StaticMesh `Pickup` with material `WP_Camera.Camera_Shader` (UModel). Loaded,
   it is the top-level object `WP_Camera.Pickup`. The cooked game keeps it only in the maps that place a camera pickup
   (`ResearchCameraAndFilmPickup`): 2-Fisheries, 3-Arcadia, 6-Resi, 6-Slums. Its bounds are about 34 x 28 x 37 uu, on
@@ -1445,6 +1446,13 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   blended the first projection layer by that alpha despite no blend flag, and the world went black behind the
   menu. The eye images' alpha is never touched now. The simulator's compositor now honours a projection
   layer's blend flags as it did a quad's.
+  **Not on SteamVR (headset, 2026-12-26):** SteamVR draws a quad over every projection layer, so the layer covers
+  nothing there, and the hands and weapon doubled in it while the head turned. Core leaves it out on that runtime.
+  **Under AFW (2026-12-27):** the held eye's image is rebuilt, so its foreground copy from the last capture is a
+  frame older and doubles the hands.
+  The rebuild therefore writes a second image while the layer is wanted: the same picture with the hands mask in
+  its alpha (`WarpGpu::hands`), which core copies for that eye.
+  Without that image the layer is left out.
 
   back. `vrcam on|off|status|probe|body|turn|screen|size|scale|fov|mesh` tunes it live.
 

@@ -43,11 +43,14 @@ uint32_t g_evDropped = 0;
 
 // BVR_XRSIM_CONTROLLERS=frame. An env var and not a command, because the app lists the
 // extensions before the control channel exists.
-bool frame_offered() {
+bool frame_held() {
     char v[16] = "";
     GetEnvironmentVariableA("BVR_XRSIM_CONTROLLERS", v, sizeof(v));
     return _stricmp(v, "frame") == 0;
 }
+
+// A runtime may offer the extension with other controllers in the hands, as VDXR does.
+bool frame_offered() { return frame_held() || g.offerFrame; }
 
 // The boot headset profile: BVR_XRSIM_HEADSET names an ini file, else headset.ini
 // in the sim directory, else the built-in Quest 3. Read once per process, before
@@ -59,6 +62,10 @@ bool frame_offered() {
 //   [headset]  systemName
 //   [left] and [right]  width, height (recommended), maxWidth, maxHeight
 //              (optional, 16384), fovLeft, fovRight, fovUp, fovDown (degrees)
+//   [runtime]  cube, frameExtension (optional, 1 or 0): offered extensions;
+//              oneProfile=1: only the held controllers' own bindings count
+//   [controllers]  aimPitch (degrees), aimX, aimY, aimZ (meters): the aim pose in
+//              the grip pose's frame (optional, -40 and 0)
 bool headset_profile_load() {
     static int s_state = 0; // 0 not read yet, 1 loaded, -1 refused
     if (s_state) return s_state > 0;
@@ -115,6 +122,11 @@ bool headset_profile_load() {
             fov[e].angleUp - fov[e].angleDown >= deg2rad(180.0f))
             bad = bad ? bad : "a field of view is empty, inverted or 180 degrees or wider";
     }
+    const double cube = num(L"runtime", L"cube", 1), offerFrame = num(L"runtime", L"frameExtension", 0),
+                 oneProfile = num(L"runtime", L"oneProfile", 0);
+    const double aimPitch = num(L"controllers", L"aimPitch", -40);
+    const double aim[3] = {num(L"controllers", L"aimX", 0), num(L"controllers", L"aimY", 0),
+                           num(L"controllers", L"aimZ", 0)};
     if (bad) {
         XRSIM_LOG("xrsim: headset profile '%ls' refused: %s - no instance", full, bad);
         return false;
@@ -130,6 +142,11 @@ bool headset_profile_load() {
         g.maxHeight[e] = mh[e];
     }
     rig_set_boot_fov(fov);
+    g.offerCube = cube != 0;
+    g.offerFrame = offerFrame != 0;
+    g.oneProfile = oneProfile != 0;
+    rig_set_boot_aim(static_cast<float>(aimPitch), Vec3{static_cast<float>(aim[0]), static_cast<float>(aim[1]),
+                                                        static_cast<float>(aim[2])});
     WideCharToMultiByte(CP_UTF8, 0, full, -1, g.headsetProfile, sizeof(g.headsetProfile), nullptr, nullptr);
     XRSIM_LOG("xrsim: headset profile '%s': %s, %ux%u / %ux%u per eye", g.headsetProfile, g.systemName,
               w[0], h[0], w[1], h[1]);
@@ -218,7 +235,7 @@ static bool cube_offered() {
     static const bool c = [] {
         char v[8] = "";
         GetEnvironmentVariableA("BVR_XRSIM_CUBE", v, sizeof(v));
-        return !steamvr_profile() && strcmp(v, "0") != 0;
+        return !steamvr_profile() && g.offerCube && strcmp(v, "0") != 0;
     }();
     return c;
 }
@@ -232,6 +249,14 @@ static bool cylinder_offered() {
         return !steamvr_profile() && strcmp(v, "0") != 0;
     }();
     return c;
+}
+
+// BVR_XRSIM_HZ sets the frame rate a run starts at, and the one `reset` returns to.
+double start_hz() {
+    char v[16] = "";
+    GetEnvironmentVariableA("BVR_XRSIM_HZ", v, sizeof(v));
+    const double hz = atof(v);
+    return hz >= 1.0 ? hz : 90.0;
 }
 
 bool valid_instance(XrInstance h) {
@@ -250,6 +275,7 @@ static XrResult impl_EnumerateInstanceExtensionProperties(const char* layerName,
     log::init();
     if (layerName && layerName[0]) return XR_ERROR_API_LAYER_NOT_PRESENT;
     if (!countOutput) return XR_ERROR_VALIDATION_FAILURE;
+    headset_profile_load(); // it shapes the list; a bad one is refused in xrCreateInstance
 
     // Exactly what the mod asks for and the sim implements: D3D11, and the cube
     // layer (the room snapshot, 2026-10-22). Advertising more than we implement
@@ -323,7 +349,8 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
     g.d3d11Enabled = d3d11;
     g.cubeEnabled = cube;
     g.cylinderEnabled = cylinder;
-    g.frameControllers = frame;
+    g.frameEnabled = frame;
+    g.frameControllers = frame && frame_held();
     *out = static_cast<XrInstance>(make_handle(HT_INSTANCE, 0, g.instanceGen));
 
     XRSIM_LOG("xrsim: instance created for app '%s' (engine '%s', api %u.%u) - D3D11 %s, %s controllers, "
@@ -331,7 +358,7 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
               info->applicationInfo.applicationName, info->applicationInfo.engineName,
               XR_VERSION_MAJOR(info->applicationInfo.apiVersion),
               XR_VERSION_MINOR(info->applicationInfo.apiVersion),
-              d3d11 ? "enabled" : "OFF", frame ? "Steam Frame" : "Touch",
+              d3d11 ? "enabled" : "OFF", g.frameControllers ? "Steam Frame" : "Touch",
               steamvr_profile() ? "the SteamVR shim" : "VDXR");
     control_start();
     return XR_SUCCESS;

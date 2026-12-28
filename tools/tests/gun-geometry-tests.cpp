@@ -173,6 +173,34 @@ int main() {
         check(std::fabs(c[7][1] - 2 * b.hi.x) < 1e-4f && std::fabs(c[7][2] - 2 * b.hi.z) < 1e-4f, "corner 7 is hi",
               c[7][1], 2 * b.hi.x);
         check(std::fabs(c[1][1] - 2 * b.hi.x) < 1e-4f && std::fabs(c[1][2] - 2 * b.lo.z) < 1e-4f, "bit 0 picks hi on X");
+        // In the hand, the gun is measured; left behind by a scripted scene (recorded: 270 and 1500 uu away), it is not.
+        for (const wchar_t* cls : {L"Pistol", L"MachineGun", L"Shotgun", L"GrenadeLauncher", L"ChemicalThrower", L"Crossbow"}) {
+            const gg::Bounds& g = *gg::find_bounds(cls);
+            const float at[3] = {-9400, 3770, 2180}, id[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+            gg::box_corners(g, at, id, 1.0f, c);
+            const float in[3] = {at[0] + 8, at[1], at[2] - 8}, aside[3] = {at[0] - 270, at[1] + 42, at[2] - 20},
+                        away[3] = {at[0] - 1040, at[1] + 41, at[2] - 1045};
+            check(gg::box_in_hand(g, 1.0f, c, in, 15.0f), "a gun in the hand is measured");
+            check(!gg::box_in_hand(g, 1.0f, c, aside, 15.0f), "a gun 270 uu away is not in the hand");
+            check(!gg::box_in_hand(g, 1.0f, c, away, 15.0f), "a gun 1500 uu away is not in the hand");
+        }
+    }
+
+    // ---- a point's distance from the box (2026-12-27) ----
+    {
+        // The frame turned 90 deg about Z (its X along +Y), at (10, 0, 0).
+        const gg::Bounds& b = *gg::find_bounds(L"ChemicalThrower");
+        const Vec at{10, 0, 0};
+        const arm_ik::Quat q{0, 0, 0.70710678f, 0.70710678f};
+        const auto place = [&](Vec l) { return at + arm_ik::rotate(q, l); };
+        const float in = gg::box_distance(b, at, q, place(Vec{0, 0, 0}));
+        check(in == 0.0f, "inside the box", in, 0);
+        const float side = gg::box_distance(b, at, q, place(Vec{0, b.hi.y + 7, 0}));
+        check(std::fabs(side - 7.0f) < 1e-3f, "7 off its side", side, 7);
+        const float corner = gg::box_distance(b, at, q, place(Vec{b.lo.x - 3, 0, b.hi.z + 4}));
+        check(std::fabs(corner - 5.0f) < 1e-3f, "3 and 4 off an edge", corner, 5);
+        const float unturned = gg::box_distance(b, at, arm_ik::Quat{}, place(Vec{b.hi.x, 0, 0}));
+        check(unturned > 20.0f, "the frame's turn counts (control)", unturned, 20);
     }
 
     printf("gun-geometry: %d checks, %d failed\n", g_checks, g_fails);

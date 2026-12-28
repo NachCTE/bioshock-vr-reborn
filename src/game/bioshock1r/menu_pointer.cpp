@@ -4,8 +4,15 @@
 #include "core/ui/overlay.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/aim.h"
+#include "game/bioshock1r/console_exec.h"
+#include "game/bioshock1r/hands.h"
+#include "game/bioshock1r/hud_elements.h"
+#include "game/bioshock1r/menu_hands.h"
+#include "game/bioshock1r/palette.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/screens.h"
+#include "game/bioshock1r/menu_online.h"
 #include "game/bioshock1r/menu_scene.h"
 
 #include <windows.h>
@@ -44,7 +51,15 @@ bool point(uint8_t* movie) {
 
     const bool menu = (screens::panel_screen_up() || menu_scene::active()) && !bvr::overlay::visible();
     g_menu.store(menu, std::memory_order_relaxed);
-    if (menu) bvr::vr::request_menu_pointer(g_hand.load(std::memory_order_relaxed));
+    if (menu) {
+        // With the game's hands in view the beam leaves the hand that points, and the controllers stay away.
+        const int hand = g_hand.load(std::memory_order_relaxed);
+        bvr::vr::MenuPointerRay ray;
+        const bool drawn = palette::hands_drawn() && !hands::rig_hidden();
+        const bool point = menu_hands(hud_elements::menu_over_hands(), hud_elements::controllers_in_menus(), drawn, false).point;
+        if (point) aim::pointing_ray_xr(hand, ray.start, ray.dir);
+        bvr::vr::request_menu_pointer(hand, point ? &ray : nullptr);
+    }
     float u = 0.0f, v = 0.0f;
     unsigned w = 0, h = 0;
     const bool hit = menu && bvr::vr::menu_pointer_hit(&u, &v) && bvr::hud::backbuffer_dims(&w, &h);
@@ -74,8 +89,53 @@ bool point(uint8_t* movie) {
     return true;
 }
 
+// The entry a menu page has highlighted, from 0. -1: none, or not readable.
+int highlighted(uint8_t* movie) {
+    __try {
+        void* iface = *reinterpret_cast<void**>(movie + patterns::kFlashMovieInterfaceOffset);
+        if (!iface) return -1;
+        using GetVariableFn = const char*(__thiscall*)(void*, const char* path);
+        const GetVariableFn get = (*reinterpret_cast<GetVariableFn**>(iface))[patterns::kMovieInterfaceGetVariableSlot];
+        if (memcmp(reinterpret_cast<const void*>(get), patterns::kMovieInterfaceGetVariableHead,
+                   sizeof patterns::kMovieInterfaceGetVariableHead) != 0)
+            return -1;
+        const char* text = get(iface, "_root.selectorPos");
+        return text && *text >= '0' && *text <= '9' ? atoi(text) : -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+constexpr int kMainListPage = 28; // PausePC.swf's page with the main menu's list, from 0
+
+// PausePC.swf's pages, from 0, that play a piano note as the stick moves the highlight and none as the mouse does. Its
+// other pages have no note for the stick, or play one from their buttons.
+bool stick_only_note(int page) {
+    switch (page) {
+    case 5: case 6: case 7: case 8: case 9: case 11: case 16: case 17: case 18: case 26: case 29: case 36:
+    case kMainListPage:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// After the movie's step. The beam moves the highlight as the mouse does, so its note is played here.
+void play_hover_note(uint8_t* movie, bool pointed) {
+    static int s_page = -1, s_entry = -1;
+    const int page = strstr(screens::top_movie(), "PausePC") ? menu_scene::movie_page(movie) : -1;
+    const int entry = stick_only_note(page) ? highlighted(movie) : -1;
+    const bool moved = page == s_page && entry != s_entry;
+    s_page = page;
+    s_entry = entry;
+    // The main menu's entries 9 and 10, 2K's promotions, play the note themselves.
+    if (pointed && moved && entry >= 0 && !(page == kMainListPage && entry >= 9))
+        console_exec::run_engine("PlayFrontEndSound 1");
+}
+
 void __fastcall advance_detour(uint8_t* movie, void*, float dt, int32_t mouse) {
-    if (point(movie)) {
+    const bool pointed = point(movie);
+    if (pointed) {
         // While the pad is in use the engine passes 0 and the movie library ignores the mouse. Both are lifted for this one
         // step: making the mouse the active device would swap every button prompt for a keyboard key.
         const uint8_t off = *g_mouseOff;
@@ -85,7 +145,10 @@ void __fastcall advance_detour(uint8_t* movie, void*, float dt, int32_t mouse) {
     } else {
         g_advance(movie, dt, mouse);
     }
+    play_hover_note(movie, pointed);
     menu_scene::on_movie_advanced(movie);
+    menu_online::on_movie_advanced(movie);
+    hud_elements::on_movie_advanced(movie);
 }
 
 } // namespace
@@ -135,7 +198,7 @@ bool filter_pad(bvr::input::PadOverride* pad) {
         }
     }
     for (int h = 0; h < 2; ++h) {
-        uint8_t& t = (h == 1) != pad->leftHanded ? pad->rt : pad->lt; // the triggers are by role, the hands are not
+        uint8_t& t = h == 1 ? pad->rt : pad->lt; // by role, as the hands' poses are: the gun hand is 1 in either controller
         const bool pulled = t >= (s_pulled[h] ? kRelease : kPress);
         const bool points = g_hand.load(std::memory_order_relaxed) == h;
         if (pulled && !s_pulled[h] && (points ? onMenu : g_menu.load(std::memory_order_relaxed))) {

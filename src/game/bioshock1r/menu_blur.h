@@ -1,6 +1,6 @@
 #pragma once
 // BS1: the blur the paused game draws over the view behind its menus and the weapon and
-// plasmid wheels. In VR it is a blurred box that follows the head. The camera's post-effect
+// plasmid wheels. It covers the view (the adapter routes the pass there). The camera's post-effect
 // runner (patterns.h kPostEffectRunRva) draws it; while the gate is set the runner is skipped,
 // so the live image shows. ENGINE_NOTES "The blur behind the menus".
 

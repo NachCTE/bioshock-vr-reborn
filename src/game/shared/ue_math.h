@@ -114,6 +114,25 @@ inline void ue_rot_basis(const FRotator& r, float fwd[3], float right[3], float 
     up[2] = cr * cp;
 }
 
+// Move a world matrix (row vectors, translation in m[12..14]) from one frame to another, keeping its place in the frame.
+inline void carry_matrix(float m[16], const FVector& fromLoc, const FRotator& fromRot, const FVector& toLoc,
+                         const FRotator& toRot) {
+    float a[3][3], b[3][3];
+    ue_rot_basis(fromRot, a[0], a[1], a[2]);
+    ue_rot_basis(toRot, b[0], b[1], b[2]);
+    const auto carry = [&](float* v) {
+        float l[3];
+        for (int i = 0; i < 3; ++i) l[i] = v[0] * a[i][0] + v[1] * a[i][1] + v[2] * a[i][2];
+        for (int i = 0; i < 3; ++i) v[i] = l[0] * b[0][i] + l[1] * b[1][i] + l[2] * b[2][i];
+    };
+    for (int row = 0; row < 3; ++row) carry(m + row * 4);
+    float t[3] = {m[12] - fromLoc.x, m[13] - fromLoc.y, m[14] - fromLoc.z};
+    carry(t);
+    m[12] = toLoc.x + t[0];
+    m[13] = toLoc.y + t[1];
+    m[14] = toLoc.z + t[2];
+}
+
 // Quaternion of an FRotator, in the same convention the engine's skeleton
 // quats use (column vectors: q (x) v_local = v_parent, axes = UE X fwd /
 // Y right / Z up). Built from the FRotationMatrix basis so it can never

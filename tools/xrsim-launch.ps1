@@ -17,6 +17,7 @@
 #   $g = .\tools\xrsim-launch.ps1 -Game bs1
 #   .\tools\xrsim-launch.ps1 -Game bs1 -AllowStale -WaitSeconds 120
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Controllers frame   # Steam Frame controllers
+#   .\tools\xrsim-launch.ps1 -Inst a -Headset quest3       # a Quest 3 through Virtual Desktop (tools\xrsim\quest3-vdxr.ini)
 #   .\tools\xrsim-launch.ps1 -Game bs1 -FpsCap 0            # BS1's desktop window at every frame
 #   .\tools\xrsim-launch.ps1 -Game bs1 -RenderSize 3024x3024 # BS1 at the headset's render size
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Interactive          # play it: headset view window + mouse and keyboard
@@ -25,11 +26,20 @@
 #   .\tools\xrsim-launch.ps1 -Game bs1 -Runtime steamvr     # answer like the SteamVR shim (formats, spaces, images)
 #   .\tools\xrsim-launch.ps1 -Game bs1 -NoCube             # VDXR without the cube layer, as measured on VD 1.1.0
 #   .\tools\xrsim-launch.ps1 -Game bs1 -NoCylinder         # no cylinder layer: the F10 panel falls back to a flat quad
+#   $g = .\tools\xrsim-launch.ps1 -Inst a                   # a BS1 copy made by instance.ps1, beside other copies
+#                                                          # then: xrsim-cmd.ps1 / xrsim-shot.ps1 -Dir $g.Dir
+#   .\tools\xrsim-launch.ps1 -Inst a -Hz 90                # a copy runs at 20 frames/s unless a test needs more
+#   .\tools\xrsim-launch.ps1 -Inst a -Sound                # a copy is silent unless asked, so it is not heard over a game
 [CmdletBinding()]
 param(
     [ValidateSet("bs1", "bs2", "bsi")][string]$Game = "bs1",
     [string]$GamePath = "",
+    # A named BS1 copy (tools\instance.ps1): its own folder, log, settings and simulator state, so several run at once.
+    [ValidatePattern('^[A-Za-z0-9_-]{0,32}$')][string]$Inst = "",
     [ValidateSet("touch", "frame")][string]$Controllers = "touch",
+    # quest3: a Quest 3 through Virtual Desktop - view sizes and angles, Touch poses, the extensions VDXR offers.
+    # "" keeps the simulator's own headset (or a headset.ini in -Dir).
+    [ValidateSet("", "quest3")][string]$Headset = "",
     # Which real runtime the sim answers like: Virtual Desktop's VDXR, or our SteamVR shim (bvr_steamvr32) (issue #184).
     [ValidateSet("vdxr", "steamvr")][string]$Runtime = "vdxr",
     # No cube layer in the VDXR answer, as the VDXR 1.1.0 measured on a Quest 3 (issue #190).
@@ -41,6 +51,8 @@ param(
     [switch]$AllowStale,
     [switch]$NoInstall,
     [switch]$NoWaitSession,
+    # Let an -Inst copy be heard, at the player's own master volume.
+    [switch]$Sound,
     # A window with both eyes as the headset shows them, every layer included (issue #183).
     [switch]$Preview,
     # -Preview plus the mouse-and-keyboard rig: keep the GAME focused, F8 toggles (docs/VERIFICATION.md 2.11).
@@ -53,6 +65,9 @@ param(
     [int]$FpsCap = 10,
     # BS1's eye render for this launch (-vrres); a test run needs no more. "" keeps the size the game last ran at.
     [string]$RenderSize = "1024x1024",
+    # The simulated headset's frames per second. 0: 20 for an -Inst copy nobody looks at, so it leaves the GPU to the
+    # player's game, and the simulator's own 90 otherwise.
+    [ValidateRange(0, 500)][int]$Hz = 0,
     [string[]]$ExtraArgs = @()
 )
 
@@ -71,6 +86,24 @@ if (-not $GamePath) {
     . (Join-Path $PSScriptRoot "lib\resolve-game-path.ps1")
     $GamePath = Resolve-BvrGamePath -Game $Game -Quiet
 }
+if ($Headset -and ($Controllers -ne "touch" -or $Runtime -ne "vdxr")) {
+    throw "-Headset $Headset is Touch controllers through VDXR; drop -Controllers and -Runtime"
+}
+$gameUser = $env:USERPROFILE
+$gameRoaming = $env:APPDATA
+if ($Inst) {
+    if ($Game -ne "bs1") { throw "-Inst is for BS1 only" }
+    $GamePath = Join-Path (Split-Path -Parent $GamePath) $Inst
+    $gameUser = Join-Path $env:USERPROFILE ".bvr\$Inst"
+    $gameRoaming = Join-Path $gameUser "AppData\Roaming"
+    if (-not (Test-Path (Join-Path $GamePath ".bvr-instance")) -or -not (Test-Path $gameUser)) {
+        throw "no copy named '$Inst' - make it first: .\tools\instance.ps1 -Name $Inst -Build <build>"
+    }
+    $instData = Join-Path $env:LOCALAPPDATA "BioshockVR\inst\$Inst"
+    $modLog = Join-Path $instData "bioshockvr.log"
+    if (-not $PSBoundParameters.ContainsKey("Dir")) { $Dir = Join-Path $instData "xrsim" }
+    $ExtraArgs = @("-bvrinst=$Inst", "-changevideo") + @($ExtraArgs)
+}
 $exe = Join-Path $GamePath $exeName
 if (-not (Test-Path $exe)) { throw "game exe not found: $exe" }
 
@@ -87,12 +120,42 @@ if ((New-Object Security.Principal.WindowsPrincipal($id)).IsInRole(
 }
 
 # --- guards 1 and 2: shared with the normal launcher -------------------------
-& (Join-Path $PSScriptRoot "launch-game.ps1") -Game $Game -PreflightOnly -Force:$Force | Out-Null
+if ($Inst) {
+    # Other copies may run; only this one must not.
+    $running = Get-Process $proc -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
+    if ($running) { throw "REFUSING: the copy '$Inst' is already running (pid $($running.Id))." }
+    Remove-Item (Join-Path $instData "command.txt") -Force -ErrorAction SilentlyContinue
+    # The copy's own game setting, not -NOSOUND or a Windows mute: the sound code still runs, and the player's game keeps its volume.
+    $volume = "0"
+    if ($Sound) {
+        $playerIni = Join-Path $env:APPDATA "BioshockHD\Bioshock\Bioshock.ini"
+        $volume = if ((Test-Path $playerIni) -and (Get-Content $playerIni -Raw) -match '(?m)^MasterVolume=(\d+)') { $Matches[1] } else { "100" }
+    }
+    $copyIni = Join-Path $gameRoaming "BioshockHD\Bioshock\Bioshock.ini"
+    $latin1 = [Text.Encoding]::GetEncoding(28591)   # keeps every byte of the game's file
+    $text = if (Test-Path $copyIni) { [IO.File]::ReadAllText($copyIni, $latin1) } else { "" }
+    if ($text -match '(?m)^MasterVolume=') {
+        # No game rumble either: it goes through XInput to the player's real controllers. The mod's own haptics go to the simulator.
+        $text = $text -replace '(?m)^MasterVolume=[^\r\n]*', "MasterVolume=$volume" -replace '(?m)^Vibration=[^\r\n]*', 'Vibration=False'
+        [IO.File]::WriteAllText($copyIni, $text, $latin1)
+    } else {
+        Write-Warning "no MasterVolume in $copyIni - this copy will be heard"
+    }
+    # The player's own output size, copied with their settings, would win over -vrres once a level is up.
+    $menuIni = Join-Path $instData "menu-settings.ini"
+    if ($RenderSize -match '^(\d+)x(\d+)$' -and (Test-Path $menuIni)) {
+        $keep = @([IO.File]::ReadAllLines($menuIni) | Where-Object { $_ -notmatch '^P Output(Width|Height) ' })
+        $size = $RenderSize -split 'x'
+        [IO.File]::WriteAllLines($menuIni, [string[]]($keep + "P OutputWidth -1 - $($size[0])" + "P OutputHeight -1 - $($size[1])"))
+    }
+} else {
+    & (Join-Path $PSScriptRoot "launch-game.ps1") -Game $Game -PreflightOnly -Force:$Force | Out-Null
+}
 
 # --- guard 3: the installed mod is older than what you just built -------------
 $builtDll = Join-Path $repo "build\src\$config\bioshockvr.dll"
 $instDll  = Join-Path $GamePath "bioshockvr.dll"
-if (-not $AllowStale -and (Test-Path $builtDll) -and (Test-Path $instDll)) {
+if (-not $AllowStale -and -not $Inst -and (Test-Path $builtDll) -and (Test-Path $instDll)) {
     # A link has its own date: follow it to the DLL (tools\switch-build.ps1).
     if ((Get-Item $instDll).LinkType -eq "SymbolicLink") { $instDll = @((Get-Item $instDll).Target)[0] }
     if ((Get-Item $instDll).LastWriteTimeUtc -lt (Get-Item $builtDll).LastWriteTimeUtc) {
@@ -108,6 +171,7 @@ $manifest = Join-Path $Dir "bvr_xrsim32.json"
 if (-not (Test-Path $manifest)) { throw "no manifest at $manifest - run xrsim-install.ps1." }
 
 # --- launch ------------------------------------------------------------------
+if (-not $Hz -and $Inst -and -not ($Preview -or $Interactive -or $Fullscreen)) { $Hz = 20 }
 $logBefore = if (Test-Path $modLog) { (Get-Item $modLog).LastWriteTimeUtc } else { [datetime]::MinValue }
 
 if ($Game -eq "bs1" -and $FpsCap -gt 0 -and $ExtraArgs -notcontains "-fpscap") {
@@ -117,29 +181,98 @@ if ($Game -eq "bs1" -and $RenderSize -and $ExtraArgs -notcontains "-vrres") {
     $ExtraArgs = @($ExtraArgs) + @("-vrres", $RenderSize)
 }
 
+# A copy runs on a desktop of its own, so its window can't take the focus, the keyboard or the mouse from the player.
+# The window scripts (game-shot, game-key, game-click) can't see it there; -Preview and -Interactive stay on the player's desktop.
+$ownDesktop = $Inst -and -not ($Preview -or $Interactive -or $Fullscreen)
+Add-Type -ErrorAction SilentlyContinue @'
+using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Threading;
+public static class BvrXrSimWin {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct StartupInfo {
+    public int cb; public string reserved, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, cb2;
+    public IntPtr reserved2, stdIn, stdOut, stdErr; }
+  [StructLayout(LayoutKind.Sequential)] struct ProcessInfo { public IntPtr process, thread; public int pid, tid; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, int flags, uint access, IntPtr security);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool SetThreadDesktop(IntPtr desktop);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcess(string app, string args, IntPtr a, IntPtr b, bool inherit, int flags, IntPtr env, string dir, ref StartupInfo si, out ProcessInfo pi);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr RemoveProp(IntPtr h, string name);
+  static IntPtr desk = IntPtr.Zero;
+  public static int StartOnOwnDesktop(string exe, string args, string dir) {
+    desk = CreateDesktop("bvrsim", IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+    if (desk == IntPtr.Zero) throw new Win32Exception();
+    var si = new StartupInfo(); si.cb = Marshal.SizeOf(typeof(StartupInfo)); si.desktop = "bvrsim";
+    ProcessInfo pi;
+    if (!CreateProcess(exe, "\"" + exe + "\" " + args, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, dir, ref si, out pi)) throw new Win32Exception();
+    CloseHandle(pi.thread); CloseHandle(pi.process);
+    return pi.pid;
+  }
+  // The next top-level window of one process, so another copy's dialog is never answered.
+  static IntPtr Next(uint pid, IntPtr after, string cls, string title) {
+    for (IntPtr h = after; (h = FindWindowEx(IntPtr.Zero, h, cls, title)) != IntPtr.Zero;) {
+      uint owner; GetWindowThreadProcessId(h, out owner);
+      if (owner == pid) return h;
+    }
+    return IntPtr.Zero;
+  }
+  // A thread only sees the windows of its own desktop.
+  static T There<T>(Func<T> f) {
+    if (desk == IntPtr.Zero) return f();
+    T r = default(T); var t = new Thread(() => { if (SetThreadDesktop(desk)) r = f(); }); t.Start(); t.Join(); return r;
+  }
+  // A game started the normal way looks for a window with this mark, hands it its command line and quits.
+  public static void Unmark(uint pid) {
+    There(() => { for (IntPtr h = IntPtr.Zero; (h = Next(pid, h, null, null)) != IntPtr.Zero;) RemoveProp(h, "IsBrowser"); return 0; });
+  }
+  // Answers No on the revert-Options dialog; true when it was there.
+  public static bool DismissRevert(uint pid) {
+    return There(() => {
+      IntPtr d = Next(pid, IntPtr.Zero, "#32770", "Message");
+      IntPtr no = d == IntPtr.Zero ? d : FindWindowEx(d, IntPtr.Zero, "Button", "&No");
+      if (no != IntPtr.Zero) SendMessage(no, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+      return no != IntPtr.Zero;
+    });
+  }
+}
+'@
+
 $savedRuntime = $env:XR_RUNTIME_JSON
 $savedDir     = $env:BVR_XRSIM_DIR
 $savedControllers = $env:BVR_XRSIM_CONTROLLERS
+$savedHeadset = $env:BVR_XRSIM_HEADSET
 $savedPreview = $env:BVR_XRSIM_PREVIEW
 $savedInput   = $env:BVR_XRSIM_INPUT
 $savedFull    = $env:BVR_XRSIM_PREVIEW_FULL
 $savedProfile = $env:BVR_XRSIM_RUNTIME
 $savedCube    = $env:BVR_XRSIM_CUBE
 $savedCyl     = $env:BVR_XRSIM_CYLINDER
+$savedHz      = $env:BVR_XRSIM_HZ
+$savedUser    = $env:USERPROFILE
+$savedRoaming = $env:APPDATA
 try {
     $env:XR_RUNTIME_JSON = $manifest
+    $env:USERPROFILE     = $gameUser      # the game's settings and saves follow it
+    $env:APPDATA         = $gameRoaming
     $env:BVR_XRSIM_DIR   = $Dir
     $env:BVR_XRSIM_CONTROLLERS = $Controllers
+    if ($Headset) { $env:BVR_XRSIM_HEADSET = Join-Path $PSScriptRoot "xrsim\$Headset-vdxr.ini" }
     $env:BVR_XRSIM_PREVIEW = if ($Preview -or $Interactive) { "1" } else { $null }
     $env:BVR_XRSIM_INPUT   = if ($Interactive) { "1" } else { $null }
     $env:BVR_XRSIM_PREVIEW_FULL = if ($Fullscreen) { "1" } else { $null }
     $env:BVR_XRSIM_RUNTIME = $Runtime
     $env:BVR_XRSIM_CUBE   = if ($NoCube) { "0" } else { $null }
     $env:BVR_XRSIM_CYLINDER = if ($NoCylinder) { "0" } else { $null }
+    $env:BVR_XRSIM_HZ     = if ($Hz) { "$Hz" } else { $null }
     Write-Host "launching $exeName directly with XR_RUNTIME_JSON -> the simulator"
     # -ArgumentList rejects an empty collection, so only pass it when there is
     # something to pass.
-    $p = if ($ExtraArgs -and $ExtraArgs.Count -gt 0) {
+    $p = if ($ownDesktop) {
+        $q = Get-Process -Id ([BvrXrSimWin]::StartOnOwnDesktop($exe, ($ExtraArgs -join ' '), $GamePath))
+        $null = $q.Handle   # keeps ExitCode readable
+        $q
+    } elseif ($ExtraArgs -and $ExtraArgs.Count -gt 0) {
         Start-Process -FilePath $exe -WorkingDirectory $GamePath -ArgumentList $ExtraArgs -PassThru
     } else {
         Start-Process -FilePath $exe -WorkingDirectory $GamePath -PassThru
@@ -149,15 +282,22 @@ try {
     $env:XR_RUNTIME_JSON = $savedRuntime
     $env:BVR_XRSIM_DIR   = $savedDir
     $env:BVR_XRSIM_CONTROLLERS = $savedControllers
+    $env:BVR_XRSIM_HEADSET = $savedHeadset
     $env:BVR_XRSIM_PREVIEW = $savedPreview
     $env:BVR_XRSIM_INPUT   = $savedInput
     $env:BVR_XRSIM_PREVIEW_FULL = $savedFull
     $env:BVR_XRSIM_RUNTIME = $savedProfile
     $env:BVR_XRSIM_CUBE   = $savedCube
     $env:BVR_XRSIM_CYLINDER = $savedCyl
+    $env:BVR_XRSIM_HZ     = $savedHz
+    $env:USERPROFILE     = $savedUser
+    $env:APPDATA         = $savedRoaming
 }
 
-Start-Sleep -Seconds 5
+for ($i = 0; $i -lt 10; $i++) {
+    Start-Sleep -Milliseconds 500
+    if ($Inst) { [BvrXrSimWin]::Unmark($p.Id) }
+}
 if ($p.HasExited) {
     throw "the game exited within 5 s of a direct launch (exit $($p.ExitCode)). " +
           "Is the Steam client running? Start Steam, but do NOT launch the game from it."
@@ -175,26 +315,12 @@ if ($NoWaitSession) {
 # such dialog, so the probe is skipped there (its real launch hazard is the
 # UNATTENDED attract-mode hang, which no dialog probe can fix - keep a driver at
 # the menu).
-Add-Type -ErrorAction SilentlyContinue @'
-using System; using System.Runtime.InteropServices;
-public static class BvrXrSimWin {
-  [DllImport("user32.dll")] public static extern IntPtr FindWindow(string cls, string title);
-  [DllImport("user32.dll")] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
-  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-}
-'@
-
 $runtimeName = $null
 $sessionUp   = $false
 for ($i = 0; $i -lt $WaitSeconds; $i++) {
-    $dlg = if ($Game -ne "bsi") { [BvrXrSimWin]::FindWindow("#32770", "Message") }
-           else { [IntPtr]::Zero }
-    if ($dlg -ne [IntPtr]::Zero) {
-        $no = [BvrXrSimWin]::FindWindowEx($dlg, [IntPtr]::Zero, "Button", "&No")
-        if ($no -ne [IntPtr]::Zero) {
-            [BvrXrSimWin]::SendMessage($no, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-            Write-Host "dismissed the revert-Options dialog with No"
-        }
+    if ($Inst) { [BvrXrSimWin]::Unmark($p.Id) }
+    if ($Game -ne "bsi" -and [BvrXrSimWin]::DismissRevert($p.Id)) {
+        Write-Host "dismissed the revert-Options dialog with No"
     }
     if (Test-Path $modLog) {
         $lines = Get-Content $modLog -ErrorAction SilentlyContinue
@@ -235,10 +361,15 @@ function Read-State {
     throw "could not read $statePath"
 }
 $s1 = Read-State
-Start-Sleep -Seconds 1
-$s2 = Read-State
+# A map load can hold the frames for some seconds.
+for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Seconds 1
+    $s2 = Read-State
+    if ($s2.frame -gt $s1.frame) { break }
+    $s1 = $s2   # state.json may still be the last run's, whose frame count was higher
+}
 if ($s2.frame -le $s1.frame) {
-    throw "the simulator is loaded but produced no frames in 1 s (frame stuck at $($s1.frame))."
+    throw "the simulator is loaded but produced no frames in 20 s (frame stuck at $($s1.frame))."
 }
 
 Write-Host "runtime '$runtimeName', session $($s2.sessionState), frame $($s2.frame) (+$($s2.frame - $s1.frame)/s)"

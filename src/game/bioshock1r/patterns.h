@@ -357,7 +357,7 @@ inline constexpr uint32_t kPadConnectedFlagRva = 0x1888638; // written by Update
 // into gameoverlayrenderer, observed live 2026-07-25) and swallows GetState
 // before the proxy body runs - so the bridge re-points the ord-2 IAT slot at
 // its own wrapper (previous target kept as passthrough; Steam-served real
-// pads still work). Ord-3 (SetState/vibration) is untouched until M7 haptics.
+// pads still work). Ord-3 (SetState/vibration) is only re-pointed in a simulator run.
 inline constexpr uint32_t kXInputGetStateIatRva = 0xED29C4;
 inline constexpr uint32_t kXInputSetStateIatRva = 0xED29C8;
 // Render-device SetRes: slot and viewport fields derived in vp2/vp3 (2026-10-11).
@@ -450,6 +450,10 @@ inline constexpr uint32_t kAbilityInstigatorOffset = 0xF0; // UAttackAbility -> 
 inline constexpr uint32_t kActorLocOffset = 0x1D8;
 // APawn CollisionHeight, the body's half height: 68 standing, 40 crouched (ENGINE_NOTES, "+0x300").
 inline constexpr uint32_t kPawnHalfHeightOffset = 0x300;
+// AActor Physics (byte: 2 walking, 4 falling, 12 spider) and Base, what the actor stands on (ENGINE_NOTES).
+inline constexpr uint32_t kActorPhysicsOffset = 0x90;
+inline constexpr uint32_t kActorStandsOnOffset = 0xB0;
+inline constexpr uint8_t kPhysWalking = 2, kPhysSpider = 12;
 inline constexpr uint32_t kActorViewDirOffset = 0x1E4;
 // 2026-10-21 (tools\ida\se1_effect_event.py): AActor::TriggerEffectEvent is the actor vtable's +0x290 slot.
 // Actor's native table entry "intAActorexecTriggerEffectEvent" (RVA 0x11BB6AC) gets its exec thunk (RVA
@@ -520,6 +524,13 @@ inline constexpr uint32_t kAbilityInitDamageRva = 0x1C0DB0;
 // PlayerCalcView). thiscall (this = the ability, FVector* outOrigin, FVector* outDir), ret 8.
 inline constexpr uint32_t kTkViewRayRva = 0x1C5F90;
 inline constexpr uint8_t kTkViewRayPrologue[12] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x1C, 0x53, 0x8B, 0xD9, 0x56, 0x57, 0x8B};
+// 2026-12-26 (engine/aim-and-fire.md "The wrench's hit box"): the wrench's overlap test, run several times along a swing.
+// thiscall (this = the wrench, contact collector*, FMatrix* boxToWorld, FVector* full extents), ret 12.
+inline constexpr uint32_t kWrenchHitBoxRva = 0x234CD0;
+inline constexpr uint8_t kWrenchHitBoxPrologue[16] = {0x53, 0x8B, 0xDC, 0x83, 0xEC, 0x08, 0x83, 0xE4,
+                                                      0xF0, 0x83, 0xC4, 0x04, 0x55, 0x8B, 0x6B, 0x04};
+// APawn -> its first-person hands actor (the wrench's tick reads the swing's box bone from it).
+inline constexpr uint32_t kPawnHandsActorOffset = 0x724;
 // UTelekinesisAbility fields: the held/pulled Target and the CurrentState object (its vtable slot 1 is the state's
 // Tick(ability, dt), thiscall, ret 8 - the player's own tick calls it for the ACTIVE ability only, at 30 Hz).
 inline constexpr uint32_t kTkTargetOffset = 0x104;
@@ -654,6 +665,20 @@ inline constexpr uint8_t kFlashCallMethodTail[29] = {0x50, 0x64, 0x89, 0x25, 0x0
                                                      0xBF, 0x14, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x84, 0x13};
 inline constexpr uint32_t kFlashMovieInterfaceOffset = 0x114;
 
+// The main menu's 2K services (hud-and-flash.md "The main menu's 2K services"): int32_t* __cdecl CreateContext(out,
+// key, secret, options) of the "DNA" library, which connects and returns the address of the service's handle, -1 for
+// none. Prologue: push ebp / mov ebp,esp / push -1 | push <SEH, relocated> | mov eax,fs:0 / push eax / sub esp,28h /
+// push esi / push edi / mov eax,<cookie, relocated> ... | push 5F8h (the context's size) / sar esi,3.
+inline constexpr uint32_t kCreateOnlineContextRva = 0x96BBA0;
+inline constexpr uint8_t kCreateOnlineContextHead[6] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68};
+inline constexpr uint32_t kCreateOnlineContextTailAt = 0xA; // after the relocated 68 <imm32>
+inline constexpr uint8_t kCreateOnlineContextTail[13] = {0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x50,
+                                                         0x83, 0xEC, 0x28, 0x56, 0x57, 0xA1};
+inline constexpr uint32_t kCreateOnlineContextSizeAt = 0x33;
+inline constexpr uint8_t kCreateOnlineContextSize[8] = {0x68, 0xF8, 0x05, 0x00, 0x00, 0xC1, 0xFE, 0x03};
+// PausePC.swf's frame with the main menu's list, from 0: the only one with the clip NXAccountOption.
+inline constexpr int kMainMenuPage = 28;
+
 // The camera's post-effect runner (tools\ida\mb1_menu_blur.py, ENGINE_NOTES "The blur behind the
 // menus"): void __thiscall Run(this), which draws every effect in the list at this+0x28 onto the
 // tonemapped image. Empty in play; the paused game's menu blur is in it while a menu or a wheel
@@ -697,6 +722,15 @@ inline constexpr uint8_t kMovieAdvanceHead[18] = {0x55, 0x8B, 0xEC, 0x81, 0xEC, 
 // movie. ENGINE_NOTES, "The main menu over the live lighthouse".
 inline constexpr int kMovieInterfaceFrameSlot = 1;
 inline constexpr uint8_t kMovieInterfaceFrameHead[8] = {0x8B, 0x49, 0x0C, 0x8B, 0x01, 0xFF, 0x60, 0x04};
+// Slot 22 (RVA 0x7D7D90, a jump to the root's, +0x7DE980) is void __thiscall set_variable(const char* path, const char* value).
+inline constexpr int kMovieInterfaceSetVariableSlot = 22;
+inline constexpr uint8_t kMovieInterfaceSetVariableHead[12] = {0x55, 0x8B, 0xEC, 0x8B, 0x49, 0x0C,
+                                                               0x8B, 0x01, 0x5D, 0xFF, 0x60, 0x58};
+// Slot 23 (RVA 0x7D7DB0, a jump to the root's, +0x7DEB70) is const char* __thiscall get_variable(const char* path). The text
+// is the library's own buffer, good until the next call.
+inline constexpr int kMovieInterfaceGetVariableSlot = 23;
+inline constexpr uint8_t kMovieInterfaceGetVariableHead[12] = {0x55, 0x8B, 0xEC, 0x8B, 0x49, 0x0C,
+                                                               0x8B, 0x01, 0x5D, 0xFF, 0x60, 0x5C};
 inline constexpr uint32_t kMovieMouseXOffset = 0xF8;       // int, pixels of the frame
 inline constexpr uint32_t kMovieMouseYOffset = 0xFC;
 inline constexpr uint32_t kMovieMouseButtonOffset = 0x108; // bit 0: the left button is down
@@ -704,6 +738,17 @@ inline constexpr uint32_t kMovieMouseButtonOffset = 0x108; // bit 0: the left bu
 // over. Read by the `cmp byte [abs32], 0` at kMovieMouseOffReadRva, in the interface's advance.
 inline constexpr uint32_t kMovieMouseOffRva = 0x1867003;
 inline constexpr uint32_t kMovieMouseOffReadRva = 0x7D7B3C;
+// The loading screen's thread and the Flash renderer's texture list (ENGINE_NOTES, "The crash while a save loads").
+// Run: uint32 __thiscall (FRunnable*), slot 1 of the loading movie's vtable; it draws until the load ends.
+// Purge: void __thiscall (FD3DGameSWFRenderHandler11*), deletes the textures no movie holds; the start of every draw calls it.
+inline constexpr uint32_t kLoadingScreenRunRva = 0x590700;
+inline constexpr uint8_t kLoadingScreenRunHead[12] = {0x55, 0x8B, 0xEC, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x6A, 0xFF, 0x68};
+inline constexpr uint32_t kLoadingScreenRunTailAt = 0x10; // after the relocated <imm32>
+inline constexpr uint8_t kLoadingScreenRunTail[14] = {0x50, 0x64, 0x89, 0x25, 0x00, 0x00, 0x00,
+                                                      0x00, 0x83, 0xEC, 0x3C, 0x57, 0x8B, 0xF9};
+inline constexpr uint32_t kSwfTexturePurgeRva = 0x772290;
+inline constexpr uint8_t kSwfTexturePurgeHead[20] = {0x56, 0x8B, 0xB1, 0xE0, 0x00, 0x00, 0x00, 0x83, 0xEE, 0x01,
+                                                     0x78, 0x7A, 0x53, 0x57, 0x8D, 0xB9, 0xDC, 0x00, 0x00, 0x00};
 inline constexpr uint32_t kSkelInstActorOffset = 0x04;   // backref to the actor
 inline constexpr uint32_t kSkelInstFreezeOffset = 0x20;  // int; SkeletonInstanceFreeze = 1
 inline constexpr uint32_t kSkelInstBonesOffset = 0x48;      // hkQsTransform* array A
@@ -763,6 +808,7 @@ inline constexpr uint8_t kStaticMeshDrawPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0x
 // (ENGINE_NOTES "The hands are one CPU-skinned draw", "The hands draw on the palette route"; repeated per light pass).
 // A mesh constant, not an address: every other skinned viewmodel draw is the held gun's.
 inline constexpr unsigned kHandsIndexCount = 26178;
+inline constexpr uint32_t kDrawRecOwnerOffset = 0; // the actor it draws
 inline constexpr uint32_t kDrawRecLocalToWorldOffset = 160;
 inline constexpr uint32_t kDrawRecWorldToLocalOffset = 224;
 // s82: the EVALUATOR - the engine routine that rebuilds the bone array from the
@@ -790,6 +836,7 @@ inline constexpr uint32_t kNameMapPairStride = 16;
 // by AActor::AttachToBone; attachment itself is bone-name + SetBase (actor
 // vtable +0x1A0). Equip-time only - nothing re-asserts it per tick.
 inline constexpr uint32_t kActorAttachBoneNameOffset = 0xF0;
+inline constexpr uint32_t kActorAttachLinksOffset = 0xAC; // two actor pointers: what it hangs on
 // The REAL DrawScale (the +0x168/+0x16C probes were wrong fields): float at
 // +0x2AC, written by AActor::SetDrawScale (0x375830) together with the dirty
 // protocol below - a raw field poke without the protocol is invisible.

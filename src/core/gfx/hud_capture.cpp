@@ -1,4 +1,5 @@
 #include "core/gfx/hud_capture.h"
+#include "core/gfx/scene_vote.h"
 
 #include "core/gfx/blit.h"
 #include "core/gfx/frame_inspector.h" // session 42: edge-armed frame dumps
@@ -6,6 +7,7 @@
 #include "core/vr/openxr_runtime.h" // rendered_hfov_deg (fov-watch comparison)
 
 #include <windows.h>
+#include <d3d11_1.h> // ID3D11BlendState1::GetDesc1 (fix_blend_alpha)
 
 #include <atomic>
 #include <cmath>
@@ -64,8 +66,7 @@ UINT g_curW = 0, g_curH = 0;
 DXGI_FORMAT g_curFmt = DXGI_FORMAT_UNKNOWN;
 
 // Scene-RT vote: the resource hosting the most DSV-bound DrawIndexed calls.
-struct Vote { ID3D11Resource* res; unsigned n; };
-Vote g_votes[4] = {};
+SceneVote g_votes[4] = {};
 // s65: the render target we were CONFIDENT about, latched by identity. See the
 // banner on scene_leader() - default off in core, BioShock 1 opts in.
 ID3D11Resource* g_worldRtLatched = nullptr;
@@ -893,9 +894,7 @@ void fov_watch_on_present(ID3D11DeviceContext* ctx) {
 //
 // Default off so BS2 and Infinite keep the pre-s65 rule exactly.
 ID3D11Resource* scene_leader() {
-    Vote* best = nullptr;
-    for (Vote& v : g_votes)
-        if (v.res && (!best || v.n > best->n)) best = &v;
+    const SceneVote* best = busiest(g_votes);
     // A handful of DSV-bound draws is not a scene (the fg rig pass has ~14);
     // the world pass has hundreds. 32 is comfortably between.
     if (best && best->n >= 32) {
@@ -903,7 +902,7 @@ ID3D11Resource* scene_leader() {
         return best->res;
     }
     if (g_sceneLeaderLatch.load(std::memory_order_relaxed) && g_worldRtLatched) {
-        for (Vote& v : g_votes) {
+        for (SceneVote& v : g_votes) {
             if (v.res != g_worldRtLatched || v.n == 0) continue;
             // Same target, still drawing - a thin world, not a menu.
             g_leaderRescues.fetch_add(1, std::memory_order_relaxed);
@@ -1157,22 +1156,9 @@ void on_draw_indexed(ID3D11DeviceContext* ctx) {
         }
     }
 
-    // A water reflection is drawn at half size, and looking down it takes more draws than the view itself: it is never the
-    // world. Only while the adapter asks (set_half_size_not_world), so every other case keeps the count-only rule.
-    if (g_halfSizeNotWorld.load(std::memory_order_relaxed) && g_lbSrcW && g_curW * 2 <= g_lbSrcW) return;
-    for (Vote& v : g_votes) {
-        if (v.res == g_curRt) {
-            ++v.n;
-            return;
-        }
-    }
-    for (Vote& v : g_votes) {
-        if (!v.res) {
-            v.res = g_curRt;
-            v.n = 1;
-            return;
-        }
-    }
+    // Only while the adapter asks (set_half_size_not_world), so every other case keeps the count-only rule.
+    if (never_world(g_halfSizeNotWorld.load(std::memory_order_relaxed), g_curW, g_lbSrcW)) return;
+    count_draw(g_votes, g_curRt);
 }
 
 // ---- Session 30: where does a PassThrough draw actually LAND? ----------------
@@ -1523,10 +1509,7 @@ void on_present(ID3D11DeviceContext* ctx, IDXGISwapChain* swapchain) {
         const uint64_t seen = g_gameplayViewMs.load(std::memory_order_relaxed);
         if (g_sceneLeaderLatch.load(std::memory_order_relaxed) && !g_worldRtLatched &&
             seen && GetTickCount64() - seen < 250 && !scene_leader()) {
-            Vote* best = nullptr;
-            for (Vote& v : g_votes)
-                if (v.res && v.n && (!best || v.n > best->n)) best = &v;
-            if (best) {
+            if (const SceneVote* best = busiest(g_votes)) {
                 g_worldRtLatched = best->res;
                 BVR_LOG("[hud] scene leader seeded from gameplay: %u draws on %p "
                         "(under the 32 a confident interval needs) - seeds so far %u",
@@ -1534,7 +1517,7 @@ void on_present(ID3D11DeviceContext* ctx, IDXGISwapChain* swapchain) {
                         g_leaderSeeds.fetch_add(1, std::memory_order_relaxed) + 1);
             }
         }
-        bool screenOnly = scene_leader() == nullptr && g_swfDrawsThisInterval >= 20;
+        bool screenOnly = screen_in_interval();
         if (screenOnly != g_screenOnlyOn.load(std::memory_order_relaxed)) {
             if (++g_screenOnlyStreak >= 3) {
                 g_screenOnlyStreak = 0;
@@ -1851,6 +1834,8 @@ unsigned scene_leader_rescues() {
     return g_leaderRescues.load(std::memory_order_relaxed);
 }
 
+bool screen_in_interval() { return scene_leader() == nullptr && g_swfDrawsThisInterval >= 20; }
+
 bool screen_only() {
     return g_screenOnlyOn.load(std::memory_order_relaxed);
 }
@@ -1973,7 +1958,25 @@ void fix_blend_alpha(ID3D11DeviceContext* ctx) {
     } else {
         D3D11_BLEND_DESC d{};
         if (cur) {
-            cur->GetDesc(&d);
+            // Read through GetDesc1 where the runtime has it. DXMT (D3D11 on Metal, the Mac
+            // test setup) answers the plain GetDesc with RenderTarget[0]'s factors shuffled
+            // (gameswf's SRC_ALPHA / INV_SRC_ALPHA came back as SRC_ALPHA / SRC_ALPHA), so the
+            // variant blended colour wrong and the menu text went black. GetDesc1 is right.
+            ID3D11BlendState1* cur1 = nullptr;
+            if (SUCCEEDED(cur->QueryInterface(__uuidof(ID3D11BlendState1), reinterpret_cast<void**>(&cur1)))) {
+                D3D11_BLEND_DESC1 d1{};
+                cur1->GetDesc1(&d1);
+                cur1->Release();
+                d.AlphaToCoverageEnable = d1.AlphaToCoverageEnable;
+                d.IndependentBlendEnable = d1.IndependentBlendEnable;
+                for (int i = 0; i < 8; ++i) {
+                    const auto& s1 = d1.RenderTarget[i];
+                    d.RenderTarget[i] = {s1.BlendEnable, s1.SrcBlend, s1.DestBlend, s1.BlendOp, s1.SrcBlendAlpha,
+                                         s1.DestBlendAlpha, s1.BlendOpAlpha, s1.RenderTargetWriteMask};
+                }
+            } else {
+                cur->GetDesc(&d);
+            }
         } else {
             // Default state: blending off - output alpha is already the
             // shader's (correct coverage); still force the alpha write on.

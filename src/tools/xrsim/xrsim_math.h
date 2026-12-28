@@ -141,6 +141,14 @@ inline Pose pose_mul(const Pose& a, const Pose& b) {
     return out;
 }
 
+// The aim pose of a controller held at `grip`: turned by yaw and pitch (degrees) and moved by `offset`, both in the grip's frame.
+inline Pose aim_from_grip(const Pose& grip, float yawDeg, float pitchDeg, const Vec3& offset) {
+    Pose rel;
+    rel.q = quat_from_ypr(deg2rad(yawDeg), deg2rad(pitchDeg), 0.0f);
+    rel.p = offset;
+    return pose_mul(grip, rel);
+}
+
 inline Pose pose_inverse(const Pose& a) {
     Pose out;
     out.q = quat_conj(a.q);

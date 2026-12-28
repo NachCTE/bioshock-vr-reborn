@@ -148,6 +148,15 @@ so head AND hand rotate together in the world while the in-game body does not
 residual/cull sweep is the instrument that quantifies where the boundary sits
 in each direction.
 
+## The recenter reference and the runtime's own moves of LOCAL (2026-12-27)
+
+`g_recenterPose` is a head pose in the LOCAL space, so it is only good for the space it was taken in.
+Virtual Desktop starts a session with LOCAL on the floor and moves it onto the head 0.4-0.8 s later, and again at each system recenter (`docs/VERIFICATION.md`, issue #190).
+In an ordinary start that is over before play begins.
+When the headset connects during play, the first recenter fell before the move, and the camera stayed the head's height, about 1.6 m, too low: under the floor or the water, with only the HUD in sight.
+`HeadPose::space` counts the moves (`core/vr/local_moves.h`), and the first pose in a new space becomes the reference, height included, also in standing play (`recenter_plan.h`).
+SteamVR sends no such event and does not move LOCAL.
+
 ## Session 65 (2026-08-23) - the world FOV is overridden BELOW CalcView
 
 ### The bathysphere renders 80 deg while CalcView reports 100

@@ -596,6 +596,8 @@ void apply_line(const char* line) {
         }
         else if (a.is(1, "off")) { g.captureCountdown.store(0); g.captureEvery.store(0); }
         else if (a.is(1, "layers")) g.captureLayers.store(!a.is(2, "off"));
+        else if (a.is(1, "marks")) g.captureMarks.store(!a.is(2, "off"));
+        else if (a.is(1, "sources")) g.captureSources.store(!a.is(2, "off"));
         else if (a.is(1, "size")) { g.captureWidth.store(a.u(2, 1032)); g.captureHeight.store(a.u(3, 1104)); }
         else if (a.is(1, "tag")) strncpy_s(g.captureTag, a.s(2), _TRUNCATE);
         else set_error("unknown capture subcommand '%s'", a.s(1));
@@ -658,7 +660,7 @@ void apply_line(const char* line) {
         g_handMotion[0].active = g_handMotion[1].active = false;
         g_orbit.active = false;
         g.pacing.mode = PaceMode::Free;
-        g.pacing.hz = 90.0;
+        g.pacing.hz = start_hz();
         g.pacing.idleBlockMs = 0;
         g.hazards = Hazards{};
         // Session 54: the VDXR park model resets with the script, so one .xrs
@@ -670,6 +672,8 @@ void apply_line(const char* line) {
         g.captureCountdown.store(0);
         g.captureEvery.store(0);
         g.captureLayers.store(true);
+        g.captureMarks.store(false);
+        g.captureSources.store(false);
         g.hashEvery.store(0);
         compositor_reset_pair_stats();   // the per-eye age maxima and the submit classes
         pacing_wake();

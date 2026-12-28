@@ -349,7 +349,7 @@ still carried from s83b was the `Shoulders move together` toggle.
 
 | Setting | Now |
 |---|---|
-| IK > Shoulder position: `Forward / backward`, `Right / left`, `Up / down`, `Shoulder width` (`ShoulderBar*`, `ShoulderWidth`; legacy `m4Shoulder*`) | Each moves both shoulders the way its name says, and they **stay there**: a hand past reach stretches its arm (the arm-length multiplier, raised just enough, up to x1.35) before a shoulder may move. Past that, only that arm's shoulder slides. The linked bar is gone, and so are `ShouldersLinked` and `m4ShouldersLinked`. A saved `ShouldersLinked` line is ignored as an unknown key. |
+| IK > Shoulder position: `Forward / backward`, `Right / left`, `Up / down`, `Shoulder width` (`ShoulderBar*`, `ShoulderWidth`; legacy `m4Shoulder*`) | Each moves both shoulders the way its name says, and they **stay there**: for a hand past reach only that arm's shoulder slides, by up to 10 cm, and past that the arm lengthens (`reach_stretch`, up to x1.9; no thicker). The sleeve is open at the shoulder, so a shoulder that slides further shows the opening. On its inner side the sleeve ends well short of the shoulder: on an arm held out the upper arm turns up to 45 degrees about itself, so the gap faces down (`sleeve_roll`), and less where the forearm's own turn would wring the elbow. The linked bar is gone, and so are `ShouldersLinked` and `m4ShouldersLinked`. A saved `ShouldersLinked` line is ignored as an unknown key. |
 | Hands > Hand and weapon size: `Hands and arms size` (`HandsArmsSize`; legacy `m4Size`) | One value for both hands and both arms: the RIGHT hand's scale times this. Per-hand scales are a mode 2/3 lane, and `Hand size` stays hidden in mode 4. |
 | Hands > Hand and weapon size: `Weapon scales with the hands` (`WeaponFollowsHands`; legacy `m4WeaponFollowsSize`), default on | New. The weapon is drawn at `Weapon size` x `Hands and arms size`. `Weapon size` stays its calibration against the hand. Mode 4 only. |
 | Drive mode | A change writes the `mode=` line of `hands.ini` and nothing else, so DISHONORED survives a restart without copying menu overrides into the legacy file. |
@@ -675,8 +675,9 @@ Dishonored does it. Everything is on the skin palette; the skeleton stays the ga
 
 **The hand-back** (`handback.cpp`, Dishonored anim_state / VR-220): the classifier is the Hands
 script state (`hands_state`, which mode 4 had never located - fixed). A TRIGGER melee attack
-(Firing entered without the physical swing's RT pulse) owns the weapon hand; a physical swing
-keeps it tracked; `Scripted` states (EVE hypo, scripted hand animations, gatherer tools - BS1's
+(Firing entered without the physical swing's RT pulse) plays the swing clip on the controller, as a
+gun's recoil does (2026-12-26; before, the clip owned the hand and took it up to 60 cm away); a
+physical swing keeps it tracked; `Scripted` states (EVE hypo, scripted hand animations, gatherer tools - BS1's
 takedowns) own both; fire and reload are levers, off. 250 ms in, 250 ms release, 350 ms out,
 smootherstep; the palm on the straight line; the arm lerped to the game's by `1 - weight`; the
 weapon follows the blended hand. `vrhands handback status|melee|swing|scripted|fire on|off|

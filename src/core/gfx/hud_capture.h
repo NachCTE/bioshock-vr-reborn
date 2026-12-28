@@ -345,6 +345,8 @@ bool backbuffer_dims(unsigned* w, unsigned* h);
 //   postfx_count  lifetime count of post-tonemap draws left IN-FRAME because
 //                 they sample a backbuffer-sized texture (alcohol blur etc.).
 bool screen_only();
+// The same verdict for the interval that ends with this present, without the hysteresis. Render thread, before on_present.
+bool screen_in_interval();
 
 // s65: keep calling a render target "the world" while it still draws anything,
 // once it has been confidently identified as the world pass. Without it a near
@@ -357,7 +359,7 @@ void set_scene_leader_latch(bool on);
 bool scene_leader_latch();
 // 2026-12-15 (additive, off by default): while on, a render target of half the frame's width or less is never voted the
 // world. A water reflection drawn at half size can take more draws than the view itself (looking down at the sea).
-// BS1 turns it on only while its main menu stands over the live lighthouse level (bioshock1r/menu_scene.cpp).
+// BS1 keeps it on (bioshock1r_adapter.cpp).
 void set_half_size_not_world(bool on);
 unsigned scene_leader_rescues();
 

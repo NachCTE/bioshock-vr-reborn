@@ -22,8 +22,10 @@
 #include "xrsim_internal.h"
 
 #include <d3dcompiler.h>
+#include <dxgi1_3.h>
 #include <wincodec.h>
 
+#include <algorithm>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -183,11 +185,25 @@ struct CapStats { CapBbox bbox[2]; double nonBlack[2] = {0, 0}; };
 CapStats g_cap;
 
 // --- the encode queue ------------------------------------------------------
+// A quad layer's on-screen footprint, outlined in <name>_marked.png (`capture marks on`).
+struct MarkBox {
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;   // inclusive eye pixels, already clamped to the eye
+    uint32_t bgra = 0;
+};
+// One quad's source subimage, as <name>_src<i>.png (`capture sources on`).
+struct SrcImage {
+    uint32_t layer = 0, w = 0, h = 0;
+    std::vector<uint8_t> bgra;
+};
+
 struct EncodeJob {
     std::vector<uint8_t> pixels[2]; // BGRA, tightly packed
     uint32_t width = 0, height = 0;
     std::string baseName;
     std::string json;
+    bool marked = false;
+    std::vector<MarkBox> marks[2];
+    std::vector<SrcImage> sources;
 };
 
 std::mutex g_qMutex;
@@ -316,6 +332,10 @@ bool ensure_targets(uint32_t w, uint32_t h) {
 // the window is what an agent's PNG shows: both eyes, every quad layer.
 constexpr double kPreviewMinGapMs = 1000.0 / 60.0;
 IDXGISwapChain1* g_pvChain = nullptr;
+// The chain's own frame queue. Without it the chain shares the device's with the game's window, and while the game keeps the
+// GPU full that queue never has room: every picture was dropped and the view froze until the game lost the focus.
+HANDLE g_pvReady = nullptr;
+bool g_pvSlot = false; // a place in that queue is taken and not used yet
 HWND g_pvHwnd = nullptr;
 UINT g_pvW = 0, g_pvH = 0;
 double g_pvLastMs = 0.0;
@@ -323,6 +343,9 @@ uint32_t g_pvFailures = 0;   // consecutive; the preview gives up at kPreviewMax
 constexpr uint32_t kPreviewMaxFailures = 5;
 
 void release_preview() {
+    if (g_pvReady) CloseHandle(g_pvReady);
+    g_pvReady = nullptr;
+    g_pvSlot = false;
     if (g_pvChain) {
         g_pvChain->Release();
         g_pvChain = nullptr;
@@ -360,9 +383,16 @@ bool ensure_preview_chain(HWND hwnd, UINT w, UINT h) {
         d.Scaling = DXGI_SCALING_STRETCH;   // the window keeps the aspect (WM_SIZING)
         d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         d.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+        d.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         HRESULT hr = factory->CreateSwapChainForHwnd(g_device, hwnd, &d, nullptr, nullptr, &g_pvChain);
         if (SUCCEEDED(hr)) {
             factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_WINDOW_CHANGES);
+            IDXGISwapChain2* chain2 = nullptr;
+            if (SUCCEEDED(g_pvChain->QueryInterface(IID_PPV_ARGS(&chain2)))) {
+                chain2->SetMaximumFrameLatency(2);
+                g_pvReady = chain2->GetFrameLatencyWaitableObject();
+                chain2->Release();
+            }
             g_pvHwnd = hwnd;
             g_pvW = w;
             g_pvH = h;
@@ -384,6 +414,8 @@ bool ensure_preview_chain(HWND hwnd, UINT w, UINT h) {
 void present_preview(HWND hwnd, int eyeMode) {
     const UINT w = (eyeMode == 0) ? g_rtW * 2 : g_rtW;
     if (!ensure_preview_chain(hwnd, w, g_rtH)) return;
+    if (g_pvReady && !g_pvSlot && WaitForSingleObject(g_pvReady, 0) != WAIT_OBJECT_0) return; // never waits: see below
+    g_pvSlot = true;
     ID3D11Texture2D* back = nullptr;
     if (FAILED(g_pvChain->GetBuffer(0, IID_PPV_ARGS(&back)))) return;
     if (eyeMode == 0) {
@@ -402,6 +434,7 @@ void present_preview(HWND hwnd, int eyeMode) {
     // frame count. Present1 is a different entry point the mod does not hook.
     DXGI_PRESENT_PARAMETERS pp{};
     const HRESULT hr = g_pvChain->Present1(0, DXGI_PRESENT_DO_NOT_WAIT, &pp);
+    if (SUCCEEDED(hr)) g_pvSlot = false; // a dropped picture keeps its place
     if (FAILED(hr) && hr != DXGI_ERROR_WAS_STILL_DRAWING) {
         XRSIM_LOG_ONCE("xrsim: preview Present failed (hr 0x%08lX) - recreating", hr);
         release_preview();
@@ -442,14 +475,26 @@ bool write_png(const wchar_t* path, const uint8_t* bgra, uint32_t w, uint32_t h)
     return ok;
 }
 
-void write_sbs(const wchar_t* path, const EncodeJob& job) {
+void write_sbs(const wchar_t* path, const EncodeJob& job, const std::vector<uint8_t>* eyes) {
     const uint32_t w = job.width, h = job.height;
     std::vector<uint8_t> sbs(static_cast<size_t>(w) * 2 * h * 4);
     for (uint32_t y = 0; y < h; ++y) {
-        memcpy(&sbs[(static_cast<size_t>(y) * w * 2) * 4], &job.pixels[0][static_cast<size_t>(y) * w * 4], w * 4);
-        memcpy(&sbs[(static_cast<size_t>(y) * w * 2 + w) * 4], &job.pixels[1][static_cast<size_t>(y) * w * 4], w * 4);
+        memcpy(&sbs[(static_cast<size_t>(y) * w * 2) * 4], &eyes[0][static_cast<size_t>(y) * w * 4], w * 4);
+        memcpy(&sbs[(static_cast<size_t>(y) * w * 2 + w) * 4], &eyes[1][static_cast<size_t>(y) * w * 4], w * 4);
     }
     write_png(path, sbs.data(), w * 2, h);
+}
+
+// A 2-pixel outline, drawn on a copy of the eye: the plain PNGs stay what the eye saw.
+void draw_box(std::vector<uint8_t>& px, uint32_t w, uint32_t h, const MarkBox& b) {
+    auto put = [&](int x, int y) {
+        if (x < 0 || y < 0 || x >= static_cast<int>(w) || y >= static_cast<int>(h)) return;
+        memcpy(&px[(static_cast<size_t>(y) * w + x) * 4], &b.bgra, 4);
+    };
+    for (int t = 0; t < 2; ++t) {
+        for (int x = b.x0; x <= b.x1; ++x) { put(x, b.y0 + t); put(x, b.y1 - t); }
+        for (int y = b.y0; y <= b.y1; ++y) { put(b.x0 + t, y); put(b.x1 - t, y); }
+    }
 }
 
 void encode_thread_proc() {
@@ -477,7 +522,18 @@ void encode_thread_proc() {
         swprintf_s(p, L"%s_right.png", base);
         write_png(p, job.pixels[1].data(), job.width, job.height);
         swprintf_s(p, L"%s_sbs.png", base);
-        write_sbs(p, job);
+        write_sbs(p, job, job.pixels);
+        if (job.marked) {
+            std::vector<uint8_t> eyes[2] = {job.pixels[0], job.pixels[1]};
+            for (int e = 0; e < 2; ++e)
+                for (const MarkBox& b : job.marks[e]) draw_box(eyes[e], job.width, job.height, b);
+            swprintf_s(p, L"%s_marked.png", base);
+            write_sbs(p, job, eyes);
+        }
+        for (const SrcImage& si : job.sources) {
+            swprintf_s(p, L"%s_src%u.png", base, si.layer);
+            write_png(p, si.bgra.data(), si.w, si.h);
+        }
 
         swprintf_s(p, L"%s.json", base);
         FILE* f = _wfsopen(p, L"w", _SH_DENYNO);
@@ -665,6 +721,10 @@ struct LayerStat {
     SrcStat src[2];   // per eye: the view's image (projection) or the one image (quad)
     const char* kind = "quad";
     uint32_t pixelsCovered[2] = {0, 0};
+    // A quad's projected corners in eye pixels, unclamped (may lie off the eye). Not valid when a corner is
+    // behind the eye.
+    bool fpValid[2] = {false, false};
+    float fp[2][4] = {};   // x0, y0, x1, y1
 };
 
 void set_constants(const Constants& c) {
@@ -871,9 +931,39 @@ void compose_eye(int eye, const SimSubmission& sub, std::vector<LayerStat>& stat
         g_ctx->Draw(cylinder ? 2 * (32 + 1) : 4, 0); // 32 columns: the shader's divisor
         srv->Release();
 
-        // A coarse on-screen estimate. It only has to answer "is this layer in
-        // frame at all", which is the question no other tool in the repo can.
-        stats[li].pixelsCovered[eye] = 1;
+        // The footprint: the four corners through the same mvp the shader uses (row vectors). Its area, clamped
+        // to the eye, is pixelsCovered - 0 when the quad is off screen or behind the eye. A cylinder's
+        // vertices are not the shader's +/-1 corners, so it keeps the "drawn" marker and no footprint.
+        if (cylinder) {
+            stats[li].pixelsCovered[eye] = 1;
+        } else {
+            float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+            bool front = true;
+            for (int k = 0; k < 4; ++k) {
+                const float v[4] = {(k & 1) ? 1.0f : -1.0f, (k & 2) ? -1.0f : 1.0f, 0.0f, 1.0f};
+                float clip[4];
+                for (int c = 0; c < 4; ++c)
+                    clip[c] = v[0] * mvp.m[0][c] + v[1] * mvp.m[1][c] + v[2] * mvp.m[2][c] + v[3] * mvp.m[3][c];
+                if (clip[3] <= 1e-6f) { front = false; break; }
+                const float px = (clip[0] / clip[3] * 0.5f + 0.5f) * g_rtW;
+                const float py = (0.5f - clip[1] / clip[3] * 0.5f) * g_rtH;
+                if (px < x0) x0 = px;
+                if (px > x1) x1 = px;
+                if (py < y0) y0 = py;
+                if (py > y1) y1 = py;
+            }
+            stats[li].fpValid[eye] = front;
+            stats[li].pixelsCovered[eye] = 0;
+            if (front) {
+                stats[li].fp[eye][0] = x0; stats[li].fp[eye][1] = y0;
+                stats[li].fp[eye][2] = x1; stats[li].fp[eye][3] = y1;
+                const float cx0 = (std::max)(x0, 0.0f), cy0 = (std::max)(y0, 0.0f);
+                const float cx1 = (std::min)(x1, static_cast<float>(g_rtW));
+                const float cy1 = (std::min)(y1, static_cast<float>(g_rtH));
+                if (cx1 > cx0 && cy1 > cy0)
+                    stats[li].pixelsCovered[eye] = (std::max)(1u, static_cast<uint32_t>((cx1 - cx0) * (cy1 - cy0)));
+            }
+        }
     }
 }
 
@@ -940,6 +1030,54 @@ void source_stat(XrSwapchain handle, SrcStat& out) {
         swapchain_note_black(handle, nonBlack == 0);
     }
     st->Release();
+}
+
+// A quad's source subimage as tight BGRA, alpha kept as the app wrote it (`capture sources on`).
+bool source_pixels(const SimLayer& L, uint32_t layer, SrcImage& out) {
+    uint32_t w = 0, h = 0;
+    ID3D11Texture2D* tex = swapchain_last_image(L.sub.swapchain, &w, &h);
+    if (!tex || !w || !h) return false;
+    D3D11_TEXTURE2D_DESC d{};
+    tex->GetDesc(&d);
+    bool swapRb = false;
+    switch (d.Format) {
+    case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: case DXGI_FORMAT_R8G8B8A8_TYPELESS:
+        swapRb = true; break;
+    case DXGI_FORMAT_B8G8R8A8_UNORM: case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: case DXGI_FORMAT_B8G8R8A8_TYPELESS:
+        break;
+    default:
+        return false;   // only the 8-bit formats the mod uses
+    }
+    int x = L.sub.imageRect.offset.x, y = L.sub.imageRect.offset.y;
+    int ew = L.sub.imageRect.extent.width, eh = L.sub.imageRect.extent.height;
+    if (ew <= 0 || eh <= 0) { x = y = 0; ew = static_cast<int>(w); eh = static_cast<int>(h); }
+    if (x < 0 || y < 0 || x + ew > static_cast<int>(w) || y + eh > static_cast<int>(h)) return false;
+    d.Usage = D3D11_USAGE_STAGING;
+    d.BindFlags = 0;
+    d.MiscFlags = 0;
+    d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D* st = nullptr;
+    if (FAILED(g_device->CreateTexture2D(&d, nullptr, &st)) || !st) return false;
+    g_ctx->CopyResource(st, tex);
+    D3D11_MAPPED_SUBRESOURCE m{};
+    bool ok = false;
+    if (SUCCEEDED(g_ctx->Map(st, 0, D3D11_MAP_READ, 0, &m))) {
+        out.layer = layer;
+        out.w = static_cast<uint32_t>(ew);
+        out.h = static_cast<uint32_t>(eh);
+        out.bgra.resize(static_cast<size_t>(ew) * eh * 4);
+        for (int r = 0; r < eh; ++r) {
+            const uint8_t* row = static_cast<const uint8_t*>(m.pData) + static_cast<size_t>(y + r) * m.RowPitch + x * 4;
+            uint8_t* dst = &out.bgra[static_cast<size_t>(r) * ew * 4];
+            memcpy(dst, row, static_cast<size_t>(ew) * 4);
+            if (swapRb)
+                for (int c = 0; c < ew; ++c) std::swap(dst[c * 4], dst[c * 4 + 2]);
+        }
+        g_ctx->Unmap(st, 0);
+        ok = true;
+    }
+    st->Release();
+    return ok;
 }
 
 std::string build_json(const SimSubmission& sub, const std::vector<LayerStat>& stats,
@@ -1056,16 +1194,26 @@ std::string build_json(const SimSubmission& sub, const std::vector<LayerStat>& s
                                  "\"orient\": [%.4f, %.4f, %.4f, %.4f], ",
                           L.radius, rad2deg(L.centralAngle), L.aspectRatio, L.pose.orientation.x,
                           L.pose.orientation.y, L.pose.orientation.z, L.pose.orientation.w);
+            // footprintL/R: the quad's projected corners in eye pixels, unclamped; null behind the eye
+            // and for any layer that is not a quad.
+            char fp[2][96];
+            for (int e = 0; e < 2; ++e) {
+                if (st.fpValid[e])
+                    sprintf_s(fp[e], "[%.0f, %.0f, %.0f, %.0f]", st.fp[e][0], st.fp[e][1], st.fp[e][2], st.fp[e][3]);
+                else
+                    sprintf_s(fp[e], "null");
+            }
             sprintf_s(buf, "    {\"i\": %u, \"type\": \"%s\", \"space\": \"%s\", %s"
                            "\"sizeM\": [%.4f, %.4f], \"pose\": [%.4f, %.4f, %.4f], "
-                           "\"premultiplied\": %s, \"pixelsCoveredL\": %u, \"pixelsCoveredR\": %u, \"src\": [%s, %s]}%s\n",
+                           "\"premultiplied\": %s, \"pixelsCoveredL\": %u, \"pixelsCoveredR\": %u, "
+                           "\"footprintL\": %s, \"footprintR\": %s, \"src\": [%s, %s]}%s\n",
                       i, L.type == XR_TYPE_COMPOSITION_LAYER_CUBE_KHR ? "cube" : cyl ? "cylinder" : "quad",
                       spaceName, shape,
                       L.size.width, L.size.height, L.pose.position.x,
                       L.pose.position.y, L.pose.position.z,
                       (L.flags & XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT) ? "true"
                                                                                       : "false",
-                      st.pixelsCovered[0], st.pixelsCovered[1],
+                      st.pixelsCovered[0], st.pixelsCovered[1], fp[0], fp[1],
                       src_json(st.src[0], sb0, sizeof(sb0)), src_json(st.src[1], sb1, sizeof(sb1)),
                       (i + 1 < sub.layerCount) ? "," : "");
         }
@@ -1360,6 +1508,44 @@ void compositor_on_end_frame(const SimSubmission& sub, bool capture) {
         sprintf_s(baseName, "f%06llu", static_cast<unsigned long long>(sub.frameIndex));
     job.baseName = baseName;
     job.json = build_json(sub, stats, baseName, g_rtW, g_rtH, meanLuma, nonBlack);
+
+    // A dot of the aim laser is a few pixels across at the default capture size; the marked copy outlines every
+    // quad at no less than kMinBox pixels so a reviewer can find it. Yellow: head-locked (view space).
+    // Magenta: thin (under 5 cm across, the laser dots and beam pieces). Cyan: every other quad (HUD and menu
+    // panels, and any other quad the app submits, such as the menu sign or the controller models).
+    if (g.captureMarks.load()) {
+        constexpr int kMinBox = 16;
+        job.marked = true;
+        for (uint32_t li = 0; li < sub.layerCount; ++li) {
+            const SimLayer& L = sub.layers[li];
+            if (L.type != XR_TYPE_COMPOSITION_LAYER_QUAD) continue;
+            SimSpace* sp = space_get(L.space);
+            const bool view = sp && !sp->isAction && sp->refType == XR_REFERENCE_SPACE_TYPE_VIEW;
+            const bool tiny = (std::min)(L.size.width, L.size.height) < 0.05f;
+            const uint32_t bgra = view ? 0xFFFFFF00u : tiny ? 0xFFFF00FFu : 0xFF00FFFFu;   // 0xAARRGGBB
+            for (int e = 0; e < 2; ++e) {
+                if (!stats[li].fpValid[e] || !stats[li].pixelsCovered[e]) continue;
+                const float* f = stats[li].fp[e];
+                float x0 = f[0], y0 = f[1], x1 = f[2], y1 = f[3];
+                if (x1 - x0 < kMinBox) { const float c = (x0 + x1) * 0.5f; x0 = c - kMinBox / 2; x1 = c + kMinBox / 2; }
+                if (y1 - y0 < kMinBox) { const float c = (y0 + y1) * 0.5f; y0 = c - kMinBox / 2; y1 = c + kMinBox / 2; }
+                MarkBox b;
+                b.x0 = (std::max)(0, static_cast<int>(x0));
+                b.y0 = (std::max)(0, static_cast<int>(y0));
+                b.x1 = (std::min)(static_cast<int>(g_rtW) - 1, static_cast<int>(x1));
+                b.y1 = (std::min)(static_cast<int>(g_rtH) - 1, static_cast<int>(y1));
+                b.bgra = bgra;
+                if (b.x1 > b.x0 && b.y1 > b.y0) job.marks[e].push_back(b);
+            }
+        }
+    }
+    if (g.captureSources.load()) {
+        for (uint32_t li = 0; li < sub.layerCount; ++li) {
+            if (sub.layers[li].type != XR_TYPE_COMPOSITION_LAYER_QUAD) continue;
+            SrcImage si;
+            if (source_pixels(sub.layers[li], li, si)) job.sources.push_back(std::move(si));
+        }
+    }
 
     {
         std::lock_guard<std::mutex> lock(g_qMutex);

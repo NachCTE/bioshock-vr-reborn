@@ -175,7 +175,7 @@ void controller_preview(Backend& backend) {
     ImDrawList* dl=ImGui::GetWindowDrawList();
     const float W=ImGui::GetContentRegionAvail().x,col=W*.26f,pad=ImGui::GetStyle().ItemSpacing.x;
     const ImVec2 o=ImGui::GetCursorScreenPos();
-    const ImVec2 img(o.x+col,o.y);const float iw=W-2*col,ih=iw*.5f;
+    const ImVec2 img(o.x+col,o.y);const float iw=W-2*col,ih=iw*p.high;
     if(p.image) dl->AddImage(ImTextureRef(static_cast<ImTextureID>(p.image)),img,ImVec2(img.x+iw,img.y+ih));
     else theme::note("Your controllers show here once the headset's runtime provides their models (wake both controllers).");
     float bottom=p.image?ih:ImGui::GetItemRectMax().y-o.y;
@@ -208,6 +208,7 @@ void controller_preview(Backend& backend) {
 }
 void draw_page(Backend& backend,ViewState& state,Level level,const Context& context) {
     backend.page_shown(state.tab);
+    if(state.tab==Tab::Controls && level==Level::Debug) backend.controller_preview_tuning();
     if(state.tab==Tab::Controls) controller_preview(backend);
     if(state.tab==Tab::Hands || (state.tab==Tab::IK && context.handMode<4) || state.tab==Tab::Aim || state.tab==Tab::HUD) hand_selector(state,context);
     std::size_t count=0;const Spec* all=specs(count);

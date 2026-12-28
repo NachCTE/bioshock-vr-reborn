@@ -208,4 +208,7 @@ void draw_debug_ui();
 // True while the viewmodel is being driven.
 bool active();
 
+// True while the hands are hidden outright (a scripted scene, the controllers in a menu). Game thread.
+bool rig_hidden();
+
 } // namespace bvr::b1r::hands

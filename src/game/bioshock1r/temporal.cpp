@@ -106,10 +106,15 @@ std::atomic<float> g_handFullM{0.35f}, g_handZeroM{0.60f};
 std::atomic<bool> g_retry{false};
 std::atomic<uint32_t> g_resetEpoch{1};
 
-bool active() {
+std::atomic<bool> g_roomWants{false}; // the room snapshot takes one of the next images: it needs their depth and hands
+
+// Something here writes or measures the eye images themselves.
+bool writes_images() {
     return g_mode.load(std::memory_order_relaxed) != kOff || g_afw.load(std::memory_order_relaxed) ||
            g_probeOn.load(std::memory_order_relaxed);
 }
+
+bool active() { return writes_images() || g_roomWants.load(std::memory_order_relaxed); }
 
 // ---- cameras: game thread writes, render thread reads -------------------------------------
 struct CamRec {
@@ -997,7 +1002,9 @@ void log_maybe(uint64_t now) {
 bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
     bvr::frame_pacing::Scope timing(bvr::frame_pacing::Temporal);
     bvr::frame_pacing::eye(f.sequential ? 1 : (g_afw.load() ? 2 : 0), g_mode.load(), f.eye);
-    if (!active()) {
+    const bool on = active(); // as the draws of this image saw it
+    g_roomWants.store(bvr::vr::room_wants_depth(), std::memory_order_relaxed);
+    if (!on) {
         // Switched off: return the helper's memory, from this thread - the only one that
         // ever calls into the client while it runs.
         const int cs = g_cstate.load();
@@ -1155,17 +1162,18 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
             if (!logged) { logged = true; BVR_LOG("[temporal] guides failed: %s", why); }
         }
     }
+    // The hands mask is worth binding when something is in it: a foreground pass, or the
+    // viewmodel's squeezed depth range (BS1's case - the guides mark it from the raw depth).
+    const bool maskOk = guidesOk && (fgOk || handOk || g_squeezeHi > g_squeezeLo);
     // 2026-10-23: this image's linear depth to the room snapshot, so the room keeps its distances
     // and the loading screen's backdrop is stereo (openxr_runtime.h provide_room_depth).
     if (guidesOk) {
         float ws = 0.0f;
         camera::get_recenter_state(nullptr, nullptr, &ws);
-        bvr::vr::provide_room_depth(g_guides.linear_z_srv(), ws > 1.0f ? ws : 100.0f);
+        bvr::vr::provide_room_depth(g_guides.linear_z_srv(), ws > 1.0f ? ws : 100.0f,
+                                    maskOk ? g_guides.hands_srv() : nullptr);
     }
-
-    // The hands mask is worth binding when something is in it: a foreground pass, or the
-    // viewmodel's squeezed depth range (BS1's case - the guides mark it from the raw depth).
-    const bool maskOk = guidesOk && (fgOk || handOk || g_squeezeHi > g_squeezeLo);
+    if (!writes_images()) return false; // run for the room alone: the image is the game's own
 
     // This eye's input as a texture of our own: TAA reads it, the audit and the probe keep it.
     const int mode = g_mode.load();
@@ -1374,6 +1382,7 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
 
     // 8. The laser, last: after the AFW store copied this image, so the beam never becomes
     //    scenery the rebuild carries into the other eye. Drawn through this image's camera.
+    if (written) bvr::vr::provide_room_image(f.dst); // the room without them too
     st.laser = camOk ? cam.laser : laser_draw::Segment{};
     // 2026-10-25: the dynamic reticle - its ray marched through this image's own linear depth (read back for a
     // later image's draw: one or two frames' latency, as Darkness II VR's cast).
@@ -1532,7 +1541,7 @@ bool held_ready(int held) {
     return g_afw.load() && g_afwRebuild.load() && g_freshShown && g_freshEye == (held ^ 1);
 }
 
-int held_rebuild(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf) {
+int held_rebuild(ID3D11DeviceContext* ctx, bvr::vr::HeldFrame& hf) {
     bvr::frame_inspector::ScopedSuppress suppress;
     const bool freshSource = g_freshValid;
     g_freshValid = false;
@@ -1592,6 +1601,7 @@ int held_rebuild(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf) {
     p.fgGain = g_afwFgGain.load();
     p.fgBandUu = g_afwFgBand.load();
     p.handsFromFresh = g_afwMask.load();
+    p.handsImage = hf.wantHands;
     // The hands' lens: 1 by default. The lens match writes k = 1.38 into the engine's foreground
     // FOV field, but the capture's disparity probe reads the hands' geometry as the world's lens
     // with a depth factor (`afw lens 1.38` scored worse than the depth gain alone).
@@ -1606,6 +1616,7 @@ int held_rebuild(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf) {
     char why[256] = "";
     if (freshSource && B.valid && F.ow == hf.w && F.oh == hf.h && g_warp.run(g_dev, ctx, A, B, p, why, sizeof(why))) {
         ctx->CopyResource(hf.dst, g_warp.out());
+        hf.hands = g_warp.hands();
         ++g_tally.afwRebuilds;
         ++g_life.afwRebuilds;
         if (A.valid && A.foregroundCameraValid) {
@@ -1618,6 +1629,7 @@ int held_rebuild(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf) {
         // The rebuilt eye is this instant's held view (p.target), so the beam is drawn as that
         // eye sees it - the fresh build's ray, through the held eye's own camera.
         if (laser_draw::draw(ctx, hf.dst, hf.w, hf.h, p.target, F.laser)) g_laserDrawMs.store(now, std::memory_order_relaxed);
+        if (hf.hands) laser_draw::draw(ctx, hf.hands, hf.w, hf.h, p.target, F.laser);
         return 1;
     }
     static bool logged = false;
@@ -1634,11 +1646,11 @@ int held_rebuild(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf) {
 bool g_seamsSet = false;
 std::atomic<bool> g_tapSet{false};
 
-// Armed on first use and then kept: switched off, the tap and the processor return at
+// Armed at the start and then kept, the room snapshot needs them in every mode: switched off, the tap and the processor return at
 // their first line, and keeping them lets the processor itself stop the helper on the
 // present thread (the only thread that calls into the client while it runs).
 void update_seams() {
-    if (!active() || g_seamsSet) return;
+    if (g_seamsSet) return;
     if (!g_tapSet.exchange(true)) bvr::frame_inspector::set_draw_tap(&kTap);
     bvr::vr::set_eye_processor(&process_eye);
     g_seamsSet = true;
@@ -1673,6 +1685,7 @@ void arm_draw_tap() {
 
 void init() {
     bvr::frame_inspector::request_state_changes();
+    update_seams();
     BVR_LOG("[temporal] DLSS/DLAA and alternate frame warp available (both off; F10 Display, `dlss`, `afw`)");
 }
 
