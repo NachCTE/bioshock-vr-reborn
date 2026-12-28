@@ -87,6 +87,17 @@ int main() {
         check(d<.001f,"the aim ray's origin carries the head anchor",d,0);
         check(ray.rot.pitch==hand.rot.pitch&&ray.rot.yaw==hand.rot.yaw,"the head anchor does not turn the ray",0,0);
     }
+    // The camera stands the head anchor away from the pose map's place: what is drawn at the camera is at the head.
+    {
+        FrameContext a;
+        a.baseX=-24310;a.baseY=2995;a.baseZ=7740;a.worldScale=100;
+        a.anchorX=3;a.anchorY=-5;a.anchorZ=28;
+        a.recenterPx=.2f;a.recenterPy=1.6f;a.recenterPz=-.3f;
+        float at[3];
+        game_point_to_xr(a,seen_point(a,FVector{a.baseX+3,a.baseY-5,a.baseZ+28}),at);
+        const float off=sqrtf((at[0]-.2f)*(at[0]-.2f)+(at[1]-1.6f)*(at[1]-1.6f)+(at[2]+.3f)*(at[2]+.3f));
+        check(off<.001f,"a point at the anchored camera is at the head",off,0);
+    }
     // The right stick's Y: the head's in play, the menu's while one is up, the head's again in a scene.
     check(head_owns_pitch(true,false,false),"in play the stick does not pitch the view",0,1);
     check(!head_owns_pitch(true,true,false),"the journal scrolls with the right stick",1,0);
@@ -117,15 +128,6 @@ int main() {
         check(dist(at,FVector{126,204,281})<.001f,"and let go again",dist(at,FVector{126,204,281}),0);
         check(dist(at,next)>20,"without the shift the arms stay behind (control)",dist(at,next),30);
     }
-    // The camera stands the head anchor away from the pose map's place: what is drawn at the camera is at the head.
-    FrameContext a;
-    a.baseX=-24310;a.baseY=2995;a.baseZ=7740;a.worldScale=100;
-    a.anchorX=3;a.anchorY=-5;a.anchorZ=28;
-    a.recenterPx=.2f;a.recenterPy=1.6f;a.recenterPz=-.3f;
-    float at[3];
-    game_point_to_xr(a,seen_point(a,FVector{a.baseX+3,a.baseY-5,a.baseZ+28}),at);
-    const float off=sqrtf((at[0]-.2f)*(at[0]-.2f)+(at[1]-1.6f)*(at[1]-1.6f)+(at[2]+.3f)*(at[2]+.3f));
-    check(off<.001f,"a point at the anchored camera is at the head",off,0);
     printf("frame-context: %d checks over %d poses, %d failed (body %.6f uu, wrists %.6f, old shoulders >= %.3f)\n",
         checks,poses,failed,maxBodyError,maxWristDelta,minBadShoulderShift);
     return failed?1:0;
