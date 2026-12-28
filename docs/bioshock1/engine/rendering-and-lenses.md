@@ -1541,6 +1541,11 @@ SteamVR and the simulator show the room past the edges of such a layer, but on a
 VDXR passes the layer's alpha on, so the cut is most likely made by Virtual Desktop's compositor; the simulator does not reproduce it.
 With one layer there is nothing left for a runtime to blend.
 The two-layer version was accepted on the Steam Frame through SteamVR (2026-12-27), with the head turned past the edges too.
+The room snapshot used to copy the whole eye image, so each turn of the head left another gun, hand and laser in it, and they stood beside the board (headset, 2026-12-27).
+Now `temporal.cpp` hands it the hands mask of the guides and the eye image as it was before the laser and the reticle.
+Where the room was never seen without the hands, the picture around them fills their shape.
+The mask comes from the temporal pass, which in Stereo with DLSS and TAA off runs only for the images the room is about to take, and writes nothing there (`room_wants_depth`).
+An image that came without depth is passed over for up to a second (`core/vr/room_due.h`).
 The fade itself is a full-frame movie drawn into the HUD capture.
 Cut into the HUD's pieces, or on the menu's small screen, it showed as a framed square with holes where the pieces were carved.
 While it is up the capture goes whole onto one head-locked quad 1 m ahead and 3.2 m square, past the field of view in every direction, so the fade covers the view in both eyes over the live stereo scene (`hud_elements::set_full_view`).

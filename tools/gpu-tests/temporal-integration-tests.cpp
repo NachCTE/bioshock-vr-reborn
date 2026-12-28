@@ -129,7 +129,11 @@ void after_draw(ID3D11DeviceContext*, unsigned) {}
 }
 namespace bvr::b1r::bones { void arm_pose_capture(const wchar_t*, unsigned, int) {} }
 namespace bvr::b1r::handback { float tracked(int, uint64_t) { return 0.0f; } }
-namespace bvr::vr { void provide_room_depth(ID3D11ShaderResourceView*, float) {} }
+namespace bvr::vr {
+void provide_room_depth(ID3D11ShaderResourceView*, float, ID3D11ShaderResourceView*) {}
+void provide_room_image(ID3D11Texture2D*) {}
+bool room_wants_depth() { return false; }
+}
 namespace bvr::frame_inspector {
 void set_draw_tap(const DrawTap* t) { stub::tap = t; }
 void request_state_changes() {}
@@ -559,8 +563,8 @@ int main(int argc, char** argv) {
     if (!g.init()) { printf("game setup failed\n"); return 1; }
     tp::init();
 
-    // 0. Off: nothing is armed, nothing processes.
-    check(!stub::tap && !stub::processor, "off: no seam is armed", "tap %p processor %p", (void*)stub::tap, (void*)stub::processor);
+    // 0. Off: armed all the same, the room snapshot needs the seams in every mode.
+    check(stub::tap && stub::processor, "off: the seams are armed at the start", "tap %p processor %p", (void*)stub::tap, (void*)stub::processor);
 
     // 1. SequentialReentry + DLAA.
     tp::handle_command("dlss", "dlaa");
