@@ -450,10 +450,6 @@ bool g_stereoWas = false;
 constexpr uint64_t kFadeGraceMs = 4000; // ponytail: a measured guess; lengthen if the square still shows at the end
 uint64_t g_inFrameUntil = 0;
 void death_watch(void* pc) {
-    if (!g_dying && g_inFrameUntil && GetTickCount64() >= g_inFrameUntil) {
-        g_inFrameUntil = 0;
-        bvr::hud::set_all_in_frame(false);
-    }
     void* pawn = nullptr;
     const int32_t off = pc ? script::property_offset(pc, L"Pawn") : -1;
     if (off >= 0) read_ptr_at(pc, static_cast<size_t>(off), &pawn);
@@ -476,14 +472,7 @@ void death_watch(void* pc) {
     } else {
         bvr::vr::set_cinematic_stereo(g_stereoWas);
     }
-    // The Vita-Chamber's full-screen effect is no HUD: it stays in the eye images instead of floating on the HUD panel
-    // (headset 2026-12-12: the death still showed it as a screen in the middle with the projection held).
-    if (dying) {
-        g_inFrameUntil = 0;
-        bvr::hud::set_all_in_frame(true);
-    } else {
-        g_inFrameUntil = GetTickCount64() + kFadeGraceMs; // released by the check above
-    }
+    g_inFrameUntil = dying ? 0 : GetTickCount64() + kFadeGraceMs;
     g_lastTop = nullptr; // the top movie is judged again with the new answer
     BVR_LOG("[b1r] screens: the player %s (pawn state %ls) - %s", dying ? "is DYING" : "lives again", st ? st : L"?",
             dying ? "the Vita-Chamber stays in stereo" : "stereo cinematics back as they were");
@@ -493,6 +482,9 @@ bool player_out_of_play() { return g_outOfPlay; }
 
 void on_calcview(void* pc, void* viewActor) {
     on_calcview_impl(pc, viewActor);
+    // The Vita-Chamber's full-screen effect is no HUD: it stays in the eye images instead of floating on the HUD panel
+    // (headset 2026-12-12: the death still showed it as a screen in the middle with the projection held).
+    bvr::hud::set_all_in_frame(hud_in_frame(g_dying, GetTickCount64() < g_inFrameUntil, panel_screen_up()));
     if (g_level && pc) update_map(pc);
     // Continue fades out over the menu (Fadeout.swf on top) with the backdrop still showing (#48).
     fill_menu_backdrop(pc, (panel_kind() == PanelKind::Pause || contains_ci(g_top, "Fadeout")) && !wcscmp(g_map, L"Entry"));

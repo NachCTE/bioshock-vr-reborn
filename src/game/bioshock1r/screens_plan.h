@@ -1,5 +1,6 @@
 #pragma once
-// Which of the game's movies are screens to read. No engine reads here (tools/tests/screens-tests.cpp).
+// Which of the game's movies are screens to read, and where their drawing goes. No engine reads here
+// (tools/tests/screens-tests.cpp).
 #include <cstring>
 
 namespace bvr::b1r::screens {
@@ -23,5 +24,9 @@ inline bool is_panel_movie(const char* name) {
         if (contains_ci(name, m)) return true;
     return false;
 }
+
+// The death's full-screen effects stay in the eye images, and `fading` for the seconds its white fade outlasts it. A
+// screen that opens meanwhile (the first death's message) is there to be read: it keeps its panel.
+inline bool hud_in_frame(bool dying, bool fading, bool panelUp) { return (dying || fading) && !panelUp; }
 
 } // namespace bvr::b1r::screens

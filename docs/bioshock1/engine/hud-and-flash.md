@@ -849,7 +849,8 @@ and the last one (Shotgun).
     `screens.cpp` `death_watch` turns on stereo cinematics for the stretch.
   - **The effect's full-screen draw** samples a texture of its own size, so the HUD capture redirected it to the
     HUD panel, where it floated as a screen in the middle of the view. `bvr::hud::set_all_in_frame` keeps every
-    HUD-target draw in the frame.
+    HUD-target draw in the frame. The first death's `Warning.swf` opens in the middle of this, so the routing lets go
+    while a screen is up: in the frame the message filled the whole view (2026-12-27).
   - **The resurrection's white fade** outlasts the death states, so the in-frame routing is held 4 s longer.
     Accepted in the headset.
   - **The closed Vita-Chamber.** The pawn is back in `ShockPlayer` while its chamber is still shut.
