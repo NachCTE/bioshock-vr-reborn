@@ -931,5 +931,6 @@ It is still drawn over the world, so a wall nearer than the arrow does not hide 
   texels of its corner, where nothing but the fade draws, stretched over the view. The HUD hides until the fade is over. On the
   flat screen a fade is still drawn into the frame, as the game has it.
 - **The fade out of the main menu** has its own path (`set_full_view`), so the rule leaves the menu's scene alone.
+- **`Bathysphere.swf`, the board of stations, is a screen with a list to choose from,** so it gets a panel like the pause menu.
 - **The room snapshot is not taken while the HUD is drawn into the eye images.** It would otherwise keep a darkened picture and
   show it behind the loading card.
