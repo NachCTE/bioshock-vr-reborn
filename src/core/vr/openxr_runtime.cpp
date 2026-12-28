@@ -7,6 +7,7 @@
 #include "core/vr/openxr_runtime.h"
 #include "core/vr/eye_step.h"
 #include "core/vr/keep_picture.h"
+#include "core/vr/pair_drop.h"
 #include "core/vr/room_due.h"
 #include "core/gfx/frame_pacing.h"
 #include "core/gfx/desktop_present.h"
@@ -783,6 +784,7 @@ HANDLE g_paceReq = nullptr;  // auto-reset, present -> pace
 HANDLE g_paceDone = nullptr; // auto-reset, pace -> present
 std::atomic<bool> g_paceRun{false};
 bool g_paceOutstanding = false; // present thread only
+PairDrop g_pairDrop;            // present thread only
 XrFrameState g_paceFrameState{XR_TYPE_FRAME_STATE}; // handed over via g_paceDone
 std::atomic<int> g_paceResult{0};
 std::atomic<uint32_t> g_paceTimeouts{0}, g_paceHandoffs{0};
@@ -4205,6 +4207,8 @@ void on_present_begin(IDXGISwapChain* swapchain) {
         BVR_LOG("xr: closed a leaked open frame before waiting (pair aborted?)");
     }
 
+    if (g_pairDrop.skip()) return; // the left eye of this pair got no frame
+
     // Session 42: the opt-in pair-rate sync. This point is reached only by a
     // pair-OPENING present (the RIGHT present returned at the pair-hold above),
     // which is the one place a delay respects the intra-pair gap. No-op unless
@@ -5748,7 +5752,9 @@ void on_present_end(IDXGISwapChain* swapchain) {
         // it). The game may still be presenting alternating stereo eyes -
         // keep draining the tag ring and keep the window pinned to one eye.
         int64_t tComp = phase_now();
-        mirror_present(swapchain, sr_pop_eye());
+        const int eye = sr_pop_eye();
+        g_pairDrop.no_frame(eye);
+        mirror_present(swapchain, eye);
         composite_hud(swapchain); // the window keeps its HUD even with no session
         phase_record(kPhComposite, tComp);
         // SESSION 28: name the guard, on a heartbeat, while submission is idle.
