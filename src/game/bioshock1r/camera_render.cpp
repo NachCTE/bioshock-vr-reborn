@@ -158,11 +158,15 @@ Texture2D scene : register(t1);
 Texture2D<float> handDepth : register(t2); // the depth after the foreground's base pass: the clear, or a hand
 SamplerState clampSmp : register(s1);
 bool is_hand(float2 t) { return handDepth.SampleLevel(clampSmp, t, 0) < 0.99999; }
+// Past the edge of what the eye sees there is no picture: the scene is folded back there, and the alpha says how far
+// out the ray is (0 well inside, 1 past the edge), which blurs it on the screen.
 float4 ps_pic(PO i) : SV_Target {
     const float4 cl = i.ray;
-    if (cl.w <= 0) return float4(0, 0, 0, 1);
-    float2 t = cl.xy / cl.w * float2(0.5, -0.5) + 0.5;
-    return float4(scene.SampleLevel(clampSmp, t, 0).rgb, 1);
+    float2 n = cl.xy / max(cl.w, 1e-3 * length(cl.xy) + 1e-6);
+    float out_ = cl.w <= 0 ? 1 : saturate((max(abs(n.x), abs(n.y)) - 0.75) / 0.35);
+    float2 t = clamp(n, -2.9, 2.9) * float2(0.5, -0.5) + 0.5;
+    t = 1 - abs(1 - abs(t)); // folded at both edges
+    return float4(scene.SampleLevel(clampSmp, t, 0).rgb, out_);
 }
 // The foreground's base pass off the eye's target and depth (as the clear left them), and back over the world.
 struct AO { float4 col : SV_Target; float z : SV_Depth; };
@@ -216,6 +220,17 @@ float4 ps_alpha(float4 p : SV_Position) : SV_Target {
     return float4(0, 0, 0, is_hand(t) ? 1 : 0);
 }
 Texture2D pic : register(t3);
+// The picture out of focus: a disc of `radius` (of the picture's width), each tap from the mip its share covers.
+float3 soft(float2 t, float radius) {
+    float lod = max(0, log2(radius * 768 / 3));
+    float3 sum = pic.SampleLevel(clampSmp, t, lod).rgb;
+    for (int n = 1; n < 24; ++n) {
+        float s, co;
+        sincos(n * 2.39996, s, co);
+        sum += pic.SampleLevel(clampSmp, t + float2(co, s) * radius * sqrt(n / 24.0), lod).rgb;
+    }
+    return sum / 24;
+}
 // Round (scrN.z 0) or square (1), with a bevelled brass frame of the same shape; outside it, nothing (the camera's
 // body shows). d: the distance out from the centre in the shape's own measure (1 = the frame's outer edge).
 float4 ps_screen(SO i) : SV_Target {
@@ -230,7 +245,11 @@ float4 ps_screen(SO i) : SV_Target {
     clip(1.0 - d);
     float3 col;
     if (d < 0.88) {
-        col = pic.SampleLevel(clampSmp, i.uv * float2(0.5, -0.5) + 0.5, 0).rgb;
+        // Out of focus the further the camera points out of what the eye sees.
+        float2 t = i.uv * float2(0.5, -0.5) + 0.5;
+        float4 all = pic.SampleLevel(clampSmp, 0.5, 16);
+        float away = saturate(max(pic.SampleLevel(clampSmp, t, 4).a, 1.6 * all.a));
+        col = soft(t, 0.085 * away);
         if ((a.x < 0.006 && a.y < 0.08) || (a.y < 0.006 && a.x < 0.08)) col = float3(0.6, 0.6, 0.55); // the cross
         col *= 1 - 0.35 * smoothstep(0.7, 0.88, d); // a little vignette into the frame
     } else {
@@ -340,15 +359,19 @@ bool create(ID3D11Device* dev) {
         if (!pok) return false;
         D3D11_TEXTURE2D_DESC pd{};
         pd.Width = pd.Height = kPicSize;
-        pd.MipLevels = pd.ArraySize = 1;
-        pd.Format = DXGI_FORMAT_R11G11B10_FLOAT; // the scene's own format: the game's tone map still applies
+        pd.MipLevels = 0; // all of them, for the blur
+        pd.ArraySize = 1;
+        pd.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; // the scene's own range: the game's tone map still applies
         pd.SampleDesc.Count = 1;
         pd.Usage = D3D11_USAGE_DEFAULT;
         pd.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        pd.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
         if (FAILED(dev->CreateTexture2D(&pd, nullptr, &g_pic)) ||
             FAILED(dev->CreateRenderTargetView(g_pic, nullptr, &g_picRtv)) ||
             FAILED(dev->CreateShaderResourceView(g_pic, nullptr, &g_picSrv)))
             return false;
+        pd.MipLevels = 1;
+        pd.MiscFlags = 0;
         pd.Width = kPhotoW;
         pd.Height = kPhotoH;
         if (FAILED(dev->CreateTexture2D(&pd, nullptr, &g_photo)) ||
@@ -631,7 +654,10 @@ void draw(ID3D11DeviceContext* ctx) {
     if (!func) return;
     if (g_picPass && g_photoWanted.load(std::memory_order_relaxed) && draw_picture(ctx, g_photoRtv, kPhotoW, kPhotoH))
         g_photoDrawn = true;
-    if (g_picPass && cam.screenOn && draw_picture(ctx, g_picRtv, kPicSize, kPicSize)) g_picValid = true;
+    if (g_picPass && cam.screenOn && draw_picture(ctx, g_picRtv, kPicSize, kPicSize)) {
+        ctx->GenerateMips(g_picSrv);
+        g_picValid = true;
+    }
     if (g_hideForeground) return;
     if (!fill_cb(ctx, cam)) return;
 
