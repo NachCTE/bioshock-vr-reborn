@@ -1434,6 +1434,16 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   picture copy, taken at the first light pass, holds the hands' unlit base, and the depth copied right after the
   base pass holds only the hands over the clear: that is the hands' mask, and the screen fills masked pixels from
   the world around them. The camera is drawn with the light passes only, so it is never in the copy.
+- **The photo on the card (2026-12-28).** The card's window is see-through in the movie: on the flat screen the frozen
+  view behind it is the photo.
+  In the world it showed whatever stood behind the card, with the player's own hand and camera across it.
+  At the shutter the mod draws the lens' view into a texture of its own from one eye pass with the foreground's draws
+  left out (viewport MaxDepth 0.5 or less), so no hand is in it.
+  It then draws that texture under the card's own art in the HUD capture, as a sepia print (`draw_card_photo`).
+  The window is x 0.085 to 0.915 and y 0.115 to 0.895 of the capture.
+  The hands and the held gun are not drawn while the card is up.
+  The mesh's X runs to the viewer's left, so the photo is turned round for the card in the right hand; the left hand's
+  mirror has done it already.
 - **Corners on world quads.** `HudElementQuad.cornerFrac` (core, additive) clears a quad's corners to transparent in
   the HUD swapchain image, one-pixel rows. The in-world menus and the grading card take F10's flat-screen corner
   rounding. Tutorials and messages (`PanelKind::Other`) can ride the HUD like the pause menu, map and machines

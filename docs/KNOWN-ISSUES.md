@@ -71,6 +71,7 @@ mirrored. The fingers take the game's own camera grip (its CameraFire still), no
 so they may cut into the body or stand off it until the placement is tuned (F10 > Hands > Research camera). The
 photo's cone sits on the controller's aim pose, turned by hand to match the drawn lens. The grading card is shown as
 the whole HUD capture, not cropped to the card; it showed blocks missing in one simulator capture, not looked into.
+The photo on the card (2026-12-28) is the same re-projection, taken without the hands.
 
 ## BioShock 2
 

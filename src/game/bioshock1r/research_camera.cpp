@@ -260,10 +260,11 @@ bool drop_hud_call(const char* method) {
     // The grading card is drawn into the HUD movie from DisplayPhotoInfo until ShowAll puts the HUD back (the HUD
     // movie's calls, 2026-12-16): in the world while it is up.
     if (!strcmp(method, "DisplayPhotoInfo")) hud_elements::set_photo_card(true);
-    else if (!strcmp(method, "ShowAll")) hud_elements::set_photo_card(false);
+    else if (!strcmp(method, "ShowAll") || !strcmp(method, "InitializeMovie")) hud_elements::set_photo_card(false);
     const bool hand = g_held && active();
     if (g_lens.on_call(method, hand)) return true;
     if (strcmp(method, "ActivateShutter") != 0) return false;
+    camera_render::take_photo(hand);
     if (hand && g_screenOn.load(std::memory_order_relaxed)) {
         g_shutterMs.store(GetTickCount64(), std::memory_order_relaxed);
         g_takePending.store(true, std::memory_order_relaxed);
