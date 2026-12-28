@@ -28,6 +28,7 @@
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/probe_bob.h"
 #include "game/bioshock1r/screens.h"
+#include "game/bioshock1r/screens_plan.h"
 #include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/hands.h"
@@ -47,6 +48,7 @@
 #include "game/bioshock1r/temporal.h"
 #include "game/bioshock1r/menu_blur.h"
 #include "game/bioshock1r/menu_hands.h"
+#include "game/bioshock1r/menu_pointer.h"
 #include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/wheel_state.h"
 #include "game/bioshock1r/native_proof.h"
@@ -2736,9 +2738,9 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     const bool rides = uiPause && (menu_scene::active() ||
                                   hud_elements::screen_rides(static_cast<int>(screens::panel_kind())));
     hud_elements::set_riding_screen(rides ? static_cast<int>(screens::panel_kind()) : 0);
-    // The pause menu's "VR settings" button. A sub-page of the pause menu (Load Game) reports Pause too and shows it.
+    // The pause menu's "VR settings" button. Its sub-pages (Load Game) are the same movie: only a list page has it.
     bvr::vr::set_menu_button(uiPause && screens::panel_kind() == screens::PanelKind::Pause && !menu_scene::active() &&
-                             !bvr::overlay::visible());
+                             screens::is_menu_list_page(menu_pointer::page()) && !bvr::overlay::visible());
     // The credits, opened from the main menu's scene, are a movie: the flat screen, not the HUD panel. The fade after an
     // entry that loads a level is not: the scene stays in stereo while it runs (#71).
     const bool leavingScene = menu_scene::menu_up() && strstr(screens::top_movie(), "Fadeout");

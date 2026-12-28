@@ -3,6 +3,8 @@
 // (tools/tests/screens-tests.cpp).
 #include <cstring>
 
+#include "game/bioshock1r/patterns.h"
+
 namespace bvr::b1r::screens {
 
 inline bool contains_ci(const char* hay, const char* needle) {
@@ -23,6 +25,11 @@ inline bool is_panel_movie(const char* name) {
     for (const char* m : kPanelMovies)
         if (contains_ci(name, m)) return true;
     return false;
+}
+
+// PausePC.swf's page is one of its first lists, not a page opened from one. An unreadable page (-1) counts as a list.
+inline bool is_menu_list_page(int page) {
+    return page < 0 || page == patterns::kPausePage || page == patterns::kPauseNoDlcPage || page == patterns::kMainMenuPage;
 }
 
 // The death's full-screen effects stay in the eye images. A screen that opens meanwhile (the first death's message) is
