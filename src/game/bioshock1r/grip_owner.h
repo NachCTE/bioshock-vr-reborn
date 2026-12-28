@@ -33,6 +33,12 @@ struct Policy {
 
 inline bool in_reach(float r) { return r >= 0.0f && r <= 1.0f; }
 
+// The hand-over's reach, or -1. Not on offer under a wheel or F10 (`busy`), nor in a menu: the paused game does not
+// draw the gun in its new hand.
+inline float hand_over(bool on, bool tracked, bool busy, bool menu, float cm, float grabCm) {
+    return on && tracked && !busy && !menu && grabCm > 0.0f ? cm / grabCm : -1.0f;
+}
+
 inline Owner decide(const Reaches& r, const Policy& p) {
     Owner best = Owner::Game;
     float bestR = 1.0f;
