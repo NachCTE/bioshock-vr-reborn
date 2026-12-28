@@ -29,7 +29,8 @@ measures 8,875 names, 623 imports, 11,647 exports, 654 classes.
 - As cooked, the tables sit at the **end** of the file, in the order names, imports, exports, and each ends exactly where the next begins.
 - **TFC Installer (texture mods) breaks that**: it writes its new data between the imports and the exports and moves the exports to the new end of the file.
   Measured 2026-12-22 on `2-Fisheries.bsm`: 211,162,207 bytes became 837,257,186, with 626,094,836 bytes between the two tables; the export count and the camera mesh's bytes did not change.
-  Read each table at its own offset from the summary, and read only the table. The readers still refuse a table that runs into the next one.
+- **A map can also have its names after its imports** (measured 2026-12-28, all maps of an install with several map mods): in `2-Fisheries.bsm` the imports kept their old place at 0xC7739C1, the names were written anew at 0x13196264 and the exports at 0x13BDBEB8, with 40 more exports. The camera mesh's bytes did not change.
+  Read each table at its own offset from the summary, in any order, and read only the table. The readers refuse a table that runs into the next one.
 - Object references are UE2 package indices: 0 none, > 0 export `i-1`, < 0 import `-i-1`.
 - **Traps that cost time**: names are not ANSI and their flags are 8 bytes, and imports/exports
   are variable-length rows, not fixed 24-byte records. Both were wrong on the first pass.
