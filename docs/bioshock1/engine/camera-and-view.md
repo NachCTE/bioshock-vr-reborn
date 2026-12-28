@@ -44,6 +44,21 @@ rotation.
   engine keeps components in [0, 65535]; the live read of 55599 and 13324 are
   both in range).
 
+**A failed probe is not permanent (issue #155).**
+At a headset load, three probes in a row did not land, probably because the world was still frozen while CalcView ran.
+The transfer then stayed off for the whole session.
+The pawn kept its old facing, the walk stick was turned to follow the view, and the game walks at `BackwardsPct` (0.65) when that direction is behind the pawn.
+The player felt it as some stick directions walking slower than others.
+The transfer now probes again every 2 s, and each failed probe takes its write back from the field.
+To force a failure in a test: `vrbody field pawn`, turn the head, then `vrbody field pc`.
+
+**Walk speed from the left stick.**
+`User.ini` binds each stick axis with `DeadZone=0.225`.
+`GamepadPlayerInput` squares the magnitude of the two axes and writes `Pawn.GroundSpeed` from it.
+In the simulator a full forward push walks at about 450 UU/s, a 90% push at 334, and a full 45 degree push at 350.
+The mod compensates the per-axis deadzone on every walking frame (`publish_walking`), so a diagonal gets the cardinal speed.
+Menus keep the raw stick.
+
 **THE YAW-TRANSFER INVARIANT (why this cannot re-couple the hand).** The final
 camera and BOTH halves of the XR-controller-to-world mapping are functions of
 one composite:

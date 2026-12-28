@@ -69,6 +69,7 @@ std::atomic<bool> g_ignoreRealButtonsInVr{false}; // set_ignore_real_buttons_in_
 std::atomic<float> g_moveYawOffDeg{0.0f};
 std::atomic<StickOverrideFn> g_stickOverride{nullptr}; // BS1 hand dial; null = untouched
 std::atomic<uint64_t> g_moveYawOffMs{0};
+std::atomic<uint64_t> g_walkingMs{0}; // publish_walking(): the left stick walks now, it does not move a menu
 
 // s63 MOVEMENT-STICK DEADZONE PRE-COMPENSATION, ported from the BRVR mod.
 //
@@ -546,7 +547,12 @@ void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
         uint64_t stamp = g_moveYawOffMs.load(std::memory_order_relaxed);
         if (stamp && now - stamp <= kVrGameplayStaleMs && (out.lx || out.ly)) {
             float deg = g_moveYawOffDeg.load(std::memory_order_relaxed);
-            if (deg != 0.0f) {
+            // Issue #155: with precomp on, a straight head needs it too. The game's per-axis deadzone and squared
+            // speed curve walk a diagonal at ~77% of a cardinal. Never under a menu (#156).
+            const uint64_t walking = g_walkingMs.load(std::memory_order_relaxed);
+            const bool straighten = g_stickPrecomp.load(std::memory_order_relaxed) && walking &&
+                                    now - walking <= kVrGameplayStaleMs;
+            if (deg != 0.0f || straighten) {
                 const float r = deg * 0.01745329252f;
                 const float c = cosf(r), s = sinf(r);
                 if (!g_stickPrecomp.load(std::memory_order_relaxed)) {
@@ -1015,6 +1021,8 @@ void publish_move_yaw_offset(float deg) {
     g_moveYawOffDeg.store(deg, std::memory_order_relaxed);
     g_moveYawOffMs.store(GetTickCount64(), std::memory_order_relaxed);
 }
+
+void publish_walking() { g_walkingMs.store(GetTickCount64(), std::memory_order_relaxed); }
 
 void set_pitch_kill(bool on) {
     bool was = g_pitchKill.exchange(on, std::memory_order_relaxed);

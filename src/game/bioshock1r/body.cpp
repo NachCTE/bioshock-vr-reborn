@@ -90,6 +90,10 @@ int32_t  g_secAccum = 0;
 int      g_runFrames = 0;
 int32_t  g_runCommanded = 0, g_runObserved = 0;
 char     g_disableReason[64] = {};
+// A failed probe is not a verdict on the build: the world can be frozen (load, menu) while CalcView still runs. A
+// permanent disable left the body behind the view for the whole session, and the game walks slower backwards (#155).
+uint64_t g_disabledMs = 0;
+constexpr uint64_t kReprobeMs = 2000;
 
 // A single frame's transfer never exceeds this. Purely a blast radius limit:
 // the probe handshake below is what actually decides whether the write works.
@@ -160,12 +164,14 @@ void set_state(State s) {
 }
 
 void disable(const char* why) {
+    // Logged once until a probe succeeds again, so a lasting failure does not fill the log every retry.
+    const bool first = g_disableReason[0] == 0;
     _snprintf_s(g_disableReason, sizeof g_disableReason, _TRUNCATE, "%s", why);
+    g_disabledMs = GetTickCount64();
     set_state(kDisabled);
-    BVR_LOG("[vrbody] DISABLED: %s - the body write does not stick on this "
-            "build. Camera and hand mapping are untouched (the probe undid "
-            "itself); `vrbody status` for details.",
-            why);
+    if (first)
+        BVR_LOG("[vrbody] DISABLED: %s - probing again every %llu ms; `vrbody status` for details.",
+                why, static_cast<unsigned long long>(kReprobeMs));
 }
 
 // Commit `units` to the body facing. Returns what actually landed (0 on a
@@ -436,9 +442,15 @@ int32_t on_calcview(void* pc, void* viewActor, int32_t gameYawUnits,
     }
     if (g_state == kOff) on_reset("armed");
     if (g_state == kDisabled) {
-        g_havePrev = true;
-        g_prevGameYaw = gameYawUnits;
-        return 0;
+        if (nowMs - g_disabledMs < kReprobeMs) {
+            g_havePrev = true;
+            g_prevGameYaw = gameYawUnits;
+            return 0;
+        }
+        g_probeTries = 0;
+        g_quietFrames = 0;
+        g_expect = 0;
+        set_state(kProbe);
     }
 
     if (!vrDriving) {
@@ -528,6 +540,7 @@ int32_t on_calcview(void* pc, void* viewActor, int32_t gameYawUnits,
             if (abs(dG - g_expect) <= kProbeTolerance) {
                 set_state(kRun);
                 g_probeTries = 0;
+                g_disableReason[0] = 0;
                 BVR_LOG("[vrbody] probe CONFIRMED (asked %+d units, body moved %+d) - "
                         "the write is the authority and composes incrementally. "
                         "Transfer live.",
@@ -536,6 +549,7 @@ int32_t on_calcview(void* pc, void* viewActor, int32_t gameYawUnits,
                 // Undo: hand back exactly what we took, so a failed probe
                 // leaves the shipped behaviour bit-identical.
                 committed = -g_expect;
+                commit(pc, viewActor, committed); // a frozen world keeps the write; take it back
                 g_expect = 0;
                 g_havePrev = true;
                 g_prevGameYaw = gameYawUnits;
@@ -544,8 +558,10 @@ int32_t on_calcview(void* pc, void* viewActor, int32_t gameYawUnits,
                 return committed;
             } else {
                 committed = -g_expect; // undo this attempt, retry after quiet
-                BVR_LOG("[vrbody] probe %d/3 failed (asked %+d, body moved %+d) - retrying",
-                        g_probeTries, g_expect, dG);
+                commit(pc, viewActor, committed);
+                if (!g_disableReason[0])
+                    BVR_LOG("[vrbody] probe %d/3 failed (asked %+d, body moved %+d) - retrying",
+                            g_probeTries, g_expect, dG);
                 g_quietFrames = 0;
             }
             g_expect = 0;
