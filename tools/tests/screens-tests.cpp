@@ -33,6 +33,10 @@ int main() {
     check(hud_in_frame(true, false, true), false, "the first death's message is a panel");
     check(hud_in_frame(false, true, true), false, "a menu opened under the fade is a panel");
 
+    // Where the "VR settings" button shows.
+    for (int page : {1, 47, 28, -1}) check(is_menu_list_page(page), true, "a list page");
+    for (int page : {18, 5, 4, 2, 3, 0, 48}) check(is_menu_list_page(page), false, "a sub-page"); // 18 Load Game, 5 Options
+
     printf("screens: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails != 0;
 }

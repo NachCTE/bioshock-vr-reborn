@@ -7,7 +7,7 @@ F10 panel is intended to become a front-end onto it rather than a parallel store
 BS1 (2026-12-21, issue #79): with the game's pause menu up, a "VR settings" button floats just under the menu's picture.
 Point the menu beam at it (it brightens) and pull the trigger, or press Touch A, to open the F10 panel from inside the headset.
 The press does not reach the menu.
-It also shows on the pause menu's sub-pages (Load Game).
+Pages opened from the pause menu (Save, Load, Options) do not have it.
 
 **Today it is not, and the direction of the override is the opposite of what you
 would guess.** A saved `vrpreset.ini` loads *after* this file and wins — see
