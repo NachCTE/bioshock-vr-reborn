@@ -164,6 +164,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/gun_sounds.h
     game/bioshock1r/attach_census.cpp
     game/bioshock1r/item_scale.cpp
+    game/bioshock1r/quest_arrow.cpp
     game/bioshock1r/muzzle.cpp
     game/bioshock1r/muzzle.h
     game/bioshock1r/lens_effects.cpp
