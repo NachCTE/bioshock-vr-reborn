@@ -559,6 +559,7 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         }
         const int ip = row_index("Prompt");
         if (cfg[ip].anchor == hudel::kThing) {
+            cfg[ip].held = true; // also while it is on the panel
             static bool s_behind = false; // the panel, in the last frame
             float thing[3];
             if (focus_spot::get(thing) && hudel::thing_pose(hudel::kPromptAt, cfg[ip].rect, f, thing, cfg[ip].scale, &cfg[ip])) {
@@ -595,7 +596,6 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         }
         active = hudel::build_plan(cfg, hudel::kPlanned, hand, &g_park, *pf, maxQuads, out, &st,
                                    g_spread.load(std::memory_order_relaxed), g_spreadY.load(std::memory_order_relaxed));
-        if (active && cfg[ip].posed) hudel::far_first(*pf, out);
     }
     QueryPerformanceCounter(&t1);
     QueryPerformanceFrequency(&fq);

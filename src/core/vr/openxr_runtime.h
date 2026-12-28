@@ -785,7 +785,7 @@ void set_hud_texture_provider(HudTextureProviderFn fn);
 // and every quad samples a sub-rectangle of the same image. Null (the
 // default) keeps the single head-locked quad byte-identical for BS2/Infinite.
 constexpr int kMaxHudElementOps = 256;
-constexpr int kMaxHudElementQuads = 8;
+constexpr int kMaxHudElementQuads = 10;
 struct HudElementFrame {          // what the provider sees, once per present
     uint32_t texW = 0, texH = 0;  // the HUD capture
     bool bgra = false;            // the swapchain image's channel order, for `picture`

@@ -206,7 +206,13 @@ button would take, chosen by the head or by the eyes. Off by default.
   at x 0.530, y 0.342, and an open container's button line above it ends at x 0.690.
 - **Depth.** SteamVR depth-tests quad layers against each other, also where they are clear; the simulator does not.
   Two quads in one plane flicker, and a prompt behind the panel's quad is hidden when the panel is listed first.
-  So the prompt lies wholly before or behind the panel (`clear_of_panel`) and the quads are listed far to near (`far_first`).
+  So the prompt lies wholly before or behind the panel (`clear_of_panel`), and is listed before the panel or after it to match.
+- **Its own place.** In the headset the ammo count showed at the thing for a moment before the prompt did, although each submitted
+  frame had the picture and the rectangle that belong together.
+  The pieces off the panel share one image below the capture, and the prompt took the place there that the ammo had one frame before.
+  The likely cause is that SteamVR can apply a quad's new rectangle and place before its new picture; this was not measured.
+  So the prompt always has the same place in that image, empty while it is on the panel, and two places in the list of quads,
+  before the panel and after it (`ElementCfg::held`). The one not in use is behind the head.
 - **An open container** keeps its list up while the look is elsewhere and the focus is gone.
   The thing is then the `Owner` of the pawn's `InventoryManager.CurrentContainer`, and the list stays beside it.
 - **After the focus is lost** the prompt keeps its place for 0.4 s, while the movie fades it out.
