@@ -251,8 +251,11 @@ $savedCyl     = $env:BVR_XRSIM_CYLINDER
 $savedHz      = $env:BVR_XRSIM_HZ
 $savedUser    = $env:USERPROFILE
 $savedRoaming = $env:APPDATA
+$savedOverlay = $env:SteamNoOverlayUIDrawing
 try {
     $env:XR_RUNTIME_JSON = $manifest
+    # No Steam overlay: when one closes with its game, SteamVR opens the dashboard over the game the player is in.
+    $env:SteamNoOverlayUIDrawing = "1"
     $env:USERPROFILE     = $gameUser      # the game's settings and saves follow it
     $env:APPDATA         = $gameRoaming
     $env:BVR_XRSIM_DIR   = $Dir
@@ -292,6 +295,7 @@ try {
     $env:BVR_XRSIM_HZ     = $savedHz
     $env:USERPROFILE     = $savedUser
     $env:APPDATA         = $savedRoaming
+    $env:SteamNoOverlayUIDrawing = $savedOverlay
 }
 
 for ($i = 0; $i -lt 10; $i++) {
