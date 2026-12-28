@@ -45,7 +45,6 @@
 #include "game/bioshock1r/room_capture.h"
 #include "game/bioshock1r/scripted.h"
 #include "game/bioshock1r/script_call.h"
-#include "game/bioshock1r/second_hands.h"
 
 #include <windows.h>
 
@@ -1702,10 +1701,7 @@ void on_calcview(const FrameContext& ctx) {
         } else {
             bvr::vr::HeadPose hp{};
             bool aimPose = g_useAimPose.load(std::memory_order_relaxed);
-            if (!ctx.vrDriving || !drawn_pose(hand, aimPose, hp)) {
-                second_hands::tick_no_controller(target);
-                return;
-            }
+            if (!ctx.vrDriving || !drawn_pose(hand, aimPose, hp)) return;
             pos[0] = hp.px;
             pos[1] = hp.py;
             pos[2] = hp.pz;

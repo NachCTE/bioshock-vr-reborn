@@ -8,7 +8,6 @@
 #include "game/bioshock1r/own_ability.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/script_call.h"
-#include "game/bioshock1r/stray_hands.h"
 
 #include <windows.h>
 #include <intrin.h>
@@ -164,29 +163,6 @@ void destroy_loose_effects(void* mainHands) {
         BVR_LOG("[hands2] a loose %ls %p (from a saved game): %s", cls ? cls : L"?", loose[i],
                 deleted ? "destroyed" : "pooled or refused");
     }
-}
-
-void sweep_loose_effects(void* mainHands) {
-    static void* s_swept = nullptr;
-    if (!mainHands || mainHands == s_swept || !script::ready()) return;
-    s_swept = mainHands;
-    destroy_loose_effects(mainHands);
-}
-
-// Hands a pawn owns (ShockPawn.Hands): the game's, whichever one the mod took as main.
-bool pawns_own(void* hands) {
-    void* pawn = prop_ptr(hands, L"PawnOwner");
-    return pawn && prop_ptr(pawn, L"Hands") == hands;
-}
-
-void destroy_stray(void* stray) {
-    int role = 0;
-    uint32_t flags = 0;
-    destroy_attached(stray);
-    const bool gone = destroy_actor(stray, &role, &flags);
-    if (!gone && g_zombieN < kMaxZombies) g_zombie[g_zombieN++] = stray; // collapsed, tried again
-    BVR_LOG("[hands2] a stray hands actor %p (from a saved game) found: %s", stray,
-            gone ? "destroyed" : "kept collapsed, destroyed when it lets go");
 }
 
 // The plasmid's effect on `rig` taken away (Hands.SetAbilityEffects: the 'SelectedAbility' event and its persistent
@@ -641,11 +617,26 @@ void tick(void* mainHands, bool wanted, int hand, bool gun) {
     if (void* stray = g_stray.exchange(nullptr, std::memory_order_relaxed)) {
         if (mainHands && stray != mainHands && stray != g_rig.load(std::memory_order_relaxed) && !is_leftover(stray) &&
             script::ready() && class_of(stray) == class_of(mainHands)) {
-            if (pawns_own(stray)) BVR_LOG("[hands2] hands actor %p is the pawn's own: left alone", stray);
-            else destroy_stray(stray);
+            // Never the hands a pawn owns (ShockPawn.Hands): those are the game's, whichever one the mod took as main.
+            void* pawn = prop_ptr(stray, L"PawnOwner");
+            if (pawn && prop_ptr(pawn, L"Hands") == stray) {
+                BVR_LOG("[hands2] hands actor %p is the pawn's own: left alone", stray);
+            } else {
+                int role = 0;
+                uint32_t flags = 0;
+                destroy_attached(stray);
+                const bool gone = destroy_actor(stray, &role, &flags);
+                if (!gone && g_zombieN < kMaxZombies) g_zombie[g_zombieN++] = stray; // collapsed, tried again
+                BVR_LOG("[hands2] a stray hands actor %p (from a saved game) found: %s", stray,
+                        gone ? "destroyed" : "kept collapsed, destroyed when it lets go");
+            }
         }
     }
-    sweep_loose_effects(mainHands);
+    static void* s_swept = nullptr;
+    if (mainHands && mainHands != s_swept && script::ready()) {
+        s_swept = mainHands;
+        destroy_loose_effects(mainHands);
+    }
     void* rig = g_rig.load(std::memory_order_relaxed);
     // A change of the hand it serves is a new pair: the old one goes (its placement and draw were the other hand's).
     if (rig && (hand != g_hand || gun != g_gun)) wanted = false;
@@ -958,30 +949,6 @@ void tick(void* mainHands, bool wanted, int hand, bool gun) {
                 : injecting ? "the plasmid hand injects it" : "the injection call FAILED",
                 hypo, st ? st : L"?");
     }
-}
-
-void tick_no_controller(void* mainHands) {
-    static uint64_t s_ms = 0;
-    const uint64_t now = GetTickCount64();
-    if (!mainHands || now - s_ms < 2000 || !script::ready()) return;
-    s_ms = now;
-    if (g_zombieN) retry_zombies();
-    void** actors = nullptr;
-    int num = 0;
-    if (!attach_census::level_actors(mainHands, &actors, &num)) return;
-    // The pair made beside these hands is ours; one made in the level before is gone with it.
-    void* const rig = mainHands == g_main ? g_rig.load(std::memory_order_relaxed) : nullptr;
-    void* stray[kMaxZombies];
-    const int n = stray_hands::find(
-        num, mainHands,
-        [&](int i) {
-            void* a = nullptr;
-            return rd(actors + i, &a) ? a : nullptr;
-        },
-        [](const void* a) { return class_of(const_cast<void*>(a)); },
-        [&](void* a) { return a == rig || is_leftover(a); }, pawns_own, stray, kMaxZombies);
-    for (int i = 0; i < n; ++i) destroy_stray(stray[i]); // after the walk: destroying changes the list
-    sweep_loose_effects(mainHands);
 }
 
 bool ptr_on_stack(const void* p) {
