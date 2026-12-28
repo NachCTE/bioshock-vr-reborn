@@ -10,6 +10,8 @@
 
 #include "game/shared/ue_math.h"
 
+#include <cstdint>
+
 namespace bvr::b1r {
 
 struct FrameContext {
@@ -77,6 +79,28 @@ struct SceneArms {
 struct GamePose {
     FVector loc;
     FRotator rot; // pitch/yaw/roll all filled; consumers zero roll if they want it gone
+};
+
+// A controller's pose for drawing its hand, `pose` in and out. The headset's own menu takes the controllers away and holds
+// the world (`hold`): the hand stays where it was, with what it carries. Not one that was away before (`kGraceMs`: the
+// tracking may end a little before the menu is known).
+template <class Pose> struct HeldPose {
+    static constexpr uint64_t kGraceMs = 250;
+    Pose last{};
+    uint64_t ms = 0;
+    bool have = false;
+    bool step(bool tracked, bool hold, uint64_t now, Pose& pose) {
+        if (tracked) {
+            last = pose;
+            ms = now;
+            have = true;
+        } else if (!hold) {
+            have = have && now - ms <= kGraceMs;
+        } else if (have) {
+            pose = last;
+        }
+        return tracked || (hold && have);
+    }
 };
 
 // The hands with no controller tracked. The game places them before its own view every tick, and that view never pitches

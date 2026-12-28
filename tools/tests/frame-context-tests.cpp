@@ -155,6 +155,16 @@ int main() {
     game_point_to_xr(a,seen_point(a,FVector{a.baseX+3,a.baseY-5,a.baseZ+28}),at);
     const float off=sqrtf((at[0]-.2f)*(at[0]-.2f)+(at[1]-1.6f)*(at[1]-1.6f)+(at[2]+.3f)*(at[2]+.3f));
     check(off<.001f,"a point at the anchored camera is at the head",off,0);
+    // The headset's menu opens (the controllers are lost, the world is held): the hand stays. Without the menu it does not.
+    HeldPose<float> held;
+    float p=5;
+    check(held.step(true,false,1000,p)&&p==5,"tracked: the live pose",p,5);
+    p=0;check(!held.step(false,false,1010,p),"lost in play: no pose",p,0);
+    p=0;check(held.step(false,true,1020,p)&&p==5,"lost, then the menu is known: the last pose",p,5);
+    p=0;check(held.step(false,true,90000,p)&&p==5,"as long as the menu is up",p,5);
+    p=7;check(held.step(true,false,90010,p)&&p==7,"back: the live pose",p,7);
+    p=0;held.step(false,false,91000,p);
+    check(!held.step(false,true,91010,p),"away before the menu: not held",p,0);
     printf("frame-context: %d checks over %d poses, %d failed (body %.6f uu, wrists %.6f, old shoulders >= %.3f)\n",
         checks,poses,failed,maxBodyError,maxWristDelta,minBadShoulderShift);
     return failed?1:0;
