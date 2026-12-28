@@ -93,6 +93,9 @@ void set_ignore_real_buttons_in_vr(bool on);
 // Self-expires like the other publishes: a stopped publisher (menu, drive
 // off, BS1/BS2 which never call it) composes byte-identical sticks.
 void publish_move_yaw_offset(float deg);
+// Call each frame the left stick walks the player (gameplay, no menu up). With set_stick_precomp on, the
+// composer then compensates the game's per-axis deadzone even when the walk stick is not rotated.
+void publish_walking();
 
 // Radial stick deadzone (fraction 0..0.5) applied by the XR composer.
 float stick_deadzone();
