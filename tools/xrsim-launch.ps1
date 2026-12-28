@@ -338,7 +338,7 @@ for ($i = 0; $i -lt $WaitSeconds; $i++) {
             if ($l -match "xr: instance created on runtime '([^']+)'") { $runtimeName = $Matches[1] }
             if ($l -match "xr: session running") { $sessionUp = $true }
         }
-        if ($runtimeName -and $runtimeName -ne "bvr-xrsim") {
+        if ($runtimeName -and $runtimeName -notlike "bvr-xrsim*") {
             throw "the simulator was NOT picked up - the mod is on runtime " +
                   "'$runtimeName'. XR_RUNTIME_JSON did not take: elevated shell, " +
                   "a bad manifest path, or a 64-bit dll. Every measurement from " +

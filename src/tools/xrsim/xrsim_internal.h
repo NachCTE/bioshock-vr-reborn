@@ -106,7 +106,8 @@ double start_hz();   // BVR_XRSIM_HZ, else 90: the rate a run starts at and `res
 
 struct Globals {
     // Identity. Overridable by command so a log-parity test can make the sim
-    // claim to be VirtualDesktopXR; the launcher's assertion uses the default.
+    // claim to be VirtualDesktopXR; the launcher's assertion wants a
+    // name that starts with the default.
     char runtimeName[XR_MAX_RUNTIME_NAME_SIZE] = "bvr-xrsim";
     char systemName[XR_MAX_SYSTEM_NAME_SIZE] = "Meta Quest 3";
 
