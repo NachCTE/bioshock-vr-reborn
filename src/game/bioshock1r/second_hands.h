@@ -39,6 +39,10 @@ namespace bvr::b1r::second_hands {
 // hands keep the gun, the second hands hold the player's LastAbility; with the gun handed to the left hand they serve
 // the right). Without a gun: dual plasmids, the right hand. A change of either makes a new pair.
 void tick(void* mainHands, bool wanted, int hand, bool gun);
+// 2026-12-28 (headset: a save made with the second hands up, loaded with the controllers off, showed two pairs of
+// hands). Without a tracked controller nothing drives the hands, so neither tick nor the skin gather that finds a stray
+// (note_stray) runs: this looks for one among the level's actors instead, every 2 s. Game thread, in gameplay.
+void tick_no_controller(void* mainHands);
 // The physical hand the second hands serve (0 left, 1 right).
 int hand();
 // Whether they serve the plasmid hand beside a gun (gun + plasmid) rather than dual plasmids.
