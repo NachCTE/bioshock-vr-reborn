@@ -117,7 +117,7 @@ mirror::Basis g_basis;
 std::atomic<int> g_mirrorState{0};
 int g_mirrorTries = 0;
 // 2026-12-16, the research camera drawn by the mod (camera_render.cpp): the wrists' last drawn skin matrices (the
-// composed palette the skinner was given), right then left.
+// composed palette the skinner was given), right then left. In the game's hands' space, whichever hands draw the arm.
 std::mutex g_handMutex;
 mirror::Aff g_handSkin[2];
 uint64_t g_handSkinMs = 0;
@@ -750,6 +750,10 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
                         mirror::to_palette(mirror::mirrored_skin(g_basis, mirror::from_palette(sengine + mirror::kPairLeft[k] * 16)),
                                            g_copy + mirror::kPairRight[k] * 16);
                     finish_hand(p, 1, g_copy, sn, false);
+                    {
+                        std::lock_guard<std::mutex> hl(g_handMutex);
+                        g_handSkin[0] = mirror::from_palette(g_copy + patterns::kBoneRWrist * 16);
+                    }
                     float fold[16] = {};
                     collapse(g_headAt, fold);
                     map_entry(m, fold);
@@ -777,6 +781,10 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
                 if (shown && sn == patterns::kHandsRigBoneCount && second_left_now(p) &&
                     space_map(p.instance, owner, &m, &dist, &k1, &k2)) {
                     finish_hand(p, 0, g_copy, sn, false);
+                    {
+                        std::lock_guard<std::mutex> hl(g_handMutex);
+                        g_handSkin[1] = mirror::from_palette(g_copy + patterns::kBoneLWrist * 16);
+                    }
                     float fold[16] = {};
                     collapse(g_headAt, fold);
                     map_entry(m, fold);
@@ -909,24 +917,24 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
     for (int h = 0; h < 2; ++h) finish_hand(p, h, g_copy, count, true);
     // 2026-10-25: the second hands draw the right arm (above, in their own draw): this mesh's right arm folds away -
     // only while they are in fact drawing it.
-    if (second_right_now(p) &&
-        GetTickCount64() - g_secondDrawMs.load(std::memory_order_relaxed) <= kSecondDrawGraceMs) {
+    const bool secondDraws = GetTickCount64() - g_secondDrawMs.load(std::memory_order_relaxed) <= kSecondDrawGraceMs;
+    const bool rightFolded = secondDraws && second_right_now(p), leftFolded = secondDraws && second_left_now(p);
+    if (rightFolded) {
         for (int k = 0; k < mirror::kPairs; ++k) collapse(g_headAt, g_copy + mirror::kPairRight[k] * 16);
         g_mainRightHidden.fetch_add(1, std::memory_order_relaxed);
     }
     // 2026-12-11, gun + plasmid: the second hands draw the left arm - this mesh's left arm folds away while they do.
-    if (second_left_now(p) &&
-        GetTickCount64() - g_secondDrawMs.load(std::memory_order_relaxed) <= kSecondDrawGraceMs) {
+    if (leftFolded) {
         for (int k = 0; k < mirror::kPairs; ++k) collapse(g_headAt, g_copy + mirror::kPairLeft[k] * 16);
     }
     void** vslot = nullptr;
     void* vengine = nullptr;
     void* vcopy = nullptr;
     rigid_wrist_slot(base, lod, true, &vslot, &vengine, &vcopy);
-    {
+    { // an arm folded away here is the second hands' to draw, and its wrist is noted there
         std::lock_guard<std::mutex> hl(g_handMutex);
-        g_handSkin[0] = mirror::from_palette(g_copy + patterns::kBoneRWrist * 16);
-        g_handSkin[1] = mirror::from_palette(g_copy + patterns::kBoneLWrist * 16);
+        if (!rightFolded) g_handSkin[0] = mirror::from_palette(g_copy + patterns::kBoneRWrist * 16);
+        if (!leftFolded) g_handSkin[1] = mirror::from_palette(g_copy + patterns::kBoneLWrist * 16);
         g_handSkinMs = GetTickCount64();
     }
     // The skinner reads the array through the instance for the length of this one call; it

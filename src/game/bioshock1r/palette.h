@@ -155,6 +155,7 @@ void set_second_gun_right(bool on);
 // mesh space), and what carries the right hand's bind space onto the left's: the rig's mirror for the left (whose
 // drawn pose is the right's mirrored), identity for the right. False when the hands were not skinned in the last
 // 250 ms, or for the left before the mirror is measured. Any thread.
+// An arm the second hands draw: its wrist as placed for them, still in the game's hands' mesh space.
 bool hand_skin(bool left, mirror::Aff* skin, mirror::Aff* mx);
 bool hands_drawn(); // the game's hands were drawn in the last 250 ms, and not hidden. Any thread.
 // A world point (uu) in the game's hands' mesh space: their actor's frame and DrawScale, as the second hands' space

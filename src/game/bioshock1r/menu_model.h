@@ -180,6 +180,9 @@ struct Backend {
     // False = no preview at all (the offscreen renderer).
     virtual bool controller_preview(ControllerPreview&) { return false; }
     virtual void controller_preview_tuning() {} // Debug level: the picture's sliders
+    // Issue #208: the Hands tab's picture of the hands and what they hold, an ImTextureID twice as wide as high. 0 = not
+    // drawn yet. False = no preview at all (the offscreen renderer).
+    virtual bool held_preview(uint64_t&) { return false; }
     virtual float read(Setting id, int hand) const = 0;
     // Changes are live; commit is true for a toggle/choice or slider release.
     virtual void edit(Setting id, int hand, float value, bool commit) = 0;
