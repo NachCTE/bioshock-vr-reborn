@@ -1206,6 +1206,12 @@ void poll_numpad_tuner() {
     static bool prevStep = false;
     static bool prevMode = false;
 
+    // Each key is a system call or two, and nobody taps one in under 30 ms: not every frame.
+    static uint64_t s_nextMs = 0;
+    const uint64_t pollMs = GetTickCount64();
+    if (pollMs < s_nextMs) return;
+    s_nextMs = pollMs + 30;
+
     // Say it once, with the NumLock state, so a dead tuner explains itself in
     // the log instead of looking like the feature was never built.
     static bool s_told = false;
