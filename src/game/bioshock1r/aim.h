@@ -120,6 +120,9 @@ void pointing_ray_xr(int hand, float start[3], float dir[3]);
 // Hide every aid drawn into the eye image (menu_hands.h aids_hidden; core hides its own quads). Game thread.
 void set_aids_suppressed(bool on);
 bool plasmid_ray_right(float origin[3], float dir[3]);
+// The hand Telekinesis last aimed with (0 left, 1 right), and that hand's ray for it.
+int telekinesis_hand();
+bool telekinesis_ray(int hand, float origin[3], float dir[3]);
 bool dual_cast_pad(bvr::input::PadOverride* pad);
 // 2026-10-14: this frame's laser and reticle on the fire ray, in world UU, for the in-image
 // laser (laser_draw.h). Game thread: temporal.cpp's note_camera carries it with the build.

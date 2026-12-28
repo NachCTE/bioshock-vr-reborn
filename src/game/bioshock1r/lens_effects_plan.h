@@ -2,6 +2,10 @@
 // How a full-screen effect made for a monitor is laid out over a headset's view. Pure, host-tested
 // (tools\tests\lens-effects-tests.cpp).
 
+#include "game/shared/ue_math.h"
+
+#include <cmath>
+
 namespace bvr::b1r::lens_effects {
 
 struct Range { float min, max; };
@@ -36,6 +40,35 @@ inline bool lay_out(const Sprite& s, bool inView) {
     }
     s.size[2].min = s.size[2].max = inView ? kDone : 0.0f;
     return true;
+}
+
+// Telekinesis' whirlpool is a funnel (UU, in its own frame): the middle of its mouth, 28 wide, and of its tip, 5 wide.
+constexpr float kFunnelMouth[2] = {0.0f, -17.4f}, kFunnelTip[2] = {108.0f, 1.0f};
+// The eye looks down its middle from this far inside, so that the rim of the mouth stays behind both eyes. It is made larger
+// around the eye, which looks the same from there but keeps the hands inside: seen through its wall they were distorted.
+constexpr float kFunnelInside = 20.0f, kFunnelScale = 2.5f;
+
+struct Whirlpool {
+    FVector funnelAt;
+    FRotator funnelRot, aimRot; // aimRot: for what is drawn along +X from the eye
+};
+
+// The whirlpool seen from `eye`, its tip on the aim ray (`from`, unit `along`).
+inline Whirlpool whirlpool(const FVector& eye, const float from[3], const float along[3]) {
+    const float dx = kFunnelTip[0] - kFunnelMouth[0], dy = kFunnelTip[1] - kFunnelMouth[1];
+    const float inX = kFunnelMouth[0] + kFunnelInside, inY = kFunnelMouth[1] + dy * kFunnelInside / dx;
+    const float len = std::sqrt(dx * dx + dy * dy), reach = len * (1 - kFunnelInside / dx) * kFunnelScale;
+    const float aim[3] = {from[0] + along[0] * reach - eye.x, from[1] + along[1] * reach - eye.y, from[2] + along[2] * reach - eye.z};
+    Whirlpool w;
+    w.aimRot = ue_dir_to_rot(aim);
+    float fwd[3], right[3], up[3], x[3];
+    ue_rot_basis(w.aimRot, fwd, right, up);
+    for (int k = 0; k < 3; ++k) x[k] = fwd[k] * dx / len - right[k] * dy / len; // its middle leans that much from its +X
+    w.funnelRot = ue_dir_to_rot(x);
+    ue_rot_basis(w.funnelRot, fwd, right, up);
+    w.funnelAt = {eye.x - (fwd[0] * inX + right[0] * inY) * kFunnelScale, eye.y - (fwd[1] * inX + right[1] * inY) * kFunnelScale,
+                  eye.z - (fwd[2] * inX + right[2] * inY) * kFunnelScale};
+    return w;
 }
 
 } // namespace bvr::b1r::lens_effects

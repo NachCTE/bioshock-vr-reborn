@@ -1448,6 +1448,23 @@ class.
 To play one: `exec summon FXClass.Rec_EyeVeins` in the command file, in a map that holds the class (`exece` does not reach
 the summon handler). The short ones need `exec slomo 0.1` first.
 
+## 2026-12-27 - Telekinesis' whirlpool
+
+A pull fires the effect event `TelekinesisActive` on the hands actor, which spawns `FXClass.TK_Vortex` (1.25 s, a static mesh
+with the distortion material `TelekinVortex_Shader`) and the emitter `FXClass.TK_VortexEm` (streaks 200 units ahead, in its
+own space). A throw spawns `FXClass.TK_Burst`. All three have the hands actor as `Base` and no bone. The mesh, read from its
+vertices, is a straight cone: its mouth is 28 wide with the middle at Y -17.4, its end 5 wide at X 108, Y 1.
+
+On a monitor the hands actor is at the eye with the view's rotation, so the cone is seen from inside. In the headset the actor
+stays at the game's eye, and with a height of 28 the headset is at the cone's wall: only the lower half of the view was
+distorted, with a hard edge at the horizon. `lens_effects.cpp` now puts the cone around the headset's eye every frame, with
+its end on the casting hand's aim ray. Two more things were needed, both seen in the simulator: with the eye in the plane of
+the mouth, the rim crossed the view of one eye, so the eye is 20 units inside; and at its own size the cone's wall was
+nearer than the hands and distorted them, so it is 2.5 times larger. Seen from the eye that changes nothing else.
+
+`Location`, `Rotation` and `DrawScale` written in place are drawn on the same frame. To see it, `exec slomo 0.12` before the
+trigger; `vrhands attach find TK_` lists the actors and where they are.
+
 ## 2026-12-13 - Streaming 4096 textures
 
 **Only textures embedded in the map file count** toward the 4095 MB of address space. The HD `1-Welcome` embeds 43

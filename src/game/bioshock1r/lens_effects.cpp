@@ -2,7 +2,9 @@
 
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/aim.h"
 #include "game/bioshock1r/attach_census.h"
+#include "game/bioshock1r/bones.h"
 #include "game/bioshock1r/lens_effects_plan.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/script_call.h"
@@ -76,7 +78,78 @@ int emitters_in(void** actors, int num, void* const* classes, void** out, int ca
     return n;
 }
 
+struct Aimed { // Telekinesis' effects on the hands, now
+    void* actor[4];
+    void* cls[4];
+    void* funnel; // the class of the one that is a mesh
+    void* hands;
+    int32_t baseAt;
+    int n, hand;
+    bool grow; // not made larger yet
+} g_aimed;
+
+bool hangs_on(void* actor, void* cls, void* hands, int32_t baseAt) {
+    __try {
+        auto* a = static_cast<uint8_t*>(actor);
+        return a && *reinterpret_cast<void**>(a + patterns::kUObjectClassOffset) == cls && *reinterpret_cast<void**>(a + baseAt) == hands;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool put(void* actor, const FVector& at, const FRotator& rot) {
+    __try {
+        auto* a = static_cast<uint8_t*>(actor) + patterns::kActorLocOffset;
+        *reinterpret_cast<FVector*>(a) = at;
+        *reinterpret_cast<FRotator*>(a + sizeof(FVector)) = rot; // AActor::Rotation follows Location
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 } // namespace
+
+void on_hands_event(void* hands, const wchar_t* event) {
+    if (!hands || !event || wcscmp(event, L"TelekinesisActive")) return;
+    g_aimed = {};
+    g_aimed.hands = hands;
+    g_aimed.hand = aim::telekinesis_hand();
+    g_aimed.baseAt = script::property_offset(hands, L"Base");
+    g_aimed.funnel = script::find_object(L"FXClass.TK_Vortex");
+    g_aimed.grow = true;
+    void** actors = nullptr;
+    int num = 0;
+    if (g_aimed.baseAt < 0 || !attach_census::level_actors(hands, &actors, &num)) return;
+    for (const wchar_t* path : {L"FXClass.TK_Vortex", L"FXClass.TK_VortexEm", L"FXClass.TK_Burst"}) {
+        void* cls = script::find_object(path);
+        for (int i = 0; cls && i < num && g_aimed.n < 4; ++i) {
+            if (!hangs_on(actors[i], cls, hands, g_aimed.baseAt)) continue;
+            g_aimed.actor[g_aimed.n] = actors[i];
+            g_aimed.cls[g_aimed.n++] = cls;
+        }
+    }
+    if (g_aimed.n) BVR_LOG("[lens] Telekinesis: %d effect(s) put around the eye, along the %s hand's aim", g_aimed.n, g_aimed.hand ? "right" : "left");
+}
+
+void place_on_aim(const FVector& eye) {
+    if (!g_aimed.n) return;
+    float from[3], along[3];
+    if (!aim::telekinesis_ray(g_aimed.hand, from, along)) return;
+    const Whirlpool w = whirlpool(eye, from, along);
+    for (int i = 0; i < g_aimed.n;) {
+        if (hangs_on(g_aimed.actor[i], g_aimed.cls[i], g_aimed.hands, g_aimed.baseAt) &&
+            (g_aimed.cls[i] == g_aimed.funnel ? put(g_aimed.actor[i], w.funnelAt, w.funnelRot) : put(g_aimed.actor[i], eye, w.aimRot))) {
+            if (g_aimed.grow && g_aimed.cls[i] == g_aimed.funnel) bones::write_draw_scale(g_aimed.actor[i], kFunnelScale);
+            ++i;
+            continue;
+        }
+        --g_aimed.n; // it has played out
+        g_aimed.actor[i] = g_aimed.actor[g_aimed.n];
+        g_aimed.cls[i] = g_aimed.cls[g_aimed.n];
+    }
+    g_aimed.grow = false;
+}
 
 void tick(void* playerController) {
     static uint64_t next = 0;

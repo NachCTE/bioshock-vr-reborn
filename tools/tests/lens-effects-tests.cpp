@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 
+using namespace bvr::ue;
 using namespace bvr::b1r::lens_effects;
 
 static int g_checks = 0, g_fails = 0;
@@ -82,6 +83,35 @@ int main() {
         Data off = cover(1400, 1200);
         off.offset[0] = -33;
         check(off.fill() && off.offset[0] < -33, "a flashback's side picture", "moves out with the rest", off.offset[0], -53);
+    }
+    {   // Telekinesis' whirlpool, for a head and a hand that point different ways
+        const FVector eye = {100, 200, 300};
+        const float hand[3] = {128, 173, 275}, along[3] = {0.8f, 0, 0.6f};
+        // How far `p` is from the middle line of a funnel placed so, and how far along it from the mouth (in its own UU).
+        const auto from_axis = [](const FVector& at, const FRotator& rot, float scale, const float p[3], float* down) {
+            float f[3], r[3], u[3], v[3] = {p[0] - at.x, p[1] - at.y, p[2] - at.z}, l[3] = {0, 0, 0};
+            ue_rot_basis(rot, f, r, u);
+            for (int k = 0; k < 3; ++k) l[0] += v[k] * f[k] / scale, l[1] += v[k] * r[k] / scale, l[2] += v[k] * u[k] / scale;
+            const float dx = kFunnelTip[0] - kFunnelMouth[0], dy = kFunnelTip[1] - kFunnelMouth[1], n = std::sqrt(dx * dx + dy * dy);
+            const float ox = l[0] - kFunnelMouth[0], oy = l[1] - kFunnelMouth[1];
+            *down = (ox * dx + oy * dy) / n;
+            const float side = (oy * dx - ox * dy) / n;
+            return std::sqrt(side * side + l[2] * l[2]);
+        };
+        const auto wall = [](float down) { return 28.0f - 23.0f * down / 109.6f; };
+        const Whirlpool w = whirlpool(eye, hand, along);
+        float down = 0;
+        const float e[3] = {eye.x, eye.y, eye.z};
+        const float off = from_axis(w.funnelAt, w.funnelRot, kFunnelScale, e, &down);
+        check(off < 0.5f && down > 15, "whirlpool", "the eye is in its middle, past the rim", off, 0);
+        const float far_[3] = {hand[0] + along[0] * 218, hand[1] + along[1] * 218, hand[2] + along[2] * 218};
+        const float miss = from_axis(w.funnelAt, w.funnelRot, kFunnelScale, far_, &down);
+        check(miss < 5 && down > 95, "whirlpool", "it ends where the hand aims", miss, 5);
+        const float palm[3] = {eye.x + 40, eye.y - 25, eye.z - 35};
+        const float in = from_axis(w.funnelAt, w.funnelRot, kFunnelScale, palm, &down);
+        check(in < wall(down), "whirlpool", "a hand is inside it", in, wall(down));
+        const float game = from_axis({eye.x, eye.y, eye.z - 28}, {}, 1, e, &down);
+        check(game > wall(down) - 2, "whirlpool", "at the game's eye the headset is at its wall: the check can fail", game, wall(down));
     }
     printf("lens-effects: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
