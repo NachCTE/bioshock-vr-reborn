@@ -9,6 +9,7 @@
 #include <cstdint>
 struct ID3D11DeviceContext;
 struct ID3D11DepthStencilView;
+struct ID3D11Texture2D;
 
 namespace bvr::b1r::camera_render {
 
@@ -35,6 +36,15 @@ struct Camera {
 void init(const bvr::pattern_scan::ProcessImage& image);
 // Game thread, every frame: draw the camera this way, or not at all.
 void set_camera(const Camera& c);
+// The camera cannot be drawn (its model was not read): the game's own lens is then the only viewfinder.
+bool failed();
+// Any thread, as the shutter goes: forget the last photo and, with `wanted`, take one from the lens at the next eye
+// pass. That pass leaves the hands out, so the photo shows what they cover.
+void take_photo(bool wanted);
+// Render thread: draws the photo into the grading card's window in the HUD's picture. The card leaves its window
+// see-through, since flat it stands over the frozen view the photo was taken of.
+void draw_card_photo(ID3D11DeviceContext* ctx, ID3D11Texture2D* hud, uint32_t w, uint32_t h);
+bool dropped_draw(); // render thread: this draw is the foreground's and is left out
 // Render thread, before / after each game DrawIndexed (temporal's draw tap).
 void before_draw(ID3D11DeviceContext* ctx, unsigned indexCount);
 void on_clear(ID3D11DepthStencilView* dsv, unsigned flags); // a depth-stencil clear

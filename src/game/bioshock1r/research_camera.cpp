@@ -1,5 +1,6 @@
 #include "research_camera.h"
 #include "aim.h"
+#include "camera_lens.h"
 #include "camera_render.h"
 #include "hud_elements.h"
 #include "palette.h"
@@ -43,6 +44,8 @@ bool wr(void* p, const T& v) {
 }
 
 std::atomic<bool> g_enabled{true};
+// Without the camera's model there is nothing to aim with: the game's lens and the head's view then, as when off.
+bool active() { return g_enabled.load(std::memory_order_relaxed) && !camera_render::failed(); }
 std::atomic<float> g_coneDeg{50.0f};
 // Where the camera sits in the hand: the body in R_grip's frame (uu, then degrees about its x, y, z), drawn by
 // camera_render; the screen in the hand's aim pose (meters, XR axes: x right, y up, z back) and its side.
@@ -68,6 +71,8 @@ constexpr uint64_t kShutterCloseMs = 120, kFlashMs = 300;
 float g_meshScale = 0.4f;
 
 // The camera this frame (game thread).
+CameraLens g_lens;
+bool g_ownLensCall = false;
 bool g_held = false;
 FVector g_lensLoc{};
 FRotator g_lensRot{};
@@ -129,7 +134,7 @@ void __fastcall detour(void* self, void* edx, void* player, void* score, void* s
     float* fov = g_pc && g_lensValid ? reinterpret_cast<float*>(static_cast<uint8_t*>(g_pc) + patterns::kPcWorldFovOffset)
                                      : nullptr;
     float saved = 0.0f;
-    const bool ours = fov && g_enabled.load(std::memory_order_relaxed) && g_held && rd(fov, &saved);
+    const bool ours = fov && active() && g_held && rd(fov, &saved);
     if (ours) {
         wr(fov, g_coneDeg.load(std::memory_order_relaxed));
         g_inPhoto.store(true, std::memory_order_relaxed);
@@ -187,7 +192,12 @@ void on_calcview(const FrameContext& ctx) {
     void* h = nullptr;
     const wchar_t* cls = hands::current_holdable(&h) && h ? patterns::object_class_name(h) : nullptr;
     g_held = cls && !_wcsicmp(cls, L"ResearchCamera") && aim::gameplay_view() && ctx.vrDriving;
-    if (!g_held || !g_enabled.load(std::memory_order_relaxed)) {
+    if (const char* fn = g_lens.settle(g_held && active(), g_held)) {
+        g_ownLensCall = true;
+        call_hud(ctx.pc, fn);
+        g_ownLensCall = false;
+    }
+    if (!g_held || !active()) {
         if (g_lensValid || g_dofSkipped) put_away();
         return;
     }
@@ -210,11 +220,7 @@ void on_calcview(const FrameContext& ctx) {
     g_lensLoc = gp.loc;
     g_lensRot = gp.rot;
     g_lensValid = true;
-    if (first) {
-        // Already up when the camera came out (or the mode was turned on with it in hand): the lens goes now.
-        call_hud(ctx.pc, "HideCameraOverlay");
-        BVR_LOG("[cam] the research camera is in the %s hand", left ? "left" : "right");
-    }
+    if (first) BVR_LOG("[cam] the research camera is in the %s hand", left ? "left" : "right");
     set_dof_skip(true);
     const uint64_t now = GetTickCount64(), shot = g_shutterMs.load(std::memory_order_relaxed);
     if (g_takePending.load(std::memory_order_relaxed) && now - shot >= kShutterCloseMs) {
@@ -250,14 +256,16 @@ bool photo_view(FVector* loc, FRotator* rot) {
 }
 
 bool drop_hud_call(const char* method) {
-    if (!method) return false;
+    if (!method || g_ownLensCall) return false;
     // The grading card is drawn into the HUD movie from DisplayPhotoInfo until ShowAll puts the HUD back (the HUD
     // movie's calls, 2026-12-16): in the world while it is up.
     if (!strcmp(method, "DisplayPhotoInfo")) hud_elements::set_photo_card(true);
-    else if (!strcmp(method, "ShowAll")) hud_elements::set_photo_card(false);
-    if (!g_held || !g_enabled.load(std::memory_order_relaxed)) return false;
-    if (!strcmp(method, "ShowCameraOverlay")) return true;
-    if (!strcmp(method, "ActivateShutter") && g_screenOn.load(std::memory_order_relaxed)) {
+    else if (!strcmp(method, "ShowAll") || !strcmp(method, "InitializeMovie")) hud_elements::set_photo_card(false);
+    const bool hand = g_held && active();
+    if (g_lens.on_call(method, hand)) return true;
+    if (strcmp(method, "ActivateShutter") != 0) return false;
+    camera_render::take_photo(hand);
+    if (hand && g_screenOn.load(std::memory_order_relaxed)) {
         g_shutterMs.store(GetTickCount64(), std::memory_order_relaxed);
         g_takePending.store(true, std::memory_order_relaxed);
         return true;
@@ -267,9 +275,8 @@ bool drop_hud_call(const char* method) {
 
 void set_enabled(bool on) {
     if (g_enabled.exchange(on) == on) return;
-    BVR_LOG("[cam] the camera in the hand %s", on ? "ON" : "OFF (the game's lens over the view)");
     // Off with the camera in hand: on_calcview puts it away, and the game's lens comes back.
-    if (!on && g_held && g_pc) call_hud(g_pc, "ShowCameraOverlay");
+    BVR_LOG("[cam] the camera in the hand %s", on ? "ON" : "OFF (the game's lens over the view)");
 }
 bool enabled() { return g_enabled.load(std::memory_order_relaxed); }
 bool in_hand() { return g_held; }

@@ -30,6 +30,7 @@ void set_plasmid_in_hand(bool plasmid);   // aim.cpp, on every held-item change
 bool screen_rides(int panelKind);
 void set_riding_screen(int panelKind);    // 0 = none
 void set_photo_card(bool up);
+bool photo_card_up(); // the grading card stands in the world: the hands are not drawn, they would cover it
 void note_hud_call(const char* method);   // wheel_state's HUD movie call routine: the boss fight's needle meter (#203)
 // camera.cpp, every CalcView: the needle meter is hidden while a wheel is up. Its vials reach into the wheel's
 // rectangles, and went to the hand with it. `pc` tells a new world, which starts without the meter.
