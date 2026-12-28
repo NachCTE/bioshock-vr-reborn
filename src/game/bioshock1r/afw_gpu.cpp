@@ -33,8 +33,9 @@ struct alignas(16) CB {
     float maskFlags[4], refineFlags[4];
     float fgSrcLoc[4], fgSrcFwd[4], fgSrcRight[4], fgSrcUp[4];
     float handFromW[2][4], handTo[2][4], handM[6][4];
+    float beforeLoc[4], beforeFwdTanH[4], beforeRightTanV[4], beforeUp[4];
 };
-static_assert(sizeof(CB) == 33 * 16, "CB layout");
+static_assert(sizeof(CB) == 37 * 16, "CB layout");
 
 void set4(float* d, const float* s, float w) { d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = w; }
 
@@ -64,7 +65,7 @@ struct SavedState {
     ID3D11VertexShader* vs = nullptr; ID3D11PixelShader* ps = nullptr;
     ID3D11GeometryShader* gs = nullptr; ID3D11HullShader* hs = nullptr; ID3D11DomainShader* dsh = nullptr;
     ID3D11Buffer* vcb = nullptr; ID3D11Buffer* pcb = nullptr;
-    ID3D11ShaderResourceView* vsrv[4] = {}; ID3D11ShaderResourceView* psrv[13] = {};
+    ID3D11ShaderResourceView* vsrv[4] = {}; ID3D11ShaderResourceView* psrv[15] = {};
     ID3D11SamplerState* vsmp[2] = {}; ID3D11SamplerState* psmp[2] = {};
     ID3D11InputLayout* il = nullptr; D3D11_PRIMITIVE_TOPOLOGY topo{};
     explicit SavedState(ID3D11DeviceContext* c) : ctx(c) {
@@ -76,13 +77,13 @@ struct SavedState {
         ctx->VSGetShader(&vs, nullptr, nullptr); ctx->PSGetShader(&ps, nullptr, nullptr);
         ctx->GSGetShader(&gs, nullptr, nullptr); ctx->HSGetShader(&hs, nullptr, nullptr); ctx->DSGetShader(&dsh, nullptr, nullptr);
         ctx->VSGetConstantBuffers(0, 1, &vcb); ctx->PSGetConstantBuffers(0, 1, &pcb);
-        ctx->VSGetShaderResources(0, 4, vsrv); ctx->PSGetShaderResources(0, 13, psrv);
+        ctx->VSGetShaderResources(0, 4, vsrv); ctx->PSGetShaderResources(0, 15, psrv);
         ctx->VSGetSamplers(0, 2, vsmp); ctx->PSGetSamplers(0, 2, psmp);
         ctx->IAGetInputLayout(&il); ctx->IAGetPrimitiveTopology(&topo);
     }
     ~SavedState() {
-        ID3D11ShaderResourceView* none[13] = {};
-        ctx->VSSetShaderResources(0, 4, none); ctx->PSSetShaderResources(0, 13, none);
+        ID3D11ShaderResourceView* none[15] = {};
+        ctx->VSSetShaderResources(0, 4, none); ctx->PSSetShaderResources(0, 15, none);
         ctx->OMSetRenderTargets(8, rtv, dsv);
         ctx->OMSetBlendState(blend, bf, mask);
         ctx->OMSetDepthStencilState(ds, sref);
@@ -91,7 +92,7 @@ struct SavedState {
         ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps, nullptr, 0);
         ctx->GSSetShader(gs, nullptr, 0); ctx->HSSetShader(hs, nullptr, 0); ctx->DSSetShader(dsh, nullptr, 0);
         ctx->VSSetConstantBuffers(0, 1, &vcb); ctx->PSSetConstantBuffers(0, 1, &pcb);
-        ctx->VSSetShaderResources(0, 4, vsrv); ctx->PSSetShaderResources(0, 13, psrv);
+        ctx->VSSetShaderResources(0, 4, vsrv); ctx->PSSetShaderResources(0, 15, psrv);
         ctx->VSSetSamplers(0, 2, vsmp); ctx->PSSetSamplers(0, 2, psmp);
         ctx->IASetInputLayout(il); ctx->IASetPrimitiveTopology(topo);
         for (auto*& r : rtv) rel(r);
@@ -331,6 +332,12 @@ bool WarpGpu::run(ID3D11Device* dev, ID3D11DeviceContext* ctx, const Source& hel
     cb.outDims[0] = (float)p.w; cb.outDims[1] = (float)p.h; cb.outDims[2] = p.hdrWorld ? 1.0f : 0.0f;
     cb.outDims[3] = p.stillHands ? 1.0f : 0.0f;
     cb.maskFlags[3] = p.handsFromFresh ? 1.0f : 0.0f;
+    const Source& before = p.before;
+    const bool compare = before.valid && before.color && before.depth && !p.hdrWorld;
+    set4(cb.beforeLoc, before.cam.loc, compare ? 1.0f : 0.0f);
+    set4(cb.beforeFwdTanH, before.cam.fwd, before.cam.tanH);
+    set4(cb.beforeRightTanV, before.cam.right, before.cam.tanV);
+    set4(cb.beforeUp, before.cam.up, 0);
     D3D11_MAPPED_SUBRESOURCE m = {};
     if (FAILED(ctx->Map(cb_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { put(why, cap, "map"); return false; }
     memcpy(m.pData, &cb, sizeof(cb));
@@ -348,15 +355,16 @@ bool WarpGpu::run(ID3D11Device* dev, ID3D11DeviceContext* ctx, const Source& hel
     ID3D11RenderTargetView* targets[2] = {outRtv_, handsWritten_ ? handsRtv_ : nullptr};
     ctx->OMSetRenderTargets(2, targets, nullptr);
     ctx->OMSetDepthStencilState(dsOff_, 0);
-    ID3D11ShaderResourceView* srv[13] = {colSrv_[0], lzSrv_[0], colSrv_[1], lzSrv_[1],
+    ID3D11ShaderResourceView* srv[15] = {colSrv_[0], lzSrv_[0], colSrv_[1], lzSrv_[1],
         held.valid && held.color ? held.color : fresh.color,held.depth,fresh.depth,held.color,fresh.color,
         p.handsFromFresh?held.mask:nullptr,p.handsFromFresh?fresh.mask:nullptr,
-        p.nativeForeground,p.foregroundTransmittance};
+        p.nativeForeground,p.foregroundTransmittance,
+        compare?before.color:nullptr,compare?before.depth:nullptr};
     ID3D11SamplerState* smp[2] = {linear_,point_};
     ctx->VSSetShader(vsFull_, nullptr, 0);
     ctx->PSSetShader(psCompose_, nullptr, 0);
     ctx->PSSetConstantBuffers(0, 1, &cb_);
-    ctx->PSSetShaderResources(0, 13, srv);
+    ctx->PSSetShaderResources(0, 15, srv);
     ctx->PSSetSamplers(0, 2, smp);
     ctx->Draw(3, 0);
     ++stats.runs;

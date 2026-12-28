@@ -300,6 +300,7 @@ int main(int argc, char** argv) {
     const bool pictures = argc > 10 ? atoi(argv[10]) != 0 : true;
     const float fgTanArg = argc > 11 ? strtof(argv[11], nullptr) : 0.0f;   // the hands' lens over the world's; 0 = the capture's
     const int refineArg = argc > 12 ? atoi(argv[12]) : -1;
+    const bool light = argc > 13 ? atoi(argv[13]) != 0 : true;
     CreateDirectoryA(out.c_str(), nullptr);
     const D3D_FEATURE_LEVEL fl[] = {D3D_FEATURE_LEVEL_11_0};
     if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, fl, 1, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx))) {
@@ -318,7 +319,8 @@ int main(int argc, char** argv) {
     af::WarpGpu warp;
     char why[256] = "";
     double sumReplay = 0, sumGame = 0, sumHandReplay = 0, sumHandGame = 0, sumDiffer = 0;
-    int scored = 0, replayed = 0;
+    int scored = 0, replayed = 0, beforeEye = -1;
+    af::Source before;   // the previous present's held image: the fresh eye's own one before this
     for (int p = 0; p < n; ++p) {
         char buf[512];
         Meta m, mn;
@@ -421,6 +423,7 @@ int main(int argc, char** argv) {
         q.fgGain = gainArg > 0.0f ? gainArg : strtof(m["fgGain"].c_str(), nullptr); q.fgBandUu = strtof(m["fgBandUu"].c_str(), nullptr);
         q.handsFromFresh = maskArg >= 0 ? maskArg != 0 : m["handsFromFresh"] == "1";
         q.fgTanGain = fgTanArg > 0.0f ? fgTanArg : (m.count("fgTanGain") ? strtof(m["fgTanGain"].c_str(), nullptr) : 1.0f);
+        if (light && beforeEye == fresh) q.before = before;
         q.tint = tint; q.useHeld = useHeld; q.useFresh = useFresh;
         if (q.grid < 1) q.grid = 2;
         if (q.skyUu <= 0.0f) q.skyUu = 100000.0f;
@@ -457,7 +460,10 @@ int main(int argc, char** argv) {
         } else if (!replay.empty()) {
             printf("   no next native frame of eye %d to score against\n", held);
         }
-        rel(sfc); rel(sfd); rel(sfm); rel(shc); rel(shd); rel(shm);
+        rel(before.color); rel(before.depth);
+        before = A; beforeEye = held;
+        shc = shd = nullptr;   // before keeps them
+        rel(sfc); rel(sfd); rel(sfm); rel(shm);
         rel(tfc); rel(tfd); rel(tfm); rel(thc); rel(thd); rel(thm);
     }
     if (scored)
