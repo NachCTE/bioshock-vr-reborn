@@ -14,6 +14,7 @@
 // The mix-and-match work fills the slots from each hand's wheel instead of from these rules; the router and the
 // per-hand cast need no change for a plasmid in either hand, and a weapon slot already routes to the game's
 // weapon trigger.
+#include <math.h>
 #include <cstdint>
 #include <cstring>
 
@@ -165,19 +166,19 @@ inline bool left_ray_beside_gun(bool gunPlasmid, bool holdsPlasmid, bool holdsGu
 inline bool aids_in_image(bool on, bool gameplayView, bool rayValid, bool suppressed) {
     return on && gameplayView && rayValid && !suppressed;
 }
-// A ray's aids show only while its end is in view: a beam to a place the player cannot see tells nothing. `end` is that
-// point from the head (forward, right, up; any unit), the tangents are the view's half angles, the wider of the two
-// eyes. It hides at the edge and has to come back a little inside it to show again, so it does not blink there.
+// How solid a ray's aids are drawn, by where the ray ends in the view: a beam to a place the player cannot see tells
+// nothing. `end` is that point from the head (forward, right, up; any unit), the tangents are the view's half angles, the
+// wider of the two eyes. Solid up to kFadeFrom of the edge, fading from there, gone at the edge and past it.
 struct EndInView {
-    static constexpr float kShow = 0.90f, kHide = 1.0f; // of the edge's tangent: past the edge nothing stays
+    static constexpr float kFadeFrom = 0.75f; // of the edge's tangent: the last 8 degrees of a 50-degree half view
     // The edge: the headset's, or the game image's when that is narrower (F10 FOV; 0 = not read yet).
     static constexpr float edge_tan(float headset, float image) { return image > 0.0f && image < headset ? image : headset; }
-    bool shown = false;
-    bool update(const float end[3], float tanH, float tanV) {
-        const float edge = (shown ? kHide : kShow) * end[0];
-        shown = end[0] > 0.0f && end[1] <= edge * tanH && end[1] >= -edge * tanH && end[2] <= edge * tanV &&
-                end[2] >= -edge * tanV;
-        return shown;
+    static float opacity(const float end[3], float tanH, float tanV) {
+        if (end[0] <= 0.0f || tanH <= 0.0f || tanV <= 0.0f) return 0.0f;
+        const float h = fabsf(end[1]) / (end[0] * tanH), v = fabsf(end[2]) / (end[0] * tanV);
+        const float t = (1.0f - (h > v ? h : v)) / (1.0f - kFadeFrom);
+        if (t <= 0.0f) return 0.0f;
+        return t >= 1.0f ? 1.0f : t * t * (3.0f - 2.0f * t);
     }
 };
 

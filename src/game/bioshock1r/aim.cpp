@@ -252,7 +252,6 @@ std::atomic<bool> g_laserBeam{true};
 // the reticle's distance without the image processing's depth march.
 constexpr float kAimTraceUu = 6000.0f; // 60 m, as the depth march
 float g_traceHitUu[2] = {-1.0f, -1.0f};
-loadout::EndInView g_endInView[2];
 // 2026-12-18 (#72): the grenade launcher's flight path for the selected ammo, cut where it meets the world (grenade_arc.h);
 // g_arcN < 2 while the gun in hand is not the launcher or its ammo flies straight.
 int g_arcN = 0;
@@ -2707,6 +2706,7 @@ void on_calcview(const FrameContext& ctx) {
     }
     // No aid for a ray that ends out of view (loadout::EndInView): at the trace's hit, at its reach when it met nothing,
     // or where the grenade arc lands.
+    float solid[2] = {1.0f, 1.0f}; // each ray's aids: 1 solid, 0 gone
     float halfH = 0.0f, halfV = 0.0f;
     if (live && bvr::vr::headset_half_fov_deg(&halfH, &halfV)) {
         constexpr float kRad = 3.14159265f / 180.0f;
@@ -2729,7 +2729,8 @@ void on_calcview(const FrameContext& ctx) {
             const float d[3] = {end[0] - ctx.camX, end[1] - ctx.camY, end[2] - ctx.camZ};
             const float local[3] = {d[0] * f[0] + d[1] * f[1] + d[2] * f[2], d[0] * r[0] + d[1] * r[1] + d[2] * r[2],
                                     d[0] * u[0] + d[1] * u[1] + d[2] * u[2]};
-            if (g_endInView[i].update(local, tanH, tanV)) continue;
+            solid[i] = loadout::EndInView::opacity(local, tanH, tanV);
+            if (solid[i] > 0.0f) continue;
             (i == 0 ? st0 : st1) = kStyleNothing;
             if (i == 0) {
                 lc.enabled = false;
@@ -2834,6 +2835,8 @@ void on_calcview(const FrameContext& ctx) {
                 ue_rot_to_dir(r2->rot, g_seg.dir2);
                 g_seg.reticle2Uu = reticleM * uuPerM;
             }
+            g_seg.opacity = solid[0];
+            g_seg.opacity2 = solid[1];
             memcpy(g_seg.reticleRgb, reticle_rgb(lh), sizeof g_seg.reticleRgb);
             memcpy(g_seg.reticle2Rgb, reticle_rgb(h2), sizeof g_seg.reticle2Rgb);
             memcpy(g_seg.laserRgb, laser_rgb(lh), sizeof g_seg.laserRgb);
@@ -2867,6 +2870,7 @@ void on_calcview(const FrameContext& ctx) {
         l2.hand = h2;
         l2.muzzle = false;
         memcpy(l2.rgb, laser_rgb(h2), sizeof l2.rgb);
+        l2.opacity = solid[1];
         if (l2.enabled) {
             float dir[3];
             ue_rot_to_dir(r2->rot, dir);
@@ -2895,6 +2899,7 @@ void on_calcview(const FrameContext& ctx) {
         bvr::vr::set_laser_slot(1, l2);
     }
     memcpy(lc.rgb, laser_rgb(lh), sizeof lc.rgb);
+    lc.opacity = solid[0];
     bvr::vr::set_laser(lc);
 
     // Session 29: publish the aim DOT from the finished ray, not from a second
@@ -2905,6 +2910,7 @@ void on_calcview(const FrameContext& ctx) {
     dc.enabled = reticle0 && !(inImage && g_seg.reticle);
     dc.sizeDeg = reticle_deg(lh);
     memcpy(dc.rgb, reticle_rgb(lh), sizeof dc.rgb);
+    dc.opacity = solid[0];
     const Ray& dr = g_ray[lh];
     if (dc.enabled && g_enabled.load(std::memory_order_relaxed) && g_gameplayView && dr.valid) {
         float dir[3];
@@ -2945,6 +2951,7 @@ void on_calcview(const FrameContext& ctx) {
     d2.enabled = reticle1 && !(inImage && g_seg.reticle2);
     d2.sizeDeg = reticle_deg(h2);
     memcpy(d2.rgb, reticle_rgb(h2), sizeof d2.rgb);
+    d2.opacity = solid[1];
     if (d2.enabled && g_enabled.load(std::memory_order_relaxed) && g_gameplayView) {
         float dir[3];
         ue_rot_to_dir(r2->rot, dir);

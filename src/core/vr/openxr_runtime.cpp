@@ -128,6 +128,11 @@ uint32_t pack_rgb(const float c[3]) {
     auto b = [](float v) { return static_cast<uint32_t>((v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v) * 255.0f + 0.5f); };
     return b(c[2]) << 16 | b(c[1]) << 8 | b(c[0]);
 }
+// A tile's colour with how see-through it is on top, 0 = solid, so a colour alone packs as a solid tile.
+uint32_t pack_tile(const float c[3], float opacity) {
+    const float o = opacity < 0.0f ? 0.0f : opacity > 1.0f ? 1.0f : opacity;
+    return static_cast<uint32_t>((1.0f - o) * 255.0f + 0.5f) << 24 | pack_rgb(c);
+}
 XrRect2Di tile_rect(uint32_t tile) {
     return {{static_cast<int32_t>(tile * kLaserTexSize), 0},
             {static_cast<int32_t>(kLaserTexSize), static_cast<int32_t>(kLaserTexSize)}};
@@ -3092,12 +3097,12 @@ void teardown_session(const char* why) {
 // blend it with plain source-alpha. Generated on the CPU once per session -
 // this is a handful of kilobytes and needs no shader, no render target and no
 // interaction with the game's own D3D state.
-// The atlas, one dot per tile in its colour (packed 0x00BBGGRR), premultiplied (rgb already scaled by alpha).
+// The atlas, one dot per tile in its colour (pack_tile), premultiplied (rgb already scaled by alpha).
 void fill_laser_atlas(uint32_t* px, const uint32_t* rgb) {
     const uint32_t w = kLaserTexSize * kLaserTiles;
     for (uint32_t t = 0; t < kLaserTiles; ++t) {
         const float cr = static_cast<float>(rgb[t] & 0xFF), cg = static_cast<float>(rgb[t] >> 8 & 0xFF),
-                    cb = static_cast<float>(rgb[t] >> 16 & 0xFF);
+                    cb = static_cast<float>(rgb[t] >> 16 & 0xFF), solid = 1.0f - (rgb[t] >> 24) / 255.0f;
         for (uint32_t y = 0; y < kLaserTexSize; ++y) {
             for (uint32_t x = 0; x < kLaserTexSize; ++x) {
                 float dx = (x + 0.5f) / kLaserTexSize * 2.0f - 1.0f;
@@ -3105,6 +3110,7 @@ void fill_laser_atlas(uint32_t* px, const uint32_t* rgb) {
                 float r = sqrtf(dx * dx + dy * dy);
                 float a = r >= 1.0f ? 0.0f : powf(1.0f - r, 1.5f);
                 if (r < 0.25f) a = 1.0f; // bright core, so the beam stays readable
+                a *= solid;
                 uint8_t rr = static_cast<uint8_t>(cr * a);
                 uint8_t gg = static_cast<uint8_t>(cg * a);
                 uint8_t bb = static_cast<uint8_t>(cb * a);
@@ -8174,7 +8180,7 @@ void set_laser(const LaserConfig& cfg) {
     }
     g_laserFixed.store(cfg.fixedRay, std::memory_order_relaxed);
     g_laserBeam.store(cfg.beam, std::memory_order_relaxed);
-    g_tileRgb[1].store(pack_rgb(cfg.rgb), std::memory_order_relaxed);
+    g_tileRgb[1].store(pack_tile(cfg.rgb, cfg.opacity), std::memory_order_relaxed);
     const int pathN = cfg.pathN < 0 ? 0 : cfg.pathN > LaserConfig::kMaxPath ? LaserConfig::kMaxPath : cfg.pathN;
     for (int i = 0; i < pathN; ++i)
         for (int k = 0; k < 3; ++k) g_laserPath[i][k].store(cfg.pathXr[i][k], std::memory_order_relaxed);
@@ -8183,7 +8189,7 @@ void set_laser(const LaserConfig& cfg) {
 
 void set_aim_dot(const AimDotConfig& cfg) {
     g_dotOn.store(cfg.enabled, std::memory_order_relaxed);
-    g_tileRgb[3].store(pack_rgb(cfg.rgb), std::memory_order_relaxed);
+    g_tileRgb[3].store(pack_tile(cfg.rgb, cfg.opacity), std::memory_order_relaxed);
     g_dotSizeDeg.store(cfg.sizeDeg, std::memory_order_relaxed);
     g_dotValid.store(cfg.valid, std::memory_order_relaxed);
     if (!cfg.valid) return; // keep the last point; the stamp is what expires it
@@ -8215,7 +8221,7 @@ void set_laser_slot(int slot, const LaserConfig& cfg) {
         g_laser2FixedStart[i].store(cfg.fixedStartXr[i], std::memory_order_relaxed);
         g_laser2FixedDir[i].store(cfg.fixedDirXr[i], std::memory_order_relaxed);
     }
-    g_tileRgb[2].store(pack_rgb(cfg.rgb), std::memory_order_relaxed);
+    g_tileRgb[2].store(pack_tile(cfg.rgb, cfg.opacity), std::memory_order_relaxed);
     // The muzzle-ray lane stays slot-0 only: it exists for BS1's rendered
     // barrel and has no second-hand meaning yet.
 }
@@ -8226,7 +8232,7 @@ void set_aim_dot_slot(int slot, const AimDotConfig& cfg) {
         return;
     }
     g_dot2On.store(cfg.enabled, std::memory_order_relaxed);
-    g_tileRgb[4].store(pack_rgb(cfg.rgb), std::memory_order_relaxed);
+    g_tileRgb[4].store(pack_tile(cfg.rgb, cfg.opacity), std::memory_order_relaxed);
     g_dot2SizeDeg.store(cfg.sizeDeg, std::memory_order_relaxed);
     g_dot2Valid.store(cfg.valid, std::memory_order_relaxed);
     if (!cfg.valid) return;

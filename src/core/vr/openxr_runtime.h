@@ -701,6 +701,7 @@ struct LaserConfig {
     static constexpr int kMaxPath = 25;
     int pathN = 0;
     float pathXr[kMaxPath][3] = {};
+    float opacity = 1.0f; // additive, BS1 opts in: 1 solid, 0 gone
 };
 
 // Publish the laser state (game thread, once per frame). The render thread
@@ -748,6 +749,7 @@ struct AimDotConfig {
     float posXr[3] = {0.0f, 0.0f, 0.0f};
     float sizeDeg = 0.5f;    // angular diameter, like the laser's dots
     float rgb[3] = {1.0f, 60.0f / 255.0f, 40.0f / 255.0f}; // 2026-12-11: its colour (the laser's red by default)
+    float opacity = 1.0f; // as the laser's
 };
 
 void set_aim_dot(const AimDotConfig& cfg);
