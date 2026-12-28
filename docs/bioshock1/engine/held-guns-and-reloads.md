@@ -1375,6 +1375,9 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   keeps the last one of each wrist), the wrist's reference pose, `R_grip` in the wrist's frame (both constants in
   `camera_render.cpp`, from `tools\bsmesh`), then the placement (`vrcam body|turn|scale`). In the left hand the
   drawn wrist is the right's mirrored (`mirror_skins`), so the rig's mirror `mx` goes between the skin and the bind.
+- **Held to the eye (2026-12-28).** The game's near plane is 10 uu, 10 cm, so the camera was cut away as the eye came to
+  its screen. While it is in the hand the plane stands at 3 uu (`kNearClipRva`, one global float every scene, cull and
+  effect reads), and the depth readers are told (`temporal::set_near_plane`).
 - **The second hands** (gun + plasmid) draw with the same index count, in their own space, moved with the other
   hand. Every skinned mesh is gathered before any is drawn, so the gather cannot mark the draw. The draw's own
   `localEyePos` (c14) tells them apart: the game thread puts the head in the game's hands' space (their actor's
