@@ -348,6 +348,14 @@ add_custom_target(bvr_version ALL
 add_dependencies(bioshockvr bvr_version)
 
 target_include_directories(bioshockvr PRIVATE . "${CMAKE_BINARY_DIR}/generated")
+
+# Most of the compile time went into reading these headers again for every file. A file still
+# includes what it uses; this only makes those includes cheap.
+target_precompile_headers(bioshockvr PRIVATE
+    <windows.h> <d3d11.h>
+    <algorithm> <atomic> <cmath> <cstdint> <cstdio> <cstring> <cwchar> <string> <vector>
+    <imgui.h> <MinHook.h>
+)
 target_link_libraries(bioshockvr PRIVATE
     minhook
     imgui
