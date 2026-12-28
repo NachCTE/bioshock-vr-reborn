@@ -8,10 +8,10 @@ build that closed them; then prune.
 
 ## BioShock 1
 
-### Aim laser over everything and a frame behind without DLSS or AFW - OPEN (#141)
+### Aim laser over everything and a frame behind without DLSS or AFW - FIXED (#141)
 
 With DLSS, DLAA and AFW off, the laser and reticle were XR quad layers: drawn over guns and walls, and trailing the gun.
-They are now drawn into each eye image in every mode and hidden behind the gun and walls (`docs/bioshock1/engine/aim-and-fire.md`), checked in the simulator only.
+They are now drawn into each eye image in every mode and hidden behind the gun and walls (`docs/bioshock1/engine/aim-and-fire.md`), accepted in the headset (2026-12-28).
 With the `LaserInImage` setting off they are quads again, whatever the render mode.
 
 A first attempt (d2fea45, reverted in 9747b64) showed the beam in one eye at a time and trailing in the headset.
