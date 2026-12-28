@@ -1661,3 +1661,27 @@ What did not lower the peak: the smaller `0-Lighthouse`, a D3D11 `Flush`, `IDXGI
 compaction after the collection, a stop on `Entry` between the maps, and loading the scene with the client's
 `TextureDetail*` one step lower. The console's `flush` hangs the game in stereo.
 
+## 2026-12-28 - Level-load peaks with and without the VR menu
+
+The question of issue #210. Build `683fa3f` of `staging` (the F10 art still PNG), the simulator on Windows 11, one
+`1-Welcome` save, Continue from the main menu, a wait until the memory stood still for 10 s, then `open 1-Medical`. On disk
+`0-Lighthouse` was 248 MB, `1-Welcome` 304 MB and `1-Medical` 298 MB. The numbers are the `[memprobe]` lines, out of 4095 MB
+of address space, lowest to highest:
+
+| Main menu | Runs | In use when `1-Welcome` is entered | Peak in `1-Welcome` | Peak in `1-Medical` |
+|---|---|---|---|---|
+| Stock, F10 never opened | 6 (5 for the last column) | 1762-1782 MB | 2248-2316 MB | 2245-2265 MB |
+| Stock, F10 opened and closed before Continue | 3 | 1764-1798 MB | 2265-2344 MB | 2265-2317 MB |
+| Stock, F10 open during both loads | 4 | 1776-1788 MB | 2237-2279 MB | 2237-2279 MB |
+| Live lighthouse (`MenuScene` on) | 4 | 2064-2132 MB | 2277-2316 MB | 2274-2322 MB |
+
+- The F10 panel does not raise the peak by an amount these runs can show: equal runs differ by up to 80 MB.
+- The live lighthouse holds about 300 MB more while the next map starts to load, but the peak comes later, in the level.
+  On average that peak is about 30 MB higher, inside the spread.
+- The peak in `1-Medical` is mostly what `1-Welcome` still held at the change.
+- 1024x1024 and 3036x3148 eyes gave the same peaks. Both are in the table.
+- The numbers do not carry over to a translated D3D11 (CrossOver, the Steam Frame). The 2026-12-13 runs above, on a Mac
+  with other maps, peaked about 1 GB higher, and there the lighthouse cost 125 MB. The likely reason is that the
+  translation layer keeps texture memory in the game's own address space. Not measured on the Frame.
+- "The VR menu" here is what exists today: the F10 panel and the lighthouse. Repeat the runs when our own main, save and
+  options pages replace the game's (issues #81-#83).
