@@ -8,9 +8,9 @@ project(BioshockVR VERSION 1.4.0 LANGUAGES C CXX)
 # BioshockHD.exe is 32-bit x86. Everything we inject must be too.
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
     message(FATAL_ERROR
-        "This mod targets a 32-bit game. Configure with the 'win32' preset:\n"
+        "This mod targets a 32-bit game. Build with tools\\build.ps1, or run\n"
         "  cmake --preset win32\n"
-        "(or pass -G \"Visual Studio 17 2022\" -A Win32)")
+        "from an x86 Visual Studio command prompt.")
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
@@ -20,6 +20,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX)
+
+# The Visual Studio generator passes these by itself, Ninja does not. /Oy- keeps frame pointers,
+# which walking the logged call stacks needs. /Zc:inline drops unused inline functions from the DLL.
+add_compile_options(/Oy- /Zc:inline)
 
 add_subdirectory(third_party)
 add_subdirectory(src)
