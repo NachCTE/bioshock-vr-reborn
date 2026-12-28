@@ -6,6 +6,7 @@
 // itsloopyo/bioshock-remastered-headtracking (MIT), src/engine_hook.rs.
 
 #include "game/bioshock1r/camera.h"
+#include "game/bioshock1r/command_file.h"
 
 #include "core/debug/value_scan.h"
 #include "core/gfx/frame_inspector.h"
@@ -554,7 +555,7 @@ void apply_eye_offset(FVector* loc, const FRotator& rot, int sign) {
 //   reentry kick on|off (SetEvent caller sampler)  reentry calcstack (one-shot
 //   game-thread stack scan)
 uint64_t g_lastCmdPollMs = 0;
-FILETIME g_lastCmdWrite{};
+CommandFileGate g_cmdGate;
 
 // Dispatch one command line. `cmd` is the first whitespace-delimited token;
 // `args` is the remainder of the line (may be empty). Tokenizing on the first
@@ -1468,8 +1469,20 @@ void poll_command_file(uint64_t now) {
     }
     WIN32_FILE_ATTRIBUTE_DATA fad{};
     if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad)) return;
-    if (CompareFileTime(&fad.ftLastWriteTime, &g_lastCmdWrite) == 0) return;
-    g_lastCmdWrite = fad.ftLastWriteTime;
+    static const uint64_t started = [] {
+        FILETIME created{}, exited, kernel, user;
+        GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+        return ULARGE_INTEGER{{created.dwLowDateTime, created.dwHighDateTime}}.QuadPart;
+    }();
+    const uint64_t written = ULARGE_INTEGER{{fad.ftLastWriteTime.dwLowDateTime, fad.ftLastWriteTime.dwHighDateTime}}.QuadPart;
+    if (!g_cmdGate.take(written, started)) {
+        static bool told = false;
+        if (written < started && !told) {
+            told = true;
+            BVR_LOG("[b1r] command.txt is from before the start - skipped; write it again to run it");
+        }
+        return;
+    }
     FILE* f = _wfsopen(path, L"rt", _SH_DENYNO);
     if (!f) return;
     char line[256];

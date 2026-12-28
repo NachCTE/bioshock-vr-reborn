@@ -115,13 +115,12 @@ in hand and the pulse's effect observed on the ammo counter. `vraim wkey real` r
 tracking. This makes every gate except "the wrench is really equipped" testable without a
 human, and it is the reason the whole detector could be verified flat.
 
-### 4. Harness trap, bitten again: a stale `command.txt` re-applies at boot
+### 4. Harness trap, now closed: a stale `command.txt` re-applied at boot
 
-Documented since session 7, and it produced a false negative here. A `vrpreset save` left as
-the last line of `command.txt` re-ran on the next launch - at the menu, before the preset load -
-and overwrote the tuned ini with startup DEFAULTS. The persistence load path looked broken and
-was not. **Clear `command.txt` before closing the game, not only before launching it**, whenever
-the last command wrote a file.
+A `vrpreset save` left as the last line of `command.txt` re-ran on the next launch - at the
+menu, before the preset load - and overwrote the tuned ini with startup DEFAULTS. The
+persistence load path looked broken and was not. BS1 now skips a `command.txt` written before
+the game started (`command_file.h`).
 
 ## The d-pad must be HELD, not pulsed - and that is what gates the MAP
 
