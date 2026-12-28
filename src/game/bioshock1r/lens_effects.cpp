@@ -41,6 +41,11 @@ struct ColorKeys {
     int32_t num, max;
 };
 
+struct SizeKeys {
+    struct { float time, size; } *data;
+    int32_t num, max;
+};
+
 // The ColorScale of a flash in a flashback; null for a photo.
 ColorKey* flash_keys(uint8_t* sprite) {
     const int32_t at = script::property_offset(sprite, L"ColorScale");
@@ -83,12 +88,16 @@ bool lay_out(void* sprite, bool inView, bool photo) {
     if (!sprite) return false;
     const int32_t size = script::property_offset(sprite, L"StartSizeRange"), at = script::property_offset(sprite, L"StartLocationRange"),
                   offset = script::property_offset(sprite, L"StartLocationOffset"),
-                  space = script::property_offset(sprite, L"CoordinateSystem"), count = script::property_offset(sprite, L"MaxParticles");
-    if (size < 0 || at < 0 || offset < 0 || space < 0 || count < 0) return false;
+                  space = script::property_offset(sprite, L"CoordinateSystem"), count = script::property_offset(sprite, L"MaxParticles"),
+                  scale = script::property_offset(sprite, L"SizeScale");
+    if (size < 0 || at < 0 || offset < 0 || space < 0 || count < 0 || scale < 0) return false;
     __try {
         auto* p = static_cast<uint8_t*>(sprite);
+        const auto& keys = *reinterpret_cast<SizeKeys*>(p + scale);
+        float grown = 0;
+        for (int32_t k = 0; keys.data && k < keys.num; ++k) grown = keys.data[k].size > grown ? keys.data[k].size : grown;
         return lay_out(Sprite{reinterpret_cast<Range*>(p + size), reinterpret_cast<Range*>(p + at),
-                                reinterpret_cast<float*>(p + offset), p[space], *reinterpret_cast<int32_t*>(p + count)}, inView, photo);
+                                reinterpret_cast<float*>(p + offset), p[space], *reinterpret_cast<int32_t*>(p + count), grown > 0 ? grown : 1.0f}, inView, photo);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }

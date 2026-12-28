@@ -1441,10 +1441,11 @@ places:
   class in the level's actor list, then through `AEmitter::Emitters`.
 
 A flashback is one to three photos, each up for 0.5 to 0.9 s, with a white flash (`Ghost_Emissive`) at the start, between them
-and at the end. The photo has a soft light border around it, and only the last one, 315x270, is whole on a monitor. Laid out as
-a cover it reached past what the eye can see in a headset, so the player saw its middle only. Now sizes and places of a photo
-both grow 1.5 times, which puts the whole of it within about 33 degrees of the middle. A flash is told from a photo by its three
-`ColorScale` keys; a photo has two.
+and at the end. The photo has a soft light border around it. The game zooms in and pans: a photo is drawn (`StartSizeRange` times
+`SizeScale`) from 325x250 up to 1050x900, and all but the smallest have a `StartLocationOffset` of up to 33 to a side, so only the
+last one is whole on a monitor. Laid out as a cover it reached past what the eye can see in a headset. Now every photo grows at
+most 1.5 times and no larger than 525x450, and its `StartLocationRange`, which the game leaves at 0, takes the offset back: the
+whole of it is in the middle, within about 33 degrees. A flash is told from a photo by its three `ColorScale` keys; a photo has two.
 
 The world must not show around the photo. A flash adds light, so a black one hides nothing. A photo's material is solid and
 takes the sprite's colour, so the first flash of the template gets the photo's material, turns black within 0.15 s, is drawn
