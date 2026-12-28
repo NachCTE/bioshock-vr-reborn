@@ -84,6 +84,8 @@ int main() {
         off.offset[0] = -33;
         check(off.fill() && off.offset[0] < -33, "a flashback's side picture", "moves out with the rest", off.offset[0], -53);
     }
+    check(view_angle_scale(1.5f, true) == 1.0f, "the rescue's camera animation", "leaves the headset's angle alone", view_angle_scale(1.5f, true), 1.0f);
+    check(view_angle_scale(1.5f, false) == 1.5f, "the rescue's camera animation", "opens the flat screen's", view_angle_scale(1.5f, false), 1.5f);
     {   // Telekinesis' whirlpool, for a head and a hand that point different ways
         const FVector eye = {100, 200, 300};
         const float hand[3] = {128, 173, 275}, along[3] = {0.8f, 0, 0.6f};

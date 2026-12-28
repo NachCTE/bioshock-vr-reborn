@@ -248,6 +248,11 @@ through the whole sequence - the session-28 claim-substitution branch correctly 
 Worth knowing for BS2: a cutscene is a place where the two lenses legitimately differ, so a
 `lenses=2` report there is not automatically the session-28 defect.
 
+**A camera animation can scale the lens too (2026-12-28).** The rescue of a Little Sister opens the angle of view from 100 to
+150 degrees and back. On a monitor that is a rush; in the headset the whole world shrinks and smears. The factor comes from the
+native `APlayerController::GetCombinedCameraAnimationsFOVScale`, found by its name. `lens_effects.cpp` returns 1 from it while
+the player looks through the headset's own view, and leaves it alone for a scene on the flat screen.
+
 ### 7. The aim dot: dot == shot by shared DATA, not shared algebra
 
 The laser re-derives its ray on the RENDER thread from the controller pose; the fire seam
