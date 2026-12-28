@@ -444,11 +444,6 @@ void fill_menu_backdrop(void* pc, bool on) {
 bool g_dying = false;
 bool g_outOfPlay = false; // menu_hands.h out_of_play()
 bool g_stereoWas = false;
-// The resurrection's white fade outlasts the death states by a few seconds (headset: with no popup to stretch the
-// sequence, it showed as a white square on the HUD panel once the player lived again), so the in-frame routing is
-// kept this long after.
-constexpr uint64_t kFadeGraceMs = 4000; // ponytail: a measured guess; lengthen if the square still shows at the end
-uint64_t g_inFrameUntil = 0;
 void death_watch(void* pc) {
     void* pawn = nullptr;
     const int32_t off = pc ? script::property_offset(pc, L"Pawn") : -1;
@@ -472,7 +467,6 @@ void death_watch(void* pc) {
     } else {
         bvr::vr::set_cinematic_stereo(g_stereoWas);
     }
-    g_inFrameUntil = dying ? 0 : GetTickCount64() + kFadeGraceMs;
     g_lastTop = nullptr; // the top movie is judged again with the new answer
     BVR_LOG("[b1r] screens: the player %s (pawn state %ls) - %s", dying ? "is DYING" : "lives again", st ? st : L"?",
             dying ? "the Vita-Chamber stays in stereo" : "stereo cinematics back as they were");
@@ -484,7 +478,7 @@ void on_calcview(void* pc, void* viewActor) {
     on_calcview_impl(pc, viewActor);
     // The Vita-Chamber's full-screen effect is no HUD: it stays in the eye images instead of floating on the HUD panel
     // (headset 2026-12-12: the death still showed it as a screen in the middle with the projection held).
-    bvr::hud::set_all_in_frame(hud_in_frame(g_dying, GetTickCount64() < g_inFrameUntil, panel_screen_up()));
+    bvr::hud::set_all_in_frame(hud_in_frame(g_dying, panel_screen_up()));
     if (g_level && pc) update_map(pc);
     // Continue fades out over the menu (Fadeout.swf on top) with the backdrop still showing (#48).
     fill_menu_backdrop(pc, (panel_kind() == PanelKind::Pause || contains_ci(g_top, "Fadeout")) && !wcscmp(g_map, L"Entry"));

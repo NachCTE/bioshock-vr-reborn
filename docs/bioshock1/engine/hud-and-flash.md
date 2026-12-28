@@ -911,8 +911,9 @@ It is still drawn over the world, so a wall nearer than the arrow does not hide 
     HUD panel, where it floated as a screen in the middle of the view. `bvr::hud::set_all_in_frame` keeps every
     HUD-target draw in the frame. The first death's `Warning.swf` opens in the middle of this, so the routing lets go
     while a screen is up: in the frame the message filled the whole view (2026-12-27).
-  - **The resurrection's white fade** outlasts the death states, so the in-frame routing is held 4 s longer.
-    Accepted in the headset.
+  - **The resurrection's white fade** is the depth-of-field pass (it samples a copy of the depth buffer), which the
+    core draws over the whole view by itself. The in-frame routing ends with the death states: held longer, it drew
+    the HUD of the next seconds over the whole view too, the prompt for the chamber's doors with it.
   - **The closed Vita-Chamber.** The pawn is back in `ShockPlayer` while its chamber is still shut.
     The pawn's `ClosestResurrectionStation` names that chamber, and the chamber's own state is `DoorClosed` until the
     player opens it (`DoorOpening`, then `DoorOpen`).
