@@ -898,6 +898,8 @@ stops (no DLSS/AFW image processing, a refused render target). F10 Aim > Aim las
 Core hides only its own quads with empty hands or in a scene, so `camera.cpp` hands the same verdict to `aim.cpp` (`set_aids_suppressed`) and the in-image laser is not built then.
 With a gun + plasmid the left ray shows only while the second hands hold a plasmid (`second_hands::holds_plasmid`): before the first one that hand is empty.
 It is hidden while that hand holds the gun together with the other one (`two_hand::held`), as nothing is cast from it then.
+Every ray's aids also need the ray's end in view (`loadout::EndInView`): the engine trace's hit, or where the grenade arc lands, inside the headset's half angles.
+The depth march's hit is not used for that, because it exists only while the laser is drawn.
 
 **The real cause (fourth look: the in-image laser sat exactly where the quads had).** The barrel
 origin ADDED the per-weapon F10 origin sliders on top of the muzzle, as trims - and the tester's

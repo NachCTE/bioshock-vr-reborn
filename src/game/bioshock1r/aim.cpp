@@ -252,6 +252,7 @@ std::atomic<bool> g_laserBeam{true};
 // the reticle's distance without the image processing's depth march.
 constexpr float kAimTraceUu = 6000.0f; // 60 m, as the depth march
 float g_traceHitUu[2] = {-1.0f, -1.0f};
+loadout::EndInView g_endInView[2];
 // 2026-12-18 (#72): the grenade launcher's flight path for the selected ammo, cut where it meets the world (grenade_arc.h);
 // g_arcN < 2 while the gun in hand is not the launcher or its ammo flies straight.
 int g_arcN = 0;
@@ -2658,8 +2659,8 @@ void on_calcview(const FrameContext& ctx) {
     const int h2 = r2 == &g_plasmidRayR ? 1 : 0;
     // 2026-12-16: each ray takes its hand's aim style (F10 Aim style); the wrench and the camera take none.
     const bool live = ctx.vrDriving && g_gameplayView;
-    const int st0 = loadout::no_aim_item(g_weaponKey.c_str()) ? kStyleNothing : style_of(lh);
-    const int st1 = r2 ? style_of(h2) : kStyleNothing;
+    int st0 = loadout::no_aim_item(g_weaponKey.c_str()) ? kStyleNothing : style_of(lh);
+    int st1 = r2 ? style_of(h2) : kStyleNothing;
     const bool beam0 = st0 != kStyleDots, beam1 = st1 != kStyleDots;
     lc.enabled = live && style_laser(st0);
     lc.beam = beam0;
@@ -2702,6 +2703,34 @@ void on_calcview(const FrameContext& ctx) {
                                             return hand_contact::ray_hit_uu(view, from, u, len);
                                         },
                                         g_arc);
+        }
+    }
+    // No aid for a ray that ends out of view (loadout::EndInView): at the trace's hit, at its reach when it met nothing,
+    // or where the grenade arc lands.
+    float halfH = 0.0f, halfV = 0.0f;
+    if (live && bvr::vr::headset_half_fov_deg(&halfH, &halfV)) {
+        constexpr float kRad = 3.14159265f / 180.0f;
+        const float tanH = tanf(halfH * kRad), tanV = tanf(halfV * kRad);
+        float f[3], r[3], u[3];
+        ue_rot_basis(FRotator{ctx.camPitch, ctx.camYaw, ctx.camRoll}, f, r, u);
+        const Ray* rays[2] = {&g_ray[lh], r2};
+        for (int i = 0; i < 2; ++i) {
+            const Ray* ray = rays[i];
+            if (!ray || !ray->valid || ray->synthetic) continue;
+            float dir[3];
+            ue_rot_to_dir(ray->rot, dir);
+            const float len = g_traceHitUu[i] > 0.0f ? g_traceHitUu[i] : kAimTraceUu;
+            float end[3] = {ray->origin.x + dir[0] * len, ray->origin.y + dir[1] * len, ray->origin.z + dir[2] * len};
+            if (i == 0 && g_arcN >= 2) memcpy(end, g_arc[g_arcN - 1], sizeof end);
+            const float d[3] = {end[0] - ctx.camX, end[1] - ctx.camY, end[2] - ctx.camZ};
+            const float local[3] = {d[0] * f[0] + d[1] * f[1] + d[2] * f[2], d[0] * r[0] + d[1] * r[1] + d[2] * r[2],
+                                    d[0] * u[0] + d[1] * u[1] + d[2] * u[2]};
+            if (g_endInView[i].update(local, tanH, tanV)) continue;
+            (i == 0 ? st0 : st1) = kStyleNothing;
+            if (i == 0) {
+                lc.enabled = false;
+                g_arcN = 0;
+            }
         }
     }
     // Locked to the barrel: the laser takes no trim either (it draws the fire ray when there is

@@ -165,5 +165,18 @@ inline bool left_ray_beside_gun(bool gunPlasmid, bool holdsPlasmid, bool holdsGu
 inline bool aids_in_image(bool on, bool gameplayView, bool rayValid, bool suppressed) {
     return on && gameplayView && rayValid && !suppressed;
 }
+// A ray's aids show only while its end is in view: a beam to a place the player cannot see tells nothing. `end` is that
+// point from the head (forward, right, up; any unit), the tangents are the headset's half angles, the wider of the two
+// eyes. It has to come a little inside to show and go a little outside to hide, so it does not blink at the edge.
+struct EndInView {
+    static constexpr float kShow = 0.95f, kHide = 1.05f; // of the edge's tangent
+    bool shown = false;
+    bool update(const float end[3], float tanH, float tanV) {
+        const float edge = (shown ? kHide : kShow) * end[0];
+        shown = end[0] > 0.0f && end[1] <= edge * tanH && end[1] >= -edge * tanH && end[2] <= edge * tanV &&
+                end[2] >= -edge * tanV;
+        return shown;
+    }
+};
 
 } // namespace bvr::b1r::loadout

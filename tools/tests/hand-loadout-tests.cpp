@@ -48,6 +48,17 @@ int main() {
         check(!left_ray_beside_gun(true, false, false, true), "beside a gun, a left hand without a plasmid has no ray");
         check(!left_ray_beside_gun(true, true, true, true), "a hand that holds the gun with the other one has no ray");
         check(!aids_in_image(true, true, true, true), "suppressed: nothing is drawn into the eye image");
+        // the end of a ray, from the head (forward, right, up), in a 100 x 100 degree view
+        const float t = 1.1918f;
+        const float ahead[3] = {300, 40, -60}, behind[3] = {-300, 10, 0}, left[3] = {100, -200, 0}, above[3] = {100, 0, 200};
+        const float edge[3] = {100, 100 * t, 0}; // exactly on the edge
+        EndInView v;
+        check(!v.update(behind, t, t), "a ray that ends behind the player shows nothing");
+        check(!v.update(left, t, t) && !v.update(above, t, t), "nor one that ends beside or above the view");
+        check(!v.update(edge, t, t), "coming in, the edge itself is not enough");
+        check(v.update(ahead, t, t), "control: a ray that ends in view shows");
+        check(v.update(edge, t, t), "going out, the edge does not hide it yet");
+        check(!v.update(left, t, t), "well outside it hides");
         // NEGATIVE CONTROL: the same calls with something in the hand DO show the aids
         check(!no_aim_item("Pistol") && !no_aim_item("Plasmid"), "control: a gun and a plasmid take aids");
         check(left_ray_beside_gun(true, true, false, true), "control: beside a gun, a plasmid has its ray");
