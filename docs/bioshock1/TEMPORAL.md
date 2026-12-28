@@ -1024,7 +1024,8 @@ A pixel that the fresh eye cannot see keeps its old light for one present.
 The HDR repair path (`NativeForegroundRepair=1`) does not do this.
 `afw light on|off` switches it for a comparison; it is on by default.
 
-Measured in the simulator, as the mean difference between the two eyes' images (0 to 255), with the parallax in it:
+Measured in the simulator, as the mean difference (0 to 255) between what changed in the left eye's image and what changed in the right eye's from one present to the next.
+The parallax between the eyes is in it, so Stereo is not 0 either:
 
 | Scene | AFW before | AFW now | Stereo |
 |---|---|---|---|
@@ -1035,4 +1036,4 @@ A walk past a lattice shows 162 to 167 stray bright pixels per image (155 before
 Compare the modes at the same moment of the scene: its shots differ more than the modes do.
 Wait for the log line that confirms `afw light`, because the mod reads its command file once a second and a second command replaces the first.
 
-**Not headset-tested.**
+**Headset (2026-12-28, AFW):** accepted; both eyes show the same moment in that cutscene.
