@@ -793,6 +793,7 @@ inline constexpr uint8_t kStaticMeshDrawPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0x
 // (ENGINE_NOTES "The hands are one CPU-skinned draw", "The hands draw on the palette route"; repeated per light pass).
 // A mesh constant, not an address: every other skinned viewmodel draw is the held gun's.
 inline constexpr unsigned kHandsIndexCount = 26178;
+inline constexpr uint32_t kDrawRecOwnerOffset = 0; // the actor it draws
 inline constexpr uint32_t kDrawRecLocalToWorldOffset = 160;
 inline constexpr uint32_t kDrawRecWorldToLocalOffset = 224;
 // s82: the EVALUATOR - the engine routine that rebuilds the bone array from the

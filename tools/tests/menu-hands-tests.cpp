@@ -36,6 +36,16 @@ int main() {
     check(!menu_hands(true, false, false, false).point, "Hands, none drawn: the controller points", 1, 0);
     check(menu_hands(true, true, true, false).hide, "Controllers: the hands are hidden", 0, 1);
 
+    // What goes away with the hands: they, the weapon, and what hangs on either (the actors here are only addresses).
+    const int hands = 0, gun = 0, drum = 0, chair = 0, level = 0;
+    check(hidden_with(&hands, &level, nullptr, {&hands, nullptr, &gun}), "hidden: the hands", 0, 1);
+    check(hidden_with(&gun, &hands, nullptr, {&hands, nullptr, &gun}), "hidden: the weapon", 0, 1);
+    check(hidden_with(&drum, &gun, nullptr, {&hands, nullptr, &gun}), "hidden: a magazine on the weapon", 0, 1);
+    check(hidden_with(&drum, &level, &gun, {&hands, nullptr, &gun}), "hidden: the second link counts too", 0, 1);
+    check(!hidden_with(&chair, &level, nullptr, {&hands, nullptr, &gun}), "the world stays", 1, 0);
+    check(!hidden_with(&chair, nullptr, nullptr, {&hands, nullptr, nullptr}), "no weapon: a loose thing stays", 1, 0);
+    check(!hidden_with(nullptr, nullptr, nullptr, {&hands, nullptr, &gun}), "a draw without an actor stays", 1, 0);
+
     // The lasers go with the hands they come from, and come back with them.
     check(aids_hidden(false, false, menu_hands(true, true, true, false)), "Controllers: no laser from the gun or the plasmid", 0, 1);
     check(!aids_hidden(false, false, menu_hands(true, false, true, false)), "Hands: their lasers stay", 1, 0);
