@@ -124,7 +124,9 @@ if ($Inst) {
     $latin1 = [Text.Encoding]::GetEncoding(28591)   # keeps every byte of the game's file
     $text = if (Test-Path $copyIni) { [IO.File]::ReadAllText($copyIni, $latin1) } else { "" }
     if ($text -match '(?m)^MasterVolume=') {
-        [IO.File]::WriteAllText($copyIni, ($text -replace '(?m)^MasterVolume=[^\r\n]*', "MasterVolume=$volume"), $latin1)
+        # No game rumble either: it goes through XInput to the player's real controllers. The mod's own haptics go to the simulator.
+        $text = $text -replace '(?m)^MasterVolume=[^\r\n]*', "MasterVolume=$volume" -replace '(?m)^Vibration=[^\r\n]*', 'Vibration=False'
+        [IO.File]::WriteAllText($copyIni, $text, $latin1)
     } else {
         Write-Warning "no MasterVolume in $copyIni - this copy will be heard"
     }
@@ -160,6 +162,63 @@ if ($Game -eq "bs1" -and $RenderSize -and $ExtraArgs -notcontains "-vrres") {
     $ExtraArgs = @($ExtraArgs) + @("-vrres", $RenderSize)
 }
 
+# A copy runs on a desktop of its own, so its window can't take the focus, the keyboard or the mouse from the player.
+# The window scripts (game-shot, game-key, game-click) can't see it there; -Preview and -Interactive stay on the player's desktop.
+$ownDesktop = $Inst -and -not ($Preview -or $Interactive -or $Fullscreen)
+Add-Type -ErrorAction SilentlyContinue @'
+using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Threading;
+public static class BvrXrSimWin {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct StartupInfo {
+    public int cb; public string reserved, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, cb2;
+    public IntPtr reserved2, stdIn, stdOut, stdErr; }
+  [StructLayout(LayoutKind.Sequential)] struct ProcessInfo { public IntPtr process, thread; public int pid, tid; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, int flags, uint access, IntPtr security);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool SetThreadDesktop(IntPtr desktop);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcess(string app, string args, IntPtr a, IntPtr b, bool inherit, int flags, IntPtr env, string dir, ref StartupInfo si, out ProcessInfo pi);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr RemoveProp(IntPtr h, string name);
+  static IntPtr desk = IntPtr.Zero;
+  public static int StartOnOwnDesktop(string exe, string args, string dir) {
+    desk = CreateDesktop("bvrsim", IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+    if (desk == IntPtr.Zero) throw new Win32Exception();
+    var si = new StartupInfo(); si.cb = Marshal.SizeOf(typeof(StartupInfo)); si.desktop = "bvrsim";
+    ProcessInfo pi;
+    if (!CreateProcess(exe, "\"" + exe + "\" " + args, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, dir, ref si, out pi)) throw new Win32Exception();
+    CloseHandle(pi.thread); CloseHandle(pi.process);
+    return pi.pid;
+  }
+  // The next top-level window of one process, so another copy's dialog is never answered.
+  static IntPtr Next(uint pid, IntPtr after, string cls, string title) {
+    for (IntPtr h = after; (h = FindWindowEx(IntPtr.Zero, h, cls, title)) != IntPtr.Zero;) {
+      uint owner; GetWindowThreadProcessId(h, out owner);
+      if (owner == pid) return h;
+    }
+    return IntPtr.Zero;
+  }
+  // A thread only sees the windows of its own desktop.
+  static T There<T>(Func<T> f) {
+    if (desk == IntPtr.Zero) return f();
+    T r = default(T); var t = new Thread(() => { if (SetThreadDesktop(desk)) r = f(); }); t.Start(); t.Join(); return r;
+  }
+  // A game started the normal way looks for a window with this mark, hands it its command line and quits.
+  public static void Unmark(uint pid) {
+    There(() => { for (IntPtr h = IntPtr.Zero; (h = Next(pid, h, null, null)) != IntPtr.Zero;) RemoveProp(h, "IsBrowser"); return 0; });
+  }
+  // Answers No on the revert-Options dialog; true when it was there.
+  public static bool DismissRevert(uint pid) {
+    return There(() => {
+      IntPtr d = Next(pid, IntPtr.Zero, "#32770", "Message");
+      IntPtr no = d == IntPtr.Zero ? d : FindWindowEx(d, IntPtr.Zero, "Button", "&No");
+      if (no != IntPtr.Zero) SendMessage(no, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+      return no != IntPtr.Zero;
+    });
+  }
+}
+'@
+
 $savedRuntime = $env:XR_RUNTIME_JSON
 $savedDir     = $env:BVR_XRSIM_DIR
 $savedControllers = $env:BVR_XRSIM_CONTROLLERS
@@ -186,7 +245,11 @@ try {
     Write-Host "launching $exeName directly with XR_RUNTIME_JSON -> the simulator"
     # -ArgumentList rejects an empty collection, so only pass it when there is
     # something to pass.
-    $p = if ($ExtraArgs -and $ExtraArgs.Count -gt 0) {
+    $p = if ($ownDesktop) {
+        $q = Get-Process -Id ([BvrXrSimWin]::StartOnOwnDesktop($exe, ($ExtraArgs -join ' '), $GamePath))
+        $null = $q.Handle   # keeps ExitCode readable
+        $q
+    } elseif ($ExtraArgs -and $ExtraArgs.Count -gt 0) {
         Start-Process -FilePath $exe -WorkingDirectory $GamePath -ArgumentList $ExtraArgs -PassThru
     } else {
         Start-Process -FilePath $exe -WorkingDirectory $GamePath -PassThru
@@ -205,28 +268,6 @@ try {
     $env:USERPROFILE     = $savedUser
     $env:APPDATA         = $savedRoaming
 }
-
-Add-Type -ErrorAction SilentlyContinue @'
-using System; using System.Runtime.InteropServices;
-public static class BvrXrSimWin {
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
-  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr RemoveProp(IntPtr h, string name);
-  // The next top-level window of one process, so another copy's dialog is never answered.
-  public static IntPtr Next(uint pid, IntPtr after, string cls, string title) {
-    for (IntPtr h = after; (h = FindWindowEx(IntPtr.Zero, h, cls, title)) != IntPtr.Zero;) {
-      uint owner; GetWindowThreadProcessId(h, out owner);
-      if (owner == pid) return h;
-    }
-    return IntPtr.Zero;
-  }
-  // A game started the normal way looks for a window with this mark, hands it its command line and quits.
-  public static void Unmark(uint pid) {
-    for (IntPtr h = IntPtr.Zero; (h = Next(pid, h, null, null)) != IntPtr.Zero;) RemoveProp(h, "IsBrowser");
-  }
-}
-'@
 
 for ($i = 0; $i -lt 10; $i++) {
     Start-Sleep -Milliseconds 500
@@ -253,14 +294,8 @@ $runtimeName = $null
 $sessionUp   = $false
 for ($i = 0; $i -lt $WaitSeconds; $i++) {
     if ($Inst) { [BvrXrSimWin]::Unmark($p.Id) }
-    $dlg = if ($Game -ne "bsi") { [BvrXrSimWin]::Next($p.Id, [IntPtr]::Zero, "#32770", "Message") }
-           else { [IntPtr]::Zero }
-    if ($dlg -ne [IntPtr]::Zero) {
-        $no = [BvrXrSimWin]::FindWindowEx($dlg, [IntPtr]::Zero, "Button", "&No")
-        if ($no -ne [IntPtr]::Zero) {
-            [BvrXrSimWin]::SendMessage($no, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-            Write-Host "dismissed the revert-Options dialog with No"
-        }
+    if ($Game -ne "bsi" -and [BvrXrSimWin]::DismissRevert($p.Id)) {
+        Write-Host "dismissed the revert-Options dialog with No"
     }
     if (Test-Path $modLog) {
         $lines = Get-Content $modLog -ErrorAction SilentlyContinue

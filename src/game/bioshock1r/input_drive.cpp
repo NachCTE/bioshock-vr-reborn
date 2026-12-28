@@ -135,6 +135,8 @@ void on_frame(uint64_t nowMs) {
         // proxy export, so composed state must enter via the game's own IAT.
         bvr::input::hijack_import_slot(reinterpret_cast<void**>(
             obj.base + patterns::kXInputGetStateIatRva));
+        bvr::input::drop_simulator_rumble(reinterpret_cast<void**>(
+            obj.base + patterns::kXInputSetStateIatRva));
         if (seh_set_use_controller(obj.client, TRUE)) {
             poison("SetUseController(TRUE)");
             return;

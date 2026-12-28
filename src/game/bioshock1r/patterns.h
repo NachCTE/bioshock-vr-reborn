@@ -357,7 +357,7 @@ inline constexpr uint32_t kPadConnectedFlagRva = 0x1888638; // written by Update
 // into gameoverlayrenderer, observed live 2026-07-25) and swallows GetState
 // before the proxy body runs - so the bridge re-points the ord-2 IAT slot at
 // its own wrapper (previous target kept as passthrough; Steam-served real
-// pads still work). Ord-3 (SetState/vibration) is untouched until M7 haptics.
+// pads still work). Ord-3 (SetState/vibration) is only re-pointed in a simulator run.
 inline constexpr uint32_t kXInputGetStateIatRva = 0xED29C4;
 inline constexpr uint32_t kXInputSetStateIatRva = 0xED29C8;
 // Render-device SetRes: slot and viewport fields derived in vp2/vp3 (2026-10-11).
