@@ -52,6 +52,8 @@ rewrote much of the mechanism knowledge (each item live-proven):**
   SetRotation(NewRotation)` - via the INDEXED natives (SetLocation = 267,
   SetRotation = 299), i.e. script-driven per tick. The AHands origin is the EYE
   ANCHOR, and the whole visible mesh hangs off it.
+  The headset's own menu takes the controllers away while the world is held, and the gun, which only moves with the running world, would not come along (2026-12-28).
+  So the hands are drawn from the controllers' last poses until it closes (`HeldPose` in `frame_context.h`).
 - **The eye->gun offset, measured live**: the equipped pistol's actor sits at
   ~(+49 fwd, +27 right, -20 down) UU from the camera, with its own slightly
   canted rotation. That is the LEVER ARM: rotating the AHands actor swings the
