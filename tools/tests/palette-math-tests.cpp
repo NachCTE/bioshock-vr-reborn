@@ -256,6 +256,11 @@ int main() {
         // expected: the bind centroid, carried by the wrist entry, in the wrist's frame = mean itself
         check(dist(Vec{out[0], out[1], out[2]}, mean) < 1e-2f, "the rigid palm is the bind centroid in the wrist frame, "
               "whatever the fingers do", dist(Vec{out[0], out[1], out[2]}, mean), 0);
+        // The same palm on a hand held stiff fits its pose; the pose of a moment later does not fit it.
+        for (int j = 0; j < 5; ++j) arm_ik::put(wp + arm_ik::rotate(wq, bindHeads[j]), heads[j]);
+        check(palm_fits(heads, fwp, fwq, out), "the anchor fits the pose it was measured with");
+        fwp[1] += 5.0f;
+        check(!palm_fits(heads, fwp, fwq, out), "and not a wrist that has moved on");
     }
 
     // ---- 6. the palette inverse ----------------------------------------------------------------

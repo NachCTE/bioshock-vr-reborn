@@ -385,6 +385,7 @@ void measure_anchor(int h, const HandXform& x, const float* pal, int count) {
     }
     float out[3];
     if (!palette_math::rigid_palm(entries, x.palmPoseP, pal + x.wristBone * 16, x.poseP, x.poseQ, out)) return;
+    if (!palette_math::palm_fits(x.palmPoseP, x.poseP, x.poseQ, out)) return; // kept for the session: the next draw tries
     const arm_ik::Vec local{out[0], out[1], out[2]};
     std::lock_guard<std::mutex> lock(g_anchorMutex);
     g_palmLocal[h][0] = local.x;
