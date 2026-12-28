@@ -25,6 +25,9 @@ if(BIOSHOCKVR_WITH_OPENXR)
     set(DYNAMIC_LOADER OFF CACHE BOOL "" FORCE)
     set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(BUILD_API_LAYERS OFF CACHE BOOL "" FORCE)
+    # The SDK looks for Python to generate sources it already ships. That search took 26 s of a
+    # 38 s configure on a PC with many PATH entries.
+    set(CMAKE_DISABLE_FIND_PACKAGE_Python3 ON)
     add_subdirectory(OpenXR-SDK)
     # Upstream forces dynamic CRT for static-lib builds; match our /MT so the
     # loader links into the mod DLL and test exes without CRT mismatch.
