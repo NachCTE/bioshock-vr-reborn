@@ -200,7 +200,7 @@ float4 ps_card(CO i) : SV_Target {
     return float4(lerp(float3(0.13, 0.08, 0.03), float3(0.95, 0.88, 0.68), l), 1);
 }
 // The screen: a quad on the back face (+Y; X across, Z up; the mesh is centred), showing the picture.
-struct SO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+struct SO { float4 pos : SV_Position; float2 uv : TEXCOORD0; float3 toEye : TEXCOORD1; };
 SO vs_screen(uint id : SV_VertexID) {
     SO o;
     float2 uv = float2((id & 1) ? 1 : -1, (id & 2) ? -1 : 1);
@@ -208,6 +208,9 @@ SO vs_screen(uint id : SV_VertexID) {
     float4 q = float4(dot(m0, float4(p, 1)), dot(m1, float4(p, 1)), dot(m2, float4(p, 1)), 1);
     o.pos = float4(dot(q, c[10]), dot(q, c[11]), dot(q, c[12]), dot(q, c[13]));
     o.uv = uv;
+    // The eye in the screen's own axes: right, up, out of it.
+    float3 e = c[14].xyz - q.xyz;
+    o.toEye = float3(-dot(e, float3(m0.x, m1.x, m2.x)), dot(e, float3(m0.z, m1.z, m2.z)), dot(e, float3(m0.y, m1.y, m2.y)));
     if (other_hands()) o.pos = float4(0, 0, -1, 1);
     return o;
 }
@@ -245,11 +248,19 @@ float4 ps_screen(SO i) : SV_Target {
     clip(1.0 - d);
     float3 col;
     if (d < 0.88) {
-        // Out of focus the further the camera points out of what the eye sees.
+        // In focus in the middle and soft towards the frame, as the game's own camera view is; out of focus as a whole
+        // the further the camera points out of what the eye sees.
         float2 t = i.uv * float2(0.5, -0.5) + 0.5;
         float4 all = pic.SampleLevel(clampSmp, 0.5, 16);
         float away = saturate(max(pic.SampleLevel(clampSmp, t, 4).a, 1.6 * all.a));
-        col = soft(t, 0.085 * away);
+        col = soft(t, 0.016 * smoothstep(0.35, 0.88, d) + 0.085 * away);
+        // Convex glass: the light above slides over it as the camera turns, and its rim mirrors the room. Both are as
+        // bright as the room is.
+        float3 v = normalize(i.toEye), g = normalize(float3(i.uv * 0.55, 1));
+        float3 m = reflect(-v, g);
+        float sun = saturate(dot(m, normalize(float3(-0.45, 0.75, 0.6))));
+        float rim = pow(1 - saturate(dot(g, v)), 3);
+        col = col * (1 - 0.5 * rim) + (all.rgb + 0.02) * (0.9 * pow(sun, 40) + 0.12 * pow(sun, 5) + 0.6 * rim);
         if ((a.x < 0.006 && a.y < 0.08) || (a.y < 0.006 && a.x < 0.08)) col = float3(0.6, 0.6, 0.55); // the cross
         col *= 1 - 0.35 * smoothstep(0.7, 0.88, d); // a little vignette into the frame
     } else {

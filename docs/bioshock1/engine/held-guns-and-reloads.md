@@ -1400,6 +1400,10 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   rays that image does not have; its last row then ran down the lens in stripes.
   The scene is folded back at the edge instead, and the picture's alpha keeps how far out each ray is: the lens goes out
   of focus with it, as a whole and by the ray. The same picture serves both eyes.
+- **The glass.** The game's own focus is `DepthOfFieldEffect`, a pass over the whole view that keeps the middle sharp; it
+  is skipped while the camera is in the hand and cannot run on the lens alone.
+  `ps_screen` gives the lens its look: sharp in the middle, soft towards the frame, with the glint and the rim of a
+  convex glass, lit by the picture's own mean brightness so that a dark room gives none.
 - **Held up, not pointed.** A camera held up like a real one does not point along the controller's aim pose. The
   screen and the photo's cone turn together against it (`vr::HandScreen::turn`, additive, identity by default;
   F10 > Hands > Research camera, the tilt/turn/roll rows; `vrcam aim p y r`). The body's place in the hand is the
