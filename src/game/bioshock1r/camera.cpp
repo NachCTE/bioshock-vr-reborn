@@ -2754,6 +2754,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     bvr::vr::hold_stereo(menu_scene::menu_up() || hackNear, hackNear);
     // The fade covers the whole view in both eyes, one layer over the scene, not the HUD's pieces (#71).
     hud_elements::set_full_view(leavingScene);
+    hud_elements::set_view_fade(screens::view_fading());
     // The paused game's blurred backdrop (F10 HUD > Menus): skipped while a menu
     // the player opened or a weapon/plasmid wheel is up, so the world shows behind.
     menu_blur::set_suppressed(hud_elements::hide_backdrop() && (uiPause || wheel_state::open_kind() >= 0));
