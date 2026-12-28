@@ -47,6 +47,7 @@
 #include "game/bioshock1r/recenter_plan.h"
 #include "game/bioshock1r/recorder.h"
 #include "game/bioshock1r/scenedraw.h"
+#include "game/bioshock1r/skin_share.h"
 #include "game/bioshock1r/pause_hold.h"
 #include "game/bioshock1r/step_smooth.h"
 #include "game/bioshock1r/temporal.h"
@@ -1029,6 +1030,8 @@ void apply_command(const char* cmd, const char* args) {
         }
     } else if (strcmp(cmd, "reentry") == 0) {
         scenedraw::handle_command(args); // DR-5 probe; logs its own echoes
+    } else if (strcmp(cmd, "skinshare") == 0) {
+        skin_share::handle_command(args);
     }
 }
 

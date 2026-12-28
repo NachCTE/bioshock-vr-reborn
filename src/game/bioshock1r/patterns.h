@@ -774,6 +774,31 @@ inline constexpr uint32_t kSkelInstBoneCountOffset = 0x4C;  // int (AHands rig: 
 inline constexpr uint32_t kSkelInstBonesBOffset = 0x54;     // hkQsTransform* array B
 inline constexpr uint32_t kSkelInstBoneCountBOffset = 0x58;
 inline constexpr uint32_t kSkelInstDirtyOffset = 0x88;   // evaluate-if-dirty flag (byte)
+// SKIN STREAMS SHARED BY THE TWO EYES (rendering-and-lenses.md "One skinning for both eyes"): the skinning does not
+// depend on the camera, but the frame's Lock (+0x752470, once per scene build) empties the pools of dynamic buffers,
+// so the second eye skins every skeletal mesh again. The two functions of that path:
+// the pool reset, thiscall(render device), no args: takes every buffer from its stream (stream +0x10 = null) and
+// rewinds the ring;
+inline constexpr uint32_t kDynPoolResetRva = 0x7A2870;
+// the skin dispatch, thiscall(render device, FFinalSkinVertexStream** streams, int count), ret 8: gives a buffer to
+// every stream that has none, skins into it and waits for the workers.
+inline constexpr uint32_t kSkinDispatchRva = 0x76F3C0;
+// Both begin with the same SEH frame (the handler's address follows and is relocated).
+inline constexpr uint8_t kDynPoolPrologue[] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68};
+inline constexpr uint32_t kSkinStreamVtableRva = 0x116AF18;       // FFinalSkinVertexStream
+inline constexpr uint32_t kDynVertexBufferVtableRva = 0x11B5AC4;  // FD3DDynamicVertexBuffer11
+inline constexpr uint32_t kStreamBufferOffset = 0x10;             // stream -> its buffer this frame, or null
+inline constexpr uint32_t kStreamSizeSlot = 6;                    // virtual int size in bytes, from the instance's LOD
+inline constexpr uint32_t kDynBufferStreamOffset = 0x04;          // buffer -> its stream
+inline constexpr uint32_t kDynBufferSizeOffset = 0x38;            // bytes taken from the ring
+// The pools, one set per render thread index, in the device: arrays of buffers and how many are in use.
+inline constexpr uint32_t kDynPoolSets = 7;
+inline constexpr uint32_t kDynPoolStride = 0x3D90;
+inline constexpr uint32_t kDynPoolVertexArrayOffset = 0xFCC;
+inline constexpr uint32_t kDynPoolVertexUsedOffset = 0xFD8;
+inline constexpr uint32_t kDynPoolSecondArrayOffset = 0x101C;
+inline constexpr uint32_t kDynPoolSecondUsedOffset = 0x1028;
+
 // ---- s87: THE SKIN PALETTE (CPU skinning; Dishonored's palette route) --------------------
 // BS1 skins skeletal meshes ON THE CPU. The hands are ONE draw of 26178 indices (NEWPlayerHands
 // LOD 0: 8726 triangles) from a 2 MB dynamic vertex ring at stride 56 (s87 frame dump + vbtap);

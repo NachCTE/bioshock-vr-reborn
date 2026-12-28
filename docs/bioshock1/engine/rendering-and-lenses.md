@@ -1705,3 +1705,30 @@ of address space, lowest to highest:
   translation layer keeps texture memory in the game's own address space. Not measured on the Frame.
 - "The VR menu" here is what exists today: the F10 panel and the lighthouse. Repeat the runs when our own main, save and
   options pages replace the game's (issues #81-#83).
+
+## 2026-12-28 - One skinning for both eyes
+
+The game skins its skeletal meshes on the CPU.
+The skin dispatch (`kSkinDispatchRva`, called from 0x5E2DB0) gets the frame's `FFinalSkinVertexStream`s, gives a dynamic vertex buffer to each stream that has none, skins into it and waits for the workers.
+A stream that still has a buffer is not skinned again.
+
+Stereo builds the scene twice a frame, and the second build skinned everything again.
+The reason is the render device's Lock (0x752470, vtable slot 93), which runs once per scene build and calls the pool reset (`kDynPoolResetRva`).
+The reset takes every dynamic buffer from its stream and rewinds the ring the buffers are cut from.
+The skinned vertices do not depend on the camera, so the second result was the same.
+
+`skin_share.cpp` replaces the reset in the second build only.
+It takes the buffers from every stream except the skinned ones, because sprites and particles do face the camera.
+It does not rewind the ring, so the second build takes new space and the kept vertices stay whole.
+The reset of the next frame frees everything, as before.
+A mesh can change its level of detail between the eyes; the size of its stream then differs, and the dispatch detour takes its buffer away so that it is skinned again.
+
+Measured in the simulator, Stereo, 2736x2836 per eye, no frame limit, standing still:
+
+| Scene | Skinned again | Shared | Second eye's dispatch |
+|---|---|---|---|
+| Neptune's Bounty, 9 streams | 127 fps | 141 fps | 0.62 ms, then 0.001 ms |
+| Medical Pavilion, 6.6 streams | 209 fps | 227 fps | 0.38 ms, then 0.004 ms |
+
+`skinshare status` logs the streams and the time per eye since the last status, and `skinshare off` gives the engine's own behaviour to compare with.
+The addresses were found by reading the device's Lock and the dispatch in the current exe; the two vtables are named by their RTTI.

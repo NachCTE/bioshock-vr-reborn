@@ -97,6 +97,8 @@ unanimous for every entry.
 | kFsCallbackSlotRva | 0x1380D68 | 0x1891780 | 4/4 matched, and all three sites agree |
 | kPostEffectRunRva | 0x7C9CB0 | 0x7A9EC0 | sig 48, same 1013 |
 | kSkinGatherRva | 0x3ED660 | 0x3F88A0 | sig 16, same 1840 |
+| kDynPoolResetRva | - | 0x7A2870 | derived on this build: called from the device's Lock (0x752470); rendering-and-lenses.md "One skinning for both eyes" |
+| kSkinDispatchRva | - | 0x76F3C0 | derived on this build: called from 0x5E2DB0; same section |
 | kStaticMeshDrawRva | 0x3DBCF0 | 0x3E6F40 | sig 16, same 765 |
 | kSkelInstEvaluateRva | 0x597CF0 | 0x5A9E20 | sig 48, same 4096 |
 | kRenderDeviceVtableRva | 0xE38E7C | 0x11AE2C0 | 21 votes; RTTI `.?AVUD3DRenderDevice11@@` |
