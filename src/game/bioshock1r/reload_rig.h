@@ -715,11 +715,11 @@ private:
             go = in.inPouch && in.gripRise;
             carriedFromEntry_ = go;
         } else if (first.kind == Kind::Pull && e->gripStarts) {
-            const bool near = within(first.path, first.n, in.hand, grabU);
+            const bool atPart = within(first.path, first.n, in.hand, grabU);
             if (first.n > 0 && grabU > 0) o.reach = arm_ik::length(in.hand - first.path[0].p) / grabU;
-            o.claim = near;
-            o.buzz = near;
-            go = near && in.gripRise;
+            o.claim = atPart;
+            o.buzz = atPart;
+            go = atPart && in.gripRise;
         }
         if (!go) return;
         state_ = State::Starting;
@@ -869,16 +869,16 @@ private:
                 }
                 if (sub_ == Sub::Wait) {
                     const float reach = phase_reach(p, in.hand, grabU);
-                    const bool near = reach <= 1.0f;
-                    o.buzz = near;
+                    const bool atPart = reach <= 1.0f;
+                    o.buzz = atPart;
                     // 2026-10-21 ("it doesn't let you swap hands on an empty gun"; "2 hand grip on empty weapons"):
                     // a reload waiting for the hand claims its grip only at the part - elsewhere the squeeze is the
                     // hand-over's or the two-handed grip's (hand_free()). Its reach is a distance, for the arbiter.
-                    o.claim = near;
+                    o.claim = atPart;
                     o.reach = reach < 1e8f ? reach : -1.0f;
                     o.hold = true;
                     o.t = T(p.t0);
-                    if (near && in.gripRise) {
+                    if (atPart && in.gripRise) {
                         sub_ = Sub::Drag;
                         grab_ = in.hand;
                         o.haptic = Haptic::Grab;
@@ -915,12 +915,12 @@ private:
                 o.hold = true;
                 if (sub_ == Sub::Wait) {
                     const float reach = phase_reach(p, in.hand, grabU);
-                    const bool near = reach <= 1.0f;
-                    o.buzz = near;
-                    o.claim = near; // as the Pull's: only at the part
+                    const bool atPart = reach <= 1.0f;
+                    o.buzz = atPart;
+                    o.claim = atPart; // as the Pull's: only at the part
                     o.reach = reach < 1e8f ? reach : -1.0f;
                     o.t = T(p.t0);
-                    if (near && in.gripRise) {
+                    if (atPart && in.gripRise) {
                         sub_ = Sub::Drag;
                         grab_ = in.hand;
                         o.haptic = Haptic::Grab;
