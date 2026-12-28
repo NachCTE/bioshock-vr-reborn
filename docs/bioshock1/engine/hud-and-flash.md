@@ -918,3 +918,14 @@ It is still drawn over the world, so a wall nearer than the arrow does not hide 
     The pawn's `ClosestResurrectionStation` names that chamber, and the chamber's own state is `DoorClosed` until the
     player opens it (`DoorOpening`, then `DoorOpen`).
     The aim lasers stay hidden from the death until that state changes (`menu_hands.h` `out_of_play`).
+
+## 2026-12-28 - Films and fades over the live view
+
+- **Two movies cover the whole view during play.** `GenericBinkContainer.swf` plays a film over it, such as the green one of a
+  harvested Little Sister. `Fadeout.swf` and `FadeIn.swf` darken it, such as before a bathysphere leaves.
+- **On the HUD target they were cut up with the HUD's pieces,** so the player saw black or green rectangles.
+  `screens_plan.h` `is_view_film` names them, and while one is on top of the movie stack `set_all_in_frame` keeps the HUD
+  target's draws in the eye images. The lasers hide meanwhile. A screen that opens over a film still gets its panel.
+- **The fade out of the main menu** has its own path (`set_full_view`), so the rule leaves the menu's scene alone.
+- **The room snapshot is not taken while the HUD is drawn into the eye images.** It would otherwise keep a darkened picture and
+  show it behind the loading card.

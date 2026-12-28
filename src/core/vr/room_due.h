@@ -14,8 +14,9 @@ constexpr uint64_t kWaitMs = 1000; // an image without depth is taken after this
 
 constexpr bool wants_depth(uint64_t sinceMs) { return sinceMs + kAheadMs >= kEveryMs; }
 
-constexpr bool take(uint64_t sinceMs, bool waitsForDepth, bool hasDepth) {
-    return sinceMs >= kEveryMs && (!waitsForDepth || hasDepth || sinceMs >= kEveryMs + kWaitMs);
+// `hudInImage`: the HUD, a fade or a film is drawn into the image, which then is no picture of the room.
+constexpr bool take(uint64_t sinceMs, bool waitsForDepth, bool hasDepth, bool hudInImage = false) {
+    return !hudInImage && sinceMs >= kEveryMs && (!waitsForDepth || hasDepth || sinceMs >= kEveryMs + kWaitMs);
 }
 
 }

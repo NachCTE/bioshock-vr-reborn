@@ -2305,7 +2305,7 @@ void room_snapshot_splat(ID3D11Texture2D* eyeImage, const XrQuaternionf& q, floa
         if (!g_roomSplatRequested.exchange(false, std::memory_order_relaxed)) return;
     } else {
         if (!room_due::take(now - g_cubeLastSplatMs, g_roomWaitsForDepth.load(std::memory_order_relaxed),
-                            g_roomDepthSrv != nullptr))
+                            g_roomDepthSrv != nullptr, bvr::hud::all_in_frame()))
             return;
     }
     g_cubeLastSplatMs = now;
