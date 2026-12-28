@@ -272,6 +272,7 @@ void set_enabled(bool on) {
     if (!on && g_held && g_pc) call_hud(g_pc, "ShowCameraOverlay");
 }
 bool enabled() { return g_enabled.load(std::memory_order_relaxed); }
+bool in_hand() { return g_held; }
 void set_cone_deg(float fullAngle) { g_coneDeg.store(fullAngle < 10.0f ? 10.0f : fullAngle > 90.0f ? 90.0f : fullAngle); }
 float cone_deg() { return g_coneDeg.load(std::memory_order_relaxed); }
 
