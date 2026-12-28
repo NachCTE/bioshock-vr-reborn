@@ -63,6 +63,11 @@ core's comfort veil: a head-locked 32 x 32 quad whose opacity follows the depth.
 the sim barely reaches a wall, because the body follows the head and the pawn's collision stops it first. Test with
 the floor (`head pos 0 0.1 0`).
 
+**Blocking volumes.** `BlockingVolume` has bWorldGeometry on and bBlockZeroExtentTraces off (its script defaults), so
+a box trace with the world flags stops at it and a line passes through. The head's box therefore met invisible walls:
+on 1-Medical, camera (-21781.7, 1806.8, 7654.8), one stands 33 UU behind the body and the drawn wall about 170.
+`head_stop.h` looks past a volume with a line. The hands' and the gun's boxes still stop at volumes.
+
 **Measure frame rate on Release only.** The Debug DLL ran the sim at about 80 fps against Release's 90 cap.
 Against that cap, these features cost nothing visible. `[contact]` logs its own game-thread cost every 5 s.
 
