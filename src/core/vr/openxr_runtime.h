@@ -685,7 +685,12 @@ void set_laser(const LaserConfig& cfg);
 // A beam from a controller to the picture a menu is on: the flat screen, or the HUD's quad while a menu rides the HUD.
 // The adapter asks for it on every frame the menu is up (hand 0 left, 1 right); it goes 250 ms after the last call. The
 // aim laser's suppression does not apply to it. Nothing happens in a game that never calls this.
-void request_menu_pointer(int hand);
+// `ray` is for a game that draws the player's hands behind the menu: the beam starts at the drawn hand, and the controller
+// models stay away. Without it the beam comes from the controller, and the models are drawn.
+struct MenuPointerRay {
+    float start[3] = {}, dir[3] = {0.0f, 0.0f, -1.0f}; // LOCAL space, metres; dir a unit vector
+};
+void request_menu_pointer(int hand, const MenuPointerRay* ray = nullptr);
 // Where the beam met the picture at the last submitted frame: 0..1 from its top left corner. False = it missed.
 bool menu_pointer_hit(float* u, float* v);
 

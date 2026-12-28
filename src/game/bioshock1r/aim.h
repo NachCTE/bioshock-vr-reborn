@@ -113,6 +113,10 @@ bool dual_plasmids();
 bool gun_plasmid();
 // The camera is the gameplay view (no menu, cinematic or scripted camera) as of the last CalcView.
 bool gameplay_view();
+// Where a drawn hand points, as the headset shows it (LOCAL space, metres; `dir` a unit vector): its fire ray, from the
+// muzzle or the hand. Without one it points along the controller, and so does a plasmid cast out of the palm: a palm is no
+// pointer for a menu. Left as it was for a hand that is not tracked. Game thread.
+void pointing_ray_xr(int hand, float start[3], float dir[3]);
 // Hide every aid drawn into the eye image (camera.cpp aim_suppressed; core hides its own quads). Game thread.
 void set_aids_suppressed(bool on);
 bool plasmid_ray_right(float origin[3], float dir[3]);

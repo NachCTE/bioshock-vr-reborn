@@ -40,6 +40,7 @@ GatherFn g_orig = nullptr;
 bool g_installed = false;
 std::atomic<bool> g_enabled{true};
 std::atomic<bool> g_hideAll{false}; // the room capture sweep: hands and weapon collapsed away
+std::atomic<bool> g_hideByReach{false};  // and any static mesh within arm's reach of g_hideCam
 std::atomic<void*> g_hideActor{nullptr}; // the held weapon actor the hands module names, while hidden
 std::atomic<float> g_hideCam[3] = {0.0f, 0.0f, 0.0f}; // the camera, for the by-reach rule
 constexpr float kHideReachUu = 120.0f;
@@ -77,6 +78,11 @@ void* reflection_actor() {
 // The mesh on the mirrored right hand (set_hand_mesh_reflection).
 std::atomic<void*> g_handMeshActor{nullptr};
 std::atomic<uint64_t> g_handMeshMs{0};
+bool attached_to(const void* owner, const void* rig) {
+    if (!owner || !rig || !readable(static_cast<const uint8_t*>(owner) + patterns::kActorAttachLinksOffset, 8)) return false;
+    auto* link = reinterpret_cast<void* const*>(static_cast<const uint8_t*>(owner) + patterns::kActorAttachLinksOffset);
+    return link[0] == rig || link[1] == rig;
+}
 bool is_hand_mesh(const void* owner) {
     return owner && owner == g_handMeshActor.load(std::memory_order_relaxed) &&
            GetTickCount64() - g_handMeshMs.load(std::memory_order_relaxed) <= 250;
@@ -734,7 +740,8 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
                 // theirs folded away at the head.
                 SpaceMap m{};
                 float dist = 0.0f, k1 = 1.0f, k2 = 1.0f;
-                if (liveSecond && sn == patterns::kHandsRigBoneCount && second_right_now(p) &&
+                const bool shown = liveSecond && !g_hideAll.load(std::memory_order_relaxed);
+                if (shown && sn == patterns::kHandsRigBoneCount && second_right_now(p) &&
                     space_map(p.instance, owner, &m, &dist, &k1, &k2)) {
                     for (int k = 0; k < mirror::kPairs; ++k)
                         mirror::to_palette(mirror::mirrored_skin(g_basis, mirror::from_palette(sengine + mirror::kPairLeft[k] * 16)),
@@ -764,7 +771,7 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
                 }
                 // 2026-12-11, gun + plasmid: their own LEFT arm, placed as the game's left hand is, carried into their
                 // space; the rest folded away at the head.
-                if (liveSecond && sn == patterns::kHandsRigBoneCount && second_left_now(p) &&
+                if (shown && sn == patterns::kHandsRigBoneCount && second_left_now(p) &&
                     space_map(p.instance, owner, &m, &dist, &k1, &k2)) {
                     finish_hand(p, 0, g_copy, sn, false);
                     float fold[16] = {};
@@ -795,11 +802,12 @@ int __fastcall gather_detour(void* self, void* /*edx*/, void* inst, int lod, voi
         }
     }
 
-    // ---- hidden outright (the room capture sweep): every matrix of the hands' and the held
-    // weapon's palettes collapsed far below the world, so nothing of either is drawn.
+    // ---- hidden outright (the room capture sweep, the controllers in a menu): every matrix of the palettes of the hands,
+    // the held weapon and what hangs on the hands (a plasmid's own mesh) collapsed far below the world, so none is drawn.
     if (g_hideAll.load(std::memory_order_relaxed) && owner && inst &&
         (owner == p.instance || owner == g_hideActor.load(std::memory_order_relaxed) ||
-         (p.weapon.valid && owner == p.weapon.actor))) {
+         (p.weapon.valid && owner == p.weapon.actor) || attached_to(owner, p.instance) ||
+         attached_to(owner, second_hands::actor()))) {
         uint8_t* b = static_cast<uint8_t*>(inst);
         if (readable(b + patterns::kMeshInstPaletteOffset, 8)) {
             float** hslot = reinterpret_cast<float**>(b + patterns::kMeshInstPaletteOffset);
@@ -993,7 +1001,7 @@ int __fastcall mesh_draw_detour(void* mesh, void* /*edx*/, void* rec, void* rend
         // By REACH when the actor is unknown (the wrench is never resolved): a static
         // mesh drawn within arm's reach of the camera is the viewmodel, nothing else is.
         bool byReach = false;
-        if (!byActor) {
+        if (!byActor && g_hideByReach.load(std::memory_order_relaxed)) {
             const float* t = reinterpret_cast<const float*>(hb + patterns::kDrawRecLocalToWorldOffset) + 12;
             const float dx = t[0] - g_hideCam[0].load(std::memory_order_relaxed);
             const float dy = t[1] - g_hideCam[1].load(std::memory_order_relaxed);
@@ -1147,6 +1155,7 @@ void set_enabled(bool on) {
 bool enabled() { return g_enabled.load(std::memory_order_relaxed); }
 void set_hide_all(bool on, void* weaponActor, const float camLoc[3]) {
     g_hideActor.store(on ? weaponActor : nullptr, std::memory_order_relaxed);
+    g_hideByReach.store(camLoc != nullptr, std::memory_order_relaxed);
     if (camLoc)
         for (int i = 0; i < 3; ++i) g_hideCam[i].store(camLoc[i], std::memory_order_relaxed);
     g_hideAll.store(on, std::memory_order_relaxed);
@@ -1252,6 +1261,10 @@ bool hand_skin(bool left, mirror::Aff* skin, mirror::Aff* mx) {
     *skin = g_handSkin[left ? 1 : 0];
     *mx = left ? g_basis.mx : mirror::Aff{};
     return true;
+}
+bool hands_drawn() {
+    std::lock_guard<std::mutex> hl(g_handMutex);
+    return GetTickCount64() - g_handSkinMs <= 250;
 }
 void set_second_gun_right(bool on) { g_secondGunRightMs.store(on ? GetTickCount64() : 0, std::memory_order_relaxed); }
 void set_second_draws_left(bool on) {

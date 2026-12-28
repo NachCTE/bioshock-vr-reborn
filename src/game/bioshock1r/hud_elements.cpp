@@ -214,6 +214,7 @@ std::atomic<float> g_spread{0.0f}, g_spreadY{0.0f}; // metres, F10 HUD > Spread 
 std::atomic<int> g_handFace{0};
 std::atomic<bool> g_handFollowHand{false};
 std::atomic<bool> g_repark{false}, g_dumpRequest{false};
+std::atomic<bool> g_menuControllers{false}; // which of the two a menu over the world shows: off, the game's hands
 std::atomic<bool> g_hideBackdrop{false}; // camera.cpp gates core's backdrop skip on it
 std::atomic<bool> g_plasmidInHand{false};
 std::atomic<bool> g_needles{false}; // the boss fight's needle meter is shown (#203)
@@ -852,6 +853,8 @@ bool world_screen_up() {
            (riding >= 1 && riding <= 4 && g_screenAnchor[riding].load(std::memory_order_relaxed) == 2);
 }
 
+bool menu_over_hands() { return g_riding.load(std::memory_order_relaxed) != 0 && !menu_scene::active(); }
+bool controllers_in_menus() { return g_menuControllers.load(std::memory_order_relaxed); }
 bool hide_backdrop() { return g_hideBackdrop.load(std::memory_order_relaxed); }
 
 float menu_read(menu::Setting id, int hand) {
@@ -877,6 +880,7 @@ float menu_read(menu::Setting id, int hand) {
         case S::HudScreenMap: return static_cast<float>(g_screenAnchor[2].load(std::memory_order_relaxed));
         case S::HudScreenMachines: return static_cast<float>(g_screenAnchor[3].load(std::memory_order_relaxed));
         case S::HudScreenOther: return static_cast<float>(g_screenAnchor[4].load(std::memory_order_relaxed));
+        case S::MenuHands: return g_menuControllers.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case S::HudHideBackdrop: return g_hideBackdrop.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         default: return std::numeric_limits<float>::quiet_NaN();
     }
@@ -923,6 +927,10 @@ bool menu_write(menu::Setting id, int hand, float value) {
         case S::HudScreenMap: return screen(2);
         case S::HudScreenMachines: return screen(3);
         case S::HudScreenOther: return screen(4);
+        case S::MenuHands:
+            if (g_menuControllers.exchange(value != 0, std::memory_order_relaxed) != (value != 0))
+                BVR_LOG("[hudel] menus over the world show the %s", value != 0 ? "controllers" : "hands");
+            return true;
         case S::HudHideBackdrop:
             if (g_hideBackdrop.exchange(value != 0, std::memory_order_relaxed) != (value != 0))
                 BVR_LOG("[hudel] menus: the blurred backdrop %s", value != 0 ? "hidden" : "drawn (as the game does)");
