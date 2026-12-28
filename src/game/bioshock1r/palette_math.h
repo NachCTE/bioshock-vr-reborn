@@ -191,4 +191,14 @@ inline bool rigid_palm(const float* const entries[5], const float heads[5][3], c
     return true;
 }
 
+// Whether that anchor fits the pose it was measured with. The palm hardly bends, so it lies within a centimetre of the
+// posed palm bones' mean; the palette of one moment with the pose of another puts it anywhere.
+inline bool palm_fits(const float heads[5][3], const float wp[3], const float wq[4], const float palm[3]) {
+    arm_ik::Vec mean{0, 0, 0};
+    for (int j = 0; j < 5; ++j) mean = mean + arm_ik::Vec{heads[j][0], heads[j][1], heads[j][2]} * 0.2f;
+    const arm_ik::Vec live = arm_ik::rotate(arm_ik::conj(nq(wq)), mean - arm_ik::Vec{wp[0], wp[1], wp[2]});
+    const arm_ik::Vec d = live - arm_ik::Vec{palm[0], palm[1], palm[2]};
+    return d.x * d.x + d.y * d.y + d.z * d.z < 1.0f;
+}
+
 } // namespace bvr::b1r::palette_math
