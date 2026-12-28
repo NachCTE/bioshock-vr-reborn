@@ -349,6 +349,20 @@ add_custom_target(bvr_version ALL
     VERBATIM)
 add_dependencies(bioshockvr bvr_version)
 
+# The AFW shaders, compiled here because the largest one takes the compiler about 15 s. Visual
+# Studio puts the Windows SDK's fxc on the path of a custom command.
+foreach(entry vsmesh psmesh vsfull pscompose)
+    string(SUBSTRING ${entry} 0 2 stage)
+    set(header "${CMAKE_BINARY_DIR}/generated/afw_${entry}.h")
+    add_custom_command(OUTPUT "${header}"
+        COMMAND fxc /nologo /O3 /T ${stage}_5_0 /E ${entry} /Fh "${header}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/game/bioshock1r/afw_gpu.hlsl"
+        DEPENDS game/bioshock1r/afw_gpu.hlsl
+        COMMENT "Compiling AFW shader ${entry}"
+        VERBATIM)
+    target_sources(bioshockvr PRIVATE "${header}")
+endforeach()
+
 target_include_directories(bioshockvr PRIVATE . "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(bioshockvr PRIVATE
     minhook

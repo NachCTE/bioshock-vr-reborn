@@ -44,3 +44,17 @@ function Exit-BvrMsvcEnv($State) {
     $env:INCLUDE = $State.Saved.INCLUDE
     $env:LIB = $State.Saved.LIB
 }
+
+# The headers afw_gpu.cpp includes, as src\CMakeLists.txt makes them. Skips what is up to date.
+function Build-BvrAfwShaders([string]$Repo, [string]$OutDir) {
+    $hlsl = Join-Path $Repo "src\game\bioshock1r\afw_gpu.hlsl"
+    $fxc = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x86\fxc.exe" |
+        Sort-Object FullName -Descending | Select-Object -First 1).FullName
+    if (-not $fxc) { throw "fxc.exe not found in the Windows 10/11 SDK" }
+    foreach ($entry in 'vsmesh', 'psmesh', 'vsfull', 'pscompose') {
+        $header = Join-Path $OutDir "afw_$entry.h"
+        if ((Test-Path $header) -and (Get-Item $header).LastWriteTime -gt (Get-Item $hlsl).LastWriteTime) { continue }
+        & $fxc /nologo /O3 /T "$($entry.Substring(0, 2))_5_0" /E $entry /Fh $header $hlsl | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "fxc failed on $entry" }
+    }
+}
