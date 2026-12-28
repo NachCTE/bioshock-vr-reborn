@@ -1400,6 +1400,12 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   the hand.
   The mesh is flipped along its own X as it loads, so the button lies under the holding hand's fingers in either hand;
   the lens and the photo are quads of their own and are not flipped.
+- **The other hand on it.** The game's camera clips pose the right hand only, so the free hand's hold is the holding
+  hand's own, reflected in the camera's middle plane (`camera_hold.h`): the wrist through the rig's left-right basis,
+  the fingers by the same grip through the same basis, in the game's hands and in the second hands alike.
+  Its palm takes hold within 8 cm of that place and lets go past 14 cm.
+  Only the drawn hand's target moves (`bones.cpp hold_camera_with_free_hand`), so the arm and the sleeve follow; the
+  aim, the photo and the grabs still read the controllers, and the camera points with the holding hand alone.
 - **Past the eye's view.** The lens shows the eye's own image, so a camera turned away from the head's view asks for
   rays that image does not have; its last row then ran down the lens in stripes.
   The scene is folded back at the edge instead, and the picture's alpha keeps how far out each ray is: the lens goes out

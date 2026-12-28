@@ -6,6 +6,8 @@
 // (palette::drawn_right_hand). So it moves, mirrors and hides with the drawn hand, and the hands' depth buffer sorts
 // it against the fingers. The hands are skinned on the CPU: their vertex shader has no bones, only worldViewProj.
 #include "core/hooks/pattern_scan.h"
+#include "game/bioshock1r/mirror_math.h"
+
 #include <cstdint>
 struct ID3D11DeviceContext;
 struct ID3D11DepthStencilView;
@@ -38,6 +40,8 @@ struct Camera {
 void init(const bvr::pattern_scan::ProcessImage& image);
 // Game thread, every frame: draw the camera this way, or not at all.
 void set_camera(const Camera& c);
+// The camera's body in the right wrist's bone frame, as it is drawn there; false while there is no camera.
+bool body_in_wrist(mirror::Aff* out);
 // The camera cannot be drawn (its model was not read): the game's own lens is then the only viewfinder.
 bool failed();
 // Any thread, as the shutter goes: forget the last photo and, with `wanted`, take one from the lens at the next eye

@@ -164,5 +164,6 @@ bool world_to_second_hands(const float w[3], float out[3]); // the same for the 
 // 2026-12-16: the weapon hand's fingers closed in the game's camera grip (its CameraFire still) for the next 250 ms.
 // Game thread, every frame the research camera is held.
 void hold_camera_grip();
+void set_camera_free_grip(float w); // 0..1: the free hand's fingers closed the same way, as it holds the camera too
 
 } // namespace bvr::b1r::palette
