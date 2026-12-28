@@ -19,10 +19,17 @@ inline bool contains_ci(const char* hay, const char* needle) {
 inline constexpr const char* kPanelMovies[] = {
     "PausePC",  "ingamemanual", "Maps",         "craftingstation", "PlasmidTraining", "Hacking",
     "GeneBank", "PlasmidEquip", "PlasmiNow",    "Warning",         "ComboLock",
-    "Bathysphere",
+    "Bathysphere", "EndingMovie", "Credits",     "NTSCColorBars",
 };
 
-inline bool is_panel_movie(const char* name) {
+// Opened from the main menu's scene, these two stand on the flat screen instead (camera.cpp): the menu's sign would hang
+// in front of a panel.
+inline constexpr const char* kFlatOverMenuScene[] = {"Credits", "NTSCColorBars"};
+
+inline bool is_panel_movie(const char* name, bool menuScene = false) {
+    if (menuScene)
+        for (const char* m : kFlatOverMenuScene)
+            if (contains_ci(name, m)) return false;
     for (const char* m : kPanelMovies)
         if (contains_ci(name, m)) return true;
     return false;

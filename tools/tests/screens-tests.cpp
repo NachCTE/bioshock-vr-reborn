@@ -19,13 +19,17 @@ static void check(bool got, bool want, const char* what) {
 int main() {
     // As the engine names them. A screen that is not known is cut into the HUD's pieces.
     for (const char* m : {"PausePC", "Maps", "craftingstation", "PlasmiNow", "PlasmidEquip", "GeneBank", "Hacking", "Warning",
-                          "PlasmidTrainingContainer", "ingamemanual", "combolock", "Bathysphere"}) {
+                          "PlasmidTrainingContainer", "ingamemanual", "combolock", "Bathysphere", "EndingMovieSavedGatherers",
+                          "EndingMovieHarvestedGatherers", "CreditsContainer", "NTSCColorBars"}) {
         char path[64];
         snprintf(path, sizeof(path), "..\\FlashMovies\\%s.swf", m);
         check(is_panel_movie(path), true, m);
     }
     for (const char* m : {"..\\FlashMovies\\HUDRadial.swf", "..\\FlashMovies\\HUDPC.swf", "..\\FlashMovies\\Fadeout.swf", ""})
         check(is_panel_movie(m), false, m);
+    for (const char* m : {"..\\FlashMovies\\CreditsContainer.swf", "..\\FlashMovies\\NTSCColorBars.swf"})
+        check(is_panel_movie(m, true), false, "from the main menu's scene: the flat screen");
+    check(is_panel_movie("..\\FlashMovies\\PausePC.swf", true), true, "the main menu itself is a panel");
 
     check(is_view_film("..\\FlashMovies\\GenericBinkContainer.swf"), true, "the harvest's film is over the view");
     check(is_view_film("..\\FlashMovies\\Fadeout.swf"), true, "the fade before a bathysphere leaves is over the view");

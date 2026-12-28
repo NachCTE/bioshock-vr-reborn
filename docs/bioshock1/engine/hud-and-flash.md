@@ -938,5 +938,7 @@ It is still drawn over the world, so a wall nearer than the arrow does not hide 
   target's draws in the eye images. The lasers hide meanwhile. A screen that opens over a film still gets its panel.
 - **The fade out of the main menu** has its own path (`set_full_view`), so the rule leaves the menu's scene alone.
 - **`Bathysphere.swf`, the board of stations, is a screen with a list to choose from,** so it gets a panel like the pause menu.
+- **The ending movies, the credits and the brightness screen are panels too.** Opened from the main menu, the credits and the
+  brightness screen stay on the flat screen: the menu's sign would hang in front of a panel.
 - **The room snapshot is not taken while the HUD is drawn into the eye images.** It would otherwise keep a darkened picture and
   show it behind the loading card.
