@@ -30,6 +30,7 @@ constexpr const wchar_t* kClasses[] = {
     L"FXClass.FB_Family", L"FXClass.FB_Farm", L"FXClass.FB_Father", L"FXClass.FB_HighJack", L"FXClass.FB_Lab",
     L"FXClass.FB_Mom", L"FXClass.FB_Plane", L"FXClass.FB_PlaneBoard", L"FXClass.RYFB_Family", L"FXClass.RYFB_Family_2",
     L"FXClass.RYFB_Farm", L"FXClass.RYFB_Hijack", L"FXClass.RYFB_Lab", L"FXClass.RYFB_Plane"};
+constexpr uint8_t kAlphaBlend = 1; // EFrameBufferBlending
 constexpr int kClassCount = static_cast<int>(sizeof kClasses / sizeof kClasses[0]), kPhotoClasses = 14;
 
 struct Emitters {
@@ -54,29 +55,63 @@ ColorKey* flash_keys(uint8_t* sprite) {
     return keys.data && keys.num == kFlashKeys ? keys.data : nullptr;
 }
 
-bool is_photo(void* sprite) {
+bool is_flash(void* sprite) {
     __try {
-        return sprite && !flash_keys(static_cast<uint8_t*>(sprite));
+        return !sprite || flash_keys(static_cast<uint8_t*>(sprite));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
+        return true;
     }
 }
 
-// The first flash of a flashback's template goes behind its photos, as a backdrop. The last flash is the last sprite.
+// How a photo lies on its sprite; null if its material is the texture itself, which fills it.
+TextureScale* texture_scale(void* sprite) {
+    const int32_t material = script::property_offset(sprite, L"Material");
+    if (material < 0) return nullptr;
+    __try {
+        auto* shader = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(sprite) + material);
+        const int32_t animator = shader ? script::property_offset(shader, L"DiffuseTextureAnimator") : -1;
+        auto* scalar = animator < 0 ? nullptr : *reinterpret_cast<uint8_t**>(shader + animator);
+        const int32_t scale = scalar ? script::property_offset(scalar, L"ScaleU") : -1;
+        return scale < 0 ? nullptr : reinterpret_cast<TextureScale*>(scalar + scale); // ScaleU, ScaleV, CenterU, CenterV
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// The template of a flashback has its photos first, then a flash for each and one more. The first flash goes behind them all.
 bool back_photos(void* defaults, int32_t emittersAt) {
     __try {
         const auto& list = *reinterpret_cast<Emitters*>(static_cast<uint8_t*>(defaults) + emittersAt);
-        int first = 0;
-        while (first < list.num && !flash_keys(list.data[first])) ++first;
-        if (first == 0 || first >= list.num - 1) return false; // done, or not the shape known
-        uint8_t *flash = list.data[first], *last = list.data[list.num - 1];
-        const int32_t life = script::property_offset(flash, L"LifetimeRange"), delay = script::property_offset(last, L"InitialDelayRange");
-        const int32_t material = script::property_offset(flash, L"Material");
-        if (life < 0 || delay < 0 || material < 0) return false;
-        if (!make_backdrop(flash_keys(flash), *reinterpret_cast<Range*>(flash + life), reinterpret_cast<Range*>(last + delay)->min)) return false;
-        // A flash adds light, so a black one hides nothing. A photo is solid, and its sprite's colour darkens it.
-        *reinterpret_cast<void**>(flash + material) = *reinterpret_cast<void**>(list.data[0] + material);
-        for (int i = first; i > 0; --i) list.data[i] = list.data[i - 1];
+        int photos = 0;
+        while (photos < list.num && !flash_keys(list.data[photos])) ++photos;
+        if (photos == 0 || photos >= list.num - 1) return false; // done, or not the shape known
+        uint8_t *flash = list.data[photos], *photo = list.data[0];
+        const auto at = [flash](const wchar_t* name) { return script::property_offset(flash, name); };
+        const int32_t colors = at(L"ColorScale"), repeats = at(L"ColorScaleRepeats"), life = at(L"LifetimeRange"), delay = at(L"InitialDelayRange"),
+                      material = at(L"Material"), size = at(L"StartSizeRange"), scale = at(L"SizeScale"), offset = at(L"StartLocationOffset"),
+                      blending = at(L"Blending");
+        if (colors < 0 || repeats < 0 || life < 0 || delay < 0 || material < 0 || size < 0 || scale < 0 || offset < 0 || blending < 0) return false;
+        const auto& photoKeys = *reinterpret_cast<ColorKeys*>(photo + colors);
+        const float lasts = reinterpret_cast<Range*>(photo + life)->max;
+        const float every = photos > 1 ? reinterpret_cast<Range*>(list.data[1] + delay)->min : lasts;
+        if (!photoKeys.data || photoKeys.num != 2 || lasts <= 0) return false;
+        make_backdrop(flash_keys(flash), photoKeys.data, photos, lasts, every, *reinterpret_cast<Range*>(flash + life), *reinterpret_cast<float*>(flash + repeats));
+        // A flash adds light and hides nothing. A photo with a shader is solid. Four flashbacks have a plain texture, which lets
+        // the world through: with a full alpha it is solid too. (Overwriting is drawn after the flashes and hides them.)
+        *reinterpret_cast<void**>(flash + material) = *reinterpret_cast<void**>(photo + material);
+        for (int i = 0; i <= photos; ++i) {
+            const auto& keys = *reinterpret_cast<ColorKeys*>(list.data[i] + colors);
+            for (int32_t k = 0; keys.data && k < keys.num; ++k) keys.data[k].c[3] = 255;
+            list.data[i][blending] = kAlphaBlend;
+        }
+        auto* sizes = reinterpret_cast<Range*>(flash + size);
+        const auto& grows = *reinterpret_cast<SizeKeys*>(flash + scale);
+        for (int k = 0; k < 2; ++k) {
+            sizes[k] = {kBackdrop, kBackdrop};
+            reinterpret_cast<float*>(flash + offset)[k] = kBackdropAt;
+        }
+        for (int32_t k = 0; grows.data && k < grows.num; ++k) grows.data[k].size = 1.0f;
+        for (int i = photos; i > 0; --i) list.data[i] = list.data[i - 1];
         list.data[0] = flash;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -84,7 +119,7 @@ bool back_photos(void* defaults, int32_t emittersAt) {
     }
 }
 
-bool lay_out(void* sprite, bool inView, bool photo) {
+bool lay_out(void* sprite, bool inView, float photo) {
     if (!sprite) return false;
     const int32_t size = script::property_offset(sprite, L"StartSizeRange"), at = script::property_offset(sprite, L"StartLocationRange"),
                   offset = script::property_offset(sprite, L"StartLocationOffset"),
@@ -234,7 +269,13 @@ void tick(void* playerController) {
         void* sprites[8];
         const int count = emitter && at >= 0 ? sprites_of(emitter, at, sprites, 8) : 0;
         int changed = 0;
-        for (int k = 0; k < count; ++k) changed += lay_out(sprites[k], inView, flashback && is_photo(sprites[k]));
+        for (int k = 0; k < count; ++k) {
+            const bool flash = !flashback || is_flash(sprites[k]);
+            if (flashback && flash && k == 0) continue; // the backdrop
+            TextureScale* texture = flash ? nullptr : texture_scale(sprites[k]);
+            changed += lay_out(sprites[k], inView, flash ? 0.0f : texture ? photo_part(*texture) : 1.0f);
+            if (texture) lay_out_texture(*texture, inView);
+        }
         return changed;
     };
     void* classes[kClassCount];

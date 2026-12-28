@@ -1447,9 +1447,17 @@ last one is whole on a monitor. Laid out as a cover it reached past what the eye
 most 1.5 times and no larger than 525x450, and its `StartLocationRange`, which the game leaves at 0, takes the offset back: the
 whole of it is in the middle, within about 33 degrees. A flash is told from a photo by its three `ColorScale` keys; a photo has two.
 
-The world must not show around the photo. A flash adds light, so a black one hides nothing. A photo's material is solid and
-takes the sprite's colour, so the first flash of the template gets the photo's material, turns black within 0.15 s, is drawn
-first and lasts until the last flash is fully white. An emitter that a save brings back mid-flashback has no such backdrop.
+A photo's material is a shader with a `TextureScalar` (`DiffuseTextureAnimator`): the photo fills 0.55 to 0.7 of its sprite, and
+the rest repeats its last row and column, which shows as streaks. In the view the scale is 1 and the sprite is smaller by as much.
+The scalar's `CenterU`, without effect at that scale, keeps the game's value. `FB_Family`, `FB_HighJack`, `FB_Lab` and
+`FB_PlaneBoard` have a plain texture instead, and it fills the sprite.
+
+The world must not show around the photo, and nothing should frame it. The first flash of the template becomes its paper: a
+copy of the photo 20000 wide, placed so that the view sees only its top left corner, inside the light border. It is drawn first,
+darkens as the photos do (its `ColorScale` repeats for each) and goes with the last one, under the last flash. An emitter that a
+save brings back mid-flashback has no such paper. `Blending` is an `EFrameBufferBlending`, 2 (translucent) by default. A shader
+does not mind it, a plain texture lets the world through. With 1 (alpha blend) and a full alpha it is solid. With 0 (overwrite)
+it is drawn after the flashes and hides them.
 
 The classes are found with `StaticFindObject(UClass*, UObject* Outer, const TCHAR* name, BOOL exactClass)`, cdecl, RVA
 0x6E7520. Derivation: the console's SET handler reports `Unrecognized class %s`; the call that decides it, at RVA 0x6EA910,
