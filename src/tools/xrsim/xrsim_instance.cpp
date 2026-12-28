@@ -364,9 +364,9 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
     g.frameEnabled = frame;
     g.frameControllers = frame && frame_held();
     g.gazeEnabled = gaze;
+    *out = static_cast<XrInstance>(make_handle(HT_INSTANCE, 0, g.instanceGen));
     // The mod draws the hands into the eyes only when the runtime's name has "SteamVR" in it.
     if (steamvr_profile()) strcpy_s(g.runtimeName, "bvr-xrsim as SteamVR");
-    *out = static_cast<XrInstance>(make_handle(HT_INSTANCE, 0, g.instanceGen));
 
     XRSIM_LOG("xrsim: instance created for app '%s' (engine '%s', api %u.%u) - D3D11 %s, %s controllers, "
               "answering as %s",
