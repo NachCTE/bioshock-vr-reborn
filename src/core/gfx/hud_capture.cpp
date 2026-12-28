@@ -54,7 +54,8 @@ ID3D11DepthStencilView* g_dsv = nullptr;
 // panels ended up transparent on the quad. Each state seen on a redirected
 // draw gets a variant with SrcBlendAlpha=ONE, DestBlendAlpha=INV_SRC_ALPHA
 // (correct over-composite coverage), rgb ops untouched. Keyed by the
-// original state pointer; variants are ours and released with the RT.
+// original state pointer; variants are ours and released with the RT. A null
+// variant marks a state that replaces what is under it (fix_blend_alpha).
 std::map<ID3D11BlendState*, ID3D11BlendState*> g_blendVariants;
 
 // ---- per-interval classifier state ----------------------------------------
@@ -1940,7 +1941,7 @@ ID3D11DepthStencilView* capture_dsv() {
     return g_dsv;
 }
 
-void fix_blend_alpha(ID3D11DeviceContext* ctx) {
+bool fix_blend_alpha(ID3D11DeviceContext* ctx) {
     ID3D11BlendState* cur = nullptr;
     FLOAT bf[4] = {};
     UINT mask = 0xFFFFFFFF;
@@ -1948,15 +1949,17 @@ void fix_blend_alpha(ID3D11DeviceContext* ctx) {
     // Already one of our variants (consecutive redirected draws with no
     // game state change in between): nothing to do.
     for (const auto& [orig, variant] : g_blendVariants) {
-        if (variant == cur) {
+        if (variant && variant == cur) {
             cur->Release();
-            return;
+            return false;
         }
     }
     auto it = g_blendVariants.find(cur);
     ID3D11BlendState* variant = nullptr;
+    bool opaque = false;
     if (it != g_blendVariants.end()) {
         variant = it->second;
+        opaque = !variant;
     } else {
         D3D11_BLEND_DESC d{};
         if (cur) {
@@ -1980,10 +1983,12 @@ void fix_blend_alpha(ID3D11DeviceContext* ctx) {
                 cur->GetDesc(&d);
             }
         } else {
-            // Default state: blending off - output alpha is already the
-            // shader's (correct coverage); still force the alpha write on.
-            d.RenderTarget[0].BlendEnable = FALSE;
+            // Default state: blending off, every channel written.
+            d.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
         }
+        // 2026-12-28: with blending off the draw covers what is under it, whatever alpha its shader returns. The film of
+        // a plasmid's preview returns 0, and the world showed through the glass drawn over it.
+        opaque = !d.RenderTarget[0].BlendEnable && (d.RenderTarget[0].RenderTargetWriteMask & D3D11_COLOR_WRITE_ENABLE_ALL);
         d.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
         d.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
         d.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
@@ -1995,13 +2000,14 @@ void fix_blend_alpha(ID3D11DeviceContext* ctx) {
         ID3D11Device* dev = nullptr;
         ctx->GetDevice(&dev);
         if (dev) {
-            if (SUCCEEDED(dev->CreateBlendState(&d, &variant)))
+            if (opaque || SUCCEEDED(dev->CreateBlendState(&d, &variant)))
                 g_blendVariants.emplace(cur, variant);
             dev->Release();
         }
     }
     if (variant) ctx->OMSetBlendState(variant, bf, mask);
     if (cur) cur->Release();
+    return opaque;
 }
 
 void release_resources() {

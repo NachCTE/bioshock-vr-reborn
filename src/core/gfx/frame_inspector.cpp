@@ -12,6 +12,7 @@
 
 #include "core/gfx/frame_inspector.h"
 
+#include "core/gfx/blit.h"
 #include "core/gfx/gfx_hud.h"
 #include "core/gfx/hud_capture.h"
 
@@ -802,13 +803,14 @@ void STDMETHODCALLTYPE DrawDetour(ID3D11DeviceContext* ctx, UINT vertexCount, UI
     // the classifier's own binding state. Our DSV rides along (flash masks
     // stencil against it) and the blend state swaps to its alpha-corrected
     // variant (checked per draw - gameswf changes states mid-stream).
+    bool opaque = false;
     if (t_suppress == 0) {
         bvr::hud::DrawDecision d = bvr::hud::on_draw(ctx, vertexCount);
         if (d.verdict == bvr::hud::DrawVerdict::Redirect && d.rtv) {
             ++t_suppress;
             ID3D11DepthStencilView* dsv = bvr::hud::capture_dsv();
             g_origOMSetRenderTargets(ctx, 1, &d.rtv, dsv);
-            bvr::hud::fix_blend_alpha(ctx);
+            opaque = bvr::hud::fix_blend_alpha(ctx);
             --t_suppress;
         } else if (d.verdict == bvr::hud::DrawVerdict::Skip) {
             // Session 29: the ONLY place a draw is dropped. Skipping is safe
@@ -845,6 +847,10 @@ void STDMETHODCALLTYPE DrawDetour(ID3D11DeviceContext* ctx, UINT vertexCount, UI
     const DrawReplayProbe* probe = prepare_replay_probe(ctx, args);
     g_origDraw(ctx, vertexCount, startVertex);
     finish_replay_probe(probe, ctx, args);
+    if (opaque) {
+        ScopedSuppress suppress;
+        bvr::blit::opaque_alpha(ctx, vertexCount, startVertex);
+    }
 }
 
 void STDMETHODCALLTYPE DrawIndexedInstancedDetour(ID3D11DeviceContext* ctx, UINT indexCount,

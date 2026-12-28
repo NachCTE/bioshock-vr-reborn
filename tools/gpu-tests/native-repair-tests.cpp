@@ -37,7 +37,7 @@ void on_setrt(UINT, ID3D11RenderTargetView* const*, ID3D11DepthStencilView*) {}
 void on_draw_indexed(ID3D11DeviceContext*) {}
 DrawDecision on_draw(ID3D11DeviceContext*, UINT) { return {}; }
 ID3D11DepthStencilView* capture_dsv() { return nullptr; }
-void fix_blend_alpha(ID3D11DeviceContext*) {}
+bool fix_blend_alpha(ID3D11DeviceContext*) { return false; }
 }
 namespace bvr::gfx_hud {
 void on_setrt(unsigned, ID3D11RenderTargetView* const*, ID3D11DepthStencilView*) {}
@@ -434,3 +434,5 @@ int main() {
     gt::ctx->ClearState();gt::ctx->Flush();
     return gt::finish("native foreground HDR stream");
 }
+
+namespace bvr::blit { bool opaque_alpha(ID3D11DeviceContext*, UINT, UINT) { return false; } }
