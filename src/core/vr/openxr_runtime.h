@@ -74,6 +74,10 @@ bool get_hand_pose(int hand, bool aimPose, HeadPose& out);
 // (BS1: hands stopped at walls); null clears it. get_hand_pose_raw is the controller before that move.
 void set_hand_offset(int hand, const float d3[3]);
 bool get_hand_pose_raw(int hand, bool aimPose, HeadPose& out);
+// 2026-12-27 (additive, off unless a game asks): where the player's eyes look, on a headset that tracks them and
+// shares it (XR_EXT_eye_gaze_interaction). The pose looks along its -Z. False while the eyes are not tracked.
+void set_gaze_wanted(bool on);
+bool get_gaze_pose(HeadPose& out);
 // 2026-12-14: the comfort veil - a head-locked layer the game frame fades into, evenly (black at the centre, dark
 // teal toward the rim). `closed` 0 clear .. 1 opaque. Any thread; a value not refreshed
 // within 200 ms reads as open. A game smooths it itself.
@@ -789,7 +793,7 @@ void set_hud_texture_provider(HudTextureProviderFn fn);
 // and every quad samples a sub-rectangle of the same image. Null (the
 // default) keeps the single head-locked quad byte-identical for BS2/Infinite.
 constexpr int kMaxHudElementOps = 256;
-constexpr int kMaxHudElementQuads = 8;
+constexpr int kMaxHudElementQuads = 10;
 struct HudElementFrame {          // what the provider sees, once per present
     uint32_t texW = 0, texH = 0;  // the HUD capture
     bool bgra = false;            // the swapchain image's channel order, for `picture`

@@ -126,6 +126,7 @@ enum class Setting {
     MenuScene,
     MenuOnlineOff, // the main menu without 2K's online services (menu_online.h), on by default
     MenuHands, // the game's hands or the controllers in a menu over the world (hud_elements.h)
+    GazePickup, // the thing to use is the one the eyes are on (gaze_pickup.h), off by default
     Count
 };
 struct Spec {

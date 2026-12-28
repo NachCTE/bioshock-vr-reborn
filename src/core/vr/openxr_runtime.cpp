@@ -293,6 +293,7 @@ float g_overlayPos[3]{},g_overlayQuat[4]{0,0,0,1},g_overlaySize[2]{};
 // 2026-12-21 (issue #79): the panel is a cylinder around the head when the runtime offers
 // XR_KHR_composition_layer_cylinder; g_overlayPos is then the head (the cylinder's centre).
 bool g_cylinderExtEnabled=false;
+bool g_gazeExtEnabled=false; // XR_EXT_eye_gaze_interaction
 bool g_overlayCurved=false;
 float g_overlayCyl[3]{}; // radius, central angle, aspect ratio
 uint32_t g_overlayW=0,g_overlayH=0;
@@ -3494,7 +3495,12 @@ void try_bring_up(IDXGISwapChain* swapchain) {
     g_loggedNoHmd = false;
 
     XrSystemProperties sp{XR_TYPE_SYSTEM_PROPERTIES};
+    XrSystemEyeGazeInteractionPropertiesEXT gaze{XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT};
+    if (g_gazeExtEnabled) sp.next = &gaze;
     xrGetSystemProperties(g_instance, g_system, &sp);
+    BVR_LOG("xr: eye gaze: %s", !g_gazeExtEnabled                  ? "not offered by this runtime"
+                                : gaze.supportsEyeGazeInteraction ? "offered, and this headset tracks the eyes"
+                                                                  : "offered, but not by this headset");
     BVR_LOG("xr: system '%s' (max layers %u)", sp.systemName,
             sp.graphicsProperties.maxLayerCount);
 
@@ -3847,10 +3853,12 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
     // Steam Frame controllers: without this extension SteamVR emulates Touch.
     const char* kFrameExt = "XR_VALVE_frame_controller_interaction";
     bool hasFrame = false;
+    bool hasGaze = false; // where the eyes look (get_gaze_pose)
     size_t modelExts = 0; // the controllers' models for the menus: all three or none
     for (const auto& e : exts) {
         for (const char* m : controller_models::kExtensions) modelExts += strcmp(e.extensionName, m) == 0;
         if (strcmp(e.extensionName, kFrameExt) == 0) hasFrame = true;
+        if (strcmp(e.extensionName, XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME) == 0) hasGaze = true;
         if (strcmp(e.extensionName, XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0) hasD3D11 = true;
         if (strcmp(e.extensionName, XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME) == 0) hasCube = true;
         if (strcmp(e.extensionName, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME) == 0) hasCylinder = true;
@@ -3862,11 +3870,12 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
 
     // The cube layer (the room snapshot) is optional: enabled when offered, and
     // the feature simply stays off on a runtime without it.
-    const char* enabled[4 + std::size(controller_models::kExtensions)] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    const char* enabled[5 + std::size(controller_models::kExtensions)] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
     uint32_t enabledCount = 1;
     if (hasCube) enabled[enabledCount++] = XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME;
     if (hasCylinder) enabled[enabledCount++] = XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME;
     if (hasFrame) enabled[enabledCount++] = kFrameExt;
+    if (hasGaze) enabled[enabledCount++] = XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME;
     const bool hasModels = modelExts == std::size(controller_models::kExtensions);
     if (hasModels)
         for (const char* m : controller_models::kExtensions) enabled[enabledCount++] = m;
@@ -3880,6 +3889,8 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
     r = xrCreateInstance(&ici, &g_instance);
     g_cubeExtEnabled = XR_SUCCEEDED(r) && hasCube;
     g_cylinderExtEnabled = XR_SUCCEEDED(r) && hasCylinder;
+    g_gazeExtEnabled = XR_SUCCEEDED(r) && hasGaze;
+    input_set_gaze_extension(g_gazeExtEnabled);
     if (XR_SUCCEEDED(r))
         BVR_LOG("xr: [%s] F10 panel: %s", label, hasCylinder ? "curved (cylinder layer)" : "flat (no cylinder layer)");
     if (XR_SUCCEEDED(r) && hasModels) controller_models::set_instance(g_instance);
@@ -7317,6 +7328,14 @@ bool get_hand_pose_raw(int hand, bool aimPose, HeadPose& out) {
     return true;
 }
 
+void set_gaze_wanted(bool on) { input_set_gaze_wanted(on); }
+bool get_gaze_pose(HeadPose& out) {
+    float p[3], q[4];
+    if (!input_get_gaze_pose(p, q)) return false;
+    out = {p[0], p[1], p[2], q[0], q[1], q[2], q[3]};
+    return true;
+}
+
 void set_sim_hand_pose(int hand, bool aimPose, bool valid, const float pos3[3],
                        const float quat4[4]) {
     input_set_sim_hand(hand, aimPose, valid, pos3, quat4);
@@ -8344,6 +8363,8 @@ void set_comfort_veil(float) {}
 void set_comfort_vignette(float) {}
 void set_hand_screen(const HandScreen&) {}
 bool get_hand_pose_raw(int, bool, HeadPose&) { return false; }
+void set_gaze_wanted(bool) {}
+bool get_gaze_pose(HeadPose&) { return false; }
 void set_sim_hand_pose(int, bool, bool, const float[3], const float[4]) {}
 void clear_sim_hand_poses() {}
 bool session_live() { return false; }

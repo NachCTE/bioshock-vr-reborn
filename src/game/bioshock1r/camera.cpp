@@ -32,6 +32,8 @@
 #include "game/bioshock1r/screens_plan.h"
 #include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/focus_spot.h"
+#include "game/bioshock1r/gaze_pickup.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/attach_census.h"
 #include "game/bioshock1r/input_drive.h"
@@ -1642,6 +1644,7 @@ void place_head(void* pawn, const FVector& eye, const FRotator& view) {
 
 void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
                                FVector* loc, FRotator* rot) {
+    if (gaze_pickup::answer_targets_view(_ReturnAddress(), viewActor, loc, rot)) return;
     // 2026-12-15: the research camera's photo asks for the view (CalculatePhoto, patterns.h): the camera in the hand
     // answers, and nothing else of this frame's camera work runs a second time.
     if (research_camera::photo_view(nullptr, nullptr)) {
@@ -2854,6 +2857,10 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         }
     }
     comfort_vignette::tick(vrDrove && !panelUp);
+    focus_spot::tick(temporalFrame, vrDrove && strictGameplay && !panelUp);
+    // LAST: this changes only what the asker gets back, for one asker that draws nothing.
+    if (loc && rot)
+        gaze_pickup::answer_focus_view(_ReturnAddress(), temporalFrame, vrDrove && strictGameplay && !panelUp, loc, rot);
 }
 
 void atomic_slider(const char* label, std::atomic<float>& value, float lo, float hi) {
@@ -2865,6 +2872,7 @@ void atomic_slider(const char* label, std::atomic<float>& value, float lo, float
 
 bool install(void* eventPlayerCalcView) {
     if (!eventPlayerCalcView) return false;
+    gaze_pickup::init(eventPlayerCalcView);
 
     MH_STATUS status = MH_CreateHook(eventPlayerCalcView,
                                      reinterpret_cast<void*>(&CalcViewDetour),

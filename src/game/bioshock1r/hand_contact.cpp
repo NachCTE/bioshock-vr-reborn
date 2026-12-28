@@ -217,6 +217,12 @@ float ray_hit_uu(void* from, const float start[3], const float dir[3], float max
     return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
 }
 
+void* ray_actor(void* from, const float start[3], const float dir[3], float maxUu, float hit[3]) {
+    if (!from) return nullptr;
+    const float end[3] = {start[0] + dir[0] * maxUu, start[1] + dir[1] * maxUu, start[2] + dir[2] * maxUu};
+    return trace(from, start, end, 0.0f, patterns::kTraceActors, hit);
+}
+
 // ---- depth ---------------------------------------------------------------------------------------
 void before_draw(ID3D11DeviceContext* ctx) {
     g_savedCount = 0;

@@ -7,6 +7,7 @@ namespace {
 using S = Setting; using T = Tab; using L = Level; using K = Kind;
 using P = Scope; using C = Condition;
 constexpr const char* kHudAnchors = "On the HUD panel\0Hidden\0In the world\0Left hand\0Right hand\0";
+constexpr const char* kHudPromptAnchors = "On the HUD panel\0Hidden\0In the world\0Left hand\0Right hand\0At the thing\0";
 constexpr const char* kHudScreens = "Flat screen (as before)\0On the HUD panel\0In the world\0";
 #define BVR_HUD_COUNT(n, label, help) +1
 constexpr int kHudPieceCount = 0 BVR_HUD_PIECES(BVR_HUD_COUNT);
@@ -174,7 +175,7 @@ constexpr Spec kSpecs[] = {
     {S::ReloadJoin,"ReloadJoin",T::Hands,"Reload animation",L::Advanced,"Other hand joins within",K::Slider,0,200,"%.0f cm",nullptr,P::Global,C::ComposedHands,"At the gun: your other hand joins the reload while the game's animation has it this close to the gun, and fades back to its controller over the next 20 cm. Larger: it always joins."},
     {S::GunRecoil,"GunRecoil",T::Hands,"Reload animation",L::Basic,"Recoil",K::Slider,0,1,"%.2f",nullptr,P::Global,C::ComposedHands,"How much of each gun's firing kick moves the gun in your hand. It kicks and settles back; the shot still goes where you were pointing. 0 keeps the gun still. Never the wrench."},
 #define BVR_HUD_SPEC_ANCHOR(n, label, help) \
-    {S::HudEl##n,"HudElement." #n,T::HUD,"HUD pieces",L::Basic,label,K::Choice,0,4,nullptr,kHudAnchors,P::Global,C::Always,help},
+    {S::HudEl##n,"HudElement." #n,T::HUD,"HUD pieces",L::Basic,label,K::Choice,0,S::HudEl##n==S::HudElPrompt?5.0f:4.0f,nullptr,S::HudEl##n==S::HudElPrompt?kHudPromptAnchors:kHudAnchors,P::Global,C::Always,help},
     BVR_HUD_PIECES(BVR_HUD_SPEC_ANCHOR)
 #undef BVR_HUD_SPEC_ANCHOR
     {S::HudHandWidth,"HudHandWidth",T::HUD,"HUD on the hands",L::Advanced,"Panel width",K::Slider,.08f,.6f,"%.2f m",nullptr,P::Global,C::Always,"The pieces on a hand travel as one panel, laid out as the game draws them, this wide. 0.22 is the Dishonored VR mod's tune."},
@@ -280,6 +281,7 @@ constexpr Spec kSpecs[] = {
     {S::MenuScene,"MenuScene",T::Display,"Main menu",L::Basic,"Live lighthouse behind the main menu",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"The main menu stands in the real lighthouse level, in stereo, instead of over its flat movie. On at the main menu, the level loads at once; off, the stock menu is back the next time the main menu comes up. The level stays loaded while the menu is up, so the first level after it needs more memory: with an HD texture pack that can run the 32-bit game out of memory, and the load crashes."},
     {S::MenuOnlineOff,"MenuOnlineOff",T::Display,"Main menu",L::Basic,"Turn off 2K services",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"The game does not connect to 2K: no connecting message, no news and no account status in the main menu. Off: all of them are there as in the original. A change shows the next time the game starts."},
     {S::MenuHands,"HudScreen.Hands",T::HUD,"Menus",L::Basic,"Hands or controllers",K::Choice,0,1,nullptr,"Hands\0Controllers\0",P::Global,C::Always,"What you point with in the pause menu, the map and the machines while the game stays in 3D behind them. Hands: the game's hands, with the pointer from the gun or the hand. Controllers: your controllers, with the hands and the weapon hidden. Neither shows an aim laser there. Where the game draws no hands, as in the main menu or on the flat screen, the controllers show."},
+    {S::GazePickup,"GazePickup",T::Controls,"Eye tracking",L::Basic,"Look at things to use them",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"On: a pickup, a door or a machine is chosen by looking at it with your eyes; your head need not turn to it. The choice stays while your eyes rest on it. Needs a headset that tracks your eyes and shares it, as the Steam Frame does through SteamVR. Without that, and while your eyes are not seen, your head chooses as in the original. Off: always your head."},
 };
 static_assert(std::size(kSpecs) == static_cast<std::size_t>(S::Count));
 // spec(id) indexes this table by the enum value, so a row out of the enum's order makes

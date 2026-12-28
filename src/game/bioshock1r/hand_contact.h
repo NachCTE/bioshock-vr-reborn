@@ -40,6 +40,8 @@ void on_world_change();
 // laser and the reticle; `maxUu` when nothing is within it, < 0 when the trace could not run. `from` is ignored by
 // the trace (the pawn). Game thread.
 float ray_hit_uu(void* from, const float start[3], const float dir[3], float maxUu);
+// The same line: the actor it meets, and where. Null = nothing within `maxUu`, or no trace.
+void* ray_actor(void* from, const float start[3], const float dir[3], float maxUu, float hit[3]);
 
 // `vrcontact probe` (a trace straight ahead from the head, logged at the next frame) | `gun box|line` | `depth on|off` |
 // `depth|push|solid on|off` | `head fade|stop|off`. Game thread.

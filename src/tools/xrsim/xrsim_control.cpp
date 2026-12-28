@@ -284,6 +284,22 @@ void apply_line(const char* line) {
         return;
     }
 
+    // --- eyes ---------------------------------------------------------------
+    if (a.is(0, "gaze")) {
+        if (a.is(1, "rot")) {
+            rig.gazeOn = true;
+            rig.gazeYaw = deg2rad(a.f(2));
+            rig.gazePitch = deg2rad(a.f(3));
+        } else if (a.is(1, "jitter")) {
+            rig.gazeJitter = deg2rad(a.f(2));
+        } else if (a.is(1, "off")) {
+            rig.gazeOn = false;
+        } else {
+            set_error("gaze needs rot, jitter or off, got '%s'", a.s(1));
+        }
+        return;
+    }
+
     // --- hands --------------------------------------------------------------
     if (a.is(0, "hand")) {
         const int h = hand_arg(a, 1);
@@ -766,6 +782,8 @@ void write_state_json() {
     fprintf(f, "  \"head\": {\"pos\": [%.4f, %.4f, %.4f], \"ypr\": [%.2f, %.2f, %.2f], \"valid\": %s},\n",
             snap.headWorld.p.x, snap.headWorld.p.y, snap.headWorld.p.z, rad2deg(hy), rad2deg(hp),
             rad2deg(hr), r.headValid ? "true" : "false");
+    fprintf(f, "  \"gaze\": {\"yp\": [%.2f, %.2f], \"jitter\": %.2f, \"on\": %s, \"enabled\": %s},\n", rad2deg(r.gazeYaw),
+            rad2deg(r.gazePitch), rad2deg(r.gazeJitter), r.gazeOn ? "true" : "false", g.gazeEnabled ? "true" : "false");
 
     for (int h = 0; h < 2; ++h) {
         float y, p, rr;

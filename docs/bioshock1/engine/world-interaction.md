@@ -138,3 +138,84 @@ the sides went through. Now the gun's box is traced as well (F10 Hands > "Whole 
 after a scripted scene, a hack or a teleport the gun is still drawn where it was before, and a box taken there reached
 into a wall far off. While a hand counts as held at a wall its box is not measured again, so the hand and the gun stayed
 up to 75 m away, still firing, until another weapon was drawn. `box_in_hand` (gun_geometry.h) refuses such a box.
+
+## 2026-12-27 - The thing to use follows the eyes
+
+F10 Controls > "Look at things to use them" (`GazePickup`, off by default; `gaze_pickup.cpp`, rules in `gaze_focus.h`).
+
+- **How the game chooses.** `ShockPlayerController.UpdateFocus` is native and runs every 0.125 s (`FocusTestInterval`).
+  It asks `eventPlayerCalcView` (`+0x1C37D0`) for the view, clears the controller's focus fields, and traces one line without
+  width along that view, about 256 units long.
+  What the line meets goes into `CurrentUseFocus`, `CurrentHackFocus` and `CurrentFocus`.
+  `Use()` acts on `CurrentUseFocus` and traces nothing itself, so the button takes what this look found.
+- **The game's help with aiming.** With `bUseStickyBasedFocus` (on by default) the controller's `ActionTarget` (`+0x8B8`), when
+  there is one, is taken instead of the line.
+  `GamepadPlayerInput.UpdateTargets` picks it: the usable thing nearest the middle of the view within `ActionTargetRadius` (0.4,
+  about 20 degrees in the headset), from another `eventPlayerCalcView`.
+  The script calls it only while the look stick moves, so the last choice stands while the head turns away; in the simulator a prompt
+  stayed up that way with the head pointing anywhere.
+- **Derivation.** The wide string `intAShockPlayerControllerexecUpdateFocus` is named by the native table entry at
+  `+0x1688170`, which the static initializer at `+0x20828` fills with the exec thunk `+0x2C5A10`; the body is `+0x2C5A40`.
+  Its call to `eventPlayerCalcView` is the `E8` at `+0x2C5AAD`, so the view hook sees the return address `+0x2C5AB2`
+  (`patterns.h` `kUpdateFocusViewReturnRva`).
+  `UpdateTargets` was found the same way: `intUGamepadPlayerInputexecUpdateTargets`, table entry `+0x168B158`, exec thunk
+  `+0x49EB80` with the whole body in it, its call for the view at `+0x49EC81`.
+  It writes only `AimTarget`, `ActionTarget` and five dwords after them in the controller, and the two previous targets in the input
+  object (`+0x1D4`).
+  At start the mod checks that those five bytes are a call to the function it hooks, and leaves the option without effect if not.
+- **What the mod changes.** The view hook answers that one caller with the eyes' direction from the head's centre.
+  Every other caller, the rendered view among them, gets what it got before.
+  The fields are cleared after the view is asked for, so at that moment they still tell what the previous line found.
+- **The same help for the eyes.** Without it the eyes had to be within about 2 degrees of a small pickup, while the head got it from 7.
+  After answering the look, the mod runs `UpdateTargets` itself with the eyes' view and a radius of 0.15 (about 8 degrees), and keeps
+  only its `ActionTarget`.
+  `AimTarget`, which steers bullets and shows an enemy's health, is put back.
+  When the head takes over again the eyes' `ActionTarget` is cleared, or it would stand until the look stick moves.
+- **Keeping the choice.** An eye never rests on one point, and a thin line over a small pickup blinks its prompt.
+  Once the eyes' line finds something to use, the line stays on the spot it met until the eyes have been more than 1.5 degrees
+  off for 0.35 s, or more than 4 degrees off on two looks in a row.
+  The eyes unseen for less than 0.4 s is a blink; longer than that, the head chooses, as in the original.
+- **Where the eyes come from.** `XR_EXT_eye_gaze_interaction`: core turns it on when the runtime offers it and locates the
+  pose only while the option is on (`vr::get_gaze_pose`).
+- **Log.** `xr: eye gaze:` says whether the runtime and the headset have it.
+  While the option is on, a `[gaze]` line every ten seconds of play counts the looks, those with the eyes tracked, and how far the
+  eyes were from the held spot.
+
+## 2026-12-27 - The use prompt beside the thing it names
+
+F10 > HUD > "Use and hack prompts" > "At the thing" puts the name, the button and a container's list beside the thing the
+button would take, chosen by the head or by the eyes. Off by default.
+
+- **Which thing.** The controller keeps it: `CurrentUseFocus`, or `CurrentHackFocus` when there is only something to hack.
+  Both are plain object pointers, read every frame (`focus_spot.cpp`).
+- **Where on it.** A thing under 50 units in every direction: the middle of its render bounds (`Actor.GetRenderBoundingBox`),
+  at their right edge as the head sees them.
+  A pickup's `Location` is no use for that: it is the middle of a collision cylinder 44 units tall that the mesh lies in.
+  A larger thing: the spot the look meets, when it meets that thing, kept until the look is 30 degrees away from it; a vending
+  machine's `Location` is at its foot, about 120 units under the screen the player looks at.
+  Otherwise its `Location`, as the game also takes what is only near the middle of the view.
+- **The head anchor.** The camera stands the head-offset sliders' anchor away from the pose map, so a game point goes through
+  `seen_point` before `game_point_to_xr`.
+  Without it the prompt hung 28 units above the thing.
+- **The placement.** The words start about 1.5 degrees right of that spot, with the name and the first button level with it, as
+  large to the eye as on the panel and level with the head (`thing_pose` in `hud_elements_plan.h`).
+  A thing nearer than 35 cm gets its prompt at 35 cm.
+- **What it takes along.** The piece's rectangle is 0.525..0.850 x 0.300..0.620 of the capture, and the pickup lines, the "new
+  diary" box and the dollars reach into it.
+  Away from the panel those were cut in two, so the prompt takes only its own text and buttons (`prompt_parts`): the name starts
+  at x 0.530, y 0.342, and an open container's button line above it ends at x 0.690.
+- **Depth.** SteamVR depth-tests quad layers against each other, also where they are clear; the simulator does not.
+  Two quads in one plane flicker, and a prompt behind the panel's quad is hidden when the panel is listed first.
+  So the prompt lies wholly before or behind the panel (`clear_of_panel`), and is listed before the panel or after it to match.
+- **Its own place.** In the headset the ammo count showed at the thing for a moment before the prompt did, although each submitted
+  frame had the picture and the rectangle that belong together.
+  The pieces off the panel share one image below the capture, and the prompt took the place there that the ammo had one frame before.
+  The likely cause is that SteamVR can apply a quad's new rectangle and place before its new picture; this was not measured.
+  So the prompt always has the same place in that image, empty while it is on the panel, and two places in the list of quads,
+  before the panel and after it (`ElementCfg::held`). The one not in use is behind the head.
+- **An open container** keeps its list up while the look is elsewhere and the focus is gone.
+  The thing is then the `Owner` of the pawn's `InventoryManager.CurrentContainer`, and the list stays beside it.
+- **The choice at a Little Sister** (harvest or rescue) stands on both sides of the view, and the prompt's rectangle ends at y
+  0.620, between the rescue button and its word: the button went to her and the word stayed.
+  While the choice is shown the prompt does not leave the panel, nor does any other piece that runs into it (`kChoice`).
+- **After the focus is lost** the prompt keeps its place for 0.4 s, while the movie fades it out.

@@ -202,6 +202,13 @@ inline void game_point_to_xr(const FrameContext& ctx, const FVector& loc, float 
     out[2] = -dx + ctx.recenterPz;
 }
 
+// Where the headset shows game point `p`, as a point game_point_to_xr can take: the camera
+// carries the head anchor (camera.cpp's head-offset sliders) on top of the pose map, so the
+// pose map's image of p minus the anchor is where p is drawn.
+inline FVector seen_point(const FrameContext& ctx, const FVector& p) {
+    return {p.x - ctx.anchorX, p.y - ctx.anchorY, p.z - ctx.anchorZ};
+}
+
 // ---- The two trimmed pose->rot chains, as PURE functions (session 20) -------
 // Production (hands.cpp / aim.cpp) and the `vraim synccheck` sweep call the
 // SAME code, so the sweep measures the real thing. Since the session-20

@@ -4,6 +4,7 @@
 #include "menu_scene.h"
 #include "menu_theme.h"
 #include "dial_input.h"
+#include "focus_spot.h"
 #include "patterns.h"
 #include "screens.h"
 #include "script_call.h"
@@ -566,6 +567,17 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         } else if (!wheel) {
             g_dialShown = false;
         }
+        const int ip = row_index("Prompt");
+        if (cfg[ip].anchor == hudel::kThing) {
+            static bool s_behind = false; // the panel, in the last frame
+            float thing[3];
+            if (focus_spot::get(thing) && hudel::thing_pose(hudel::kPromptAt, cfg[ip].rect, f, thing, cfg[ip].scale, &cfg[ip])) {
+                hudel::clear_of_panel(cfg[ip].rect, f, &cfg[ip], &s_behind);
+                hudel::prompt_parts(live.newDiary, &cfg[ip]);
+            } else {
+                cfg[ip].anchor = hudel::kWindow;
+            }
+        }
         if (g_repark.exchange(false, std::memory_order_relaxed)) g_park.valid = false;
         hudel::HandCfg hand;
         hand.widthM = g_handWidth.load(std::memory_order_relaxed);
@@ -637,7 +649,7 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
 }
 
 const char* anchor_name(int a) {
-    static const char* const kAnchorNames[] = {"panel", "hidden", "world", "left hand", "right hand"};
+    static const char* const kAnchorNames[] = {"panel", "hidden", "world", "left hand", "right hand", "at the thing"};
     return a >= 0 && a < hudel::kAnchorCount ? kAnchorNames[a] : "?";
 }
 
@@ -763,6 +775,10 @@ void on_movie_advanced(void* movie) {
         m.newDiary = playing("_root.rightBox.UnreadLogsIndicator._currentframe") ||
                      playing("_root.rightBox.UnreadLogsIndicator_console._currentframe") ||
                      playing("_root.rightBox.QuestUnreadLogsIndicator._currentframe");
+        // These fade out on frames 11 to 42 and then rest, unseen, on the last one, 43.
+        for (const char* path : {"_root.centerBox.GathererSaveFocus._currentframe", "_root.centerBox.GathererKillFocus._currentframe",
+                                 "_root.centerBox.GathererCollectFocus._currentframe"})
+            m.choice |= playing(path) && number(path) < 43.0f;
         m.ammo = visible("_root.ammoScrollBar._visible");
         m.ammoW = number("_root.ammoScrollBar.SelectedAmmoIcon.description.holder.nText.textWidth");
         m.plasmidW = number("_root.CurrentAbilityName.holder.abilityName.textWidth");
@@ -828,7 +844,7 @@ bool menu_write(menu::Setting id, int hand, float value) {
     const int i = static_cast<int>(id) - static_cast<int>(S::HudElHealth);
     if (i >= 0 && i < kCount) {
         const int a = static_cast<int>(value);
-        if (a < 0 || a >= hudel::kAnchorCount) return false;
+        if (a < 0 || a >= hudel::kAnchorCount || (a == hudel::kThing && id != S::HudElPrompt)) return false;
         const int was = g_anchor[i].exchange(a, std::memory_order_relaxed);
         if (was != a) {
             if (a == hudel::kWorld) g_repark.store(true, std::memory_order_relaxed); // park where you look now

@@ -130,6 +130,7 @@ enum VirtualControl : uint8_t {
     VC_VIEW,
     VC_POSE_GRIP_L, VC_POSE_GRIP_R,
     VC_POSE_AIM_L,  VC_POSE_AIM_R,
+    VC_POSE_GAZE,
     VC_COUNT
 };
 
@@ -142,6 +143,11 @@ enum VirtualControl : uint8_t {
 struct Rig {
     Pose head;
     bool headValid;
+
+    // `gaze`: where the eyes look, against the head. Zero = the eyes are shut.
+    bool  gazeOn;
+    float gazeYaw, gazePitch; // radians, + left and up like `head rot`
+    float gazeJitter;         // radians, a new offset every sample
 
     Pose grip[2];   // 0 = left, 1 = right
     Pose aim[2];
