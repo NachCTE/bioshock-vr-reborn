@@ -911,7 +911,14 @@ The XR quads stand down only while both eyes were drawn within 250 ms, so one fa
 A 5 s log line counts laser draws per eye and SequentialReentry presents whose camera was not the newest expected.
 Glass and water write no depth, so the beam shows over them.
 Drawing inside the game's frame was rejected: that target is HDR (bloom, tonemap), has no motion vectors for DLSS, and the AFW rebuild would warp the beam as scenery.
-Simulator: both eyes drawn with everything off and with DLAA + AFW, grenade launcher arc included. Headset not yet checked.
+Simulator: both eyes drawn with everything off and with DLAA + AFW, grenade launcher arc included.
+
+**The barrel is measured only while the controller is still (2026-12-28, #141, the gun laser trailed in the headset).**
+The plasmid laser comes from the hand pose alone and tracked; the gun's also takes the muzzle offset and axis read from the weapon's socket.
+`on_calcview` runs more than once a tick, and some of those reads show the gun one frame older than the ray they are compared with.
+In the simulator a 90 deg/s wrist turn put 0.95 deg (one frame) into the barrel axis on those reads, about 8 cm at 5 m.
+The gun is rigid in the hand, so `update_barrel` now measures only after 100 ms within 0.7 cm and 0.7 deg, and holds that while the controller moves (0.17 deg at most in the same turn).
+Two hands on the gun still measure every call, as that barrel is not rigid in the weapon hand's frame.
 
 **The real cause (fourth look: the in-image laser sat exactly where the quads had).** The barrel
 origin ADDED the per-weapon F10 origin sliders on top of the muzzle, as trims - and the tester's

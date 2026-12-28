@@ -2338,6 +2338,29 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
             return;
         }
     }
+    // 2026-12-28 (#141): the gun is rigid in the hand, but the socket read is not from this pose: on_calcview runs more
+    // than once a tick and some reads show the gun a frame older (measured in the simulator: 1 deg of a 90 deg/s
+    // turn), so the laser trailed the gun. The barrel is measured while the controller is still and held while it moves.
+    // ponytail: two hands on the gun still measure every call (that barrel is not rigid in this controller's frame).
+    static FVector s_stillAt{};
+    static FRotator s_stillRot{};
+    static uint64_t s_movedMs = 0;
+    const float move[3] = {b.rayOrigin.x - s_stillAt.x, b.rayOrigin.y - s_stillAt.y, b.rayOrigin.z - s_stillAt.z};
+    const float stillUu = 0.7f * (ctx.worldScale > 1.0f ? ctx.worldScale : 100.0f) / 100.0f; // 0.7 cm
+    constexpr int kStillRot = 128;                                                            // 0.7 deg
+    if (move[0] * move[0] + move[1] * move[1] + move[2] * move[2] > stillUu * stillUu ||
+        abs(static_cast<int16_t>(b.aimRot.pitch - s_stillRot.pitch)) > kStillRot ||
+        abs(static_cast<int16_t>(b.aimRot.yaw - s_stillRot.yaw)) > kStillRot ||
+        abs(static_cast<int16_t>(b.aimRot.roll - s_stillRot.roll)) > kStillRot) {
+        s_stillAt = b.rayOrigin;
+        s_stillRot = b.aimRot;
+        s_movedMs = now;
+    }
+    if (inHand && use == barrel_hold::Use::Measure && !turned && !g_barrelTurned && g_barrel.valid &&
+        g_barrel.hand == hand && now - s_movedMs < 100) {
+        g_barrel.stampMs = now;
+        return;
+    }
     bool ok = inHand && use == barrel_hold::Use::Measure;
     float m[3], socketAxes[3][3], boneAxes[3][3];
     if (ok) ok = muzzle::locate(weapon, m, socketAxes, boneAxes);
