@@ -188,6 +188,11 @@ the expected steady state, not a fault.
 Every consumer that must hold for a whole cutscene now calls `hud::cinematic_hold()`, never
 `hud::letterbox()` - with the bars suppressed there are no black pixels left to detect.
 
+**The test misses a merged batch (2026-12-28).** gameswf joins neighbouring untextured shapes into one draw, and then the
+bars come as 69 or 101 vertices, not 29. Those draws were not skipped, went to the HUD target and showed as black boxes in the
+HUD's pieces. So while the bars are hidden, `button_icons.cpp` also places the bars' character above the stage as the game reads
+the movie: character 302 of HUDRadial.swf and 295 of HUDPC.swf, 1163 px up. The skip stays: it is also the scene's signal.
+
 ### 4. `bones::release()` - stopping the drive is not handing the skeleton back
 
 Three pieces of drive state outlive the last `drive()` call, and all three were suspected in the

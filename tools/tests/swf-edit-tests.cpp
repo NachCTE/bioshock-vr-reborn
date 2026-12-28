@@ -119,6 +119,16 @@ int main() {
                 check(move_right(b, 480), "a placed piece moves", x);
                 check(b == place(0x26, scaled, 15, x + 480, 12596), "by that much, and nothing else changed", x);
             }
+        // The two HUDs' cutscene bars: as far up as the field goes, which is off the stage.
+        for (const bool scaled : {false, true})
+            for (const int y : {7260, 7060}) {
+                auto b = place(0x26, scaled, 15, 12802, y);
+                check(move_down(b, -23260), "the bars move up", y);
+                check(b == place(0x26, scaled, 15, 12802, y - 23260), "by that much, and not sideways", y);
+            }
+        auto high = place(0x26, false, 15, 0, -1);
+        const auto highWas = high;
+        check(!move_down(high, -16384) && high == highWas, "a height that does not fit its field is refused");
         auto full = place(0x26, false, 13, 3643, 100);
         const auto fullWas = full;
         check(!move_right(full, 480) && full == fullWas, "a place that does not fit its field is refused");
