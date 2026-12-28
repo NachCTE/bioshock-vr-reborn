@@ -706,8 +706,9 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   (144). The one on screen is HUDPC's, although the movie stack names HUDRadial: with only HUDRadial's changed the picture
   stays the same.
 - **Other gameplay pieces found and left on the panel:** the Little Sister rescue/harvest prompt
-  (`centerBox.Gatherer{Save,Kill,Collect}Focus`, 0.16..0.69 x 0.49..0.63 - it crosses the
-  crosshair, so no rectangle takes it alone), the unread-log indicator (`rightBox.
+  (`centerBox.Gatherer{Save,Kill,Collect}Focus`: harvest 0.361..0.437, rescue 0.570..0.646, both 0.572..0.653 - it stands on
+  both sides of the crosshair, so no rectangle takes it alone; each clip is fully shown on frame 10, fades out to frame 42 and
+  then rests, unseen, on 43), the unread-log indicator (`rightBox.
   UnreadLogsIndicator`, right edge, mid height), "search again" (`ReRoll`, inside the tutorial's
   band), the research camera overlay and photo grade (`CameraOverlay`, `PhotoDisplayBox`), the
   death and Vita-Chamber screens (`DeathScreen`, `ShutterMovie`).
