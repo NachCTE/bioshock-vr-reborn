@@ -46,6 +46,7 @@ void note_camera(int eyeSign, const bvr::ue::FVector& loc, const bvr::ue::FRotat
 // Game thread (alt_eye.h owns the stereo method): arms or disarms AFW's core seams - the
 // AlternateEye path, the eye source and the held-eye rebuild.
 void set_afw(bool on);
+void set_near_plane(float uu); // the game's near plane, as the depth readers must assume it
 
 // `dlss on|off|dlaa|sr|quality <0-4>|model <0-3>|retry|status|audit on|off|near <uu>|far <uu>|body <m>`
 // `afw tint on|off|stale on|off|grid <n>|status` (`afw on|off` is alt_eye's)

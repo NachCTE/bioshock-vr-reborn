@@ -70,6 +70,7 @@ unanimous for every entry.
 | kFNameHashRva | 0x1370EC0 | 0x187D8C0 | 12/12 matched |
 | kEventVtableRva | 0xE2D584 | 0x11A40C0 | 38/38 matched (no RTTI name) |
 | kFgSceneNodeVtableRva | 0xE1846C | 0x119118C | 2/2 (ctor store) |
+| kNearClipRva | not derived | 0x1686728 | the 10.0 the scene node's finisher (0x580770) loads beside the far distance, at 0x5815EA and 0x581640; 13 references |
 | kUserSettingsVtableRva | 0xDA3878 | 0x111B284 | RTTI |
 | kClientVtableRva | 0xE4DBE0 | 0x11C1978 | RTTI |
 | kViewportVtableRva | 0xE4E448 | 0x11C2100 | RTTI |

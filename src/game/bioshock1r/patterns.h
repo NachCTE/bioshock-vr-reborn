@@ -1027,6 +1027,10 @@ inline constexpr uint32_t kFgSceneNodeViewOffset = 0x150; // view matrix the fin
 inline constexpr uint32_t kFgSceneNodeFovAOffset = 0x3F0; // from PC+0x45C (default 75.0)
 inline constexpr uint32_t kFgSceneNodeFovBOffset = 0x3F4; // from PC+0x460 (the vrfgfov field)
 inline constexpr uint32_t kFgSceneNodeBytes = 0x400;
+// The near clipping plane of every scene (float, UU, in .data). The scene node's finisher (0x580770) loads it for the
+// projection at 0x5815EA and 0x581640; 13 references in all, one of them a write.
+inline constexpr uint32_t kNearClipRva = 0x1686728;
+inline constexpr float kNearClipUu = 10.0f; // what it holds in the exe
 
 // Hands.CurrentHoldable - THE equipped-weapon pointer, read directly off the
 // rig actor (session 21 part 2). Derived live: with hands=594733A0 and the

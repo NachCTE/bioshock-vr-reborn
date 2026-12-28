@@ -1683,6 +1683,7 @@ void arm_draw_tap() {
     if (!g_tapSet.exchange(true)) bvr::frame_inspector::set_draw_tap(&kTap);
 }
 
+void set_near_plane(float uu) { g_nearUu.store(uu); }
 void init() {
     bvr::frame_inspector::request_state_changes();
     update_seams();

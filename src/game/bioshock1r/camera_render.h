@@ -30,7 +30,9 @@ struct Camera {
     bool screenSquare = false;   // the screen's shape: round or square, its frame the same shape
     bool eyeValid = false;
     float eye[3] = {0, 0, 0}; // the head in the game's hands' mesh space: a hands draw whose own eye (its localEyePos)
-                              // is far from it is another hands mesh's (the second hands), and gets no camera
+                              // is far from it is another hands mesh's, and gets no camera
+    bool eye2Valid = false;
+    float eye2[3] = {0, 0, 0}; // the same in the second hands' space, while they are up: a draw nearer to it is theirs
 };
 
 void init(const bvr::pattern_scan::ProcessImage& image);
@@ -39,7 +41,7 @@ void set_camera(const Camera& c);
 // The camera cannot be drawn (its model was not read): the game's own lens is then the only viewfinder.
 bool failed();
 // Any thread, as the shutter goes: forget the last photo and, with `wanted`, take one from the lens at the next eye
-// pass. That pass leaves the hands out, so the photo shows what they cover.
+// pass.
 void take_photo(bool wanted);
 // Render thread: draws the photo into the grading card's window in the HUD's picture. The card leaves its window
 // see-through, since flat it stands over the frozen view the photo was taken of.

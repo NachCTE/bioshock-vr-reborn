@@ -1375,11 +1375,16 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   keeps the last one of each wrist), the wrist's reference pose, `R_grip` in the wrist's frame (both constants in
   `camera_render.cpp`, from `tools\bsmesh`), then the placement (`vrcam body|turn|scale`). In the left hand the
   drawn wrist is the right's mirrored (`mirror_skins`), so the rig's mirror `mx` goes between the skin and the bind.
+- **Held to the eye (2026-12-28).** The game's near plane is 10 uu, 10 cm, so the camera was cut away as the eye came to
+  its screen. While it is in the hand the plane stands at 3 uu (`kNearClipRva`, one global float every scene, cull and
+  effect reads), and the depth readers are told (`temporal::set_near_plane`).
 - **The second hands** (gun + plasmid) draw with the same index count, in their own space, moved with the other
   hand. Every skinned mesh is gathered before any is drawn, so the gather cannot mark the draw. The draw's own
   `localEyePos` (c14) tells them apart: the game thread puts the head in the game's hands' space (their actor's
   frame and DrawScale, `palette::world_to_hands`), and a draw whose c14 is more than 12 uu from it gets no camera (the
-  vertex shader puts it behind the near plane). In the simulator the game's hands read c14 (-1.2, +-3.0, 8.6)
+  vertex shader puts it behind the near plane). As the hands meet, the two spaces come within 12 uu and a second camera
+  hung in the air (headset, 2026-12-28), so the head is put in the second hands' space too, and a draw whose c14 is
+  nearer to that one is theirs. In the simulator the game's hands read c14 (-1.2, +-3.0, 8.6)
   against a computed (-1.2, 0.0, 8.6); the second hands read (28.8, 11.0, -4.5). Matching by draw order (the
   vertex ranges in gather order) held in the simulator and failed in the headset: the camera floated between the
   hands. c44-c46 (`localToWorld`) is not filled for these draws (zeros or another pass's values): do not use it.
@@ -1391,6 +1396,14 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   While the camera is held, `palette.cpp` re-poses the weapon hand's fingers with CameraFire's joint rotations
   (parents first, each joint keeping its drawn offset): on the copy before the mirror for the left hand, before
   the hands are placed for the right.
+- **Past the eye's view.** The lens shows the eye's own image, so a camera turned away from the head's view asks for
+  rays that image does not have; its last row then ran down the lens in stripes.
+  The scene is folded back at the edge instead, and the picture's alpha keeps how far out each ray is: the lens goes out
+  of focus with it, as a whole and by the ray. The same picture serves both eyes.
+- **The glass.** The game's own focus is `DepthOfFieldEffect`, a pass over the whole view that keeps the middle sharp; it
+  is skipped while the camera is in the hand and cannot run on the lens alone.
+  `ps_screen` gives the lens its look: sharp in the middle, soft towards the frame, with the glint and the rim of a
+  convex glass, lit by the picture's own mean brightness so that a dark room gives none.
 - **Held up, not pointed.** A camera held up like a real one does not point along the controller's aim pose. The
   screen and the photo's cone turn together against it (`vr::HandScreen::turn`, additive, identity by default;
   F10 > Hands > Research camera, the tilt/turn/roll rows; `vrcam aim p y r`). The body's place in the hand is the
@@ -1430,15 +1443,22 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
 - **Each eye's pass, as the draw stream shows it (2026-12-16 g).** A depth + stencil clear of the eye's depth, then
   the hands' base pass (two hands draws), then shadow maps and the world, then the hands' additive light passes (six
   draws). The hands draw with viewport depth 0..0.01 (`hand_contact` may move them into the world's range). The world
-  is never drawn behind the hands; dropping the base pass leaves the hands see-through (tried). So the screen's
-  picture copy, taken at the first light pass, holds the hands' unlit base, and the depth copied right after the
-  base pass holds only the hands over the clear: that is the hands' mask, and the screen fills masked pixels from
-  the world around them. The camera is drawn with the light passes only, so it is never in the copy.
+  is never drawn behind the hands; dropping the base pass leaves the hands see-through (tried). The depth
+  copied right after the base pass holds only the hands and the camera over the clear: that is the hands' mask.
+- **The screen sees through the hands (2026-12-28).** The hand and the camera cover just what the lens is aimed at, and
+  filling those pixels from around them showed scraps of the wall in the middle of the screen.
+  In the one eye the picture comes from, the base pass is copied aside and erased (colour 0, depth 1) at the first
+  world draw, so the game draws the world whole.
+  At the first light pass the scene is copied for the screen, and the base pass goes back by depth.
+  The put-back cannot wait for a target without depth: the game binds the scene's colour without depth several times
+  in the middle of a scene.
+  An eye is set aside only when the last eye with hands had a light pass, since that pass is what puts them back.
+  Clears with no hands after them come between the eyes and do not count.
 - **The photo on the card (2026-12-28).** The card's window is see-through in the movie: on the flat screen the frozen
   view behind it is the photo.
   In the world it showed whatever stood behind the card, with the player's own hand and camera across it.
-  At the shutter the mod draws the lens' view into a texture of its own from one eye pass with the foreground's draws
-  left out (viewport MaxDepth 0.5 or less), so no hand is in it.
+  At the shutter the mod draws the lens' view into a texture of its own from the same copy of the scene as
+  the screen's, so no hand is in it.
   It then draws that texture under the card's own art in the HUD capture, as a sepia print (`draw_card_photo`).
   The window is x 0.085 to 0.915 and y 0.115 to 0.895 of the capture.
   The hands and the held gun are not drawn while the card is up.

@@ -58,15 +58,15 @@ Taking a photo can show the camera's reticle in the middle of the HUD for a few 
 the card's first 200 ms did not help in the headset and was reverted.
 Cause found 2026-12-28: the game hides its camera lens at every shot, and hiding an already hidden lens plays its
 closing from fully visible.
-The repeated call is dropped now; reproduced and checked in the simulator, not in the headset yet.
+The repeated call is dropped now; reproduced and checked in the simulator, and not seen in the headset since.
 
 ### Research camera screen is the eye's scene re-projected - OPEN (#143)
 
-The screen on the camera's back (since 2026-12-16 f) samples each eye's own scene, copied before the hands, along the
-lens rays. It is not a render from the camera: what the eye cannot see (behind a pillar, off the edge of the eye
-image) is missing or clamped, and each eye's screen differs slightly. Where the hands cover the eye's view the
-screen fills in from the world around them (a smear when a hand covers much of the lens). The hands' mask costs two
-full depth copies per eye while the screen is on. The model's texture is lit by a fixed term (no scene lights), and in the left hand it is
+The screen on the camera's back (since 2026-12-16 f) samples the scene of one eye along the lens rays, and both eyes see
+that one picture (since 2026-12-28). It is not a render from the camera: what that eye cannot see behind a pillar is
+missing, and past the edge of its image the picture goes out of focus. What the hands and the
+camera cover is in it since 2026-12-28: they are set aside in the picture's eye until the world is drawn, which costs a
+depth copy, two colour copies and two full-screen passes a frame. The model's texture is lit by a fixed term (no scene lights), and in the left hand it is
 mirrored. The fingers take the game's own camera grip (its CameraFire still), not a grip solved against this mesh,
 so they may cut into the body or stand off it until the placement is tuned (F10 > Hands > Research camera). The
 photo's cone sits on the controller's aim pose, turned by hand to match the drawn lens. The grading card is shown as
