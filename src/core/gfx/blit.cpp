@@ -56,6 +56,26 @@ float4 ps_process(VSOut i) : SV_Target {
     c.a = max(c.a, saturate(lum * 0.35));
     return c;
 }
+float4 ps_straight(VSOut i) : SV_Target {
+    float4 c = tex0.Sample(samp0, i.uv);
+    return float4(c.rgb * c.a, c.a);
+}
+cbuffer QuadCB : register(b0) { float4 corner[4]; float4 rect; } // clip space; rect: left, top, right, bottom in uv
+struct QuadOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; float2 at : TEXCOORD1; };
+QuadOut vs_quad(uint id : SV_VertexID) {
+    static const uint order[6] = {0, 1, 2, 2, 1, 3};
+    uint c = order[id];
+    QuadOut o;
+    o.at = float2(c & 1, c >> 1);
+    o.pos = corner[c];
+    o.uv = lerp(rect.xy, rect.zw, o.at);
+    return o;
+}
+// The outermost pixel fades: a hard edge steps from pixel to pixel as the head moves.
+float4 ps_quad(QuadOut i) : SV_Target {
+    float2 in_px = min(i.at, 1 - i.at) / max(fwidth(i.at), 1e-6);
+    return tex0.SampleLevel(samp0, i.uv, 0) * saturate(min(in_px.x, in_px.y));
+}
 )";
 
 ID3D11VertexShader* g_vs = nullptr;
@@ -159,7 +179,7 @@ namespace {
 bool draw_internal(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst,
                    ID3D11ShaderResourceView* src, UINT dstW, UINT dstH,
                    ID3D11PixelShader* ps, ID3D11BlendState* blend,
-                   ID3D11VertexShader* vs = nullptr) {
+                   ID3D11VertexShader* vs = nullptr, ID3D11Buffer* cb = nullptr, UINT vertices = 3) {
     if (!ctx || !dst || !src || !dstW || !dstH) return false;
     if (!ensure_pipeline(ctx)) return false;
     if (!vs) vs = g_vs;
@@ -208,11 +228,11 @@ bool draw_internal(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst,
     ctx->IASetInputLayout(nullptr);
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     ctx->VSSetShader(vs, nullptr, 0);
-    if (vs == g_vsStretch || vs == g_vsSmooth) ctx->VSSetConstantBuffers(0, 1, &g_stretchCb);
+    if (cb) ctx->VSSetConstantBuffers(0, 1, &cb);
     ctx->PSSetShader(ps, nullptr, 0);
     ctx->PSSetShaderResources(0, 1, &src);
     ctx->PSSetSamplers(0, 1, &g_sampler);
-    ctx->Draw(3, 0);
+    ctx->Draw(vertices, 0);
 
     ctx->OMSetRenderTargets(1, &oldRtv, oldDsv);
     ctx->OMSetBlendState(oldBlend, oldBf, oldMask);
@@ -283,7 +303,69 @@ bool smooth(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst, ID3D11ShaderR
     f[2] = rowsX / static_cast<float>(w);
     f[3] = rowsY / static_cast<float>(h);
     ctx->Unmap(g_stretchCb, 0);
-    return draw_internal(ctx, dst, src, w, h, g_psSmooth, nullptr, g_vsSmooth);
+    return draw_internal(ctx, dst, src, w, h, g_psSmooth, nullptr, g_vsSmooth, g_stretchCb);
+}
+
+namespace {
+ID3D11VertexShader* g_vsQuad = nullptr;
+ID3D11PixelShader* g_psQuad = nullptr;
+ID3D11PixelShader* g_psStraight = nullptr;
+ID3D11Buffer* g_quadCb = nullptr;
+
+void release_quad() {
+    if (g_vsQuad) { g_vsQuad->Release(); g_vsQuad = nullptr; }
+    if (g_psQuad) { g_psQuad->Release(); g_psQuad = nullptr; }
+    if (g_psStraight) { g_psStraight->Release(); g_psStraight = nullptr; }
+    if (g_quadCb) { g_quadCb->Release(); g_quadCb = nullptr; }
+}
+
+bool ensure_quad(ID3D11DeviceContext* ctx) { // on first use: only one runtime asks for it
+    static bool failed = false;
+    if (failed || !ensure_pipeline(ctx)) return false;
+    if (g_quadCb) return true;
+    ID3D11Device* dev = nullptr;
+    ctx->GetDevice(&dev);
+    ID3DBlob *vs = nullptr, *ps = nullptr, *st = nullptr;
+    D3D11_BUFFER_DESC bd{};
+    bd.ByteWidth = 80;
+    bd.Usage = D3D11_USAGE_DYNAMIC;
+    bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    const auto compile = [](const char* entry, const char* target, ID3DBlob** out) {
+        return SUCCEEDED(D3DCompile(kShader, strlen(kShader), nullptr, nullptr, nullptr, entry, target, 0, 0, out, nullptr));
+    };
+    const bool ok = dev && compile("vs_quad", "vs_4_0", &vs) && compile("ps_quad", "ps_4_0", &ps) &&
+                    compile("ps_straight", "ps_4_0", &st) &&
+                    SUCCEEDED(dev->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &g_vsQuad)) &&
+                    SUCCEEDED(dev->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &g_psQuad)) &&
+                    SUCCEEDED(dev->CreatePixelShader(st->GetBufferPointer(), st->GetBufferSize(), nullptr, &g_psStraight)) &&
+                    SUCCEEDED(dev->CreateBuffer(&bd, nullptr, &g_quadCb));
+    if (vs) vs->Release();
+    if (ps) ps->Release();
+    if (st) st->Release();
+    if (dev) dev->Release();
+    if (!ok) {
+        release_quad();
+        failed = true;
+        BVR_LOG("[blit] the quad shaders FAILED - menus stay in a layer of their own, over the hands");
+    }
+    return ok;
+}
+} // namespace
+
+bool quad(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst, ID3D11ShaderResourceView* src, UINT dstW, UINT dstH,
+          const float clip[4][4], const float uv[4]) {
+    if (!ensure_quad(ctx)) return false;
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (FAILED(ctx->Map(g_quadCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return false;
+    memcpy(m.pData, clip, 64);
+    memcpy(static_cast<char*>(m.pData) + 64, uv, 16);
+    ctx->Unmap(g_quadCb, 0);
+    return draw_internal(ctx, dst, src, dstW, dstH, g_psQuad, g_blend, g_vsQuad, g_quadCb, 6);
+}
+
+bool alpha_straight(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst, ID3D11ShaderResourceView* src, UINT dstW, UINT dstH) {
+    return ensure_quad(ctx) && draw_internal(ctx, dst, src, dstW, dstH, g_psStraight, g_blend);
 }
 
 bool stretch_band(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst,
@@ -299,7 +381,7 @@ bool stretch_band(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst,
     f[3] = 0.0f;
     ctx->Unmap(g_stretchCb, 0);
     // Blend OFF (replace): the band overwrites the whole destination.
-    return draw_internal(ctx, dst, src, dstW, dstH, g_ps, nullptr, g_vsStretch);
+    return draw_internal(ctx, dst, src, dstW, dstH, g_ps, nullptr, g_vsStretch, g_stretchCb);
 }
 
 namespace {
@@ -380,6 +462,7 @@ bool stretch_copy(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, ID3D11Texture2
 }
 
 void release() {
+    release_quad();
     release_stretch();
     if (g_vs) { g_vs->Release(); g_vs = nullptr; }
     if (g_vsStretch) { g_vsStretch->Release(); g_vsStretch = nullptr; }
