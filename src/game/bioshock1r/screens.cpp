@@ -13,6 +13,7 @@
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/mem_probe.h"
 #include "game/bioshock1r/menu_hands.h"
+#include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
 #include "core/gfx/hud_capture.h"
@@ -473,12 +474,13 @@ void death_watch(void* pc) {
 }
 
 bool player_out_of_play() { return g_outOfPlay; }
+bool view_covered() { return is_view_film(g_top) && !menu_scene::menu_up(); } // the fade out of the main menu: camera.cpp
 
 void on_calcview(void* pc, void* viewActor) {
     on_calcview_impl(pc, viewActor);
     // The Vita-Chamber's full-screen effect is no HUD: it stays in the eye images instead of floating on the HUD panel
     // (headset 2026-12-12: the death still showed it as a screen in the middle with the projection held).
-    bvr::hud::set_all_in_frame(hud_in_frame(g_dying, panel_screen_up()));
+    bvr::hud::set_all_in_frame(hud_in_frame(g_dying, view_covered(), panel_screen_up()));
     if (g_level && pc) update_map(pc);
     // Continue fades out over the menu (Fadeout.swf on top) with the backdrop still showing (#48).
     fill_menu_backdrop(pc, (panel_kind() == PanelKind::Pause || contains_ci(g_top, "Fadeout")) && !wcscmp(g_map, L"Entry"));

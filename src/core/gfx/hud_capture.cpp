@@ -1669,6 +1669,8 @@ void set_all_in_frame(bool on) {
         BVR_LOG("[hud] every HUD-target draw %s", on ? "stays IN THE FRAME (adapter request)" : "is routed as usual again");
 }
 
+bool all_in_frame() { return g_allInFrame.load(std::memory_order_relaxed); }
+
 void set_postfx_cine_size(bool on) {
     bool was = g_postFxCineSize.exchange(on, std::memory_order_relaxed);
     if (was != on)
