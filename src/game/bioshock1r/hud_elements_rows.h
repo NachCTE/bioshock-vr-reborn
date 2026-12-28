@@ -142,7 +142,7 @@ inline constexpr Row kRows[] = {
     {"Eve",       {0.04375f, 0.12240f, 0.32500f, 0.19167f}, 5, kAlways, kEveParts, kEveCount}, // bioAmmoBar + EVE gauge
     {"Reticle",   {0.462f, 0.460f, 0.518f, 0.557f}, 0,  kAlways},        // centerBox.ReticleHolder (596..660 x 334..398)
     {"Target",    {0.360f, 0.280f, 0.640f, 0.450f}, 2,  kAlways},        // EnemyType, FrozenHealth
-    {"Prompt",    {0.545f, 0.360f, 0.850f, 0.620f}, 1,  kAlways},        // centerBox.focusArea, ReRoll
+    {"Prompt",    {0.525f, 0.300f, 0.850f, 0.620f}, 1,  kAlways},        // centerBox.focusArea, ReRoll
     // Their right end is the name's: apply_live takes it from the movie.
     {"Ammo",      {0.035f, 0.760f, 0.380f, 0.935f}, 7,  kWeaponInHand, nullptr, 0, nullptr, 0,
                   {0.036f, 0.753f, 0.459f, 0.955f}},                     // ammoScrollBar, its gear on any of three kinds
@@ -275,6 +275,20 @@ inline void extra_row(const Live& m, int x, ElementCfg* e) {
     e->priority = 14;
     e->active = m.known && (x == kNewDiary ? m.newDiary : m.challengeTimer);
     e->text = x == kNewDiary;
+}
+// What of its rectangle the prompt takes along to the thing. The pickup lines, the "new diary" box, the ADAM count and the
+// dollars reach into it: on the panel that is no matter, but away from it they were cut in two. Columns, as build_plan needs.
+inline void prompt_parts(bool newDiary, ElementCfg* e) {
+    const float x = newDiary ? 0.765f : 0.790f;
+    const float parts[][4] = {
+        {0.525f, 0.300f, 0.700f, 0.620f}, // with an open container's button line on top, "close" to 0.690
+        {0.700f, 0.335f, x, 0.620f},
+        {x, newDiary ? 0.555f : 0.335f, 0.830f, newDiary ? 0.620f : 0.430f}, // the name and the buttons
+        {x, 0.555f, 0.830f, 0.620f},                                         // search again
+    };
+    e->nParts = newDiary ? 3 : 4;
+    for (int j = 0; j < e->nParts; ++j)
+        for (int k = 0; k < 4; ++k) e->parts[j][k] = parts[j][k];
 }
 static_assert(kPlanned <= kMaxRows, "the planner's row limit");
 

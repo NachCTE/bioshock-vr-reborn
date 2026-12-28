@@ -21,5 +21,7 @@ void init(const void* eventPlayerCalcView);
 void answer_focus_view(const void* returnAddress, const FrameContext& fc, bool gameplay, FVector* loc, FRotator* rot);
 // The start of every view the hook answers: true when that choice asked, and the view is filled in already.
 bool answer_targets_view(const void* returnAddress, void** viewActor, FVector* loc, FRotator* rot);
+// Which way the eyes chose along in the last look; false when the head chose.
+bool eyes_chose(float dir[3]);
 
 } // namespace bvr::b1r::gaze_pickup

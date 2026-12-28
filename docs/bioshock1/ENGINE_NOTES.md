@@ -202,6 +202,7 @@ A code comment that names a section (`ENGINE_NOTES "..."`) is found with `grep -
 - 2026-12-14 - Pickup size: which actors, which size, what saves keep
 - 2026-12-15 - The whole gun against walls
 - 2026-12-27 - The thing to use follows the eyes
+- 2026-12-27 - The use prompt beside the thing it names
 
 ### [Sound](engine/sound.md)
 

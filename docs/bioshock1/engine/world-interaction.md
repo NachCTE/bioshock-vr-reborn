@@ -180,3 +180,33 @@ F10 Controls > "Look at things to use them" (`GazePickup`, off by default; `gaze
 - **Log.** `xr: eye gaze:` says whether the runtime and the headset have it.
   While the option is on, a `[gaze]` line every ten seconds of play counts the looks, those with the eyes tracked, and how far the
   eyes were from the held spot.
+
+## 2026-12-27 - The use prompt beside the thing it names
+
+F10 > HUD > "Use and hack prompts" > "At the thing" puts the name, the button and a container's list beside the thing the
+button would take, chosen by the head or by the eyes. Off by default.
+
+- **Which thing.** The controller keeps it: `CurrentUseFocus`, or `CurrentHackFocus` when there is only something to hack.
+  Both are plain object pointers, read every frame (`focus_spot.cpp`).
+- **Where on it.** A thing under 50 units in every direction: the middle of its render bounds (`Actor.GetRenderBoundingBox`),
+  at their right edge as the head sees them.
+  A pickup's `Location` is no use for that: it is the middle of a collision cylinder 44 units tall that the mesh lies in.
+  A larger thing: the spot the look meets, when it meets that thing, kept until the look is 30 degrees away from it; a vending
+  machine's `Location` is at its foot, about 120 units under the screen the player looks at.
+  Otherwise its `Location`, as the game also takes what is only near the middle of the view.
+- **The head anchor.** The camera stands the head-offset sliders' anchor away from the pose map, so a game point goes through
+  `seen_point` before `game_point_to_xr`.
+  Without it the prompt hung 28 units above the thing.
+- **The placement.** The words start about 1.5 degrees right of that spot, with the name and the first button level with it, as
+  large to the eye as on the panel and level with the head (`thing_pose` in `hud_elements_plan.h`).
+  A thing nearer than 35 cm gets its prompt at 35 cm.
+- **What it takes along.** The piece's rectangle is 0.525..0.850 x 0.300..0.620 of the capture, and the pickup lines, the "new
+  diary" box and the dollars reach into it.
+  Away from the panel those were cut in two, so the prompt takes only its own text and buttons (`prompt_parts`): the name starts
+  at x 0.530, y 0.342, and an open container's button line above it ends at x 0.690.
+- **Depth.** SteamVR depth-tests quad layers against each other, also where they are clear; the simulator does not.
+  Two quads in one plane flicker, and a prompt behind the panel's quad is hidden when the panel is listed first.
+  So the prompt lies wholly before or behind the panel (`clear_of_panel`) and the quads are listed far to near (`far_first`).
+- **An open container** keeps its list up while the look is elsewhere and the focus is gone.
+  The thing is then the `Owner` of the pawn's `InventoryManager.CurrentContainer`, and the list stays beside it.
+- **After the focus is lost** the prompt keeps its place for 0.4 s, while the movie fades it out.
