@@ -411,6 +411,10 @@ same day.
 on the level that the PlayerController's `Level` points to. It is null in play, and set while the pause menu, the
 weapon wheel or a `SetPause` call holds the game; the level's clock stands still for as long as it is set. The F10 menu
 pauses through `PlayerController.SetPause(bool)` (`camera.cpp menu_pause`), which returns whether the game accepted it.
+The same call holds the game while the OpenXR session has lost FOCUSED: the headset's own menu is open, or the headset
+is off. A menu, a machine or a wheel already stops the world, so nothing is called under one (`pause_hold.h`). The hack
+board is a movie, and its flow runs on the movie's clock whatever the world does: while the session is unfocused its
+advance gets a zero step (`menu_pointer.cpp advance_detour`).
 Why the sweeps below missed the field is not known. They are kept for the screens code that was built without it.
 
 The first attempt used `Level+0x668`, which BRVR recorded as the pause field and
