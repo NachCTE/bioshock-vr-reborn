@@ -33,6 +33,14 @@ bool process(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst,
 bool smooth(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst, ID3D11ShaderResourceView* src, UINT w, UINT h,
             float rowsX, float rowsY);
 
+// Draw the `uv` part (left, top, right, bottom) of a premultiplied src as a quad with these clip-space corners (top left,
+// top right, bottom left, bottom right), blended, its outermost pixel faded.
+bool quad(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst, ID3D11ShaderResourceView* src, UINT dstW, UINT dstH,
+          const float clip[4][4], const float uv[4]);
+
+// alpha_premul for a src whose rgb is not scaled by its alpha.
+bool alpha_straight(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst, ID3D11ShaderResourceView* src, UINT dstW, UINT dstH);
+
 // Stretch a horizontal BAND of src ([topFrac .. topFrac + heightFrac] in v)
 // across the FULL destination, blending off.
 //

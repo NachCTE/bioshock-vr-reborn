@@ -1448,6 +1448,16 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   layer's blend flags as it did a quad's.
   **Not on SteamVR (headset, 2026-12-26):** SteamVR draws a quad over every projection layer, so the layer covers
   nothing there, and the hands and weapon doubled in it while the head turned. Core leaves it out on that runtime.
+  **The screen goes into the eye images there instead (2026-12-28, accepted on the Steam Frame in Stereo and AFW):** core keeps the
+  last submitted menu and its button, draws them into each eye image as that eye sees them (`eye_quad.h`), and draws the
+  hands back over them through the mask.
+  The menu then leaves the layer list; the pointer's dots stay quads over it.
+  Its picture is one frame older than the world around it, and a dot shows over a hand that should cover it.
+  While the main menu's 3D sign stands behind the menu, the menu stays a layer: the sign is quads, and they would cover it.
+  **Trap (headset, 2026-12-28):** a quad per eye for the hands, visible to that eye only, did not work.
+  Final images of the headset had ragged parts of a second quest arrow and of the weapon's outline, changing from frame to
+  frame, at the offset where the other eye's quad would show.
+  The two quads lay in one plane; the simulator showed nothing of it.
   **Under AFW (2026-12-27):** the held eye's image is rebuilt, so its foreground copy from the last capture is a
   frame older and doubles the hands.
   The rebuild therefore writes a second image while the layer is wanted: the same picture with the hands mask in
