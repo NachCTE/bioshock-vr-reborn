@@ -93,6 +93,10 @@ Against that cap, these features cost nothing visible. `[contact]` logs its own 
   against 48.0; the first has a class DrawScale of 2 and came out too long, the second has 1 and came out too short,
   so the class default is not used. The pickups of the other weapons come out no longer than the held ones and keep
   the pickup size (Tommy Gun and shotgun are the same length as the held mesh).
+- **The research camera** (2026-12-28). The mod draws the pickup's own mesh, `WP_Camera.Pickup`, in the hand, so
+  `ResearchCameraAndFilmPickup` takes the size of the camera in the hand times the hands' size and ignores the pickup
+  size. At 0.55 of the mesh and hands at 0.72 both are 15 cm tall. Before, the camera was 11 cm in the hand (0.4) and
+  25 cm on a table. From about 0.7 the hands sink into the body.
 - **A splicer's weapon** is an `AIWeapon`, not a Pickup, and the game keeps it at DrawScale 1.0. Its mesh's origin is
   in its grip, so a smaller one stays in the splicer's hand. The flashlight (`SpawnedMeleeThugFlashlight`) is 62.4 UU
   long, far more than a real one, and the player holds none: it takes the pickup size. Left alone: the pistol and machine gun, shorter than the

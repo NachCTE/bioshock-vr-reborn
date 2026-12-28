@@ -24,24 +24,27 @@ inline constexpr HeldTwin kHeldTwins[] = {
 struct Rule {
     bool resized;
     float ofHeld; // the DrawScale at which it is as long as the held weapon at 1.0; 0 = sized as a pickup
+    bool camera;  // the research camera: the mod draws this very mesh in the hand
 };
 
 // Pickups: every subclass of ShockGame's Pickup that is placed or dropped in the maps, plus the collectibles. And
 // the flashlight splicers carry and drop: 62.4 UU long, and the player holds none to compare it with.
 inline Rule rule_of(const wchar_t* cls) {
-    if (!cls) return {false, 0.0f};
+    if (!cls) return {false, 0.0f, false};
+    if (!_wcsicmp(cls, L"ResearchCameraAndFilmPickup")) return {true, 0.0f, true};
     for (const HeldTwin& t : kHeldTwins)
-        if (!_wcsicmp(cls, t.cls)) return {true, t.held / t.mesh};
+        if (!_wcsicmp(cls, t.cls)) return {true, t.held / t.mesh, false};
     const size_t len = wcslen(cls);
     return {(len >= 6 && !_wcsicmp(cls + len - 6, L"Pickup")) || !_wcsicmp(cls, L"Smoking_Pipe") ||
                 !_wcsicmp(cls, L"SpawnedMeleeThugFlashlight") ||
                 !_wcsnicmp(cls, L"NarrativeCollectibleItem", 24),
-            0.0f};
+            0.0f, false};
 }
 
 // The DrawScale to write. `pickups` is the pickups' size over their class's own DrawScale, `heldWeapon` the one the
-// weapon in the player's hand is drawn at.
-inline float draw_scale(const Rule& rule, float classDefault, float pickups, float heldWeapon) {
+// weapon in the player's hand is drawn at, `heldCamera` the research camera's.
+inline float draw_scale(const Rule& rule, float classDefault, float pickups, float heldWeapon, float heldCamera) {
+    if (rule.camera) return heldCamera;
     return rule.ofHeld > 0.0f ? rule.ofHeld * heldWeapon : classDefault * pickups;
 }
 

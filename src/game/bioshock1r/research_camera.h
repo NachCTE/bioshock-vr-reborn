@@ -36,6 +36,7 @@ void handle_command(const char* args);
 void set_enabled(bool on);
 bool enabled();
 bool in_hand(); // game thread: the camera is what the weapon hand holds
+float size();   // of the camera in the hand over its mesh, before the hands' size
 void set_cone_deg(float fullAngle); // the cone's full angle: the photo's FOV and the screen's picture
 float cone_deg();
 // 2026-12-16, F10 > Hands > Research camera: 0-2 the body in R_grip (uu), 3-5 its turn (deg), 6 its size, 7-9 the

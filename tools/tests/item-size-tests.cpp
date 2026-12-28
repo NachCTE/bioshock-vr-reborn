@@ -28,6 +28,7 @@ int main() {
     resized(L"BandagesPickup", true);
     resized(L"wrenchpickup", true); // the engine keeps the case a name was first seen in
     resized(L"Smoking_Pipe", true);
+    resized(L"ResearchCameraAndFilmPickup", true);
     resized(L"NarrativeCollectibleItem_Deco", true);
     resized(L"SpawnedMeleeThugWrench", true);
     resized(L"SpawnedMeleeThugFlashlight", true);
@@ -53,10 +54,14 @@ int main() {
             for (float classDefault : {1.0f, 2.0f}) {
                 char what[96];
                 snprintf(what, sizeof what, "%ls against the held one, UU", w.cls);
-                close(what, w.mesh * draw_scale(rule_of(w.cls), classDefault, 0.66f, held), w.held * held);
+                close(what, w.mesh * draw_scale(rule_of(w.cls), classDefault, 0.66f, held, 0.4f), w.held * held);
             }
-    close("a pickup follows the pickup size only", draw_scale(rule_of(L"CoffeePickup"), 1.5f, 0.66f, 0.71f), 0.99);
-    close("so does a weapon no longer than the held one", draw_scale(rule_of(L"ShotgunPickup"), 1.0f, 0.66f, 0.71f), 0.66);
+    close("a pickup follows the pickup size only", draw_scale(rule_of(L"CoffeePickup"), 1.5f, 0.66f, 0.71f, 0.4f), 0.99);
+    close("so does a weapon no longer than the held one", draw_scale(rule_of(L"ShotgunPickup"), 1.0f, 0.66f, 0.71f, 0.4f), 0.66);
+    // The mod draws the pickup's own mesh in the hand, so the two are one size, whatever the pickup size is.
+    close("the research camera is the one in the hand",
+          draw_scale(rule_of(L"ResearchCameraAndFilmPickup"), 1.0f, 0.66f, 0.71f, 0.4f), 0.4);
+    close("its film is a pickup", draw_scale(rule_of(L"FilmPickup"), 1.0f, 0.66f, 0.71f, 0.4f), 0.66);
 
     printf("item-size-tests: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
