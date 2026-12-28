@@ -1518,7 +1518,8 @@ and that menu is up, the mod:
 **Which page the menu shows.** Each page is a frame of the movie's main timeline. The movie interface (`movie+0x114`) has
 `get_current_frame` in vtable slot 1 (RVA `0x7D7A00`, `mov ecx,[ecx+0Ch] / mov eax,[ecx] / jmp [eax+4]`). It was found from
 slot 4, the advance that `0x432230` calls, and confirmed live: counted from 0, the main list is 28, Load Game 18, Options 5,
-and 21 for one frame at the start. It is read after each advance, so it changes with the picture. The GUI controller's
+and 21 for one frame at the start. The pause menu's own list is 1 (frame label "Pause"; 47 is "Pause No DLC").
+It is read after each advance, so it changes with the picture. The GUI controller's
 `bIsInMainMenu` does not: the movie turns it off when any entry is pressed, also Exit, whose question stands over the list
 and whose refusal sends nothing, and turns it on up to two frames away from the list's return. It is used once, to learn
 which frame is the list, from a page drawn twice in a row: switched on at a stock menu that was already up, the flag is
