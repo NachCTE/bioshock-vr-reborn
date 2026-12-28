@@ -142,6 +142,9 @@ inline constexpr uint8_t kDrainPrologue[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};
 // disk-image byte walk confirmed: arg2 IS the FRotator* (3 dwords copied to
 // the frame block +0x14), ECX is dead at entry (`push ecx` = stack alloc),
 // literal `C2 0C 00` ret, SetEvent call site 0x585C62 / ret RVA 0x585C68.
+// 2026-12-28: the pump it wakes is the texture streamer's (the event is named
+// "ProcessView"), and the rest of it is that streamer's priority pass
+// (docs/bioshock1/engine/rendering-and-lenses.md).
 inline constexpr uint32_t kFrameSubmitRva = 0x597920;
 inline constexpr uint8_t kFrameSubmitPrologue[10] = {0x55, 0x8B, 0xEC, 0x51,
                                                      0x64, 0xA1, 0x2C, 0x00,

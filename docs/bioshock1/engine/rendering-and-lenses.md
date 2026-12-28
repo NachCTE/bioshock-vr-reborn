@@ -1732,3 +1732,17 @@ Measured in the simulator, Stereo, 2736x2836 per eye, no frame limit, standing s
 
 `skinshare status` logs the streams and the time per eye since the last status, and `skinshare off` gives the engine's own behaviour to compare with.
 The addresses were found by reading the device's Lock and the dispatch in the current exe; the two vtables are named by their RTTI.
+
+## 2026-12-28 - One texture priority pass for both eyes
+
+The frame submit (`kFrameSubmitRva`) does not touch the picture.
+It is the priority pass of the texture streamer, the owner of `Level.blk`, and it runs at the end of every scene build.
+It stores the camera, clears the priority of every streamed resource and sets it again from the build's lists of visible objects and their distance (0x5C68F0, with the inlined `FVisibilityPriorityStrategy`).
+Then it sets the event `ProcessView`, which wakes the streaming thread; nothing else signals or reads that event.
+The visible lists are only read, so a build whose pass is skipped leaves nothing behind.
+
+In Stereo it ran once per eye, and the second result replaced the first after a few milliseconds.
+`SubmitDetour` now runs it in one of the two builds.
+The eyes take turns by frame (`texture_order_turn.h`): each lens sees a band at its outer edge that the other one does not, and with a fixed eye the textures in the other band would only get the priority of hidden objects.
+A frame without a second build runs it in the first.
+Found by decompiling the function, its callees and the place that creates the event.
