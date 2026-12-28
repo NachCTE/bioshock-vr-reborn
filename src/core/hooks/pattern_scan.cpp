@@ -40,9 +40,9 @@ bool region_is_readable(DWORD state, DWORD protect) {
 }
 
 // The readable region last seen at each 64 KB of address: its first page << 32 | the page past its end.
-std::atomic<uint64_t> g_regions[256];
+std::atomic<uint64_t> g_regions[4096];
 
-std::atomic<uint64_t>& region_slot(uintptr_t at) { return g_regions[(at >> 16) & 255]; }
+std::atomic<uint64_t>& region_slot(uintptr_t at) { return g_regions[(at >> 16) & 4095]; }
 
 // One read in every page of [p, p+size), size > 0.
 bool probe_read(const volatile uint8_t* p, size_t size) {
