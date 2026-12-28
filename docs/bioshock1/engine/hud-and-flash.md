@@ -692,6 +692,10 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   `CurrentAbilityName` stand `SubYOffset` (120 px) above their `...DefaultY`. The movie does not raise them for the area
   name itself, and shows no area name while a subtitle is up. In a group beside the view such a piece is shown where it
   rests, so the player sees nothing move.
+- **The radio and the audio diary stand on black** (sharedlibrary.swf, 2026-12-27): `Radio_Anim` and `Logs_Anim` each
+  start with one unnamed shape (DefineShape3 1521 and 1531) of black linear gradients, a ribbon under the name and a block
+  that darkens towards the right edge of the screen. It is the same for every portrait, and no script path reaches it.
+  `button_icons.cpp` makes its gradient stops transparent as the game reads the file; nothing on disk changes.
 - **Other gameplay pieces found and left on the panel:** the Little Sister rescue/harvest prompt
   (`centerBox.Gatherer{Save,Kill,Collect}Focus`, 0.16..0.69 x 0.49..0.63 - it crosses the
   crosshair, so no rectangle takes it alone), the unread-log indicator (`rightBox.
