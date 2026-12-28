@@ -34,6 +34,7 @@
 #include <openxr/openxr_platform.h>
 
 #include "core/vr/controller_models.h"
+#include "core/vr/local_moves.h"
 #include "core/vr/openxr_input.h"
 
 #include <imgui.h>
@@ -390,6 +391,7 @@ uint32_t g_framesSubmitted = 0;
 // per-eye views are only used on the render thread for layer submission.
 std::mutex g_poseMutex;
 HeadPose g_headPose{};
+LocalMoves g_localMoves; // render thread only
 bool g_poseValid = false;
 XrView g_views[2] = {{XR_TYPE_VIEW}, {XR_TYPE_VIEW}};
 // The previous locate's views = the generation the CURRENTLY-presented game
@@ -3554,8 +3556,8 @@ void pump_events() {
             // mirrors.
             BVR_LOG("xr: interaction profile changed (runtime rebound controllers)");
         } else if (ev.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
-            // Issue #190: log-only. Where the runtime moved the space, then the
-            // head pose in it on the next locate.
+            // Issue #190: where the runtime moved the space, then the head pose in
+            // it on the next locate. HeadPose::space tells the adapter of the move.
             const auto* rc = reinterpret_cast<const XrEventDataReferenceSpaceChangePending*>(&ev);
             const XrQuaternionf& q = rc->poseInPreviousSpace.orientation;
             const float yawDeg = atan2f(2.0f * (q.w * q.y + q.x * q.z), 1.0f - 2.0f * (q.y * q.y + q.x * q.x)) * 57.29578f;
@@ -3563,6 +3565,7 @@ void pump_events() {
                     static_cast<int>(rc->referenceSpaceType), rc->poseValid ? "valid" : "invalid",
                     rc->poseInPreviousSpace.position.x, rc->poseInPreviousSpace.position.y,
                     rc->poseInPreviousSpace.position.z, yawDeg);
+            if (rc->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL) g_localMoves.pending(rc->changeTime);
             g_logLocalHead.store(true, std::memory_order_relaxed);
         }
         ev = {XR_TYPE_EVENT_DATA_BUFFER};
@@ -4184,7 +4187,8 @@ void on_present_begin(IDXGISwapChain* swapchain) {
         if (poseOk) {
             g_headPose = {sl.pose.position.x, sl.pose.position.y, sl.pose.position.z,
                           sl.pose.orientation.x, sl.pose.orientation.y,
-                          sl.pose.orientation.z, sl.pose.orientation.w};
+                          sl.pose.orientation.z, sl.pose.orientation.w,
+                          g_localMoves.locate(g_frameState.predictedDisplayTime)};
         }
     }
 

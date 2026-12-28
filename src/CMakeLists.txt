@@ -69,6 +69,7 @@ add_library(bioshockvr SHARED
     core/vr/openxr_input.cpp
     core/vr/keep_picture.h
     core/vr/room_due.h
+    core/vr/local_moves.h
     core/vr/openxr_input.h
     core/vr/openxr_runtime.cpp
     core/vr/openxr_runtime.h
@@ -177,6 +178,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/patterns.h
     game/bioshock1r/recorder.cpp
     game/bioshock1r/step_smooth.h
+    game/bioshock1r/recenter_plan.h
     game/bioshock1r/recorder.h
     game/bioshock1r/scenedraw.cpp
     game/bioshock1r/scenedraw.h
