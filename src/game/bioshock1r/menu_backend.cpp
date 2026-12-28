@@ -11,6 +11,7 @@
 #include "camera.h"
 #include "game_ini.h"
 #include "handback.h"
+#include "held_preview.h"
 #include "room_capture.h"
 #include "core/gfx/anim_shots.h"
 #include "core/gfx/cube_snapshot.h"
@@ -451,6 +452,7 @@ public:
     void page_shown(Tab tab) override {
         if(tab==Tab::HUD) overlay::keep_hud();
         if(tab!=Tab::Controls) vr::controller_models::preview_release_if_idle(0); // not drawn this frame: free it now
+        if(tab!=Tab::Hands) held_preview::release();
     }
     // One slider at a time, above the picture: the page has no room for all of them with the picture still in view.
     void controller_preview_tuning() override {
@@ -491,6 +493,14 @@ public:
                         p.labels[i].placed=true;p.labels[i].x=a.x;p.labels[i].y=a.y;
                     }
         }
+        context->Release();
+        return true;
+    }
+    bool held_preview(uint64_t& image) override {
+        ID3D11Device* device=g_device.load();
+        if(!device) return true;
+        ID3D11DeviceContext* context=nullptr;device->GetImmediateContext(&context);
+        image=static_cast<uint64_t>(reinterpret_cast<uintptr_t>(b1r::held_preview::picture(context)));
         context->Release();
         return true;
     }
@@ -567,6 +577,7 @@ void load_preferences() {
 }
 void tick() {
     button_icons::remember_controllers();
+    held_preview::tick();
     std::vector<Edit> edits;std::vector<Action> actions;std::string profile;int hand;
     {
         std::lock_guard<std::mutex> lock(g_mutex);

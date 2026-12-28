@@ -206,10 +206,21 @@ void controller_preview(Backend& backend) {
     }
     ImGui::Dummy(ImVec2(W,bottom-(ImGui::GetCursorScreenPos().y-o.y)));
 }
+// Issue #208: the left hand and the right one, with what they hold.
+void held_preview(Backend& backend) {
+    uint64_t image=0;
+    if(!backend.held_preview(image)) return;
+    ImGui::SetNextItemOpen(true,ImGuiCond_Once); // the picture is what the tab opens on
+    if(!section("Your hands and weapon")) return;
+    const float w=ImGui::GetContentRegionAvail().x;
+    if(image) ImGui::Image(ImTextureRef(static_cast<ImTextureID>(image)),ImVec2(w,w*.5f));
+    else theme::note("Your hands and what they hold show here while you play.");
+}
 void draw_page(Backend& backend,ViewState& state,Level level,const Context& context) {
     backend.page_shown(state.tab);
     if(state.tab==Tab::Controls && level==Level::Debug) backend.controller_preview_tuning();
     if(state.tab==Tab::Controls) controller_preview(backend);
+    if(state.tab==Tab::Hands) held_preview(backend);
     if(state.tab==Tab::Hands || (state.tab==Tab::IK && context.handMode<4) || state.tab==Tab::Aim || state.tab==Tab::HUD) hand_selector(state,context);
     std::size_t count=0;const Spec* all=specs(count);
     std::vector<std::string> sections;

@@ -145,6 +145,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/menu_online.cpp
     game/bioshock1r/menu_version.h
     game/bioshock1r/camera_render.cpp
+    game/bioshock1r/held_preview.cpp
     game/bioshock1r/camera_model.cpp
     game/bioshock1r/sound_engine.cpp
     game/bioshock1r/sound_engine.h
