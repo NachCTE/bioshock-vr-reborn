@@ -22,7 +22,7 @@ static void check(bool got, bool want, const char* what) {
     }
 }
 
-static double us_per_call(const void* p, bool viaWindows) {
+static double us_per_call(const uint8_t* p, bool viaWindows, size_t apart = 0) { // `apart`: takes turns with another address
     constexpr int kCalls = 20000;
     double best = 1e9;
     for (int round = 0; round < 5; ++round) {
@@ -31,7 +31,8 @@ static double us_per_call(const void* p, bool viaWindows) {
         QueryPerformanceCounter(&a);
         for (int i = 0; i < kCalls; ++i) {
             MEMORY_BASIC_INFORMATION mbi;
-            if (viaWindows ? !VirtualQuery(p, &mbi, sizeof(mbi)) : !is_memory_valid(p, 4)) return 1e9;
+            const uint8_t* at = p + (i & 1) * apart;
+            if (viaWindows ? !VirtualQuery(at, &mbi, sizeof(mbi)) : !is_memory_valid(at, 4)) return 1e9;
         }
         QueryPerformanceCounter(&b);
         const double us = (b.QuadPart - a.QuadPart) * 1e6 / f.QuadPart / kCalls;
@@ -74,6 +75,15 @@ int main() {
     const double ours = us_per_call(m, false), windows = us_per_call(m, true);
     printf("  a repeated check %.4f us, VirtualQuery %.4f us\n", ours, windows);
     check(ours * 4 < windows, true, "a repeated check is at least 4 times cheaper than VirtualQuery");
+
+    // The game's objects lie all over its memory: two regions 16 MB apart are both remembered.
+    constexpr size_t kApart = 0x1000000;
+    auto* far2 = static_cast<uint8_t*>(VirtualAlloc(nullptr, 2 * kApart, MEM_RESERVE, PAGE_READWRITE));
+    if (!far2 || !VirtualAlloc(far2, kPage, MEM_COMMIT, PAGE_READWRITE) ||
+        !VirtualAlloc(far2 + kApart, kPage, MEM_COMMIT, PAGE_READWRITE)) return 2;
+    const double turns = us_per_call(far2, false, kApart), turnsWindows = us_per_call(far2, true, kApart);
+    printf("  taking turns %.4f us, VirtualQuery %.4f us\n", turns, turnsWindows);
+    check(turns * 4 < turnsWindows, true, "two regions 16 MB apart do not push each other out");
 
     printf("%d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
