@@ -2665,8 +2665,8 @@ void on_calcview(const FrameContext& ctx) {
     const int h2 = r2 == &g_plasmidRayR ? 1 : 0;
     // 2026-12-16: each ray takes its hand's aim style (F10 Aim style); the wrench and the camera take none.
     const bool live = ctx.vrDriving && g_gameplayView;
-    const int st0 = loadout::no_aim_item(g_weaponKey.c_str()) ? kStyleNothing : style_of(lh);
-    const int st1 = r2 ? style_of(h2) : kStyleNothing;
+    int st0 = loadout::no_aim_item(g_weaponKey.c_str()) ? kStyleNothing : style_of(lh);
+    int st1 = r2 ? style_of(h2) : kStyleNothing;
     const bool beam0 = st0 != kStyleDots, beam1 = st1 != kStyleDots;
     lc.enabled = live && style_laser(st0);
     lc.beam = beam0;
@@ -2709,6 +2709,40 @@ void on_calcview(const FrameContext& ctx) {
                                             return hand_contact::ray_hit_uu(view, from, u, len);
                                         },
                                         g_arc);
+        }
+    }
+    // No aid for a ray that ends out of view (loadout::EndInView): at the trace's hit, at its reach when it met nothing,
+    // or where the grenade arc lands.
+    float solid[2] = {1.0f, 1.0f}; // each ray's aids: 1 solid, 0 gone
+    float halfH = 0.0f, halfV = 0.0f;
+    if (live && bvr::vr::headset_half_fov_deg(&halfH, &halfV)) {
+        constexpr float kRad = 3.14159265f / 180.0f;
+        const float imageH = tanf(bvr::vr::rendered_hfov_deg() * 0.5f * kRad);
+        uint32_t eyeW = 0, eyeH = 0;
+        const float imageV = bvr::vr::recommended_eye_size(&eyeW, &eyeH) ? imageH * eyeH / eyeW : 0.0f;
+        const float tanH = loadout::EndInView::edge_tan(tanf(halfH * kRad), imageH);
+        const float tanV = loadout::EndInView::edge_tan(tanf(halfV * kRad), imageV);
+        float f[3], r[3], u[3];
+        ue_rot_basis(FRotator{ctx.camPitch, ctx.camYaw, ctx.camRoll}, f, r, u);
+        const Ray* rays[2] = {&g_ray[lh], r2};
+        for (int i = 0; i < 2; ++i) {
+            const Ray* ray = rays[i];
+            if (!ray || !ray->valid || ray->synthetic) continue;
+            float dir[3];
+            ue_rot_to_dir(ray->rot, dir);
+            const float len = g_traceHitUu[i] > 0.0f ? g_traceHitUu[i] : kAimTraceUu;
+            float end[3] = {ray->origin.x + dir[0] * len, ray->origin.y + dir[1] * len, ray->origin.z + dir[2] * len};
+            if (i == 0 && g_arcN >= 2) memcpy(end, g_arc[g_arcN - 1], sizeof end);
+            const float d[3] = {end[0] - ctx.camX, end[1] - ctx.camY, end[2] - ctx.camZ};
+            const float local[3] = {d[0] * f[0] + d[1] * f[1] + d[2] * f[2], d[0] * r[0] + d[1] * r[1] + d[2] * r[2],
+                                    d[0] * u[0] + d[1] * u[1] + d[2] * u[2]};
+            solid[i] = loadout::EndInView::opacity(local, tanH, tanV);
+            if (solid[i] > 0.0f) continue;
+            (i == 0 ? st0 : st1) = kStyleNothing;
+            if (i == 0) {
+                lc.enabled = false;
+                g_arcN = 0;
+            }
         }
     }
     // Locked to the barrel: the laser takes no trim either (it draws the fire ray when there is
@@ -2808,6 +2842,8 @@ void on_calcview(const FrameContext& ctx) {
                 ue_rot_to_dir(r2->rot, g_seg.dir2);
                 g_seg.reticle2Uu = reticleM * uuPerM;
             }
+            g_seg.opacity = solid[0];
+            g_seg.opacity2 = solid[1];
             memcpy(g_seg.reticleRgb, reticle_rgb(lh), sizeof g_seg.reticleRgb);
             memcpy(g_seg.reticle2Rgb, reticle_rgb(h2), sizeof g_seg.reticle2Rgb);
             memcpy(g_seg.laserRgb, laser_rgb(lh), sizeof g_seg.laserRgb);
@@ -2841,6 +2877,7 @@ void on_calcview(const FrameContext& ctx) {
         l2.hand = h2;
         l2.muzzle = false;
         memcpy(l2.rgb, laser_rgb(h2), sizeof l2.rgb);
+        l2.opacity = solid[1];
         if (l2.enabled) {
             float dir[3];
             ue_rot_to_dir(r2->rot, dir);
@@ -2869,6 +2906,7 @@ void on_calcview(const FrameContext& ctx) {
         bvr::vr::set_laser_slot(1, l2);
     }
     memcpy(lc.rgb, laser_rgb(lh), sizeof lc.rgb);
+    lc.opacity = solid[0];
     bvr::vr::set_laser(lc);
 
     // Session 29: publish the aim DOT from the finished ray, not from a second
@@ -2879,6 +2917,7 @@ void on_calcview(const FrameContext& ctx) {
     dc.enabled = reticle0 && !(inImage && g_seg.reticle);
     dc.sizeDeg = reticle_deg(lh);
     memcpy(dc.rgb, reticle_rgb(lh), sizeof dc.rgb);
+    dc.opacity = solid[0];
     const Ray& dr = g_ray[lh];
     if (dc.enabled && g_enabled.load(std::memory_order_relaxed) && g_gameplayView && dr.valid) {
         float dir[3];
@@ -2919,6 +2958,7 @@ void on_calcview(const FrameContext& ctx) {
     d2.enabled = reticle1 && !(inImage && g_seg.reticle2);
     d2.sizeDeg = reticle_deg(h2);
     memcpy(d2.rgb, reticle_rgb(h2), sizeof d2.rgb);
+    d2.opacity = solid[1];
     if (d2.enabled && g_enabled.load(std::memory_order_relaxed) && g_gameplayView) {
         float dir[3];
         ue_rot_to_dir(r2->rot, dir);

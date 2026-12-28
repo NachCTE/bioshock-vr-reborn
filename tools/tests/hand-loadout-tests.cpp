@@ -48,6 +48,34 @@ int main() {
         check(!left_ray_beside_gun(true, false, false, true), "beside a gun, a left hand without a plasmid has no ray");
         check(!left_ray_beside_gun(true, true, true, true), "a hand that holds the gun with the other one has no ray");
         check(!aids_in_image(true, true, true, true), "suppressed: nothing is drawn into the eye image");
+        // the end of a ray, from the head (forward, right, up), in a 100 x 100 degree view
+        const float t = 1.1918f;
+        const float ahead[3] = {300, 40, -60}, behind[3] = {-300, 10, 0}, left[3] = {100, -200, 0}, above[3] = {100, 0, 200};
+        const float edge[3] = {100, 100 * t, 0}, past[3] = {100, 0, -103 * t}; // past: a gun at the floor
+        auto solid = [&](const float* end) { return EndInView::opacity(end, t, t); };
+        check(solid(behind) == 0.0f, "a ray that ends behind the player shows nothing");
+        check(solid(left) == 0.0f && solid(above) == 0.0f, "nor one that ends beside or above the view");
+        check(solid(edge) == 0.0f && solid(past) == 0.0f, "at the edge and past it nothing is left");
+        check(solid(ahead) == 1.0f, "control: a ray that ends well in view is solid");
+        // the end carried from the middle to the edge, half a degree at a time: it fades, it does not switch
+        float last = 1.0f, step = 0.0f;
+        bool falls = true;
+        int part = 0;
+        for (float deg = 0.0f; deg <= 51.0f; deg += 0.5f) {
+            const float at[3] = {100, 0, 100 * tanf(deg * 3.14159265f / 180.0f)};
+            const float o = solid(at);
+            falls = falls && o <= last;
+            step = last - o > step ? last - o : step;
+            part += o > 0.0f && o < 1.0f;
+            last = o;
+        }
+        check(falls && last == 0.0f && step < 0.12f && part >= 10, "nearing the edge it fades step by step", step, 0.12f);
+        // a headset that sees 60 degrees to a side, over a picture drawn 50 to a side: the picture is the view
+        const float wide = 1.7321f, between[3] = {100, 0, -100 * 1.4281f}; // 55 degrees down
+        const float e = EndInView::edge_tan(wide, t);
+        check(EndInView::opacity(between, e, e) == 0.0f, "an end past the drawn picture shows nothing, whatever the headset could see");
+        check(EndInView::opacity(between, wide, wide) > 0.0f, "control: against the headset alone it would show");
+        check(EndInView::edge_tan(t, wide) == t && EndInView::edge_tan(t, 0.0f) == t, "a wider picture, or none read, leaves the headset's edge");
         // NEGATIVE CONTROL: the same calls with something in the hand DO show the aids
         check(!no_aim_item("Pistol") && !no_aim_item("Plasmid"), "control: a gun and a plasmid take aids");
         check(left_ray_beside_gun(true, true, false, true), "control: beside a gun, a plasmid has its ray");
