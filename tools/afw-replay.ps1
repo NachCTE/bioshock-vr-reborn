@@ -45,9 +45,11 @@ try {
     $src = Join-Path $PSScriptRoot "afw-replay.cpp"
     $warp = Join-Path $repo "src\game\bioshock1r\afw_gpu.cpp"
     $needsBuild = -not (Test-Path $exe) -or (Get-Item $src).LastWriteTime -gt (Get-Item $exe).LastWriteTime -or
-             (Get-Item $warp).LastWriteTime -gt (Get-Item $exe).LastWriteTime
+             (Get-Item $warp).LastWriteTime -gt (Get-Item $exe).LastWriteTime -or
+             (Get-Item ([IO.Path]::ChangeExtension($warp, 'hlsl'))).LastWriteTime -gt (Get-Item $exe).LastWriteTime
     if ($needsBuild) {
-        & $msvc.Cl /nologo /EHsc /W4 /O2 /std:c++17 /permissive- /I (Join-Path $repo "src") "/Fe:$exe" $src $warp `
+        Build-BvrAfwShaders $repo $bin
+        & $msvc.Cl /nologo /EHsc /W4 /O2 /std:c++17 /permissive- /I (Join-Path $repo "src") /I $bin "/Fe:$exe" $src $warp `
             /link d3d11.lib d3dcompiler.lib | Where-Object { $_ -notmatch '^[\w\-]+\.cpp$' }
         if ($LASTEXITCODE -ne 0) { throw "afw-replay compilation failed" }
     }
