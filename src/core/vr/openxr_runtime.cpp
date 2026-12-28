@@ -38,6 +38,7 @@
 #include <tlhelp32.h>
 #include <shlobj.h>
 #include <share.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
