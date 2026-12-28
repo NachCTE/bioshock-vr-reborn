@@ -18,6 +18,10 @@ constexpr MenuHands menu_hands(bool overWorld, bool controllers, bool drawn, boo
     return {overWorld && !controllers && drawn, overWorld && controllers && !f10};
 }
 
+// The hand that points in a menu, by role: 1 has the gun, in either controller. A menu opens on the gun's hand; then the
+// hand that pulled its trigger last keeps it (`hand`). `was`, `open`: a menu was up on the frame before, and is now.
+constexpr int menu_hand(int hand, bool was, bool open) { return open && !was ? 1 : hand; }
+
 // What goes with the hidden hands: the hands and the weapon themselves (`roots`, null for none), and any actor hanging on
 // one of them (`onA`, `onB`: its two attachment links), such as the Tommy Gun's drum, which is no part of the gun's mesh.
 constexpr bool hidden_with(const void* owner, const void* onA, const void* onB, std::initializer_list<const void*> roots) {
