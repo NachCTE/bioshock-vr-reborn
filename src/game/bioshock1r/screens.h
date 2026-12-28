@@ -61,6 +61,8 @@ bool player_out_of_play();
 
 // A film or a fade covers the whole view (screens_plan.h is_view_film): nothing of ours belongs over it. Game thread.
 bool view_covered();
+// That is a fade over the live view, not on the flat screen: hud_elements shows it.
+bool view_fading();
 
 // Located LevelInfo, for anything else that needs it. Null until found.
 void* level();

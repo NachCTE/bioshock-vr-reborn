@@ -29,6 +29,8 @@ int main() {
 
     check(is_view_film("..\\FlashMovies\\GenericBinkContainer.swf"), true, "the harvest's film is over the view");
     check(is_view_film("..\\FlashMovies\\Fadeout.swf"), true, "the fade before a bathysphere leaves is over the view");
+    check(is_view_fade("..\\FlashMovies\\Fadeout.swf"), true, "a fade is shown alone, without the HUD under it");
+    check(is_view_fade("..\\FlashMovies\\GenericBinkContainer.swf"), false, "a film is no fade: it stays in the frame");
     for (const char* m : {"..\\FlashMovies\\HUDRadial.swf", "..\\FlashMovies\\PlasmidTrainingContainer.swf", ""})
         check(is_view_film(m), false, m);
 

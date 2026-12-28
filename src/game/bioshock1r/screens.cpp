@@ -475,12 +475,13 @@ void death_watch(void* pc) {
 
 bool player_out_of_play() { return g_outOfPlay; }
 bool view_covered() { return is_view_film(g_top) && !menu_scene::menu_up(); } // the fade out of the main menu: camera.cpp
+bool view_fading() { return view_covered() && is_view_fade(g_top) && !vr::cinematic_active(); }
 
 void on_calcview(void* pc, void* viewActor) {
     on_calcview_impl(pc, viewActor);
     // The Vita-Chamber's full-screen effect is no HUD: it stays in the eye images instead of floating on the HUD panel
     // (headset 2026-12-12: the death still showed it as a screen in the middle with the projection held).
-    bvr::hud::set_all_in_frame(hud_in_frame(g_dying, view_covered(), panel_screen_up()));
+    bvr::hud::set_all_in_frame(hud_in_frame(g_dying, view_covered() && !view_fading(), panel_screen_up()));
     if (g_level && pc) update_map(pc);
     // Continue fades out over the menu (Fadeout.swf on top) with the backdrop still showing (#48).
     fill_menu_backdrop(pc, (panel_kind() == PanelKind::Pause || contains_ci(g_top, "Fadeout")) && !wcscmp(g_map, L"Entry"));
