@@ -48,6 +48,7 @@
 #include "game/bioshock1r/recenter_plan.h"
 #include "game/bioshock1r/recorder.h"
 #include "game/bioshock1r/scenedraw.h"
+#include "game/bioshock1r/pause_hold.h"
 #include "game/bioshock1r/step_smooth.h"
 #include "game/bioshock1r/temporal.h"
 #include "game/bioshock1r/menu_blur.h"
@@ -1529,31 +1530,27 @@ bool hack_in_reach(void* pc, void* pawn) {
     return off >= 0 && read_ptr(pc, off, &focus) && focus;
 }
 
-// The F10 menu pauses the game with the call the weapon wheel uses, which keeps the world and the hands drawing.
-// A pause somebody else holds (a wheel, the pause menu) stays theirs. Game thread.
+// The F10 menu and the headset's own menu pause the game with the call the weapon wheel uses, which keeps the world and
+// the hands drawing. When: pause_hold.h. Game thread.
 void menu_pause(void* pc, void* pawn, bool gameplay) {
-    static bool s_ours = false;
-    static uint64_t s_next = 0;
-    const bool menu = bvr::overlay::visible();
-    if ((!menu && !s_ours) || !pc || !pawn || !script::ready() || !script::properties_ready(pawn)) return;
+    static PauseHold s_hold;
+    const bool f10 = bvr::overlay::visible();
+    const bool wanted = f10 || bvr::vr::focus_lost();
+    if ((!wanted && !s_hold.ours) || !pc || !pawn || !script::ready() || !script::properties_ready(pawn)) return;
     const int32_t levelOff = script::property_offset(pc, L"Level");
     void* level = nullptr;
     void* pauser = nullptr;
     if (levelOff < 0 || !read_ptr(pc, levelOff, &level) || !level) return;
     const int32_t pauserOff = script::property_offset(level, L"Pauser");
     if (pauserOff < 0 || !read_ptr(level, pauserOff, &pauser)) return;
-    if (!pauser) s_ours = false; // resumed by the game, or a new level
+    const PauseHold::Act act = s_hold.step(wanted, pauser != nullptr, gameplay,
+                                           screens::panel_screen_up() || wheel_state::open_kind() >= 0, GetTickCount64());
     struct { int32_t pause, ret; } p{};
-    if (menu) {
-        const uint64_t now = GetTickCount64();
-        if (pauser || !gameplay || now < s_next) return;
-        s_next = now + 250; // the game refuses while the player dies or teleports
+    if (act == PauseHold::Act::Pause) {
         p.pause = 1;
-        s_ours = script::call(pc, "SetPause", &p) && p.ret;
-        if (s_ours) BVR_LOG("[menu] game paused while the menu is up");
-    } else if (s_ours) {
-        s_ours = false;
-        if (screens::panel_screen_up() || wheel_state::open_kind() >= 0) return; // theirs to end now
+        s_hold.ours = script::call(pc, "SetPause", &p) && p.ret;
+        if (s_hold.ours) BVR_LOG("[menu] game paused while %s", f10 ? "the F10 menu is up" : "the headset shows its own menu");
+    } else if (act == PauseHold::Act::Resume) {
         script::call(pc, "SetPause", &p);
         BVR_LOG("[menu] menu closed, game resumed");
     }

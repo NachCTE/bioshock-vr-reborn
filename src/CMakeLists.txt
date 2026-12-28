@@ -181,6 +181,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/patterns.h
     game/bioshock1r/recorder.cpp
     game/bioshock1r/step_smooth.h
+    game/bioshock1r/pause_hold.h
     game/bioshock1r/recenter_plan.h
     game/bioshock1r/recorder.h
     game/bioshock1r/scenedraw.cpp

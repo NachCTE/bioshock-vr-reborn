@@ -7336,6 +7336,10 @@ bool session_live() {
     return g_session != XR_NULL_HANDLE;
 }
 
+bool focus_lost() {
+    return g_everFocused.load(std::memory_order_relaxed) && g_state != XR_SESSION_STATE_FOCUSED;
+}
+
 int64_t last_predicted_time() {
     return static_cast<int64_t>(g_frameState.predictedDisplayTime);
 }
@@ -8350,6 +8354,7 @@ bool get_gaze_pose(HeadPose&) { return false; }
 void set_sim_hand_pose(int, bool, bool, const float[3], const float[4]) {}
 void clear_sim_hand_poses() {}
 bool session_live() { return false; }
+bool focus_lost() { return false; }
 int64_t last_predicted_time() { return 0; }
 int64_t display_period_ns() { return 0; }
 bool vr_camera_mode() { return false; }

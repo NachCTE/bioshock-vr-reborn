@@ -121,6 +121,9 @@ void clear_sim_hand_poses();
 // while this holds - a live session and a replay would be two writers on the
 // same funnel.
 bool session_live();
+// True from the moment the running session loses the player's input (the headset's own menu is open, the headset is off)
+// until it is back. False before the session first had it. Any thread.
+bool focus_lost();
 
 // The last xrWaitFrame's predictedDisplayTime (0 with no session) - recorded
 // as per-frame metadata.
