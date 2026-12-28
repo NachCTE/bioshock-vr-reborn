@@ -166,10 +166,12 @@ inline bool aids_in_image(bool on, bool gameplayView, bool rayValid, bool suppre
     return on && gameplayView && rayValid && !suppressed;
 }
 // A ray's aids show only while its end is in view: a beam to a place the player cannot see tells nothing. `end` is that
-// point from the head (forward, right, up; any unit), the tangents are the headset's half angles, the wider of the two
-// eyes. It has to come a little inside to show and go a little outside to hide, so it does not blink at the edge.
+// point from the head (forward, right, up; any unit), the tangents are the view's half angles, the wider of the two
+// eyes. It hides at the edge and has to come back a little inside it to show again, so it does not blink there.
 struct EndInView {
-    static constexpr float kShow = 0.95f, kHide = 1.05f; // of the edge's tangent
+    static constexpr float kShow = 0.90f, kHide = 1.0f; // of the edge's tangent: past the edge nothing stays
+    // The edge: the headset's, or the game image's when that is narrower (F10 FOV; 0 = not read yet).
+    static constexpr float edge_tan(float headset, float image) { return image > 0.0f && image < headset ? image : headset; }
     bool shown = false;
     bool update(const float end[3], float tanH, float tanV) {
         const float edge = (shown ? kHide : kShow) * end[0];

@@ -58,7 +58,15 @@ int main() {
         check(!v.update(edge, t, t), "coming in, the edge itself is not enough");
         check(v.update(ahead, t, t), "control: a ray that ends in view shows");
         check(v.update(edge, t, t), "going out, the edge does not hide it yet");
-        check(!v.update(left, t, t), "well outside it hides");
+        const float past[3] = {100, 0, -103 * t}; // a gun at the floor, just under the picture
+        check(!v.update(past, t, t), "past the edge it hides");
+        // a headset that sees 60 degrees to a side, over a picture drawn 50 to a side: the picture is the view
+        const float wide = 1.7321f, between[3] = {100, 0, -100 * 1.4281f}; // 55 degrees down
+        const float e = EndInView::edge_tan(wide, t);
+        EndInView w, u;
+        check(!w.update(between, e, e), "an end past the drawn picture shows nothing, whatever the headset could see");
+        check(u.update(between, wide, wide), "control: against the headset alone it would show");
+        check(EndInView::edge_tan(t, wide) == t && EndInView::edge_tan(t, 0.0f) == t, "a wider picture, or none read, leaves the headset's edge");
         // NEGATIVE CONTROL: the same calls with something in the hand DO show the aids
         check(!no_aim_item("Pistol") && !no_aim_item("Plasmid"), "control: a gun and a plasmid take aids");
         check(left_ray_beside_gun(true, true, false, true), "control: beside a gun, a plasmid has its ray");

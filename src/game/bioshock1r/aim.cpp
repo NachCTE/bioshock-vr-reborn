@@ -2710,7 +2710,11 @@ void on_calcview(const FrameContext& ctx) {
     float halfH = 0.0f, halfV = 0.0f;
     if (live && bvr::vr::headset_half_fov_deg(&halfH, &halfV)) {
         constexpr float kRad = 3.14159265f / 180.0f;
-        const float tanH = tanf(halfH * kRad), tanV = tanf(halfV * kRad);
+        const float imageH = tanf(bvr::vr::rendered_hfov_deg() * 0.5f * kRad);
+        uint32_t eyeW = 0, eyeH = 0;
+        const float imageV = bvr::vr::recommended_eye_size(&eyeW, &eyeH) ? imageH * eyeH / eyeW : 0.0f;
+        const float tanH = loadout::EndInView::edge_tan(tanf(halfH * kRad), imageH);
+        const float tanV = loadout::EndInView::edge_tan(tanf(halfV * kRad), imageV);
         float f[3], r[3], u[3];
         ue_rot_basis(FRotator{ctx.camPitch, ctx.camYaw, ctx.camRoll}, f, r, u);
         const Ray* rays[2] = {&g_ray[lh], r2};
