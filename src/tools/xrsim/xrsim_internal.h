@@ -102,6 +102,8 @@ struct FrameSnapshot {
 // Globals
 // ---------------------------------------------------------------------------
 
+double start_hz();   // BVR_XRSIM_HZ, else 90: the rate a run starts at and `reset` returns to
+
 struct Globals {
     // Identity. Overridable by command so a log-parity test can make the sim
     // claim to be VirtualDesktopXR; the launcher's assertion uses the default.
@@ -126,7 +128,7 @@ struct Globals {
     char headsetProfile[MAX_PATH] = "built-in Quest 3";
 
     Hazards hazards{};
-    Pacing pacing{PaceMode::Free, 90.0, 0, kStepStarveMsDefault, true, 0, kIdleMaxMsDefault};
+    Pacing pacing{PaceMode::Free, start_hz(), 0, kStepStarveMsDefault, true, 0, kIdleMaxMsDefault};
     FocusPolicy focusPolicy = FocusPolicy::Vdxr;
     uint32_t focusFrames = 3;
     // Session 54, the VDXR park model. norender: while the session is not
