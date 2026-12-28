@@ -16,7 +16,8 @@
 #   - every check prints what it compared on failure, with the numbers
 #   - at least one NEGATIVE control: a check the test proves CAN fail, so a suite
 #     that passes is evidence and not a tautology
-# Builds into build\host-tests\ (32-bit, /W4, C++17), never into the mod.
+# Builds into build\host-tests\ (32-bit, /W4, C++17), never into the mod. Four suites run at
+# a time, so they print in the order they finish.
 # NOTE: keep this file pure ASCII (PowerShell 5.1 misreads BOM-less UTF-8).
 param([Parameter(Position=0)][string]$Suite = "")
 $ErrorActionPreference = 'Stop'
@@ -31,21 +32,37 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 . (Join-Path $PSScriptRoot "lib\msvc.ps1")
 $msvc = Enter-BvrMsvcEnv
 $failed = @()
+$running = [Collections.Generic.List[object]]::new()
 Push-Location $out
 try {
-    foreach ($s in $suites) {
+    foreach ($s in $suites + $null) {
+        # Wait while all slots are busy, and for the last ones once every suite has started.
+        while ($running.Count -ge $(if ($s) { 4 } else { 1 })) {
+            $done = @($running | Where-Object { $_.Process.HasExited })
+            if (-not $done) { Start-Sleep -Milliseconds 20; continue }
+            foreach ($r in $done) {
+                [void]$running.Remove($r)
+                Write-Output "=== $($r.Name)"
+                Get-Content -LiteralPath $r.Log | Where-Object { $_ -ne "$($r.Name).cpp" }
+                if ($r.Process.ExitCode -ne 0) {
+                    $failed += if (Test-Path -LiteralPath $r.Exe) { $r.Name } else { "$($r.Name) (compile)" }
+                }
+            }
+        }
+        if (-not $s) { break }
         $exe = Join-Path $out ($s.BaseName + ".exe")
-        Write-Output "=== $($s.BaseName)"
-        & $msvc.Cl /nologo /EHsc /W4 /std:c++17 /permissive- /I (Join-Path $repo "src") `
-            /I (Join-Path $repo "third_party\OpenXR-SDK\include") "/Fe:$exe" $s.FullName |
-            Where-Object { $_ -notmatch "^$([regex]::Escape($s.Name))$" }
-        if ($LASTEXITCODE -ne 0) { $failed += "$($s.BaseName) (compile)"; continue }
-        & $exe
-        if ($LASTEXITCODE -ne 0) { $failed += $s.BaseName }
+        $log = Join-Path $out ($s.BaseName + ".log")
+        if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
+        $cl = "`"$($msvc.Cl)`" /nologo /EHsc /W4 /std:c++17 /permissive- /I `"$repo\src`" " +
+              "/I `"$repo\third_party\OpenXR-SDK\include`" `"/Fe:$exe`" `"$($s.FullName)`""
+        $p = Start-Process cmd.exe "/d /s /c `"$cl >`"$log`" 2>&1 && `"$exe`" >>`"$log`" 2>&1`"" -NoNewWindow -PassThru
+        [void]$p.Handle   # 5.1 loses the exit code of a process whose handle was never read
+        $running.Add([pscustomobject]@{ Name = $s.BaseName; Exe = $exe; Log = $log; Process = $p })
     }
 } finally {
+    $running | ForEach-Object { taskkill /t /f /pid $_.Process.Id 2>$null | Out-Null }
     Pop-Location
     Exit-BvrMsvcEnv $msvc
 }
-if ($failed.Count) { Write-Output "HOST TESTS FAILED: $($failed -join ', ')"; exit 1 }
+if ($failed.Count) { Write-Output "HOST TESTS FAILED: $(($failed | Sort-Object) -join ', ')"; exit 1 }
 Write-Output "host tests: $($suites.Count) suite(s) passed"
