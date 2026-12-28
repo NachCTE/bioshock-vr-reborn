@@ -37,6 +37,7 @@ void note_hud_call(const char* method);   // wheel_state's HUD movie call routin
 void keep_needles_off_wheel(void* pc, bool wheelOpen);
 void on_movie_advanced(void* movie);       // menu_pointer.cpp, after the top movie's step: what the HUD shows now
 void set_full_view(bool on);               // the menu's fade: the whole capture over the whole view (#71)
+void set_view_fade(bool on);               // a fade during play: it alone over the whole view, without the HUD
 bool world_screen_up();                   // a menu or the grading card is a screen in the world now             // 2026-12-16: the research photo's grading card, shown in the world
 bool menu_over_hands();                   // a menu rides the HUD now, over the live world and the game's hands
 bool controllers_in_menus();              // F10 HUD > Menus > Hands or controllers: the controllers, not the hands

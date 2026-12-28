@@ -40,14 +40,14 @@ inline bool is_menu_list_page(int page) {
     return page < 0 || page == patterns::kPausePage || page == patterns::kPauseNoDlcPage || page == patterns::kMainMenuPage;
 }
 
-// What the game plays over the whole live view: a film, such as the green one of a harvested Little Sister, or the black
-// of a fade, such as the one before a bathysphere leaves.
-inline bool is_view_film(const char* name) {
-    return contains_ci(name, "GenericBinkContainer") || contains_ci(name, "FadeOut") || contains_ci(name, "FadeIn");
-}
+// What the game plays over the whole live view: the black of a fade, such as the one before a bathysphere leaves, or a film,
+// such as the green one of a harvested Little Sister.
+inline bool is_view_fade(const char* name) { return contains_ci(name, "FadeOut") || contains_ci(name, "FadeIn"); }
+inline bool is_view_film(const char* name) { return contains_ci(name, "GenericBinkContainer") || is_view_fade(name); }
 
 // The death's full-screen effects stay in the eye images. So does a `film` over the view: on the HUD panel it is cut up with
-// the HUD's pieces. A screen that opens meanwhile (the first death's message) is there to be read: it keeps its panel. The
+// the HUD's pieces. A fade over the live view is not one of these: the HUD is still drawn under it, and would cover the view
+// too (hud_elements::set_view_fade). A screen that opens meanwhile (the first death's message) is there to be read: it keeps its panel. The
 // revival ends this at once: the HUD is back, with the prompt for the doors.
 inline bool hud_in_frame(bool dying, bool film, bool panelUp) { return (dying || film) && !panelUp; }
 

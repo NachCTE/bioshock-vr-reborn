@@ -936,6 +936,10 @@ It is still drawn over the world, so a wall nearer than the arrow does not hide 
 - **On the HUD target they were cut up with the HUD's pieces,** so the player saw black or green rectangles.
   `screens_plan.h` `is_view_film` names them, and while one is on top of the movie stack `set_all_in_frame` keeps the HUD
   target's draws in the eye images. The lasers hide meanwhile. A screen that opens over a film still gets its panel.
+- **A fade has the HUD under it, which the game goes on drawing.** In the eye images it was laid out over the whole view until
+  the fade grew dark. So a fade over the live view stays on the HUD target, and `hud_elements` `fill_fade` shows only a few
+  texels of its corner, where nothing but the fade draws, stretched over the view. The HUD hides until the fade is over. On the
+  flat screen a fade is still drawn into the frame, as the game has it.
 - **The fade out of the main menu** has its own path (`set_full_view`), so the rule leaves the menu's scene alone.
 - **`Bathysphere.swf`, the board of stations, is a screen with a list to choose from,** so it gets a panel like the pause menu.
 - **The ending movies, the credits and the brightness screen are panels too.** Opened from the main menu, the credits and the

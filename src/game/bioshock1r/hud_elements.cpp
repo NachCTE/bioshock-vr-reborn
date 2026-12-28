@@ -134,6 +134,7 @@ std::atomic<bool> g_photoCard{false};
 bool g_wasPhotoCard = false;
 // The fade after a main-menu entry that loads a level (Fadeout.swf, camera.cpp): the whole capture over the whole view.
 std::atomic<bool> g_fullView{false};
+std::atomic<bool> g_viewFade{false};
 bool g_wasFullView = false;
 
 // Render thread only (the provider).
@@ -358,12 +359,19 @@ void fill_full_view(const vr::HudElementFrame& f, vr::HudElementPlan* out) {
     q.heightM = 3.2f;
 }
 
+// A few texels of the live capture's corner, where nothing but a full-frame fade draws, stretched over the view.
+constexpr uint32_t kFadeSample = 4; // clear of any menu art
+void fill_fade(const vr::HudElementFrame& f, vr::HudElementPlan* out) {
+    fill_full_view(f, out);
+    uint32_t* rect = out->quad[0].rect;
+    rect[0] = rect[1] = kFadeSample / 2;
+    rect[2] = rect[3] = kFadeSample / 2 + kFadeSample;
+}
+
 // #204: the fade over the main menu's scene. The live capture holds the menu under the fade, so put whole over the
 // view it showed the menu full view until the fade grew dark. Instead the menu stays on its screen with the capture
-// core kept before the fade (no fade in it), and over everything one quad shows a few texels of the live capture's
-// corner, where nothing but the full-frame fade draws, stretched over the view: the world and the menu darken alike.
+// core kept before the fade (no fade in it), and over everything goes the fade alone: the world and the menu darken alike.
 // False = no screen parked, no room or no kept capture: the caller puts the whole capture over the view as before.
-constexpr uint32_t kFadeSample = 4; // texels from the capture's corner, clear of any menu art
 bool fade_over_menu(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out) {
     static bool s_logged = false;
     if (maxQuads < 3 || !menu_scene::active() || !g_screenPark.valid || f.texW < 2 * kFadeSample ||
@@ -379,10 +387,8 @@ bool fade_over_menu(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPl
     menu.rect[1] += out->keptY;
     menu.rect[3] += out->keptY;
     static vr::HudElementPlan s_fade; // render thread only; too big for the stack frame
-    fill_full_view(f, &s_fade);
-    vr::HudElementQuad& fade = out->quad[out->quads++] = s_fade.quad[0]; // last: over the menu and the plate
-    fade.rect[0] = fade.rect[1] = kFadeSample / 2;
-    fade.rect[2] = fade.rect[3] = kFadeSample / 2 + kFadeSample;
+    fill_fade(f, &s_fade);
+    out->quad[out->quads++] = s_fade.quad[0]; // last: over the menu and the plate
     if (!s_logged) {
         s_logged = true;
         BVR_LOG("[hudel] the menu's fade: the menu on its screen (kept capture), the fade's corner over the view");
@@ -414,6 +420,10 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
     }
     if (fullView && maxQuads >= 1) {
         if (!fade_over_menu(f, maxQuads, out)) fill_full_view(f, out);
+        return true;
+    }
+    if (g_viewFade.load(std::memory_order_relaxed) && maxQuads >= 1 && f.texW >= 2 * kFadeSample && f.texH >= 2 * kFadeSample) {
+        fill_fade(f, out);
         return true;
     }
 
@@ -786,6 +796,10 @@ void on_movie_advanced(void* movie) {
     ReleaseSRWLockExclusive(&g_liveLock);
 }
 void set_full_view(bool on) { g_fullView.store(on, std::memory_order_relaxed); }
+void set_view_fade(bool on) {
+    if (g_viewFade.exchange(on, std::memory_order_relaxed) != on)
+        BVR_LOG("[hudel] a fade %s", on ? "covers the whole view, the HUD hides" : "is over, the HUD is back");
+}
 
 bool world_screen_up() {
     const int riding = g_riding.load(std::memory_order_relaxed);
