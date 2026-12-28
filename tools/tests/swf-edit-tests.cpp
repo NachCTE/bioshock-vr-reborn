@@ -132,6 +132,46 @@ int main() {
             check(!move_right(cut, 480) && cut == cutWas, "a place cut short is refused", static_cast<int>(n));
         }
     }
+    {   // a piece placed taller than wide becomes as tall as it is wide, and nothing else changes
+        auto place = [](int flags, bool scaled, int bits, int sx, int sy) {
+            Bits s;
+            for (const int v : {flags, 4, 0, 132, 1}) s.byte(static_cast<uint8_t>(v)); // depth 4, character 388
+            s.put(scaled, 1);
+            if (scaled) {
+                s.put(static_cast<uint32_t>(bits), 5);
+                s.put(static_cast<uint32_t>(sx), bits);
+                s.put(static_cast<uint32_t>(sy), bits);
+            }
+            s.put(0, 1);
+            s.put(14, 5);
+            s.put(1415, 14);
+            s.put(380, 14);
+            s.byte('b');
+            s.byte(0);
+            return s.b;
+        };
+        for (const auto [sx, sy] : {std::pair{46072, 51773}, std::pair{51773, 46072}, std::pair{-46072, 51773}}) {
+            auto b = place(0x26, true, 17, sx, sy);
+            check(as_tall_as_wide(b), "a scaled piece is made square", sx);
+            check(b == place(0x26, true, 17, sx, sx < 0 ? -sx : sx), "its height follows its width, and nothing else changed", sx);
+        }
+        auto flipped = place(0x26, true, 17, 46072, -51773);
+        check(as_tall_as_wide(flipped) && flipped == place(0x26, true, 17, 46072, -46072), "an upside-down piece stays upside down");
+        auto even = place(0x26, true, 17, 46072, 46072);
+        check(!as_tall_as_wide(even), "a square piece needs no change");
+        auto plain = place(0x26, false, 0, 0, 0);
+        const auto plainWas = plain;
+        check(!as_tall_as_wide(plain) && plain == plainWas, "a piece at its own size is refused");
+        auto bare = place(0x22, true, 17, 46072, 51773);
+        const auto bareWas = bare;
+        check(!as_tall_as_wide(bare) && bare == bareWas, "a piece with no place is refused");
+        for (size_t n = 0; n < 10; ++n) {
+            auto cut = place(0x26, true, 17, 46072, 51773);
+            cut.resize(n);
+            const auto cutWas = cut;
+            check(!as_tall_as_wide(cut) && cut == cutWas, "a place cut short is refused", static_cast<int>(n));
+        }
+    }
     printf("swf-edit: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

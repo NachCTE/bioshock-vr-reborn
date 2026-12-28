@@ -105,4 +105,21 @@ inline bool move_right(std::vector<uint8_t>& body, int twips) {
     return true;
 }
 
+// A PlaceObject2 body draws its character as tall as it is wide. False when it already does, or has no place or scale.
+inline bool as_tall_as_wide(std::vector<uint8_t>& body) {
+    if (body.size() < 6 || (body[0] & 6) != 6) return false; // a character and a matrix
+    BitCursor c{body, 5 * 8};
+    if (!c.get(1)) return false;
+    const int bits = static_cast<int>(c.get(5));
+    if (bits < 2 || c.bit + 2 * static_cast<size_t>(bits) > body.size() * 8) return false;
+    const auto read = [&] { const int v = static_cast<int>(c.get(bits)); return v >> (bits - 1) ? v - (1 << bits) : v; };
+    const int x = read();
+    const size_t at = c.bit;
+    const int y = read();
+    const int size = x < 0 ? -x : x;
+    if (y == size || y == -size || size >= 1 << (bits - 1)) return false;
+    c.put(at, bits, static_cast<uint32_t>(y < 0 ? -size : size));
+    return true;
+}
+
 } // namespace bvr::b1r::swf
