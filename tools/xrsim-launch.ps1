@@ -27,6 +27,7 @@
 #   .\tools\xrsim-launch.ps1 -Game bs1 -NoCylinder         # no cylinder layer: the F10 panel falls back to a flat quad
 #   $g = .\tools\xrsim-launch.ps1 -Inst a                   # a BS1 copy made by instance.ps1, beside other copies
 #                                                          # then: xrsim-cmd.ps1 / xrsim-shot.ps1 -Dir $g.Dir
+#   .\tools\xrsim-launch.ps1 -Inst a -Sound                # a copy is silent unless asked, so it is not heard over a game
 [CmdletBinding()]
 param(
     [ValidateSet("bs1", "bs2", "bsi")][string]$Game = "bs1",
@@ -45,6 +46,8 @@ param(
     [switch]$AllowStale,
     [switch]$NoInstall,
     [switch]$NoWaitSession,
+    # Let an -Inst copy be heard, at the player's own master volume.
+    [switch]$Sound,
     # A window with both eyes as the headset shows them, every layer included (issue #183).
     [switch]$Preview,
     # -Preview plus the mouse-and-keyboard rig: keep the GAME focused, F8 toggles (docs/VERIFICATION.md 2.11).
@@ -111,6 +114,20 @@ if ($Inst) {
     $running = Get-Process $proc -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
     if ($running) { throw "REFUSING: the copy '$Inst' is already running (pid $($running.Id))." }
     Remove-Item (Join-Path $instData "command.txt") -Force -ErrorAction SilentlyContinue
+    # The copy's own game setting, not -NOSOUND or a Windows mute: the sound code still runs, and the player's game keeps its volume.
+    $volume = "0"
+    if ($Sound) {
+        $playerIni = Join-Path $env:APPDATA "BioshockHD\Bioshock\Bioshock.ini"
+        $volume = if ((Test-Path $playerIni) -and (Get-Content $playerIni -Raw) -match '(?m)^MasterVolume=(\d+)') { $Matches[1] } else { "100" }
+    }
+    $copyIni = Join-Path $gameRoaming "BioshockHD\Bioshock\Bioshock.ini"
+    $latin1 = [Text.Encoding]::GetEncoding(28591)   # keeps every byte of the game's file
+    $text = if (Test-Path $copyIni) { [IO.File]::ReadAllText($copyIni, $latin1) } else { "" }
+    if ($text -match '(?m)^MasterVolume=') {
+        [IO.File]::WriteAllText($copyIni, ($text -replace '(?m)^MasterVolume=[^\r\n]*', "MasterVolume=$volume"), $latin1)
+    } else {
+        Write-Warning "no MasterVolume in $copyIni - this copy will be heard"
+    }
 } else {
     & (Join-Path $PSScriptRoot "launch-game.ps1") -Game $Game -PreflightOnly -Force:$Force | Out-Null
 }
