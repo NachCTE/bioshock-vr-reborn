@@ -37,9 +37,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.sha }}
-          submodules: recursive
           # The DLL's build id comes from git describe, which needs the tags.
           fetch-depth: 0
+
+      # Not checkout's own submodules option: with fetch-depth 0 it fetches their full history too.
+      - name: Fetch submodules
+        run: git submodule update --init --recursive --depth 1 --jobs 4
 
       - name: Build and package
         id: pack
