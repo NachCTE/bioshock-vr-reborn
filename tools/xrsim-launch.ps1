@@ -131,15 +131,21 @@ if ($Inst) {
         $playerIni = Join-Path $env:APPDATA "BioshockHD\Bioshock\Bioshock.ini"
         $volume = if ((Test-Path $playerIni) -and (Get-Content $playerIni -Raw) -match '(?m)^MasterVolume=(\d+)') { $Matches[1] } else { "100" }
     }
-    $copyIni = Join-Path $gameRoaming "BioshockHD\Bioshock\Bioshock.ini"
+    # No game rumble either: it goes through XInput to the player's real controllers. The mod's own haptics go to the simulator.
+    # Default.ini too: the game can write the copy's settings anew from it during a start, and without these lines it plays at full volume.
     $latin1 = [Text.Encoding]::GetEncoding(28591)   # keeps every byte of the game's file
-    $text = if (Test-Path $copyIni) { [IO.File]::ReadAllText($copyIni, $latin1) } else { "" }
-    if ($text -match '(?m)^MasterVolume=') {
-        # No game rumble either: it goes through XInput to the player's real controllers. The mod's own haptics go to the simulator.
-        $text = $text -replace '(?m)^MasterVolume=[^\r\n]*', "MasterVolume=$volume" -replace '(?m)^Vibration=[^\r\n]*', 'Vibration=False'
-        [IO.File]::WriteAllText($copyIni, $text, $latin1)
-    } else {
-        Write-Warning "no MasterVolume in $copyIni - this copy will be heard"
+    $section = "[ShockGame.ShockUserSettings]"
+    foreach ($ini in (Join-Path $gameRoaming "BioshockHD\Bioshock\Bioshock.ini"), (Join-Path $GamePath "Default.ini")) {
+        if (-not (Test-Path $ini)) { continue }   # the game writes a missing Bioshock.ini from Default.ini
+        $old = [IO.File]::ReadAllText($ini, $latin1)
+        $text = $old -replace '(?m)^(MasterVolume|Vibration)=[^\r\n]*(\r?\n|$)', ''
+        if (-not $text.Contains($section)) { $text = $text.TrimEnd() + "`r`n`r`n$section`r`n" }
+        $text = $text.Replace($section, "$section`r`nMasterVolume=$volume`r`nVibration=False")
+        if ($text -ceq $old) { continue }
+        $date = (Get-Item $ini).LastWriteTimeUtc
+        [IO.File]::WriteAllText($ini, $text, $latin1)
+        # The game drops the copy's settings when Default.ini is newer than they are.
+        if ($ini -like "*\Default.ini") { (Get-Item $ini).LastWriteTimeUtc = $date }
     }
     # The player's own output size, copied with their settings, would win over -vrres once a level is up.
     $menuIni = Join-Path $instData "menu-settings.ini"
