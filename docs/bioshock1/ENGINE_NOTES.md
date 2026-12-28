@@ -57,6 +57,7 @@ A code comment that names a section (`ENGINE_NOTES "..."`) is found with `grep -
 - 2026-12-13 - The effects held in front of the camera: water, injection, flashbacks
 - 2026-12-13 - Streaming 4096 textures
 - 2026-12-13 - The main menu over the live lighthouse
+- 2026-12-28 - Level-load peaks with and without the VR menu
 
 ### [Camera and view](engine/camera-and-view.md)
 
