@@ -39,13 +39,15 @@ enum File : int { kSharedLibrary, kControls, kHudRadial, kHudPc, kPlasmidSlots, 
 const wchar_t* const kFileNames[kFileCount] = {L"sharedlibrary.swf", L"ControlsContainer.swf", L"HUDRadial.swf",
                                               L"HUDPC.swf", L"PlasmiNow.swf"};
 
-constexpr int kPlaceObject2 = 26, kDefineShape3 = 32; // tag codes
+constexpr int kPlaceObject2 = 26, kDefineShape3 = 32, kDefineSprite = 39; // tag codes
 // DefineShape3 ids: the shape under Radio_Anim and Logs_Anim.
 constexpr uint16_t kRadioBacking = 1521, kDiaryBacking = 1531;
 // Under the area name, in HUDRadial.swf and HUDPC.swf.
 constexpr uint16_t kAreaBackingRadial = 126, kAreaBackingPc = 144;
 // In PlasmiNow.swf: the LB and RB glyphs, their text and its shadow.
 constexpr uint16_t kSlotPrompt[] = {125, 122, 116};
+// In HUDPC.swf: the "New Diary" prompt, and the button in it.
+constexpr uint16_t kDiaryPrompt = 390, kDiaryButton = 388;
 
 struct Patch {
     int file = kSharedLibrary;
@@ -785,9 +787,14 @@ bool hook(const char* name, void* detour, void** original) {
     return MH_EnableHook(target) == MH_OK;
 }
 
-// One tag of a movie, edited in place: `code` is its kind, and its id, `idAt` bytes in, says which.
-void tag_patch(int file, const std::vector<uint8_t>& b, int code, size_t idAt, uint16_t id, bool (*edit)(std::vector<uint8_t>&), const char* name) {
-    for (const Tag& t : tags(b, header_end(b), b.size())) {
+// One tag of a movie, or of a sprite in it, edited in place: `code` is its kind, and its id, `idAt` bytes in, says which.
+void tag_patch(int file, const std::vector<uint8_t>& b, int code, size_t idAt, uint16_t id, bool (*edit)(std::vector<uint8_t>&), const char* name,
+               uint16_t sprite = 0) {
+    size_t from = header_end(b), to = b.size();
+    if (sprite)
+        for (const Tag& t : tags(b, from, to))
+            if (t.code == kDefineSprite && t.len > 4 && u16(b, t.body) == sprite) { from = t.body + 4; to = t.body + t.len; break; }
+    for (const Tag& t : tags(b, from, to)) {
         if (t.code != code || t.len < 8 || u16(b, t.body + idAt) != id) continue;
         Patch p;
         p.file = file;
@@ -914,6 +921,8 @@ bool install() {
     // there, so it gets the same soft end below.
     for (const auto [file, shape] : {std::pair{kHudRadial, kAreaBackingRadial}, std::pair{kHudPc, kAreaBackingPc}})
         if (read_movie(file, b)) tag_patch(file, b, kDefineShape3, 0, shape, swf::match_halves, "the area name's backing");
+    // The game places this one button 12.5 % taller than wide.
+    if (read_movie(kHudPc, b)) tag_patch(kHudPc, b, kPlaceObject2, 3, kDiaryButton, swf::as_tall_as_wide, "the diary prompt's button", kDiaryPrompt);
     // This screen stands 160 px further left in the 4:3 layout, the one used here. The prompt on its left starts at 146,
     // so the LB glyph was cut in half.
     if (read_movie(kPlasmidSlots, b))
