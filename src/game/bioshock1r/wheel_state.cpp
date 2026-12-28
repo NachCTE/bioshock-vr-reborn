@@ -135,8 +135,10 @@ void __cdecl detour(void* movie, const char* method, const char* fmt, ...) {
     // 2026-12-15: the research camera in the hand keeps the game's lens off the view.
     bool drop = false;
     __try {
-        drop = research_camera::drop_hud_call(method) && is_hud(movie);
-        if (is_hud(movie)) hud_elements::note_hud_call(method);
+        if (is_hud(movie)) {
+            drop = research_camera::drop_hud_call(method);
+            hud_elements::note_hud_call(method);
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         drop = false;
     }

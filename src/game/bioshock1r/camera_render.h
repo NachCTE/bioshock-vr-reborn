@@ -35,6 +35,8 @@ struct Camera {
 void init(const bvr::pattern_scan::ProcessImage& image);
 // Game thread, every frame: draw the camera this way, or not at all.
 void set_camera(const Camera& c);
+// The camera cannot be drawn (its model was not read): the game's own lens is then the only viewfinder.
+bool failed();
 // Render thread, before / after each game DrawIndexed (temporal's draw tap).
 void before_draw(ID3D11DeviceContext* ctx, unsigned indexCount);
 void on_clear(ID3D11DepthStencilView* dsv, unsigned flags); // a depth-stencil clear

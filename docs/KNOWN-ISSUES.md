@@ -55,7 +55,10 @@ Judged too rare to be worth the code; reverted, and the issue closed, on 2026-12
 ### Reticle flash as the grading card opens - OPEN (#142)
 
 Taking a photo can show the camera's reticle in the middle of the HUD for a few ms. Patching the reticle's rect for
-the card's first 200 ms did not help in the headset and was reverted; the flash may come from elsewhere.
+the card's first 200 ms did not help in the headset and was reverted.
+Cause found 2026-12-28: the game hides its camera lens at every shot, and hiding an already hidden lens plays its
+closing from fully visible.
+The repeated call is dropped now; reproduced and checked in the simulator, not in the headset yet.
 
 ### Research camera screen is the eye's scene re-projected - OPEN (#143)
 

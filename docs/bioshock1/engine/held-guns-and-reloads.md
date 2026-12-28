@@ -1420,6 +1420,13 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   `ClearPhotoInfo`, `ShowAll`, `ShowCameraOverlay`, then the new-level message (`Warning.swf`, a panel). A shot with
   no subject sends `HUDMessage` instead. The mod shows the whole HUD capture as a parked world screen from
   `DisplayPhotoInfo` to `ShowAll`.
+- **The lens is hidden once (2026-12-28).** The game calls `HideCameraOverlay` at every shot, just before
+  `ActivateShutter`, and `ShowCameraOverlay` after a failed one.
+  `HideCameraOverlay` plays the lens clip's closing from fully visible, so with the lens already hidden it shows the
+  lens' rings for a moment, cut up by the HUD pieces' rectangles.
+  `camera_lens.h` lets a hide through only while the lens is up.
+  Without the camera's model (`camera_render::failed`) the mod leaves the game's lens and the head's view alone, so
+  there is always something to aim with.
 - **Each eye's pass, as the draw stream shows it (2026-12-16 g).** A depth + stencil clear of the eye's depth, then
   the hands' base pass (two hands draws), then shadow maps and the world, then the hands' additive light passes (six
   draws). The hands draw with viewport depth 0..0.01 (`hand_contact` may move them into the world's range). The world
