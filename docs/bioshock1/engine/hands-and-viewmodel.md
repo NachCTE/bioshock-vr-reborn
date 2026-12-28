@@ -1094,6 +1094,10 @@ Measured in the simulator with `vrhands attach` (census, `attach_census.cpp`) on
   such loose effects, so the second hands' plasmid effects are destroyed with them, and those an older save already
   holds (`ElectricFidgetFX`, `ElectroBoltHandLight`, with no base) once per loaded level. An emitter with
   `PoolInsteadOfDestroy` goes to the engine's pool with `bDeleteMe` clear; that is not a refusal.
+- **A save keeps the second hands themselves (2026-12-12), and they stand where they were left (2026-12-28):** with a
+  controller tracked, the skin gather reports them and the next tick destroys them.
+  With the controllers off neither runs, so they stayed in the world beside the game's own hands, which follow the head.
+  Without a controller the mod now looks through the level's actors every 2 s for hands of the same class that are neither a pawn's own nor the mod's.
 - **A skinned mesh on a socket composes differently (2026-12-14):** Winter Blast's `IceShardSpawn` (14 bones, socket
   `IceShards` on bone 6) holds a zero relative location and rotation, and the engine places it at
   bone x socket record x relative. The record is at (8, 1, 0.6) with its X along the bone's -Z and its Y along the
