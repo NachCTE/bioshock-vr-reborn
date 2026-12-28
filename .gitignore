@@ -67,6 +67,7 @@ tools/uscript/*
 *.hkx
 *.thm
 *.dds
+!assets/ui/f10/*.dds
 *.tga
 
 # OS noise

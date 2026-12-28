@@ -8,6 +8,7 @@
 #include <imgui_internal.h>
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 #undef RGB
 using Microsoft::WRL::ComPtr;
@@ -82,20 +83,51 @@ static void Theme()
     s.ScaleAllSizes(g_scale);
     s.FontScaleMain = g_scale * g_text;
 }
+static const BYTE* FindArt(int resourceId, DWORD& bytes)
+{
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<LPCWSTR>(&FindArt), &module);
+    HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(resourceId), MAKEINTRESOURCEW(10));
+    if (!resource) return nullptr;
+    bytes = SizeofResource(module, resource);
+    return static_cast<const BYTE*>(LockResource(LoadResource(module,resource)));
+}
+// The .dds files are BC7 with one mip and are already cropped to the visible art,
+// so nothing is decoded and the whole texture is drawn.
+static bool LoadCompressedArt(ID3D11Device* device, int resourceId, Art& out)
+{
+    constexpr DWORD kHeader = 148; // magic + DDS_HEADER + DDS_HEADER_DXT10
+    DWORD bytes = 0;
+    const BYTE* data = FindArt(resourceId, bytes);
+    if (!data || bytes <= kHeader) return false;
+    DWORD head[kHeader / 4];
+    memcpy(head, data, kHeader); // head[0] "DDS ", head[21] "DX10"
+    const UINT h = head[3], w = head[4];
+    if (head[0] != 0x20534444 || head[21] != 0x30315844 ||
+        head[32] != DXGI_FORMAT_BC7_UNORM || !w || !h || w>4096 || h>4096 || w%4 || h%4 ||
+        bytes != kHeader + w*h) return false;
+    D3D11_TEXTURE2D_DESC d{};
+    d.Width=w; d.Height=h; d.MipLevels=1; d.ArraySize=1;
+    d.Format=DXGI_FORMAT_BC7_UNORM; d.SampleDesc.Count=1;
+    d.Usage=D3D11_USAGE_IMMUTABLE; d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA initial{data+kHeader,w*4,0}; // 16 bytes per 4x4 block
+    ComPtr<ID3D11Texture2D> t;
+    if (FAILED(device->CreateTexture2D(&d,&initial,&t)) ||
+        FAILED(device->CreateShaderResourceView(t.Get(),nullptr,&out.texture))) return false;
+    out.width=(float)w; out.height=(float)h;
+    return true;
+}
 static void LoadArt(ID3D11Device* device, int resourceId, Art& out)
 {
+    if (LoadCompressedArt(device, resourceId + 20, out)) return; // 321-326, else the PNG
     ComPtr<IWICImagingFactory> factory;
     ComPtr<IWICBitmapDecoder> decoder;
     ComPtr<IWICBitmapFrameDecode> frame;
     ComPtr<IWICFormatConverter> converter;
-    HMODULE module = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCWSTR>(&LoadArt), &module);
-    HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(resourceId), MAKEINTRESOURCEW(10));
-    if (!resource) return;
-    const auto bytes = SizeofResource(module, resource);
-    const auto data = static_cast<const BYTE*>(LockResource(LoadResource(module,resource)));
+    DWORD bytes = 0;
+    const BYTE* data = FindArt(resourceId, bytes);
     if (!bytes || !data) return;
     ComPtr<IStream> stream;
     stream.Attach(SHCreateMemStream(data,bytes));
