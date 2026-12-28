@@ -2683,7 +2683,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // that path is untouched, and genuinely screen-only cases (hack minigame,
     // loading, FMV) arrive through screen_only() instead and are also untouched.
     const bool panelUp = screens::panel_screen_up();
-    const bool sceneOwnsPanel = scripted::scripted_window() || scripted::bathysphere();
+    const bool ending = panelUp && screens::is_ending(screens::top_movie());
+    const bool sceneOwnsPanel = !ending && (scripted::scripted_window() || scripted::bathysphere());
     {
         // ONE line, and it states the decision actually taken. The s64 version
         // read `panelUp && sceneOwnsPanel` and so announced "NOT treating it as
@@ -2747,9 +2748,9 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // HUD instead: no ui pause, so the projection stays up and the menu, which
     // gameswf draws into the HUD capture over the live world, goes where that
     // row says. Off (the default) is exactly the line before this change.
-    const bool uiPause = panelUp && (!sceneOwnsPanel || g_playerOpenedPanel);
-    const bool rides = uiPause && (menu_scene::active() ||
-                                  hud_elements::screen_rides(static_cast<int>(screens::panel_kind())));
+    const auto [uiPause, rides] =
+        screens::panel_plan(panelUp, ending, sceneOwnsPanel, g_playerOpenedPanel,
+                            menu_scene::active() || hud_elements::screen_rides(static_cast<int>(screens::panel_kind())));
     hud_elements::set_riding_screen(rides ? static_cast<int>(screens::panel_kind()) : 0);
     // The pause menu's "VR settings" button. Its sub-pages (Load Game) are the same movie: only a list page has it.
     bvr::vr::set_menu_button(uiPause && screens::panel_kind() == screens::PanelKind::Pause && !menu_scene::active() &&
