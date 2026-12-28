@@ -2762,11 +2762,11 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // Suppress the aim laser and the aim dot while a scene owns the view. The
     // game's own reticle is NOT this call - it goes out through the engine SET
     // handler in assert_crosshair, which reads the same predicate so the three
-    // can never disagree. A menu that shows the controllers hides ours alone: the
-    // game draws no reticle there, and its setting is not to change under a save.
-    const bool noAids = aids_hidden(aim_suppressed(), screens::player_out_of_play(),
-                                    menu_hands(hud_elements::menu_over_hands(), hud_elements::controllers_in_menus(),
-                                               true, bvr::overlay::visible()));
+    // can never disagree. A menu hides ours alone: the game draws no reticle
+    // there, and its setting is not to change under a save.
+    // The rescue of a Little Sister runs on the player's own camera, so no scene owns the view: the hands' state tells it.
+    const bool noAids = aids_hidden(aim_suppressed(), screens::player_out_of_play(), hud_elements::menu_over_hands(),
+                                    hands_state::current(hands::hands_actor()) == hands_state::State::Scripted);
     bvr::vr::publish_aim_suppressed(noAids);
     aim::set_aids_suppressed(noAids); // the ones drawn into the eye image, which core never sees
 

@@ -46,14 +46,13 @@ int main() {
     check(!hidden_with(&chair, nullptr, nullptr, {&hands, nullptr, nullptr}), "no weapon: a loose thing stays", 1, 0);
     check(!hidden_with(nullptr, nullptr, nullptr, {&hands, nullptr, &gun}), "a draw without an actor stays", 1, 0);
 
-    // The lasers go with the hands they come from, and come back with them.
-    check(aids_hidden(false, false, menu_hands(true, true, true, false)), "Controllers: no laser from the gun or the plasmid", 0, 1);
-    check(!aids_hidden(false, false, menu_hands(true, false, true, false)), "Hands: their lasers stay", 1, 0);
-    check(!aids_hidden(false, false, menu_hands(false, true, true, false)), "the menu closed: the lasers are back", 1, 0);
-    check(aids_hidden(true, false, menu_hands(false, true, true, false)), "nothing to aim with: no laser, menu or not", 0, 1);
+    // No menu shows the aim lasers, and they come back when it closes.
+    check(aids_hidden(false, false, true, false), "a menu: no laser from the gun or the plasmid, hands shown or not", 0, 1);
+    check(!aids_hidden(false, false, false, false), "the menu closed: the lasers are back", 1, 0);
+    check(aids_hidden(true, false, false, false), "nothing to aim with: no laser, menu or not", 0, 1);
+    check(aids_hidden(false, false, false, true), "a rescue with a gun still equipped: no laser hangs in the scene", 0, 1);
 
     // ... and stay away from the death until the Vita-Chamber the player wakes in opens.
-    const MenuHands noMenu = menu_hands(false, true, true, false);
     struct Step { const wchar_t* pawn; const wchar_t* door; bool hidden; };
     bool out = false;
     for (const Step& s : {Step{L"ShockPlayer", L"DoorClosed", false}, // alive beside a closed chamber
@@ -63,7 +62,7 @@ int main() {
                           Step{L"ShockPlayer", L"DoorClosed", false},  // the door shut behind the player
                           Step{L"Dying", L"", true}, Step{L"ShockPlayer", L"", false}}) { // dead, then a save loaded
         out = out_of_play(out, dead_state(s.pawn), s.door);
-        check(aids_hidden(false, out, noMenu) == s.hidden, "a death: the lasers hide until the chamber opens", s.hidden, !s.hidden);
+        check(aids_hidden(false, out, false, false) == s.hidden, "a death: the lasers hide until the chamber opens", s.hidden, !s.hidden);
     }
 
     // A controller mapped into the game and back is where it was, pointing the same way, with the head anchor in it.
