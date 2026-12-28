@@ -160,6 +160,14 @@ inline bool box_in_hand(const Bounds& b, float scale, const float corners[8][3],
     return true;
 }
 
+// How far a point is from the gun's box, authored units (0 inside). `p` and the frame bone's pose (`frameP`, `frameQ`)
+// are in the weapon's own frame.
+inline float box_distance(const Bounds& b, Vec frameP, arm_ik::Quat frameQ, Vec p) {
+    const Vec l = arm_ik::rotate(arm_ik::conj(frameQ), p - frameP);
+    const auto out = [](float v, float lo, float hi) { return v < lo ? lo - v : v > hi ? v - hi : 0.0f; };
+    return arm_ik::length(Vec{out(l.x, b.lo.x, b.hi.x), out(l.y, b.lo.y, b.hi.y), out(l.z, b.lo.z, b.hi.z)});
+}
+
 // ---- the mirror ---------------------------------------------------------------------------------
 // The gun in the left hand is the right-hand pose mirrored with the gun's sideways axis u flipped about
 // its centre plane (mirror_math.h mirrored_solid_u), so a point of the gun given in the grip's frame is

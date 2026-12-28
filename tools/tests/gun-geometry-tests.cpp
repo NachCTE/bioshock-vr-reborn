@@ -186,6 +186,23 @@ int main() {
         }
     }
 
+    // ---- a point's distance from the box (2026-12-27) ----
+    {
+        // The frame turned 90 deg about Z (its X along +Y), at (10, 0, 0).
+        const gg::Bounds& b = *gg::find_bounds(L"ChemicalThrower");
+        const Vec at{10, 0, 0};
+        const arm_ik::Quat q{0, 0, 0.70710678f, 0.70710678f};
+        const auto place = [&](Vec l) { return at + arm_ik::rotate(q, l); };
+        const float in = gg::box_distance(b, at, q, place(Vec{0, 0, 0}));
+        check(in == 0.0f, "inside the box", in, 0);
+        const float side = gg::box_distance(b, at, q, place(Vec{0, b.hi.y + 7, 0}));
+        check(std::fabs(side - 7.0f) < 1e-3f, "7 off its side", side, 7);
+        const float corner = gg::box_distance(b, at, q, place(Vec{b.lo.x - 3, 0, b.hi.z + 4}));
+        check(std::fabs(corner - 5.0f) < 1e-3f, "3 and 4 off an edge", corner, 5);
+        const float unturned = gg::box_distance(b, at, arm_ik::Quat{}, place(Vec{b.hi.x, 0, 0}));
+        check(unturned > 20.0f, "the frame's turn counts (control)", unturned, 20);
+    }
+
     printf("gun-geometry: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }
