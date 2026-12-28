@@ -21,6 +21,9 @@ namespace bvr::b1r::swap_hold {
 void poll(const uint8_t* image);
 // The game thread, before the release call reaches the movie: send what was held.
 void on_release();
+// The game thread: a command as if the HUD movie sent it (`SelectWeapon`, `class=Wrench`: the wheel's own pick), to the
+// movie that sent the last one. False before the movie has sent any.
+bool send(const char* command, const char* args);
 // A new HUD movie (InitializeMovie): anything held belongs to the old one.
 void clear();
 bool enabled();

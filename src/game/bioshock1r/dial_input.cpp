@@ -3,6 +3,7 @@
 #include "wheel_state.h"
 #include "swap_hold.h"
 #include "two_hand.h"
+#include "holster.h"
 #include "manual_reload.h"
 #include "second_hands.h"
 #include "menu_pointer.h"
@@ -278,7 +279,9 @@ bool override_sticks(bvr::input::PadOverride* pad) {
             s_was[r] = down;
         }
     }
-    bool changed = grab(pad);
+    // 2026-12-19 (#74): the shoulder holster claims a weapon-hand squeeze behind the head before any grab sees it.
+    bool changed = holster::pad(pad);
+    changed = grab(pad) || changed;
     if (apart) {
         pad->buttons = static_cast<uint16_t>((pad->buttons & ~kBoth) | bumpers);
         changed = true;
