@@ -6,6 +6,7 @@
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/item_size.h"
 #include "game/bioshock1r/patterns.h"
+#include "game/bioshock1r/research_camera.h"
 #include "game/bioshock1r/script_call.h"
 
 #include <windows.h>
@@ -28,7 +29,7 @@ std::atomic<float> g_scale{0.76f};
 std::atomic<bool> g_on{true};
 std::atomic<bool> g_restore{false}; // turned off: put back the class default on what the sweep wrote
 struct Sizes {
-    float pickups, heldWeapon;
+    float pickups, heldWeapon, heldCamera;
 };
 Sizes g_wrote{}; // game thread: the sizes last written; 0 = nothing written this session
 constexpr uint64_t kSweepMs = 250;
@@ -85,7 +86,7 @@ ClassInfo class_info(void* actor, void* cls) {
 }
 
 float target(const ClassInfo& c, const Sizes& s) {
-    return item_size::draw_scale(c.rule, c.defaultSize, s.pickups, s.heldWeapon);
+    return item_size::draw_scale(c.rule, c.defaultSize, s.pickups, s.heldWeapon, s.heldCamera);
 }
 
 bool same(float a, float b) { return fabsf(a - b) < 0.002f; }
@@ -147,7 +148,8 @@ void tick() {
         if (g_restore.load(std::memory_order_relaxed) && g_wrote.pickups > 0.0f) restore();
         return;
     }
-    const Sizes sizes{get() * bones::m4_arm_size() / kHandsSize, bones::held_weapon_size()};
+    const Sizes sizes{get() * bones::m4_arm_size() / kHandsSize, bones::held_weapon_size(),
+                      research_camera::size() * bones::m4_arm_size()};
     int wrote = 0;
     // The target comes from the CLASS default, never from the actor's own value: a saved game keeps
     // the DrawScale written here, and scaling that again would shrink the item on every load.
@@ -159,8 +161,9 @@ void tick() {
     });
     if (read) g_wrote = sizes;
     if (wrote)
-        BVR_LOG("[items] %d item(s) set: pickups to %.2f of the game's size, weapons to the held one's %.2f",
-                wrote, sizes.pickups, sizes.heldWeapon);
+        BVR_LOG("[items] %d item(s) set: pickups to %.2f of the game's size, weapons to the held one's %.2f, "
+                "the research camera to %.2f",
+                wrote, sizes.pickups, sizes.heldWeapon, sizes.heldCamera);
 }
 
 void log_items() {
