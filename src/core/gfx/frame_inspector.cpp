@@ -189,10 +189,16 @@ std::atomic<const DrawTap*> g_drawTap{nullptr};
 std::atomic<const DrawObserver*> g_observer{nullptr};
 std::atomic<const DrawReplayProbe*> g_replayProbe{nullptr};
 std::atomic<const ResourceObserver*> g_resourceObserver{nullptr};
+// The detours run thousands of times a frame, almost always with nobody watching. What only a watcher needs - the
+// unwind frame of ScopedSuppress here, the log buffers further down - stays in functions of its own, or every call
+// pays for setting it up.
+template<class Fn> __declspec(noinline) void suppressed(Fn&& fn) {
+    ScopedSuppress suppress;
+    fn();
+}
 template<class Fn> void resource_event(Fn&& fn) {
-    if (t_suppress) return;
     const auto* observer = g_resourceObserver.load(std::memory_order_acquire);
-    if (observer) { ScopedSuppress suppress; fn(*observer); }
+    if (observer && !t_suppress) suppressed([&] { fn(*observer); });
 }
 
 using QueryFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Asynchronous*);
@@ -226,11 +232,13 @@ bool classify(ID3D11DeviceContext* ctx) {
             ours ? "the game's" : "another device's", static_cast<void*>(d), ours ? "act on" : "pass through");
     return !ours;
 }
-inline bool foreign(ID3D11DeviceContext* ctx) {
-    if (!g_gameCtx || ctx == g_gameCtx) return false;
+__declspec(noinline) bool foreign_other(ID3D11DeviceContext* ctx) {
     for (auto& k : g_knownCtx) if (k.load(std::memory_order_relaxed) == ctx) return false;
     for (auto& a : g_alienCtx) if (a.load(std::memory_order_relaxed) == ctx) return true;
     return classify(ctx);
+}
+inline bool foreign(ID3D11DeviceContext* ctx) {
+    return g_gameCtx && ctx != g_gameCtx && foreign_other(ctx);
 }
 
 using MapFn = HRESULT(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT,
@@ -346,7 +354,7 @@ thread_local uint32_t t_vbMapType = 0;
 
 size_t collect_stack(void* espHint, uint32_t* out, size_t maxOut); // fwd
 
-void watch_inspect(ID3D11Resource* res, void* espHint) {
+__declspec(noinline) void watch_inspect(ID3D11Resource* res, void* espHint) {
     if (!g_watchArmed.load(std::memory_order_relaxed)) return;
     if (!t_mappedPtr || res != t_mappedRes) return;
     if (g_watchBytes && t_mappedBytes != g_watchBytes) return;
@@ -636,24 +644,26 @@ HRESULT STDMETHODCALLTYPE MapDetour(ID3D11DeviceContext* ctx, ID3D11Resource* re
     return hr;
 }
 
+__declspec(noinline) void vb_tap_unmapped(void* espHint) {
+    t_vbRes = nullptr;
+    int shots = g_vbTapShots.load(std::memory_order_relaxed);
+    if (shots <= 0 ||
+        !g_vbTapShots.compare_exchange_strong(shots, shots - 1, std::memory_order_relaxed))
+        return;
+    uint32_t rvas[10] = {};
+    size_t n = collect_stack(espHint, rvas, 10);
+    char line[256];
+    int len = _snprintf_s(line, sizeof line, _TRUNCATE,
+                          "[gfx] vbtap: vertex buffer %u B unmapped (map %u) stack:",
+                          t_vbBytes, t_vbMapType);
+    for (size_t i = 0; i < n && len > 0 && len < 230; ++i)
+        len += _snprintf_s(line + len, sizeof line - len, _TRUNCATE, " 0x%X", rvas[i]);
+    BVR_LOG("%s", line);
+}
+
 void STDMETHODCALLTYPE UnmapDetour(ID3D11DeviceContext* ctx, ID3D11Resource* res, UINT sub) {
     if (foreign(ctx)) { g_origUnmap(ctx, res, sub); return; }
-    if (sub == 0 && res == t_vbRes) {
-        t_vbRes = nullptr;
-        int shots = g_vbTapShots.load(std::memory_order_relaxed);
-        if (shots > 0 &&
-            g_vbTapShots.compare_exchange_strong(shots, shots - 1, std::memory_order_relaxed)) {
-            uint32_t rvas[10] = {};
-            size_t n = collect_stack(&sub, rvas, 10);
-            char line[256];
-            int len = _snprintf_s(line, sizeof line, _TRUNCATE,
-                                  "[gfx] vbtap: vertex buffer %u B unmapped (map %u) stack:",
-                                  t_vbBytes, t_vbMapType);
-            for (size_t i = 0; i < n && len > 0 && len < 230; ++i)
-                len += _snprintf_s(line + len, sizeof line - len, _TRUNCATE, " 0x%X", rvas[i]);
-            BVR_LOG("%s", line);
-        }
-    }
+    if (sub == 0 && res == t_vbRes) vb_tap_unmapped(&sub);
     resource_event([&](const ResourceObserver& o) { if (o.on_unmap) o.on_unmap(ctx,res,sub); });
     if (sub == 0 && res == t_mappedRes) {
         watch_inspect(res, &sub);
@@ -679,12 +689,8 @@ Event& push_event(EventKind kind, const void* retAddr, void* espHint) {
 }
 
 void observe_draw(ID3D11DeviceContext* ctx, const DrawArgs& args) {
-    if (t_suppress) return;
     const DrawObserver* observer = g_observer.load(std::memory_order_acquire);
-    if (observer && observer->on_draw) {
-        ScopedSuppress suppress;
-        observer->on_draw(ctx, args);
-    }
+    if (observer && observer->on_draw && !t_suppress) suppressed([&] { observer->on_draw(ctx, args); });
 }
 void observe_other(ID3D11DeviceContext* ctx, const char* kind) {
     if (t_suppress) return;
@@ -697,16 +703,14 @@ void observe_other(ID3D11DeviceContext* ctx, const char* kind) {
 }
 
 const DrawReplayProbe* prepare_replay_probe(ID3D11DeviceContext* ctx, const DrawArgs& args) {
-    if (t_suppress) return nullptr;
     const DrawReplayProbe* probe = g_replayProbe.load(std::memory_order_acquire);
-    if (!probe || !probe->before_draw || !probe->after_draw) return nullptr;
-    ScopedSuppress suppress;
-    return probe->before_draw(ctx, args) ? probe : nullptr;
+    if (!probe || !probe->before_draw || !probe->after_draw || t_suppress) return nullptr;
+    bool wanted = false;
+    suppressed([&] { wanted = probe->before_draw(ctx, args); });
+    return wanted ? probe : nullptr;
 }
 void finish_replay_probe(const DrawReplayProbe* probe, ID3D11DeviceContext* ctx, const DrawArgs& args) {
-    if (!probe) return;
-    ScopedSuppress suppress;
-    probe->after_draw(ctx, args);
+    if (probe) suppressed([&] { probe->after_draw(ctx, args); });
 }
 
 void STDMETHODCALLTYPE BeginDetour(ID3D11DeviceContext* ctx, ID3D11Asynchronous* query) {
@@ -847,10 +851,7 @@ void STDMETHODCALLTYPE DrawDetour(ID3D11DeviceContext* ctx, UINT vertexCount, UI
     const DrawReplayProbe* probe = prepare_replay_probe(ctx, args);
     g_origDraw(ctx, vertexCount, startVertex);
     finish_replay_probe(probe, ctx, args);
-    if (opaque) {
-        ScopedSuppress suppress;
-        bvr::blit::opaque_alpha(ctx, vertexCount, startVertex);
-    }
+    if (opaque) suppressed([&] { bvr::blit::opaque_alpha(ctx, vertexCount, startVertex); });
 }
 
 void STDMETHODCALLTYPE DrawIndexedInstancedDetour(ID3D11DeviceContext* ctx, UINT indexCount,
