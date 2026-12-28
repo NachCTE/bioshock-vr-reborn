@@ -102,7 +102,8 @@ std::atomic<bool> g_fgBias{true};   // the hands mask as DLSS's bias-current-col
 // Tracked hands carry their controller's own motion in the vectors (temporal_gpu.h
 // Params::hand): full within the first radius of the grip, none beyond the second.
 std::atomic<bool> g_handVectors{true};
-std::atomic<uint64_t> g_laserDrawMs{0}; // the in-image laser's last draw (laser_drawn_recently)
+std::atomic<uint64_t> g_laserDrawMs[2]{}; // the in-image laser's last draw in each eye (laser_drawn_recently)
+std::atomic<bool> g_laserWanted{false};   // want_laser
 std::atomic<float> g_handFullM{0.35f}, g_handZeroM{0.60f};
 std::atomic<bool> g_retry{false};
 std::atomic<uint32_t> g_resetEpoch{1};
@@ -115,7 +116,9 @@ bool writes_images() {
            g_probeOn.load(std::memory_order_relaxed);
 }
 
-bool active() { return writes_images() || g_roomWants.load(std::memory_order_relaxed); }
+bool active() {
+    return writes_images() || g_roomWants.load(std::memory_order_relaxed) || g_laserWanted.load(std::memory_order_relaxed);
+}
 
 // ---- cameras: game thread writes, render thread reads -------------------------------------
 struct CamRec {
@@ -309,6 +312,7 @@ uint32_t g_srAskedW = 0, g_srAskedH = 0;   // the output size last asked of core
 struct Tally {
     uint64_t frames = 0, dlss = 0, taa = 0, plain = 0, noDepth = 0, noCamera = 0, resets = 0, hands = 0;
     uint64_t afwRebuilds = 0, afwCopies = 0, afwHeldSrc = 0;
+    uint64_t lasers[2] = {}, staleCam[2] = {};   // per eye: laser draws; SequentialReentry presents with an older camera
 } g_tally;
 Telemetry g_life;   // lifetime (telemetry())
 uint64_t g_lastLogMs = 0;
@@ -983,6 +987,10 @@ void log_maybe(uint64_t now) {
             (unsigned long long)t.afwHeldSrc, (unsigned long long)t.afwCopies,
             fgSubs - fgSubsMark, fgMisses - fgMissesMark, dl);
     fgSubsMark = fgSubs; fgMissesMark = fgMisses;
+    if (g_laserWanted.load() || t.lasers[0] || t.lasers[1])
+        BVR_LOG("[temporal] 5 s: in-image laser draws L %llu R %llu | SequentialReentry presents on an outdated camera L %llu R %llu",
+                (unsigned long long)t.lasers[0], (unsigned long long)t.lasers[1], (unsigned long long)t.staleCam[0],
+                (unsigned long long)t.staleCam[1]);
     if (g_probe.result.pairs) {
         uint64_t nh = 0, nw = 0;
         const double hm = g_probe.result.median(0, &nh), wm = g_probe.result.median(1, &nw);
@@ -1007,6 +1015,11 @@ void log_maybe(uint64_t now) {
     g_tally = Tally{};
     g_eyeCount[0] = g_eyeCount[1] = 0;
     g_depthCopies = 0;
+}
+
+void laser_drawn(int eye, uint64_t now) {
+    g_laserDrawMs[eye & 1].store(now, std::memory_order_relaxed);
+    ++g_tally.lasers[eye & 1];
 }
 
 // ---- the eye processor (render thread, core's seam) ---------------------------------------
@@ -1081,6 +1094,9 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
     bool camOk = false;
     if (f.sequential) {
         camOk = latest_camera(f.imageSign, &cam);
+        // The newest view noted should be this one, or for the left eye at most the right one after it.
+        std::lock_guard<std::mutex> lk(g_camMutex);
+        if (camOk && g_buildCounter > cam.build + (f.imageSign < 0 ? 1 : 0)) ++g_tally.staleCam[eye];
     } else {
         // AlternateEye: the eye source popped this image's build already (aer_source).
         camOk = g_aerBuild && camera_for_build(g_aerBuild, &cam) && cam.sign == f.imageSign;
@@ -1184,7 +1200,8 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
         bvr::vr::provide_room_depth(g_guides.linear_z_srv(), ws > 1.0f ? ws : 100.0f,
                                     maskOk ? g_guides.hands_srv() : nullptr);
     }
-    if (!writes_images()) return false; // run for the room alone: the image is the game's own
+    // Run for the room alone: the image is the game's own.
+    if (!writes_images() && !g_laserWanted.load(std::memory_order_relaxed)) return false;
 
     // This eye's input as a texture of our own: TAA reads it, the audit and the probe keep it.
     const int mode = g_mode.load();
@@ -1307,6 +1324,13 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
         bvr::blit::stretch_copy(ctx, f.dst, f.src);
         written = true;
     }
+    // 2026-12-28 (#141): only the laser is wanted (DLSS and AFW off): the image is copied as core would, so the laser
+    // can go on it. A resize is core's to do: no in-image laser then.
+    if (!written && mode == kOff && !g_afw.load() && g_laserWanted.load(std::memory_order_relaxed) && camOk &&
+        f.srcW == f.dstW && f.srcH == f.dstH) {
+        ctx->CopyResource(f.dst, f.src);
+        written = true;
+    }
     if (!written) ++g_tally.plain;
 
     // 6. History for the next image of this eye, and the AFW sources.
@@ -1405,8 +1429,9 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
     if (guidesOk && camOk)
         laser_draw::measure(ctx, g_guides.linear_z_srv(), maskOk ? g_guides.hands_srv() : nullptr, f.srcW, f.srcH, tc,
                             cam.laser);
-    if (written && camOk && laser_draw::draw(ctx, f.dst, f.dstW, f.dstH, tc, cam.laser))
-        g_laserDrawMs.store(now, std::memory_order_relaxed);
+    if (written && camOk && laser_draw::draw(ctx, f.dst, f.dstW, f.dstH, tc, cam.laser,
+                                             guidesOk ? g_guides.linear_z_srv() : nullptr, f.srcW, f.srcH))
+        laser_drawn(eye, now);
     log_maybe(now);
     return written;
 }
@@ -1628,7 +1653,9 @@ int held_rebuild(ID3D11DeviceContext* ctx, bvr::vr::HeldFrame& hf) {
         ++g_tally.afwRebuilds;
         ++g_life.afwRebuilds;
         dump_tick(ctx, hf, F, Hs, A, B, p, hf.dst, 3);
-        if (laser_draw::draw(ctx, hf.dst, hf.w, hf.h, p.target, F.laser)) g_laserDrawMs.store(now, std::memory_order_relaxed);
+        if (laser_draw::draw(ctx, hf.dst, hf.w, hf.h, p.target, F.laser, F.afwValid ? F.lzSrv : nullptr, F.lw, F.lh,
+                             &F.cam))
+            laser_drawn(hf.held, now);
         return 1;
     }
     char why[256] = "";
@@ -1645,9 +1672,11 @@ int held_rebuild(ID3D11DeviceContext* ctx, bvr::vr::HeldFrame& hf) {
         if (A.valid) { ++g_tally.afwHeldSrc; ++g_life.afwWithHeld; }
         dump_tick(ctx, hf, F, Hs, A, B, p, g_warp.out(), 1);
         // The rebuilt eye is this instant's held view (p.target), so the beam is drawn as that
-        // eye sees it - the fresh build's ray, through the held eye's own camera.
-        if (laser_draw::draw(ctx, hf.dst, hf.w, hf.h, p.target, F.laser)) g_laserDrawMs.store(now, std::memory_order_relaxed);
-        if (hf.hands) laser_draw::draw(ctx, hf.hands, hf.w, hf.h, p.target, F.laser);
+        // eye sees it - the fresh build's ray, through the held eye's own camera. Hidden behind the fresh eye's depth,
+        // looked up from the fresh camera (B.valid: F.lzSrv holds it).
+        if (laser_draw::draw(ctx, hf.dst, hf.w, hf.h, p.target, F.laser, F.lzSrv, F.lw, F.lh, &F.cam))
+            laser_drawn(hf.held, now);
+        if (hf.hands) laser_draw::draw(ctx, hf.hands, hf.w, hf.h, p.target, F.laser, F.lzSrv, F.lw, F.lh, &F.cam);
         return 1;
     }
     static bool logged = false;
@@ -2054,8 +2083,12 @@ void request_dump(int presents, uint32_t delayMs) {
 
 const char* dump_status() { return g_dumpStatus; }
 
+void want_laser(bool on) { g_laserWanted.store(on, std::memory_order_relaxed); }
+
 bool laser_drawn_recently() {
-    return GetTickCount64() - g_laserDrawMs.load(std::memory_order_relaxed) < 250;
+    const uint64_t now = GetTickCount64();
+    return now - g_laserDrawMs[0].load(std::memory_order_relaxed) < 250 &&
+           now - g_laserDrawMs[1].load(std::memory_order_relaxed) < 250;
 }
 
 Telemetry telemetry() {

@@ -284,11 +284,11 @@ std::atomic<float> g_dotDistM{5.0f};
 std::atomic<float> g_dotSizeDeg{0.2865f};
 // 2026-12-11: each hand's reticle its own (F10 Aim > Reticle): the size above is the right hand's, this the left's;
 // a colour each from kReticleColors, so with a gun and a plasmid out you know which dot is which hand's.
-// 2026-12-15: one colour per hand for the reticle and the laser alike (F10 Aim style); the right red, the left light
-// blue. The laser colour settings are kept only as Debug rows that nothing reads.
+// A colour per hand, the right red, the left light blue; 2026-12-28 (#141): the laser's (F10 Aim laser) is its own,
+// apart from the reticle's.
 std::atomic<float> g_dotSizeDegL{0.2865f};
 std::atomic<int> g_reticleColor[2] = {{5}, {1}}; // [0] the left hand, [1] the right
-std::atomic<int> g_laserColor[2] = {{5}, {1}};   // unused since 2026-12-15
+std::atomic<int> g_laserColor[2] = {{5}, {1}};
 constexpr float kReticleColors[8][3] = {{1, 1, 1}, {1, 60.0f / 255.0f, 40.0f / 255.0f}, {0.3f, 1, 0.35f}, {0.35f, 0.55f, 1},
                                         {1, 0.9f, 0.25f},   {0.45f, 0.85f, 1}, {1, 0.4f, 0.9f}, {1, 0.6f, 0.15f}};
 float reticle_deg(int hand) {
@@ -298,7 +298,10 @@ const float* reticle_rgb(int hand) {
     const int c = g_reticleColor[hand ? 1 : 0].load(std::memory_order_relaxed);
     return kReticleColors[c >= 0 && c < 8 ? c : 0];
 }
-const float* laser_rgb(int hand) { return reticle_rgb(hand); }
+const float* laser_rgb(int hand) {
+    const int c = g_laserColor[hand ? 1 : 0].load(std::memory_order_relaxed);
+    return kReticleColors[c >= 0 && c < 8 ? c : 0];
+}
 // The aim's hit along a ray: the image processing's depth march when it has one, else the engine's trace.
 float aim_hit_uu(int i) {
     const float m = laser_draw::measured_uu(i);
@@ -2804,7 +2807,7 @@ void on_calcview(const FrameContext& ctx) {
     // The in-image laser (laser_draw.h): the same ray in world UU, which temporal.cpp projects
     // into each eye image through that image's own camera - the camera the gun in it was drawn
     // with. While it is drawing, the XR laser and reticle quads stand down; they come straight
-    // back if it stops (no DLSS/AFW image processing, a refused render target).
+    // back if it stops (no stereo eye images, a resized output, a refused render target).
     // The second ray's dots style shows one dot, at the hit: its nearer dots read as stray lights by the palm.
     const bool laser2On = live && r2 && style_laser(st1);
     const bool aimOn = g_enabled.load(std::memory_order_relaxed);
@@ -2861,6 +2864,7 @@ void on_calcview(const FrameContext& ctx) {
             }
         }
     }
+    temporal::want_laser(g_seg.valid); // with DLSS and AFW off the eye processor runs for the laser alone
     const bool inImage = g_seg.valid && temporal::laser_drawn_recently();
     // The second ray's XR laser (slot 1), for when the in-image one is not drawing: the same fixed-ray form as the
     // first, one dot at the laser's reach. (The XR quads are one red texture: no per-hand colour on this path.)
