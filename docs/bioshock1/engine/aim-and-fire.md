@@ -899,6 +899,7 @@ Core hides only its own quads with empty hands or in a scene, so `camera.cpp` ha
 With a gun + plasmid the left ray shows only while the second hands hold a plasmid (`second_hands::holds_plasmid`): before the first one that hand is empty.
 It is hidden while that hand holds the gun together with the other one (`two_hand::held`), as nothing is cast from it then.
 Every ray's aids also need the ray's end in view (`loadout::EndInView`): the engine trace's hit, or where the grenade arc lands, inside the headset's half angles.
+No aids show while the hands are in a `Scripted` state (`hands_state`): a Little Sister's rescue (`ExorcisingGatherer`) plays on the player's own camera with the weapon still equipped, so neither the scene gate nor the empty-hands gate sees it.
 The depth march's hit is not used for that, because it exists only while the laser is drawn.
 
 **The real cause (fourth look: the in-image laser sat exactly where the quads had).** The barrel
