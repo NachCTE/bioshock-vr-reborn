@@ -1,9 +1,8 @@
-// Host tests for core/vr/eye_quad.h: an eye's image on a quad in front of a menu (the hands over it on SteamVR).
+// Host tests for core/vr/eye_quad.h: a menu drawn into an eye's own image (under the hands, on SteamVR).
 #include "core/vr/eye_quad.h"
 
 #include <cmath>
 #include <cstdio>
-#include <initializer_list>
 
 namespace {
 int g_failed = 0;
@@ -11,62 +10,60 @@ void check(bool ok, const char* what, double got, double want) {
     if (!ok) ++g_failed;
     printf("  [%s] %s: %.5f against %.5f\n", ok ? "PASS" : "FAIL", what, got, want);
 }
-// Where the eye sees the quad's point (u right, v down, 0..1), as the image's own u and v.
-void seen(const bvr::eye_quad::Eye& e, const bvr::eye_quad::Quad& q, float u, float v, float out[3]) {
-    const float l[3] = {(u - 0.5f) * q.w, (0.5f - v) * q.h, 0};
-    float p[3], inv[4], r[3];
-    bvr::xrmath::quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], l, p);
-    for (int i = 0; i < 3; ++i) p[i] += q.pos[i] - e.pos[i];
-    bvr::xrmath::quat_conj(e.quat, inv);
-    bvr::xrmath::quat_rotate(inv[0], inv[1], inv[2], inv[3], p, r);
-    out[2] = -r[2];
-    out[0] = (r[0] / out[2] - e.tanL) / (e.tanR - e.tanL);
-    out[1] = (e.tanU - r[1] / out[2]) / (e.tanU - e.tanD);
-}
+bool near(double a, double b) { return std::fabs(a - b) < 1e-4; }
 } // namespace
 
 int main() {
     using namespace bvr::eye_quad;
-    // A left eye with an uneven view, turned 35 degrees and tilted.
-    Eye e{{0.2f, 1.6f, -0.3f}, {}, -1.38f, 0.84f, 0.97f, -1.43f};
-    bvr::xrmath::xr_local_trim_quat(-0.2f, 0.6f, 0.1f, e.quat);
+    float c[4][4];
 
-    double worst = 0, depth = 0;
-    const Quad q = across(e, 1.3f);
-    for (float u : {0.0f, 0.3f, 1.0f})
-        for (float v : {0.0f, 0.6f, 1.0f}) {
-            float s[3];
-            seen(e, q, u, v, s);
-            worst = std::fmax(worst, std::fmax(std::fabs(s[0] - u), std::fabs(s[1] - v)));
-            depth = std::fmax(depth, std::fabs(s[2] - 1.3f));
-        }
-    check(worst < 1e-4, "every point of the image stays where the eye drew it", worst, 0);
-    check(depth < 1e-4, "the quad is flat at its depth", depth, 0);
+    // A level eye with an even view of 45 degrees to each side; a menu 2 m wide and 1 m high, 2 m ahead.
+    const Eye level{{0, 0, 0}, {0, 0, 0, 1}, -1, 1, 1, -1};
+    const Quad menu{{0, 0, -2}, {0, 0, 0, 1}, 2, 1};
+    corners(level, menu, c);
+    check(near(c[0][0] / c[0][3], -0.5) && near(c[0][1] / c[0][3], 0.25), "top left", c[0][0] / c[0][3], -0.5);
+    check(near(c[1][0] / c[1][3], 0.5) && near(c[1][1] / c[1][3], 0.25), "top right", c[1][0] / c[1][3], 0.5);
+    check(near(c[2][0] / c[2][3], -0.5) && near(c[2][1] / c[2][3], -0.25), "bottom left", c[2][1] / c[2][3], -0.25);
+    check(near(c[3][0] / c[3][3], 0.5) && near(c[3][1] / c[3][3], -0.25), "bottom right", c[3][1] / c[3][3], -0.25);
 
-    // The control: centred on the view axis, as for an even view, the image shifts.
-    Eye even = e;
-    even.tanL = -(even.tanR = (e.tanR - e.tanL) * 0.5f);
-    float s[3];
-    seen(e, across(even, 1.3f), 0.5f, 0.5f, s);
-    check(std::fabs(s[0] - 0.5) > 0.05, "control: a quad on the view axis shows it shifted", s[0], 0.5);
+    // Each eye sees it from its own place: 64 mm apart at 2 m is 0.032 of the tangent, whole menu.
+    Eye left = level, right = level;
+    left.pos[0] = -0.032f;
+    right.pos[0] = 0.032f;
+    float r[4][4];
+    corners(left, menu, c);
+    corners(right, menu, r);
+    check(near(c[0][0] / c[0][3] - r[0][0] / r[0][3], 0.032), "the eyes' disparity", c[0][0] / c[0][3] - r[0][0] / r[0][3], 0.032);
 
-    // A menu 1.5 m ahead of a level eye, turned 40 degrees: its near edge counts.
-    Eye level{{0, 0, 0}, {0, 0, 0, 1}, -1, 1, 1, -1};
-    Quad menu{{0, 0, -1.5f}, {}, 1.2f, 0.8f};
-    bvr::xrmath::quat_axis_angle(0, 1, 0, 0.7f, menu.quat);
-    const float edge = 1.5f - 0.6f * std::sin(0.7f);
-    check(std::fabs(nearest(level, menu, 4) - edge) < 1e-3, "the menu's near edge gives the depth", nearest(level, menu, 4), edge);
-    menu.pos[2] = 1.5f;
-    check(nearest(level, menu, 4) == 4, "a menu behind the head gives the far depth", nearest(level, menu, 4), 4);
+    // An uneven view, the eye turned and moved, the menu carried along: the picture must not change with the pose.
+    const Eye uneven{{0, 0, 0}, {0, 0, 0, 1}, -1.38f, 0.84f, 0.97f, -1.43f};
+    corners(uneven, menu, c);
+    const double wantX = 2 * (-0.5 + 1.38) / (0.84 + 1.38) - 1, wantY = 2 * (0.25 + 1.43) / (0.97 + 1.43) - 1;
+    check(near(c[0][0] / c[0][3], wantX), "an uneven view, across", c[0][0] / c[0][3], wantX);
+    check(near(c[0][1] / c[0][3], wantY), "an uneven view, up", c[0][1] / c[0][3], wantY);
+    Eye turned = uneven;
+    turned.pos[0] = 0.2f; turned.pos[1] = 1.6f; turned.pos[2] = -0.3f;
+    bvr::xrmath::xr_local_trim_quat(-0.2f, 0.6f, 0.1f, turned.quat);
+    Quad carried = menu;
+    bvr::xrmath::quat_rotate(turned.quat[0], turned.quat[1], turned.quat[2], turned.quat[3], menu.pos, carried.pos);
+    for (int i = 0; i < 3; ++i) carried.pos[i] += turned.pos[i];
+    for (int i = 0; i < 4; ++i) carried.quat[i] = turned.quat[i];
+    corners(turned, carried, r);
+    double worst = 0;
+    for (int i = 0; i < 4; ++i)
+        for (int k = 0; k < 4; ++k) worst = std::fmax(worst, std::fabs(r[i][k] - c[i][k]));
+    check(worst < 1e-4, "a turned eye sees a menu that turned with it the same", worst, 0);
 
-    // The turned eye's quad at 1.3 m: a dot on the view axis at 1.2 m is in front of it, one at 1.4 m is not.
-    for (float d : {1.2f, 1.4f}) {
-        const float ahead[3] = {0, 0, -d};
-        float p[3];
-        bvr::xrmath::quat_rotate(e.quat[0], e.quat[1], e.quat[2], e.quat[3], ahead, p);
-        for (int i = 0; i < 3; ++i) p[i] += e.pos[i];
-        check(in_front(q, p) == (d < 1.3f), "a dot counts as in front of the hands' quad", d, 1.3);
-    }
+    // The control: without the menu turning along it must differ.
+    corners(turned, menu, r);
+    check(std::fabs(r[0][0] / r[0][3] - c[0][0] / c[0][3]) > 0.1, "control: a menu left in place moves", r[0][0] / r[0][3], c[0][0] / c[0][3]);
+
+    // Beside the head and turned across it: one side is behind the eye, and says so.
+    Quad side = menu;
+    side.pos[2] = 0;
+    bvr::xrmath::quat_axis_angle(0, 1, 0, 1.2f, side.quat);
+    corners(level, side, c);
+    check((c[0][3] > 0) != (c[1][3] > 0), "a menu through the eye's plane has one side behind", c[0][3], c[1][3]);
 
     printf("eye-quad: %d failed\n", g_failed);
     return g_failed ? 1 : 0;

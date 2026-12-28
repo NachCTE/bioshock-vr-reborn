@@ -370,11 +370,19 @@ std::atomic<EyeAlphaFn> g_eyeAlphaWriter{nullptr};
 bool g_eyeAlphaOk[2] = {}; // render thread: the eye's latest foreground image carries a mask
 bool g_fgWanted = false;   // the last HUD plan put the foreground over a world screen
 // SteamVR draws quads over every projection layer, so there the foreground layer cannot cover the screen, and the
-// hands doubled in it while the head turned (issue #218). Its own runtime gets each eye's foreground as a quad of that
-// eye instead; our OpenVR shim shows every quad to both eyes, so it gets neither.
-bool g_fgLayerWorks = true, g_fgAsQuads = false;
-XrCompositionLayerQuad g_fgQuads[2]; // live to xrEndFrame
-uint32_t g_fgQuadCount = 0;          // this frame's; they go into the layer list between the menu pointer's dots
+// hands doubled in it while the head turned (issue #218). A quad per eye for the hands showed parts of itself to the
+// other eye (headset, 2026-12-28). So there the screen is drawn into the eye images, under the hands, and leaves the layers.
+bool g_fgInEyes = false;
+struct EyeScreen { eye_quad::Quad at; float uv[4]; ID3D11ShaderResourceView* srv; }; // srv: not owned
+EyeScreen g_eyeScreens[kMaxHudElementQuads + 1]; // the last submit's screens, for the next eye images; the button is last
+int g_eyeScreenCount = 0;
+bool g_eyeScreenDrawn[2] = {}; // the eye's latest image has them
+bool g_screensInEyes = false;  // this submit's layers leave them out
+bool g_modelBehindScreen = false; // the last submit had the standing model: its quads would cover a screen in the image
+struct OwnTexture { ID3D11Texture2D* tex; ID3D11ShaderResourceView* srv; };
+OwnTexture g_eyeScreenHud{}, g_eyeHands[2] = {}; // the HUD image's copy; each eye's image with the hands' mask in alpha
+struct ImageView { ID3D11Texture2D* tex; ID3D11RenderTargetView* rtv; };
+std::vector<ImageView> g_eyeImageRtvs;
 XrSwapchain g_fgSwapchains[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
 std::vector<XrSwapchainImageD3D11KHR> g_fgImages[2];
 XrCompositionLayerProjection g_foregroundProj{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; // lives to xrEndFrame
@@ -560,6 +568,20 @@ XrPosef parallel_eye_tag(const XrPosef& l, const XrPosef& r, int eye, float ipdM
                     (l.position.y + r.position.y) * 0.5f + off[1],
                     (l.position.z + r.position.z) * 0.5f + off[2]};
     return out;
+}
+
+// The pose an eye's image was rendered from, as its layer claims it. A Stereo pair may take another generation
+// (g_poseLag); both its eyes come from the same one, which the parallel tag needs.
+XrPosef rendered_eye_pose(int eye, bool stereoPair) {
+    const XrView* gen = g_viewsContent;
+    if (stereoPair) {
+        const int lag = g_poseLag.load(std::memory_order_relaxed);
+        if (lag == 0 && g_viewsValid) gen = g_views;
+        else if (lag == 2 && g_viewsPrev2Valid) gen = g_viewsPrev2;
+    }
+    return g_eyeTagRendered.load(std::memory_order_relaxed)
+               ? parallel_eye_tag(gen[0].pose, gen[1].pose, eye, g_eyeTagIpdMm.load(std::memory_order_relaxed))
+               : gen[eye].pose;
 }
 
 // M4 rung 2 (SequentialReentry): SPSC eye-tag ring, game thread pushes at
@@ -2757,6 +2779,77 @@ void create_overlay_swapchain(uint32_t w,uint32_t h) {
     BVR_LOG("xr: overlay quad live (%ux%u, native canvas at HUD depth)",w,h);
 }
 
+void drop(OwnTexture& t) {
+    if (t.srv) t.srv->Release();
+    if (t.tex) t.tex->Release();
+    t = {};
+}
+
+// `t` with the eye swapchains' format at this size, made anew when either changes.
+bool ensure_own(OwnTexture& t, uint32_t w, uint32_t h) {
+    D3D11_TEXTURE2D_DESC d{};
+    if (t.tex) t.tex->GetDesc(&d);
+    if (t.srv && d.Width == w && d.Height == h && d.Format == static_cast<DXGI_FORMAT>(g_swapFormat)) return true;
+    drop(t);
+    d = {};
+    d.Width = w;
+    d.Height = h;
+    d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+    d.Format = static_cast<DXGI_FORMAT>(g_swapFormat);
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    if (SUCCEEDED(g_device->CreateTexture2D(&d, nullptr, &t.tex)) &&
+        SUCCEEDED(g_device->CreateShaderResourceView(t.tex, nullptr, &t.srv)))
+        return true;
+    drop(t);
+    return false;
+}
+
+void destroy_eye_screens() {
+    for (auto& v : g_eyeImageRtvs) v.rtv->Release();
+    g_eyeImageRtvs.clear();
+    drop(g_eyeScreenHud);
+    for (OwnTexture& t : g_eyeHands) drop(t);
+    g_eyeScreenCount = 0;
+    g_eyeScreenDrawn[0] = g_eyeScreenDrawn[1] = false;
+}
+
+// Render thread, an eye image acquired and complete: the last submit's screens into it, then the hands back over them.
+// `pose` is the one the projection layer claims for this image, `tanH` and `tanV` its even view.
+void draw_eye_screens(int eye, ID3D11Texture2D* image, const XrPosef& pose, float tanH, float tanV) {
+    g_eyeScreenDrawn[eye] = false;
+    if (!g_eyeScreenCount) return;
+    ID3D11RenderTargetView* rtv = nullptr;
+    for (const ImageView& v : g_eyeImageRtvs)
+        if (v.tex == image) rtv = v.rtv;
+    if (!rtv) {
+        D3D11_RENDER_TARGET_VIEW_DESC rd{};
+        rd.Format = static_cast<DXGI_FORMAT>(g_swapFormat);
+        rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+        if (FAILED(g_device->CreateRenderTargetView(image, &rd, &rtv))) return;
+        g_eyeImageRtvs.push_back({image, rtv});
+    }
+    const eye_quad::Eye from{{pose.position.x, pose.position.y, pose.position.z},
+                             {pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w},
+                             -tanH, tanH, tanV, -tanV};
+    for (int i = 0; i < g_eyeScreenCount; ++i) {
+        float clip[4][4];
+        eye_quad::corners(from, g_eyeScreens[i].at, clip);
+        if (!bvr::blit::quad(g_context, rtv, g_eyeScreens[i].srv, g_swapW, g_swapH, clip, g_eyeScreens[i].uv)) return;
+    }
+    if (g_eyeAlphaOk[eye]) bvr::blit::alpha_straight(g_context, rtv, g_eyeHands[eye].srv, g_swapW, g_swapH);
+    g_eyeScreenDrawn[eye] = true;
+}
+
+void keep_eye_screen(const XrCompositionLayerQuad& q, ID3D11ShaderResourceView* srv, float texW, float texH) {
+    if (!srv || g_eyeScreenCount >= static_cast<int>(std::size(g_eyeScreens))) return;
+    const XrRect2Di& r = q.subImage.imageRect;
+    g_eyeScreens[g_eyeScreenCount++] = {
+        {{q.pose.position.x, q.pose.position.y, q.pose.position.z},
+         {q.pose.orientation.x, q.pose.orientation.y, q.pose.orientation.z, q.pose.orientation.w}, q.size.width, q.size.height},
+        {r.offset.x / texW, r.offset.y / texH, (r.offset.x + r.extent.width) / texW, (r.offset.y + r.extent.height) / texH},
+        srv};
+}
+
 void destroy_foreground_swapchains() {
     for (int i = 0; i < 2; ++i) {
         if (g_fgSwapchains[i] != XR_NULL_HANDLE) xrDestroySwapchain(g_fgSwapchains[i]);
@@ -2798,7 +2891,14 @@ bool ensure_foreground_swapchains() {
 void capture_foreground(int eye, ID3D11Texture2D* eyeImage, bool masked = false) {
     g_eyeAlphaOk[eye] = false;
     EyeAlphaFn alpha = g_eyeAlphaWriter.load(std::memory_order_relaxed);
-    if ((!alpha && !masked) || !g_fgWanted || !ensure_foreground_swapchains()) return;
+    if ((!alpha && !masked) || !g_fgWanted) return;
+    if (g_fgInEyes) {
+        if (!ensure_own(g_eyeHands[eye], g_swapW, g_swapH)) return;
+        g_context->CopyResource(g_eyeHands[eye].tex, eyeImage);
+        g_eyeAlphaOk[eye] = masked || alpha(g_context, g_eyeHands[eye].tex, static_cast<int>(g_swapFormat), g_swapW, g_swapH);
+        return;
+    }
+    if (!ensure_foreground_swapchains()) return;
     uint32_t idx = 0;
     XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     if (XR_FAILED(xrAcquireSwapchainImage(g_fgSwapchains[eye], &ai, &idx))) return;
@@ -2831,6 +2931,7 @@ void destroy_swapchains() {
     }
     g_eyeStep = {};
     destroy_foreground_swapchains();
+    destroy_eye_screens();
     destroy_laser();
     destroy_veil();
     destroy_vignette();
@@ -3868,8 +3969,7 @@ void init_instance() {
     XrInstanceProperties ip{XR_TYPE_INSTANCE_PROPERTIES};
     xrGetInstanceProperties(g_instance, &ip);
     strcpy_s(g_runtimeName, ip.runtimeName);
-    g_fgLayerWorks = !strstr(g_runtimeName, "SteamVR");
-    g_fgAsQuads = strncmp(g_runtimeName, "SteamVR/", 8) == 0;
+    g_fgInEyes = strstr(g_runtimeName, "SteamVR") != nullptr;
     BVR_LOG("xr: instance created on runtime '%s' %u.%u.%u", ip.runtimeName,
             XR_VERSION_MAJOR(ip.runtimeVersion), XR_VERSION_MINOR(ip.runtimeVersion),
             XR_VERSION_PATCH(ip.runtimeVersion));
@@ -5060,11 +5160,14 @@ static XrSwapchain g_mbSwap = XR_NULL_HANDLE;
 static std::vector<XrSwapchainImageD3D11KHR> g_mbImages;
 static bool g_mbFailed = false;
 static uint64_t g_mbUsedMs = 0;
+static ID3D11ShaderResourceView* g_mbSrv = nullptr; // the atlas, where the button goes into the eye images
 
 namespace {
 void destroy_menu_button() {
     if (g_mbSwap != XR_NULL_HANDLE) xrDestroySwapchain(g_mbSwap);
     g_mbSwap = XR_NULL_HANDLE;
+    if (g_mbSrv) g_mbSrv->Release();
+    g_mbSrv = nullptr;
     g_mbImages.clear();
     g_mbFailed = false;
 }
@@ -5144,6 +5247,7 @@ static bool ensure_menu_button() {
     td.Format = static_cast<DXGI_FORMAT>(g_swapFormat);
     td.SampleDesc.Count = 1;
     td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     D3D11_SUBRESOURCE_DATA init{px.data(), kMbW * 4, 0};
     ID3D11Texture2D* tex = nullptr;
     bool ok = hs_create_swapchain(kMbW, kMbH * 2, &g_mbSwap, &g_mbImages) && SUCCEEDED(g_device->CreateTexture2D(&td, &init, &tex));
@@ -5160,6 +5264,7 @@ static bool ensure_menu_button() {
             xrReleaseSwapchainImage(g_mbSwap, &ri);
         }
     }
+    if (ok && g_fgInEyes && FAILED(g_device->CreateShaderResourceView(tex, nullptr, &g_mbSrv))) g_mbSrv = nullptr;
     if (tex) tex->Release();
     if (!ok) {
         BVR_LOG("xr: the menu's VR settings button is unavailable (swapchain or texture creation failed)");
@@ -5377,7 +5482,7 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
                          const D3D11_TEXTURE2D_DESC& hd, int room,
                          XrCompositionLayerQuad* quads,
                          const XrCompositionLayerBaseHeader** layers, uint32_t* layerCount,
-                         const XrCompositionLayerProjection* frameProj) {
+                         const XrCompositionLayerProjection* frameProj, const XrCompositionLayerQuad** last) {
     if (room < 1 || !g_viewsValid) return false;
     HudElementFrame f;
     f.texW = hd.Width;
@@ -5529,6 +5634,8 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
             const D3D11_BOX box{0, plan.pictureY, 0, plan.pictureW, plan.pictureY + plan.pictureH, 1};
             g_context->UpdateSubresource(img, 0, &box, plan.picture, plan.pictureW * 4, 0);
         }
+        if (g_fgInEyes && plan.foregroundOver && ensure_own(g_eyeScreenHud, hd.Width, imgH))
+            g_context->CopyResource(g_eyeScreenHud.tex, img);
         if (ctx1) ctx1->Release();
     }
     XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
@@ -5536,6 +5643,9 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
     if (!ready) return false;
 
     if (plan.hide) return true;
+    g_fgWanted = plan.foregroundOver;
+    const bool intoEyes = g_fgInEyes && g_fgWanted && !g_modelBehindScreen && g_eyeScreenHud.srv;
+    g_screensInEyes = intoEyes && frameProj && g_eyeScreenDrawn[0] && g_eyeScreenDrawn[1];
     for (int i = 0; i < plan.quads; ++i) {
         const HudElementQuad& e = plan.quad[i];
         XrCompositionLayerQuad& q = quads[i];
@@ -5550,51 +5660,13 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
         q.pose.position = {e.pos[0], e.pos[1], e.pos[2]};
         q.pose.orientation = {e.quat[0], e.quat[1], e.quat[2], e.quat[3]};
         q.size = {e.widthM, e.heightM};
-        layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
+        *last = &q;
+        if (intoEyes && e.local) keep_eye_screen(q, g_eyeScreenHud.srv, static_cast<float>(hd.Width), static_cast<float>(imgH));
+        if (!g_screensInEyes || !e.local) layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
     }
     // 2026-12-16: the game's foreground (its eye images' alpha) back over the quads.
-    g_fgWanted = plan.foregroundOver && (g_fgLayerWorks || g_fgAsQuads);
-    const bool foreground = g_fgWanted && frameProj && frameProj->viewCount == 2 && g_eyeAlphaOk[0] &&
-                            g_eyeAlphaOk[1] && plan.quads + (g_fgAsQuads ? 1 : 0) < room;
-    if (foreground && g_fgAsQuads && !bvr::overlay::visible()) { // F10 stands behind them, so it would not show
-        // Just in front of the screen: SteamVR hides a quad that is behind one drawn earlier. No nearer than that: the
-        // compositor moves a quad with the head, the eye image not.
-        eye_quad::Eye eyes[2];
-        float depth = 3.0f;
-        for (int e = 0; e < 2; ++e) {
-            const XrCompositionLayerProjectionView& v = frameProj->views[e];
-            eyes[e] = {{v.pose.position.x, v.pose.position.y, v.pose.position.z},
-                       {v.pose.orientation.x, v.pose.orientation.y, v.pose.orientation.z, v.pose.orientation.w},
-                       tanf(v.fov.angleLeft), tanf(v.fov.angleRight), tanf(v.fov.angleUp), tanf(v.fov.angleDown)};
-            for (int i = 0; i < plan.quads; ++i) {
-                const HudElementQuad& h = plan.quad[i];
-                if (h.local)
-                    depth = eye_quad::nearest(eyes[e], {{h.pos[0], h.pos[1], h.pos[2]},
-                                                        {h.quat[0], h.quat[1], h.quat[2], h.quat[3]}, h.widthM, h.heightM},
-                                              depth);
-            }
-        }
-        for (int e = 0; e < 2; ++e) {
-            const eye_quad::Quad p = eye_quad::across(eyes[e], depth * 0.9f);
-            XrCompositionLayerQuad& q = g_fgQuads[e];
-            q = {XR_TYPE_COMPOSITION_LAYER_QUAD};
-            q.layerFlags =
-                XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT | XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
-            q.space = frameProj->space;
-            q.eyeVisibility = e ? XR_EYE_VISIBILITY_RIGHT : XR_EYE_VISIBILITY_LEFT;
-            q.subImage = frameProj->views[e].subImage;
-            q.subImage.swapchain = g_fgSwapchains[e];
-            q.pose.position = {p.pos[0], p.pos[1], p.pos[2]};
-            q.pose.orientation = {p.quat[0], p.quat[1], p.quat[2], p.quat[3]};
-            q.size = {p.w, p.h};
-        }
-        g_fgQuadCount = 2;
-        static bool s_logged = false;
-        if (!s_logged) {
-            s_logged = true;
-            BVR_LOG("xr: the game's foreground over a world screen (a quad per eye, %.2f m away)", depth * 0.9f);
-        }
-    } else if (foreground && !g_fgAsQuads) {
+    if (g_fgWanted && !g_fgInEyes && frameProj && frameProj->viewCount == 2 && g_eyeAlphaOk[0] && g_eyeAlphaOk[1] &&
+        plan.quads < room) {
         g_foregroundProj = *frameProj;
         for (int e = 0; e < 2; ++e) {
             g_foregroundViews[e] = frameProj->views[e];
@@ -5609,6 +5681,11 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
             s_logged = true;
             BVR_LOG("xr: the game's foreground over a world screen (a second projection layer, alpha-blended)");
         }
+    }
+    static bool s_inEyes = false;
+    if (g_screensInEyes && !s_inEyes) {
+        s_inEyes = true;
+        BVR_LOG("xr: the game's foreground over a world screen (the screen drawn into the eye images)");
     }
     g_hudFramesSubmitted.fetch_add(1, std::memory_order_relaxed);
     if (!g_loggedHudElements) {
@@ -6105,6 +6182,10 @@ void on_present_end(IDXGISwapChain* swapchain) {
                     }
                 }
                 if (!keepPicture) {
+                    if (imageReady && projectionMode && (srFrame || (aerActive && target == g_currentEye && imageSign == currentEyeSign)))
+                        draw_eye_screens(target, g_images[target][index].texture, rendered_eye_pose(target, srFrame), seamTanH, seamTanV);
+                    else
+                        g_eyeScreenDrawn[target] = false;
                     release_eye_image(target);
                     if (target == 0) g_keep.captured();
                 }
@@ -6118,23 +6199,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                 if (keepPicture) {
                     // Nothing captured: each eye keeps its image and the pose it was rendered for.
                 } else if (srFrame) {
-                    int lag = g_poseLag.load(std::memory_order_relaxed);
-                    // Pick the pose GENERATION as a pair - the s50 rendered
-                    // tag needs both eyes of the same locate to reconstruct
-                    // the parallel render camera.
-                    const XrView* gen;
-                    if (lag == 0 && g_viewsValid)
-                        gen = g_views;
-                    else if (lag == 2 && g_viewsPrev2Valid)
-                        gen = g_viewsPrev2;
-                    else
-                        gen = g_viewsContent;
-                    if (g_eyeTagRendered.load(std::memory_order_relaxed))
-                        g_eyePose[srEye] =
-                            parallel_eye_tag(gen[0].pose, gen[1].pose, srEye,
-                                             g_eyeTagIpdMm.load(std::memory_order_relaxed));
-                    else
-                        g_eyePose[srEye] = gen[srEye].pose;
+                    g_eyePose[srEye] = rendered_eye_pose(srEye, true);
                     g_eyeValid[srEye] = true;
                     g_pmCap[srEye].fetch_add(1, std::memory_order_relaxed);
                     g_pmLastCapMs[srEye].store(GetTickCount64(),
@@ -6144,12 +6209,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                 "(eye %c)", srEye == 0 ? 'L' : 'R');
                 } else if (aerActive && target == g_currentEye &&
                            imageSign == currentEyeSign) {
-                    if (g_eyeTagRendered.load(std::memory_order_relaxed))
-                        g_eyePose[g_currentEye] = parallel_eye_tag(
-                            g_viewsContent[0].pose, g_viewsContent[1].pose, g_currentEye,
-                            g_eyeTagIpdMm.load(std::memory_order_relaxed));
-                    else
-                        g_eyePose[g_currentEye] = g_viewsContent[g_currentEye].pose;
+                    g_eyePose[g_currentEye] = rendered_eye_pose(g_currentEye, false);
                     g_eyeValid[g_currentEye] = true;
                     eyeCaptured = true;
 
@@ -6182,17 +6242,17 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                     g_eyeAlphaOk[held] = false;
                                     if (hf.hands) capture_foreground(held, hf.hands, true);
                                 }
+                                // Not rebuilt: the image is the eye's last capture again, at that one's pose.
+                                draw_eye_screens(held, g_images[held][hidx].texture,
+                                                 how == 1 ? rendered_eye_pose(held, false) : g_eyePose[held], seamTanH, seamTanV);
+                            } else {
+                                g_eyeScreenDrawn[held] = false;
                             }
                             release_eye_image(held);
                             if (how == 1) {
                                 // Rebuilt at the fresh image's instant: claim the
                                 // same locate generation the fresh eye claims.
-                                if (g_eyeTagRendered.load(std::memory_order_relaxed))
-                                    g_eyePose[held] = parallel_eye_tag(
-                                        g_viewsContent[0].pose, g_viewsContent[1].pose, held,
-                                        g_eyeTagIpdMm.load(std::memory_order_relaxed));
-                                else
-                                    g_eyePose[held] = g_viewsContent[held].pose;
+                                g_eyePose[held] = rendered_eye_pose(held, false);
                                 g_eyeValid[held] = true;
                                 ++g_heldRebuilds;
                             } else {
@@ -6578,7 +6638,8 @@ void on_present_end(IDXGISwapChain* swapchain) {
     // a live view space.
     const uint32_t hudAt = layerCount;
     g_fgWanted = false; // the plan below says again, if it still wants it
-    g_fgQuadCount = 0;
+    g_eyeScreenCount = 0;
+    g_screensInEyes = false;
     if (layerCount && projectionMode && g_viewSpace != XR_NULL_HANDLE && !bvr::overlay::hides_hud()) {
         HudTextureProviderFn prov = g_hudTexProvider.load(std::memory_order_relaxed);
         ID3D11Texture2D* hudTex =
@@ -6589,19 +6650,11 @@ void on_present_end(IDXGISwapChain* swapchain) {
             D3D11_TEXTURE2D_DESC hd{};
             hudTex->GetDesc(&hd);
             const int room = 16 - 1 /*the F10 overlay*/ - static_cast<int>(layerCount);
-            const uint32_t before = layerCount;
             if (submit_hud_elements(elements, hudTex, hd, room, hudElementQuads, layers,
                                     &layerCount,
                                     layers[0] == reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj)
-                                        ? &proj : nullptr)) {
+                                        ? &proj : nullptr, &menuScreen)) // a menu's quad is the last
                 hudTex = nullptr; // submitted as pieces: skip the single quad
-                // A menu's quad is the last quad (the foreground's projection layer may follow it).
-                for (uint32_t i = layerCount; i > before; --i)
-                    if (layers[i - 1]->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
-                        menuScreen = reinterpret_cast<const XrCompositionLayerQuad*>(layers[i - 1]);
-                        break;
-                    }
-            }
         }
         if (hudTex) {
             D3D11_TEXTURE2D_DESC hd{};
@@ -6663,44 +6716,33 @@ void on_present_end(IDXGISwapChain* swapchain) {
         // The adapter's standing model takes its layers from the pointer's dots. It is behind the menu, so it goes before it in
         // the list as well: SteamVR hides a quad that is behind one drawn earlier, also where that one is empty.
         const XrCompositionLayerBaseHeader* model[2] = {};
-        const uint32_t standing = controller_models::draw_standing(f, model, layerCount && layerCount + g_fgQuadCount < 14 ? 2 : 0);
+        const uint32_t standing = controller_models::draw_standing(f, model, layerCount && layerCount < 14 ? 2 : 0);
+        g_modelBehindScreen = standing != 0;
         if (standing) {
             std::copy_backward(layers + hudAt, layers + layerCount, layers + layerCount + standing);
             std::copy_n(model, standing, layers + hudAt);
             layerCount += standing;
         }
-        const uint32_t taken = layerCount + g_fgQuadCount - standing + 1 + kMaxLaserDots;
+        const uint32_t taken = layerCount - standing + 1 + kMaxLaserDots;
         MenuPointerRay drawnHand;
         if (layerCount && taken < 16 && !menu_pointer_ray(&drawnHand) &&
             GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
             layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
         }
         // The pause menu's "VR settings" button, under the picture and under the beam (F10's layer stays free).
-        const bool buttonRoom = layerCount && layerCount + g_fgQuadCount + 2 <= 16 && !g_laserLayersSubmitted.load(std::memory_order_relaxed);
-        if (build_menu_button(buttonRoom ? menuScreen : nullptr, &menuButtonQuad)) // null: hover off, and the idle release
-            layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&menuButtonQuad);
+        const bool buttonRoom = layerCount && layerCount + 2 <= 16 && !g_laserLayersSubmitted.load(std::memory_order_relaxed);
+        if (build_menu_button(buttonRoom ? menuScreen : nullptr, &menuButtonQuad)) { // null: hover off, and the idle release
+            if (g_eyeScreenCount && menuScreen->space == g_space) keep_eye_screen(menuButtonQuad, g_mbSrv, kMbW, kMbH * 2);
+            if (!g_screensInEyes || !g_mbSrv)
+                layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&menuButtonQuad);
+        }
         XrCompositionLayerQuad* quads = laserQuads;
-        const int budget = (std::min)(kMaxLaserDots, 16 - 1 - static_cast<int>(layerCount + g_fgQuadCount));
+        const int budget = (std::min)(kMaxLaserDots, 16 - 1 - static_cast<int>(layerCount));
         if (g_laserLayersSubmitted.load(std::memory_order_relaxed)) menuScreen = nullptr; // the aim laser has the quads
         const uint32_t dots = build_menu_pointer(menuScreen, quads, budget);
-        const bool dotsReady = dots && (laserImage || publish_laser_image());
-        // The hands' quads fill the view, and SteamVR hides what is behind them and drawn later, also where they are empty:
-        // the dots behind them go first, the nearer ones last.
-        const auto add_dots = [&](bool nearer) {
-            const XrPosef& at = g_fgQuads[0].pose;
-            const eye_quad::Quad hands{{at.position.x, at.position.y, at.position.z},
-                                       {at.orientation.x, at.orientation.y, at.orientation.z, at.orientation.w}, 0, 0};
-            for (uint32_t i = 0; dotsReady && i < dots; ++i) {
-                const XrVector3f& p = quads[i].pose.position;
-                const float dot[3] = {p.x, p.y, p.z};
-                if ((g_fgQuadCount && eye_quad::in_front(hands, dot)) == nearer)
-                    layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[i]);
-            }
-        };
-        add_dots(false);
-        for (uint32_t i = 0; i < g_fgQuadCount; ++i)
-            layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_fgQuads[i]);
-        add_dots(true);
+        if (dots && (laserImage || publish_laser_image()))
+            for (uint32_t i = 0; i < dots; ++i)
+                layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[i]);
     }
 
     // F10 is composed last and never enters the eye processor/AFW history.
