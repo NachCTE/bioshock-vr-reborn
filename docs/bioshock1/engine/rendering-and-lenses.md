@@ -1430,7 +1430,7 @@ so on) work on the whole frame and need nothing.
 `lens_effects.cpp` lays every one out over the headset's view by one rule. Measured in the simulator at 50 units: a sprite
 of 300x250 covers a monitor and one of 850x850 the view of a Quest 3 eye; places are in other units, the monitor's edge at
 38x29 and the view's at 59x51. So sizes grow 3.7 times, places 1.6 times across and 1.75 times down. The "1960" card is a
-picture, not a cover, and keeps its size. While a scene is on the flat screen the effects have the game's own layout. The
+picture, not a cover, and keeps its size. The flashbacks' photos have a factor of their own (2026-12-28, below). While a scene is on the flat screen the effects have the game's own layout. The
 size is the sprite emitter's `StartSizeRange` (X min, max, Y min, max, Z min, max), the place its `StartLocationRange` and
 `StartLocationOffset`. A sprite does not use the size's Z, which marks one already laid out. It has to be written in two
 places:
@@ -1439,6 +1439,25 @@ places:
   An emitter spawned later copies it. A load brings the template back as it was.
 - The emitter already in the level. A saved game brings back its own copy, so the template does nothing for it. Found by
   class in the level's actor list, then through `AEmitter::Emitters`.
+
+A flashback is one to three photos, each up for 0.5 to 0.9 s, with a white flash (`Ghost_Emissive`) at the start, between them
+and at the end. The photo has a soft light border around it. The game zooms in and pans: a photo is drawn (`StartSizeRange` times
+`SizeScale`) from 325x250 up to 1050x900, and all but the smallest have a `StartLocationOffset` of up to 33 to a side, so only the
+last one is whole on a monitor. Laid out as a cover it reached past what the eye can see in a headset. Now every photo grows at
+most 1.5 times and no larger than 525x450, and its `StartLocationRange`, which the game leaves at 0, takes the offset back: the
+whole of it is in the middle, within about 33 degrees. A flash is told from a photo by its three `ColorScale` keys; a photo has two.
+
+A photo's material is a shader with a `TextureScalar` (`DiffuseTextureAnimator`): the photo fills 0.55 to 0.7 of its sprite, and
+the rest repeats its last row and column, which shows as streaks. In the view the scale is 1 and the sprite is smaller by as much.
+The scalar's `CenterU`, without effect at that scale, keeps the game's value. `FB_Family`, `FB_HighJack`, `FB_Lab` and
+`FB_PlaneBoard` have a plain texture instead, and it fills the sprite.
+
+The world must not show around the photo, and nothing should frame it. The first flash of the template becomes its paper: a
+copy of the photo 20000 wide, placed so that the view sees only its top left corner, inside the light border. It is drawn first,
+darkens as the photos do (its `ColorScale` repeats for each) and goes with the last one, under the last flash. An emitter that a
+save brings back mid-flashback has no such paper. `Blending` is an `EFrameBufferBlending`, 2 (translucent) by default. A shader
+does not mind it, a plain texture lets the world through. With 1 (alpha blend) and a full alpha it is solid. With 0 (overwrite)
+it is drawn after the flashes and hides them.
 
 The classes are found with `StaticFindObject(UClass*, UObject* Outer, const TCHAR* name, BOOL exactClass)`, cdecl, RVA
 0x6E7520. Derivation: the console's SET handler reports `Unrecognized class %s`; the call that decides it, at RVA 0x6EA910,

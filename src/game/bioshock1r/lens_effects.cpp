@@ -26,27 +26,113 @@ constexpr const wchar_t* kClasses[] = {
     L"FXClass.Damage_Left", L"FXClass.Damage_Right", L"FXClass.PlayerDeathOverlay", L"FXClass.GhostStatic",
     L"FXClass.GathererSaveWhiteOut", L"FXClass.GathererHarvestBlood", L"FXClass.GathererSlugSpray",
     L"FXClass.Int_blackout", L"FXClass.Int_TitleCard",
-    // the memory flashbacks
+    // the memory flashbacks: kPhotoClasses
     L"FXClass.FB_Family", L"FXClass.FB_Farm", L"FXClass.FB_Father", L"FXClass.FB_HighJack", L"FXClass.FB_Lab",
     L"FXClass.FB_Mom", L"FXClass.FB_Plane", L"FXClass.FB_PlaneBoard", L"FXClass.RYFB_Family", L"FXClass.RYFB_Family_2",
     L"FXClass.RYFB_Farm", L"FXClass.RYFB_Hijack", L"FXClass.RYFB_Lab", L"FXClass.RYFB_Plane"};
-constexpr int kClassCount = static_cast<int>(sizeof kClasses / sizeof kClasses[0]);
+constexpr uint8_t kAlphaBlend = 1; // EFrameBufferBlending
+constexpr int kClassCount = static_cast<int>(sizeof kClasses / sizeof kClasses[0]), kPhotoClasses = 14;
 
 struct Emitters {
     uint8_t** data;
     int32_t num, max;
 };
+struct ColorKeys {
+    ColorKey* data;
+    int32_t num, max;
+};
 
-bool lay_out(void* sprite, bool inView) {
+struct SizeKeys {
+    struct { float time, size; } *data;
+    int32_t num, max;
+};
+
+// The ColorScale of a flash in a flashback; null for a photo.
+ColorKey* flash_keys(uint8_t* sprite) {
+    const int32_t at = script::property_offset(sprite, L"ColorScale");
+    if (at < 0) return nullptr;
+    const auto& keys = *reinterpret_cast<ColorKeys*>(sprite + at);
+    return keys.data && keys.num == kFlashKeys ? keys.data : nullptr;
+}
+
+bool is_flash(void* sprite) {
+    __try {
+        return !sprite || flash_keys(static_cast<uint8_t*>(sprite));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return true;
+    }
+}
+
+// How a photo lies on its sprite; null if its material is the texture itself, which fills it.
+TextureScale* texture_scale(void* sprite) {
+    const int32_t material = script::property_offset(sprite, L"Material");
+    if (material < 0) return nullptr;
+    __try {
+        auto* shader = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(sprite) + material);
+        const int32_t animator = shader ? script::property_offset(shader, L"DiffuseTextureAnimator") : -1;
+        auto* scalar = animator < 0 ? nullptr : *reinterpret_cast<uint8_t**>(shader + animator);
+        const int32_t scale = scalar ? script::property_offset(scalar, L"ScaleU") : -1;
+        return scale < 0 ? nullptr : reinterpret_cast<TextureScale*>(scalar + scale); // ScaleU, ScaleV, CenterU, CenterV
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// The template of a flashback has its photos first, then a flash for each and one more. The first flash goes behind them all.
+bool back_photos(void* defaults, int32_t emittersAt) {
+    __try {
+        const auto& list = *reinterpret_cast<Emitters*>(static_cast<uint8_t*>(defaults) + emittersAt);
+        int photos = 0;
+        while (photos < list.num && !flash_keys(list.data[photos])) ++photos;
+        if (photos == 0 || photos >= list.num - 1) return false; // done, or not the shape known
+        uint8_t *flash = list.data[photos], *photo = list.data[0];
+        const auto at = [flash](const wchar_t* name) { return script::property_offset(flash, name); };
+        const int32_t colors = at(L"ColorScale"), repeats = at(L"ColorScaleRepeats"), life = at(L"LifetimeRange"), delay = at(L"InitialDelayRange"),
+                      material = at(L"Material"), size = at(L"StartSizeRange"), scale = at(L"SizeScale"), offset = at(L"StartLocationOffset"),
+                      blending = at(L"Blending");
+        if (colors < 0 || repeats < 0 || life < 0 || delay < 0 || material < 0 || size < 0 || scale < 0 || offset < 0 || blending < 0) return false;
+        const auto& photoKeys = *reinterpret_cast<ColorKeys*>(photo + colors);
+        const float lasts = reinterpret_cast<Range*>(photo + life)->max;
+        const float every = photos > 1 ? reinterpret_cast<Range*>(list.data[1] + delay)->min : lasts;
+        if (!photoKeys.data || photoKeys.num != 2 || lasts <= 0) return false;
+        make_backdrop(flash_keys(flash), photoKeys.data, photos, lasts, every, *reinterpret_cast<Range*>(flash + life), *reinterpret_cast<float*>(flash + repeats));
+        // A flash adds light and hides nothing. A photo with a shader is solid. Four flashbacks have a plain texture, which lets
+        // the world through: with a full alpha it is solid too. (Overwriting is drawn after the flashes and hides them.)
+        *reinterpret_cast<void**>(flash + material) = *reinterpret_cast<void**>(photo + material);
+        for (int i = 0; i <= photos; ++i) {
+            const auto& keys = *reinterpret_cast<ColorKeys*>(list.data[i] + colors);
+            for (int32_t k = 0; keys.data && k < keys.num; ++k) keys.data[k].c[3] = 255;
+            list.data[i][blending] = kAlphaBlend;
+        }
+        auto* sizes = reinterpret_cast<Range*>(flash + size);
+        const auto& grows = *reinterpret_cast<SizeKeys*>(flash + scale);
+        for (int k = 0; k < 2; ++k) {
+            sizes[k] = {kBackdrop, kBackdrop};
+            reinterpret_cast<float*>(flash + offset)[k] = kBackdropAt;
+        }
+        for (int32_t k = 0; grows.data && k < grows.num; ++k) grows.data[k].size = 1.0f;
+        for (int i = photos; i > 0; --i) list.data[i] = list.data[i - 1];
+        list.data[0] = flash;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool lay_out(void* sprite, bool inView, float photo) {
     if (!sprite) return false;
     const int32_t size = script::property_offset(sprite, L"StartSizeRange"), at = script::property_offset(sprite, L"StartLocationRange"),
                   offset = script::property_offset(sprite, L"StartLocationOffset"),
-                  space = script::property_offset(sprite, L"CoordinateSystem"), count = script::property_offset(sprite, L"MaxParticles");
-    if (size < 0 || at < 0 || offset < 0 || space < 0 || count < 0) return false;
+                  space = script::property_offset(sprite, L"CoordinateSystem"), count = script::property_offset(sprite, L"MaxParticles"),
+                  scale = script::property_offset(sprite, L"SizeScale");
+    if (size < 0 || at < 0 || offset < 0 || space < 0 || count < 0 || scale < 0) return false;
     __try {
         auto* p = static_cast<uint8_t*>(sprite);
+        const auto& keys = *reinterpret_cast<SizeKeys*>(p + scale);
+        float grown = 0;
+        for (int32_t k = 0; keys.data && k < keys.num; ++k) grown = keys.data[k].size > grown ? keys.data[k].size : grown;
         return lay_out(Sprite{reinterpret_cast<Range*>(p + size), reinterpret_cast<Range*>(p + at),
-                                reinterpret_cast<float*>(p + offset), p[space], *reinterpret_cast<int32_t*>(p + count)}, inView);
+                                reinterpret_cast<float*>(p + offset), p[space], *reinterpret_cast<int32_t*>(p + count), grown > 0 ? grown : 1.0f}, inView, photo);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -65,7 +151,7 @@ int sprites_of(void* actor, int32_t emittersAt, void** out, int cap) {
 }
 
 // One guard for the whole list.
-int emitters_in(void** actors, int num, void* const* classes, void** out, int cap) {
+int emitters_in(void** actors, int num, void* const* classes, void** out, int* kind, int cap) {
     int n = 0;
     __try {
         for (int i = 0; i < num && n < cap; ++i) {
@@ -73,7 +159,7 @@ int emitters_in(void** actors, int num, void* const* classes, void** out, int ca
             if (!a) continue;
             void* cls = *reinterpret_cast<void**>(a + patterns::kUObjectClassOffset);
             for (int k = 0; cls && k < kClassCount; ++k)
-                if (cls == classes[k]) { out[n++] = a; break; }
+                if (cls == classes[k]) { kind[n] = k; out[n++] = a; break; }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -179,11 +265,17 @@ void tick(void* playerController) {
     // a saved game brings back its own.
     const bool inView = !vr::cinematic_active();
     int templates = 0, live = 0;
-    const auto lay = [inView](void* emitter, int32_t at) {
+    const auto lay = [inView](void* emitter, int32_t at, bool flashback) {
         void* sprites[8];
         const int count = emitter && at >= 0 ? sprites_of(emitter, at, sprites, 8) : 0;
         int changed = 0;
-        for (int k = 0; k < count; ++k) changed += lay_out(sprites[k], inView);
+        for (int k = 0; k < count; ++k) {
+            const bool flash = !flashback || is_flash(sprites[k]);
+            if (flashback && flash && k == 0) continue; // the backdrop
+            TextureScale* texture = flash ? nullptr : texture_scale(sprites[k]);
+            changed += lay_out(sprites[k], inView, flash ? 0.0f : texture ? photo_part(*texture) : 1.0f);
+            if (texture) lay_out_texture(*texture, inView);
+        }
         return changed;
     };
     void* classes[kClassCount];
@@ -192,14 +284,19 @@ void tick(void* playerController) {
         classes[i] = script::find_object(kClasses[i]);
         if (!classes[i]) continue;
         any = true;
-        templates += lay(script::class_defaults(classes[i]), script::class_property_offset(classes[i], L"Emitters"));
+        void* defaults = script::class_defaults(classes[i]);
+        const int32_t at = script::class_property_offset(classes[i], L"Emitters");
+        const bool flashback = i >= kClassCount - kPhotoClasses;
+        if (flashback && defaults && at >= 0) back_photos(defaults, at);
+        templates += lay(defaults, at, flashback);
     }
     if (!any) return;
     void** actors = nullptr;
     int num = 0;
     void* found[16];
-    const int n = attach_census::level_actors(playerController, &actors, &num) ? emitters_in(actors, num, classes, found, 16) : 0;
-    for (int i = 0; i < n; ++i) live += lay(found[i], script::property_offset(found[i], L"Emitters"));
+    int kind[16];
+    const int n = attach_census::level_actors(playerController, &actors, &num) ? emitters_in(actors, num, classes, found, kind, 16) : 0;
+    for (int i = 0; i < n; ++i) live += lay(found[i], script::property_offset(found[i], L"Emitters"), kind[i] >= kClassCount - kPhotoClasses);
     if (templates || live)
         BVR_LOG("[lens] %d effect sprite(s) and %d in the level: %s", templates, live, inView ? "over the whole view" : "as on a monitor");
 }
