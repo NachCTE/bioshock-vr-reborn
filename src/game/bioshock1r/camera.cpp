@@ -28,6 +28,7 @@
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/probe_bob.h"
 #include "game/bioshock1r/screens.h"
+#include "game/bioshock1r/screens_plan.h"
 #include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/hands.h"
@@ -47,6 +48,7 @@
 #include "game/bioshock1r/temporal.h"
 #include "game/bioshock1r/menu_blur.h"
 #include "game/bioshock1r/menu_hands.h"
+#include "game/bioshock1r/menu_pointer.h"
 #include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/wheel_state.h"
 #include "game/bioshock1r/native_proof.h"
@@ -2736,9 +2738,9 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     const bool rides = uiPause && (menu_scene::active() ||
                                   hud_elements::screen_rides(static_cast<int>(screens::panel_kind())));
     hud_elements::set_riding_screen(rides ? static_cast<int>(screens::panel_kind()) : 0);
-    // The pause menu's "VR settings" button. A sub-page of the pause menu (Load Game) reports Pause too and shows it.
+    // The pause menu's "VR settings" button. Its sub-pages (Load Game) are the same movie: only a list page has it.
     bvr::vr::set_menu_button(uiPause && screens::panel_kind() == screens::PanelKind::Pause && !menu_scene::active() &&
-                             !bvr::overlay::visible());
+                             screens::is_menu_list_page(menu_pointer::page()) && !bvr::overlay::visible());
     // The credits, opened from the main menu's scene, are a movie: the flat screen, not the HUD panel. The fade after an
     // entry that loads a level is not: the scene stays in stereo while it runs (#71).
     const bool leavingScene = menu_scene::menu_up() && strstr(screens::top_movie(), "Fadeout");
@@ -2752,6 +2754,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     bvr::vr::hold_stereo(menu_scene::menu_up() || hackNear, hackNear);
     // The fade covers the whole view in both eyes, one layer over the scene, not the HUD's pieces (#71).
     hud_elements::set_full_view(leavingScene);
+    hud_elements::set_view_fade(screens::view_fading());
     // The paused game's blurred backdrop (F10 HUD > Menus): skipped while a menu
     // the player opened or a weapon/plasmid wheel is up, so the world shows behind.
     menu_blur::set_suppressed(hud_elements::hide_backdrop() && (uiPause || wheel_state::open_kind() >= 0));
@@ -2762,7 +2765,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // can never disagree. A menu hides ours alone: the game draws no reticle
     // there, and its setting is not to change under a save.
     // The rescue of a Little Sister runs on the player's own camera, so no scene owns the view: the hands' state tells it.
-    const bool noAids = aids_hidden(aim_suppressed(), screens::player_out_of_play(), hud_elements::menu_over_hands(),
+    const bool noAids = screens::view_covered() ||
+                        aids_hidden(aim_suppressed(), screens::player_out_of_play(), hud_elements::menu_over_hands(),
                                     hands_state::current(hands::hands_actor()) == hands_state::State::Scripted);
     bvr::vr::publish_aim_suppressed(noAids);
     aim::set_aids_suppressed(noAids); // the ones drawn into the eye image, which core never sees
