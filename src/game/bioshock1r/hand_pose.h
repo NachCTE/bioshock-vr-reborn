@@ -78,6 +78,8 @@ inline Decision resolve_free(const Inputs& in) {
         return d;
     }
     if (in.gun.carryingPart || in.dragging) {
+        // The chemical thrower's clip never holds its hose, its hand is open there: the fist of the gun's own grip.
+        if (in.gun.carryingPart && in.gun.kind == gun_state::Kind::Chem && in.hasRestPose) d.fingers = Fingers::Rest;
         d.rule = 5; // the clip's hand on the part it moves
         return d;
     }

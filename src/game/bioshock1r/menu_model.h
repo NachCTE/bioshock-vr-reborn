@@ -40,7 +40,7 @@ enum class Scope { Global, Hand, Profile };
 enum class Condition {
     Always, Snap, Smooth, Swing, Reticle, Laser, BodyFollow, CustomFov,
     LegacyHands, LegacySolver, SolverChoice, HandPoseChoice, R3Free,
-    GameOwnsView, SkeletalWeapon, ComposedHands, HudPiece
+    GameOwnsView, SkeletalWeapon, ComposedHands, HudPiece, Vignette
 };
 enum class Setting {
     TextSize, ViewLevel, Height,
@@ -52,7 +52,7 @@ enum class Setting {
     AimPitch, AimYaw, AimForward, AimRight, AimUp,
     SnapTurn, SnapAngle, TurnSpeed, StickDeadzone, AmmoModifier, AmmoStick, R3Jump, StickSwap, Holster,
     Swing, SwingSpeed, SwingCooldown, SwingDelay,
-    BodyFollow, BodyRate, BodyDeadzone, RemoveBob, WorldScale, ViewForward,
+    BodyFollow, BodyRate, BodyDeadzone, RemoveBob, Vignette, VignetteStrength, WorldScale, ViewForward,
     CineDrive, HideBars, SceneTurning, SceneTurnRate, SceneRecentre, RotationFollow,
     HudPanel, HudDistance, HudWidth, HudHeight, HudSpread, HudSpreadY,
     CustomFov, GameFov, ScreenPlacement, ScreenHeight, ScreenWidth, AutoStart,
@@ -124,6 +124,8 @@ enum class Setting {
     RecenterMode, // 2026-12-15: seated (a recenter sets the height too) or standing (it keeps the height) (camera.cpp)
     // 2026-12-15: the main menu over the live lighthouse level (menu_scene.h), off by default.
     MenuScene,
+    MenuOnlineOff, // the main menu without 2K's online services (menu_online.h), on by default
+    MenuHands, // the game's hands or the controllers in a menu over the world (hud_elements.h)
     Count
 };
 struct Spec {
@@ -169,13 +171,15 @@ struct ControllerLabel {
     float x = 0, y = 0;  // 0..1 from the picture's top left
 };
 struct ControllerPreview {
-    uint64_t image = 0; // an ImTextureID: both controllers side by side, twice as wide as high. 0 = no models (text only)
+    uint64_t image = 0; // an ImTextureID: both controllers side by side. 0 = no models (text only)
+    float high = 0.5f; // its height, in widths
     std::vector<ControllerLabel> labels;
 };
 struct Backend {
     virtual ~Backend() = default;
     // False = no preview at all (the offscreen renderer).
     virtual bool controller_preview(ControllerPreview&) { return false; }
+    virtual void controller_preview_tuning() {} // Debug level: the picture's sliders
     virtual float read(Setting id, int hand) const = 0;
     // Changes are live; commit is true for a toggle/choice or slider release.
     virtual void edit(Setting id, int hand, float value, bool commit) = 0;

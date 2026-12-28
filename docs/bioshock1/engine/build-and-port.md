@@ -146,6 +146,8 @@ accepted probe reads 100, and the claimed hfov is 100.
   Steam does not refuse a second copy either: it tracks the new process, and only the check of the running client, its app id and the subscription ends the game (with a message box and exit code 1).
   Every content, config and shader-cache path in `Startup.ini` is `..\..\`-relative, so a sibling folder of `Build\Final` with its own copy of Final's files loads the same game (`tools/instance.ps1`).
   The game writes `ShaderCache.pcs11` and the `*.cache` files in its own folder, which is why such a folder copies Final's files instead of linking them.
+  The settings and saves come from `SHGetFolderPathW`, which follows the process's `USERPROFILE`, so a launch with another `USERPROFILE` gives a copy its own `Bioshock.ini`, `Running.ini` and saves (`tools/xrsim-launch.ps1 -Inst`, 2026-12-26).
+  The window property `IsBrowser` is what a second start looks for: with it removed from a running copy's windows, a normal start beside that copy runs (2026-12-26).
 
 ## Signature / symbol table
 
@@ -188,7 +190,7 @@ accepted probe reads 100, and the claimed hfov is 100.
 | `APawn::GetViewDirection` impl 0x3CBA10 / `AShockPlayer::GetViewPoint` impl 0x1E5E50 | candidate aim sources - RULED OUT live (never called during a shot) | investigated, not hooked |
 | Console-command dispatcher (unknown - FName-chain on command strings) | execConsole one-liners | M5/M6 |
 | XInputGetState (we ARE the proxy - but the STEAM OVERLAY code-hooks the export thunk and eats calls, so the real seam is the game's IAT slot RVA 0xBCF8E0 -> bridge wrapper) | synthetic gamepad | **active** (M5: core/input/xinput_bridge + game IAT hijack; see "Gamepad architecture") |
-| UWindowsViewport::UpdateInput RVA 0x853D20 (driven, not hooked - nothing calls it in windowed mode) | engine consumes the synthetic pad | **active** (M5: game/bioshock1r/input_drive.cpp calls it per present) |
+| UWindowsViewport::UpdateInput RVA 0x853D20 (driven, not hooked - the engine calls it in windowed mode only with UseController on) | engine consumes the synthetic pad | **active** (M5: game/bioshock1r/input_drive.cpp calls it when the engine has not for 0.1 s) |
 | DINPUT8 / WM_* (DR-6 decides) | virtual mouse for gameswf menus | M5 |
 
 ## Config / ini facts

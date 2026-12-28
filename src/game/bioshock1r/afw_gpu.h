@@ -106,6 +106,7 @@ struct Params {
     // The hands from the fresh eye only, by the sources' masks (the header). Off, or with no
     // mask bound, every texel is world geometry (the control).
     bool handsFromFresh = true;
+    bool handsImage = false; // also write hands()
     // Both controllers are still: a hand texel both eyes confirm keeps the held eye's own
     // shading. A highlight depends on the viewpoint, so the fresh eye's would alternate.
     bool stillHands = false;
@@ -135,6 +136,9 @@ public:
     bool run(ID3D11Device* dev, ID3D11DeviceContext* ctx, const Source& held, const Source& fresh,
              const Params& p, char* why, size_t cap);
     ID3D11Texture2D* out() const { return out_; }
+    // With p.handsImage: out()'s picture with the rebuilt eye's hands mask in its alpha (1 = the hands and the
+    // weapon). Null when the sources have no masks.
+    ID3D11Texture2D* hands() const { return handsWritten_ ? hands_ : nullptr; }
     Stats stats;
 
 private:
@@ -165,6 +169,9 @@ private:
     ID3D11DepthStencilView* zbDsv_ = nullptr;
     ID3D11Texture2D* out_ = nullptr;
     ID3D11RenderTargetView* outRtv_ = nullptr;
+    ID3D11Texture2D* hands_ = nullptr;
+    ID3D11RenderTargetView* handsRtv_ = nullptr;
+    bool handsWritten_ = false;
     uint32_t w_ = 0, h_ = 0, seedW_ = 0, seedH_ = 0;
     bool refine_ = false, hdr_ = false;
 };

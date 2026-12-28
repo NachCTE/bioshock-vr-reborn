@@ -1,13 +1,17 @@
 #include "hud_elements.h"
-#include "hud_elements_plan.h"
+#include "hud_elements_rows.h"
 #include "menu_logo.h"
 #include "menu_scene.h"
 #include "menu_theme.h"
 #include "dial_input.h"
+#include "patterns.h"
+#include "screens.h"
+#include "script_call.h"
 #include "wheel_state.h"
 #include "core/gfx/cube_snapshot.h"
 #include "core/input/xinput_bridge.h"
 #include "core/util/log.h"
+#include "core/vr/controller_models.h"
 #include "core/vr/openxr_runtime.h"
 
 #include <windows.h>
@@ -24,177 +28,13 @@
 namespace bvr::b1r::hud_elements {
 namespace {
 using S = menu::Setting;
+using hudel::kCount;
+using hudel::kRows;
 
-// The pieces, normalised to the HUD capture (y down), in menu_model.h's
-// BVR_HUD_PIECES order. Derived from the movie the game plays in VR -
-// HUDRadial.swf, the pad HUD (the screens log names it; HUDPC.swf is the mouse
-// one) - not measured in a capture yet: its root placements in the 16:9 branch
-// of SetRes (centerBox +160, rightBox +320 on a 1280x720 stage) and FFDec
-// renders of the clips with their imported art (tools\flash-decode.py, then
-// the movie merged with sharedlibrary.swf). They assume the stage fills the
-// capture; F10 > HUD > Element rectangles > Dump the HUD checks that.
-// ENGINE_NOTES "The HUD's pieces" has each one's clip and ActionScript.
-//
-// `priority`: the lower number owns an overlap (hud_elements_plan.h). `state`:
-// rows that exist only in a game state - the ammo holder and the plasmid gear
-// share one slot and SetActiveHands shows one or the other; the wheel is the
-// HandsIcons radial, live while a bumper is held.
-enum RowState { kAlways, kWeaponInHand, kPlasmidInHand, kWheelOpen, kNeedleMeter };
-struct Row {
-    const char* key; float rect[4]; int priority; RowState state;
-    const float (*parts)[4] = nullptr; int nParts = 0; // columns, for a piece that is not a rectangle
-    const float (*trims)[4] = nullptr; int nTrims = 0; // cut off when it moves (hudel::ElementCfg::trims)
-};
-
-// Health's gauge, flush at the bottom when it moves: its lower-left tooth and
-// the tail of its ring curling down at the right hang below the ring (they sit
-// behind the EVE gauge where the game draws them). One-pixel columns, each
-// trimmed from just below the gauge's own edge in that column (the 8x trace's
-// lowest drawn run), so the cut follows the ring. Stage px, normalised.
-const float kHealthTrims[][4] = {
-    {72.0f / 1280, 86.000f / 720, 73.0f / 1280, 100.0f / 720},  // the lower-left tooth ...
-    {73.0f / 1280, 84.625f / 720, 74.0f / 1280, 100.0f / 720},
-    {74.0f / 1280, 83.625f / 720, 75.0f / 1280, 100.0f / 720},
-    {75.0f / 1280, 82.500f / 720, 76.0f / 1280, 100.0f / 720},
-    {76.0f / 1280, 81.500f / 720, 77.0f / 1280, 100.0f / 720},
-    {77.0f / 1280, 80.250f / 720, 78.0f / 1280, 100.0f / 720},
-    {78.0f / 1280, 80.500f / 720, 81.0f / 1280, 100.0f / 720},
-    {81.0f / 1280, 78.875f / 720, 82.0f / 1280, 100.0f / 720},
-    {82.0f / 1280, 83.375f / 720, 83.0f / 1280, 100.0f / 720},
-    {83.0f / 1280, 85.750f / 720, 84.0f / 1280, 100.0f / 720},
-    {84.0f / 1280, 87.500f / 720, 85.0f / 1280, 100.0f / 720},
-    {85.0f / 1280, 88.250f / 720, 86.0f / 1280, 100.0f / 720},
-    {86.0f / 1280, 90.250f / 720, 87.0f / 1280, 100.0f / 720},
-    {109.0f / 1280, 94.000f / 720, 110.0f / 1280, 100.0f / 720}, // ... the ring's tail
-    {110.0f / 1280, 93.500f / 720, 111.0f / 1280, 100.0f / 720},
-    {111.0f / 1280, 92.750f / 720, 112.0f / 1280, 100.0f / 720},
-    {112.0f / 1280, 90.850f / 720, 113.0f / 1280, 100.0f / 720},
-    {113.0f / 1280, 90.825f / 720, 114.0f / 1280, 100.0f / 720},
-    {114.0f / 1280, 90.650f / 720, 118.0f / 1280, 100.0f / 720}, // flush with the box's bottom
-    // Under the red bar (its frame ends at y 87): the top edge of the EVE bar's frame,
-    // which the headset's dump showed as a sliver along the bottom of the moved piece.
-    {118.0f / 1280, 90.650f / 720, 416.0f / 1280, 100.0f / 720},
-};
-constexpr int kHealthTrimCount = static_cast<int>(sizeof kHealthTrims / sizeof kHealthTrims[0]);
-
-// EVE: its bar, plus its hypo gauge - the lower half of HUD_HealthEve_Cover,
-// ONE shape with one bitmap fill whose two gears interlock with the first-aid
-// gauge above, so no draw separates them. The cut is a SEAM traced on the
-// merged HUDRadial at 8x (stage px; ENGINE_NOTES "The pieces rendered whole"):
-// the cheapest left-to-right path through the transparent gap between the two
-// gears (cost = coverage, never through either disc, held under the first-aid
-// ring where it runs along the top of the EVE drop box). It crosses drawn art
-// for 63 of 544 eighth-columns, only where the rims touch. Above it is first
-// aid, below it EVE; the bar's clip (from x 111, drawn over the gauge) is EVE.
-// These one-pixel columns hold every EVE pixel below the seam; 113 of 580,044
-// first-aid eighth-pixels fall inside them. EVE owns them over Health (priority).
-//
-// The bars grow with the maximum (setBioAmmoBar / setHealthBar: BGMid._width =
-// start width * max/100, the end cap follows), so the bar part runs to x 760.
-const float kEveParts[][4] = {
-    {0.04375f, 0.14878f, 0.04453f, 0.15104f}, // x 56..57 y 107.125..108.750
-    {0.04453f, 0.14809f, 0.04531f, 0.16667f}, // x 57..58 y 106.625..120.000
-    {0.04531f, 0.13542f, 0.04609f, 0.16667f}, // x 58..59 y 97.500..120.000
-    {0.04609f, 0.13437f, 0.04688f, 0.16684f}, // x 59..60 y 96.750..120.125
-    {0.04688f, 0.13437f, 0.04766f, 0.16719f}, // x 60..61 y 96.750..120.375
-    {0.04766f, 0.13420f, 0.04922f, 0.16736f}, // x 61..63 y 96.625..120.500
-    {0.04922f, 0.13368f, 0.05000f, 0.17969f}, // x 63..64 y 96.250..129.375
-    {0.05000f, 0.13351f, 0.05078f, 0.17986f}, // x 64..65 y 96.125..129.500
-    {0.05078f, 0.12274f, 0.05156f, 0.17969f}, // x 65..66 y 88.375..129.375
-    {0.05156f, 0.12240f, 0.05312f, 0.17917f}, // x 66..68 y 88.125..129.000
-    {0.05312f, 0.12309f, 0.05391f, 0.17899f}, // x 68..69 y 88.625..128.875
-    {0.05391f, 0.12378f, 0.05469f, 0.17847f}, // x 69..70 y 89.125..128.500
-    {0.05469f, 0.12448f, 0.05547f, 0.17847f}, // x 70..71 y 89.625..128.500
-    {0.05547f, 0.12517f, 0.05625f, 0.17986f}, // x 71..72 y 90.125..129.500
-    {0.05625f, 0.12587f, 0.05703f, 0.18576f}, // x 72..73 y 90.625..133.750
-    {0.05703f, 0.12934f, 0.05781f, 0.18802f}, // x 73..74 y 93.125..135.375
-    {0.05781f, 0.13056f, 0.05859f, 0.18802f}, // x 74..75 y 94.000..135.375
-    {0.05859f, 0.13003f, 0.05937f, 0.18681f}, // x 75..76 y 93.625..134.500
-    {0.05937f, 0.12934f, 0.06016f, 0.18559f}, // x 76..77 y 93.125..133.625
-    {0.06016f, 0.12882f, 0.06094f, 0.18472f}, // x 77..78 y 92.750..133.000
-    {0.06094f, 0.12865f, 0.06172f, 0.18333f}, // x 78..79 y 92.625..132.000
-    {0.06172f, 0.12691f, 0.06250f, 0.18385f}, // x 79..80 y 91.375..132.375
-    {0.06250f, 0.12639f, 0.06328f, 0.18628f}, // x 80..81 y 91.000..134.125
-    {0.06328f, 0.12622f, 0.06406f, 0.18872f}, // x 81..82 y 90.875..135.875
-    {0.06406f, 0.12604f, 0.06484f, 0.19097f}, // x 82..83 y 90.750..137.500
-    {0.06484f, 0.12743f, 0.06641f, 0.19167f}, // x 83..85 y 91.750..138.000
-    {0.06641f, 0.12743f, 0.06719f, 0.19028f}, // x 85..86 y 91.750..137.000
-    {0.06719f, 0.12760f, 0.06797f, 0.18819f}, // x 86..87 y 91.875..135.500
-    {0.06797f, 0.12795f, 0.06875f, 0.18576f}, // x 87..88 y 92.125..133.750
-    {0.06875f, 0.12795f, 0.06953f, 0.18385f}, // x 88..89 y 92.125..132.375
-    {0.06953f, 0.12882f, 0.07031f, 0.18455f}, // x 89..90 y 92.750..132.875
-    {0.07031f, 0.12934f, 0.07109f, 0.18576f}, // x 90..91 y 93.125..133.750
-    {0.07109f, 0.13003f, 0.07187f, 0.18715f}, // x 91..92 y 93.625..134.750
-    {0.07187f, 0.13073f, 0.07266f, 0.18837f}, // x 92..93 y 94.125..135.625
-    {0.07266f, 0.13142f, 0.07344f, 0.18958f}, // x 93..94 y 94.625..136.500
-    {0.07344f, 0.13212f, 0.07422f, 0.19028f}, // x 94..95 y 95.125..137.000
-    {0.07422f, 0.13247f, 0.07500f, 0.19045f}, // x 95..96 y 95.375..137.125
-    {0.07500f, 0.13299f, 0.07578f, 0.18472f}, // x 96..97 y 95.750..133.000
-    {0.07578f, 0.13351f, 0.07656f, 0.17795f}, // x 97..98 y 96.125..128.125
-    {0.07656f, 0.13247f, 0.07734f, 0.17847f}, // x 98..99 y 95.375..128.500
-    {0.07734f, 0.13229f, 0.07812f, 0.17865f}, // x 99..100 y 95.250..128.625
-    {0.07812f, 0.13229f, 0.07969f, 0.17917f}, // x 100..102 y 95.250..129.000
-    {0.07969f, 0.13247f, 0.08047f, 0.17969f}, // x 102..103 y 95.375..129.375
-    {0.08047f, 0.13351f, 0.08125f, 0.17969f}, // x 103..104 y 96.125..129.375
-    {0.08125f, 0.13351f, 0.08203f, 0.17917f}, // x 104..105 y 96.125..129.000
-    {0.08203f, 0.13281f, 0.08359f, 0.17014f}, // x 105..107 y 95.625..122.500
-    {0.08359f, 0.13212f, 0.08438f, 0.17014f}, // x 107..108 y 95.125..122.500
-    {0.08438f, 0.13142f, 0.08594f, 0.17014f}, // x 108..110 y 94.625..122.500
-    {0.08594f, 0.13542f, 0.08672f, 0.17014f}, // x 110..111 y 97.500..122.500
-    {0.08672f, 0.13333f, 0.08984f, 0.17014f}, // x 111..115 y 96.000..122.500
-    {0.08984f, 0.13316f, 0.59375f, 0.16892f}, // x 115..760 y 95.875..121.625: the bar, any maximum
-};
-constexpr int kEveCount = static_cast<int>(sizeof kEveParts / sizeof kEveParts[0]);
-
-const float kNeedleParts[][4] = {
-    {106.0f / 1280, 139.0f / 720, 200.0f / 1280, 205.0f / 720},
-    {200.0f / 1280, 122.0f / 720, 473.0f / 1280, 205.0f / 720},
-};
-
-const Row kRows[] = {
-    // The bars end where the movie's own clips do at their longest (healthBar 55..413,
-    // bioAmmoBar 111..400 across every frame): x 0.325. The first headset run had them to
-    // 0.594, so a bar on a hand sat in a strip that was mostly empty.
-    {"Health",    {0.05596f, 0.06389f, 0.32500f, 0.13733f}, 6, kAlways, nullptr, 0, kHealthTrims, kHealthTrimCount}, // red bar + first-aid gauge
-    {"Eve",       {0.04375f, 0.12240f, 0.32500f, 0.19167f}, 5, kAlways, kEveParts, kEveCount}, // bioAmmoBar + EVE gauge
-    {"Reticle",   {0.462f, 0.460f, 0.518f, 0.557f}, 0,  kAlways},        // centerBox.ReticleHolder (596..660 x 334..398)
-    {"Target",    {0.360f, 0.280f, 0.640f, 0.450f}, 2,  kAlways},        // EnemyType, FrozenHealth
-    {"Prompt",    {0.545f, 0.360f, 0.850f, 0.620f}, 1,  kAlways},        // centerBox.focusArea, ReRoll
-    {"Ammo",      {0.035f, 0.760f, 0.380f, 0.935f}, 7,  kWeaponInHand},  // ammoScrollBar
-    {"Plasmid",   {0.035f, 0.760f, 0.380f, 0.935f}, 7,  kPlasmidInHand}, // CurrentAbilityName (frame 2)
-    // The wheel in three parts, measured on a headset dump of the open weapon wheel
-    // (dumps\hud-20261016-014647, 1792x1920): the items span 0.295..0.674 x 0.248..0.753
-    // around the wheel's centre (0.4844, 0.5005) - NOT where the 16:9 renders put it, which
-    // is why the ring was off-centre at the hand and cut on the left. The ring's box is
-    // centred on that centre, so the hand is the wheel's middle; the name (0.198..0.233)
-    // sits above it, the button line (0.775..0.803) below. Each owns its rectangle while the
-    // wheel is up (the game is paused, nothing else shows there).
-    {"Wheel",     {0.2870f, 0.2380f, 0.6818f, 0.7630f}, -1, kWheelOpen},  // HandsIcons radials (the ring)
-    {"WheelName", {0.3000f, 0.1850f, 0.6688f, 0.2380f}, -1, kWheelOpen},  // the highlighted item's name
-    {"WheelLabel",{0.3350f, 0.7660f, 0.6350f, 0.8120f}, -1, kWheelOpen},  // SELECT WEAPON / SELECT PLASMID
-    {"Subtitles", {0.220f, 0.775f, 0.760f, 0.940f}, 3,  kAlways},        // subtitleTextHolder, AreaNameMovie
-    {"Tutorial",  {0.220f, 0.650f, 0.760f, 0.755f}, 4,  kAlways},        // trainingTextHolder
-    {"Objective", {0.660f, 0.000f, 1.000f, 0.130f}, 8,  kAlways},        // chatBoxMovie.importantTextHolder
-    {"Messages",  {0.600f, 0.130f, 1.000f, 0.250f}, 9,  kAlways},        // chatBoxMovie.ChatMovie0-5
-    {"Money",     {0.840f, 0.455f, 1.000f, 0.580f}, 10, kAlways},        // rightBox.CreditCount, AdamCount
-    {"AudioLog",  {0.800f, 0.700f, 1.000f, 0.930f}, 11, kAlways},        // rightBox.logHolder
-    {"Escort",    {0.045f, 0.195f, 0.315f, 0.285f}, 12, kAlways},        // GathererHealth (64..398 x 144..202)
-    {"Timers",    {0.030f, 0.440f, 0.320f, 0.690f}, 13, kAlways},        // flipTimer
-    // #203: NeedleHolder (HUDPC.swf, placed at 289,154 on the 1280x720 stage): the title text, the four vials
-    // (AH_Coin_Unlit at half scale, 60 px) and the plate, 106..471 x 122..203, two pixels spare at the sides.
-    // Below the EVE bar (it ends at y 121.6) but inside the EVE box, whose copy took the top of the meter onto the
-    // watch. A lower number than Health and EVE owns that overlap; only while the fight shows it, as Escort (the
-    // Little Sister's health) is drawn in the same place.
-    // Two columns: the EVE gauge's cog runs down to y 138 and its spikes past x 115 (seen in the simulator), so left of
-    // x 200 the meter starts below it (the vials at 143); the title (centred, about 214..364) takes the rest from y 122.
-    {"Needles",   {0.08281f, 0.16944f, 0.36953f, 0.28472f}, 4, kNeedleMeter, kNeedleParts, 2}, // NeedleHolder.NeedleMeter
-};
-constexpr int kCount = static_cast<int>(sizeof kRows / sizeof kRows[0]);
 #define BVR_HUD_NAME(n, label, help) label,
 const char* const kNames[] = {BVR_HUD_PIECES(BVR_HUD_NAME)};
 #undef BVR_HUD_NAME
 static_assert(sizeof kNames / sizeof kNames[0] == kCount, "one row per BVR_HUD_PIECES entry");
-static_assert(kCount <= hudel::kMaxRows, "the planner's row limit");
 
 std::atomic<int> g_anchor[kCount] = {};
 std::atomic<float> g_rect[kCount][4];
@@ -206,9 +46,14 @@ std::atomic<float> g_spread{0.0f}, g_spreadY{0.0f}; // metres, F10 HUD > Spread 
 std::atomic<int> g_handFace{0};
 std::atomic<bool> g_handFollowHand{false};
 std::atomic<bool> g_repark{false}, g_dumpRequest{false};
-std::atomic<bool> g_hideBackdrop{true}; // camera.cpp gates core's backdrop skip on it
+std::atomic<bool> g_menuControllers{false}; // which of the two a menu over the world shows: off, the game's hands
+std::atomic<bool> g_hideBackdrop{false}; // camera.cpp gates core's backdrop skip on it
 std::atomic<bool> g_plasmidInHand{false};
 std::atomic<bool> g_needles{false}; // the boss fight's needle meter is shown (#203)
+std::atomic<bool> g_needlesOffWheel{false}; // hidden by keep_needles_off_wheel, not by the game
+hudel::Live g_live;                 // under g_liveLock: what the movie shows since its last step
+SRWLOCK g_liveLock = SRWLOCK_INIT;
+bool g_ownNeedleCall = false;       // game thread: keep_needles_off_wheel's call, not the game's
 // The Menus rows: 0 flat screen (as before), 1 the HUD panel, 2 the world;
 // indexed by screens::PanelKind (Pause 1, Map 2, Machine 3).
 std::atomic<int> g_screenAnchor[5] = {0, 2, 2, 2, 2}; // by PanelKind: 1 pause, 2 map, 3 machines, 4 other
@@ -219,28 +64,32 @@ constexpr float kPlateWidthM = 1.05f, kPlateLiftM = 0.12f, kPlateBackM = 0.03f; 
 constexpr int kMenuBlankFrames = 3; // at the old size, and again at the new one
 constexpr ULONGLONG kMenuHoldMs = 70; // the old picture, before those: past the movie's next step (24 a second)
 
-// The BIOSHOCK plate behind the menu's own quad, as the movie had it.
-void add_plate(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out) {
+// The BIOSHOCK plate behind the menu's own quad, as the movie had it: our own model of it, or the flat picture without one.
+void add_plate(const vr::HudElementFrame& f, int maxQuads, bool list, vr::HudElementPlan* out) {
+    vr::HudElementQuad plate = out->quad[0];
+    plate.cornerFrac = 0; // the plate is the movie's logo, not a screen
+    plate.pos[1] += kPlateLiftM;
+    // Behind the menu's quad: at the same depth a compositor may draw either one first.
+    const float back[3] = {0.0f, 0.0f, -kPlateBackM};
+    float d[3];
+    quat_rotate(plate.quat[0], plate.quat[1], plate.quat[2], plate.quat[3], back, d);
+    for (int k = 0; k < 3; ++k) plate.pos[k] += d[k];
+    // On a page the menu is somewhere else.
+    if (vr::controller_models::stand(L"menu_sign.glb", plate.pos, plate.quat, kPlateWidthM, list && !out->hide)) return;
+
     const uint32_t* px = maxQuads > out->quads && f.texW >= menu_logo::kWidth ? menu_logo::pixels(f.bgra) : nullptr;
     if (!px) return;
     out->picture = px;
     out->pictureW = menu_logo::kWidth;
     out->pictureH = out->stripH = menu_logo::kHeight;
     out->pictureY = f.texH;
-    out->quad[1] = out->quad[0]; // the menu, in front
-    out->quads = 2;
-    vr::HudElementQuad& q = out->quad[0];
     const uint32_t rect[4] = {0, f.texH, menu_logo::kWidth, f.texH + menu_logo::kHeight};
-    memcpy(q.rect, rect, sizeof rect);
-    q.cornerFrac = 0; // the plate is the movie's logo, not a screen
-    q.pos[1] += kPlateLiftM;
-    // Behind the menu's quad: at the same depth a compositor may draw either one first.
-    const float back[3] = {0.0f, 0.0f, -kPlateBackM};
-    float d[3];
-    quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], back, d);
-    for (int k = 0; k < 3; ++k) q.pos[k] += d[k];
-    q.widthM = kPlateWidthM;
-    q.heightM = kPlateWidthM * static_cast<float>(menu_logo::kHeight) / static_cast<float>(menu_logo::kWidth);
+    memcpy(plate.rect, rect, sizeof rect);
+    plate.widthM = kPlateWidthM;
+    plate.heightM = kPlateWidthM * static_cast<float>(menu_logo::kHeight) / static_cast<float>(menu_logo::kWidth);
+    out->quad[1] = out->quad[0]; // the menu, in front
+    out->quad[0] = plate;
+    out->quads = 2;
 }
 
 // Render thread. The main menu's list is enlarged and has the plate, its pages are and have not. SteamVR can show a quad's
@@ -270,7 +119,7 @@ void main_menu(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* o
         out->quad[0].heightM *= kSceneMenuScale;
         out->quad[0].pos[1] += kSceneMenuLiftM;
     }
-    add_plate(f, maxQuads, out);
+    add_plate(f, maxQuads, s_list, out);
     if (s_list && !blank) return;
     out->picture = nullptr;
     const uint32_t empty[4] = {0, blank ? 0 : f.texH, f.texW, f.texH + out->stripH};
@@ -638,7 +487,12 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         }
         const bool plasmid = g_plasmidInHand.load(std::memory_order_relaxed);
 
-        hudel::ElementCfg cfg[kCount];
+        hudel::Live live;
+        AcquireSRWLockShared(&g_liveLock);
+        live = g_live;
+        ReleaseSRWLockShared(&g_liveLock);
+        static hudel::ElementCfg cfg[hudel::kPlanned]; // render thread only; too big for the stack frame
+        for (hudel::ElementCfg& c : cfg) c = hudel::ElementCfg{};
         for (int i = 0; i < kCount; ++i) {
             cfg[i].anchor = g_anchor[i].load(std::memory_order_relaxed);
             for (int k = 0; k < 4; ++k) cfg[i].rect[k] = g_rect[i][k].load(std::memory_order_relaxed);
@@ -661,14 +515,22 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
                 for (int j = 0; j < cfg[i].nTrims; ++j) map(kRows[i].trims[j], cfg[i].trims[j]);
             }
             switch (kRows[i].state) {
-                case kWeaponInHand: cfg[i].active = !plasmid; break;
-                case kPlasmidInHand: cfg[i].active = plasmid; break;
-                case kWheelOpen: cfg[i].active = wheel; break;
-                case kNeedleMeter: cfg[i].active = g_needles.load(std::memory_order_relaxed); break;
+                case hudel::kWeaponInHand: cfg[i].active = !plasmid; break;
+                case hudel::kPlasmidInHand: cfg[i].active = plasmid; break;
+                case hudel::kWheelOpen: cfg[i].active = wheel; break;
+                case hudel::kNeedleMeter:
+                    cfg[i].active = g_needles.load(std::memory_order_relaxed) &&
+                                    !g_needlesOffWheel.load(std::memory_order_relaxed);
+                    break;
                 default: cfg[i].active = true; break;
             }
-            cfg[i].overGroups = kRows[i].state == kNeedleMeter;
+            cfg[i].overGroups = kRows[i].state == hudel::kNeedleMeter;
+            hudel::apply_live(live, i, &cfg[i]);
         }
+        for (int x = 0; x < hudel::kExtras; ++x) hudel::extra_row(live, x, &cfg[kCount + x]);
+        // The challenge timer is drawn over the bars' box: it goes to the hand with them, and stays if they are hidden.
+        const int bars = cfg[row_index("Health")].anchor;
+        if (bars != hudel::kOff) cfg[kCount + hudel::kChallengeTimer].anchor = bars;
         // The hand dial: the ring where the grip was pressed, facing you, the item name
         // above it where the game puts it, the button line hidden. The pose is the one the
         // dial froze at the press (dial_input) and holds through the close lease.
@@ -719,7 +581,7 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
             }
             pf = &s_phys;
         }
-        active = hudel::build_plan(cfg, kCount, hand, &g_park, *pf, maxQuads, out, &st,
+        active = hudel::build_plan(cfg, hudel::kPlanned, hand, &g_park, *pf, maxQuads, out, &st,
                                    g_spread.load(std::memory_order_relaxed), g_spreadY.load(std::memory_order_relaxed));
     }
     QueryPerformanceCounter(&t1);
@@ -787,12 +649,120 @@ bool screen_rides(int panelKind) {
 void set_riding_screen(int panelKind) { g_riding.store(panelKind, std::memory_order_relaxed); }
 void set_photo_card(bool up) { g_photoCard.store(up, std::memory_order_relaxed); }
 void note_hud_call(const char* method) {
-    if (!method || (method[0] != 'S' && method[0] != 'H' && method[0] != 'I')) return;
+    if (g_ownNeedleCall || !method || (method[0] != 'S' && method[0] != 'H' && method[0] != 'I')) return;
     bool on;
     if (!strcmp(method, "ShowNeedleMeter")) on = true;
     else if (!strcmp(method, "HideNeedleMeter") || !strcmp(method, "InitializeMovie")) on = false;
     else return;
     if (g_needles.exchange(on, std::memory_order_relaxed) != on) BVR_LOG("[hudel] the boss fight's needles %s", on ? "are shown" : "are hidden");
+}
+void keep_needles_off_wheel(void* pc, bool wheelOpen) {
+    // A load clears the meter in the movie without a call. Left set, closing a wheel would show it in any level.
+    static void* s_pc = nullptr;
+    if (pc != s_pc) {
+        s_pc = pc;
+        g_needlesOffWheel = false;
+        if (g_needles.exchange(false)) BVR_LOG("[hudel] a new world: the boss fight's needles are gone");
+    }
+    // Until the wheel has faded: the provider's close lease (250 ms) and a frame or two.
+    static ULONGLONG s_until = 0;
+    const ULONGLONG now = GetTickCount64();
+    const bool hidden = g_needlesOffWheel.load(std::memory_order_relaxed);
+    if (wheelOpen) s_until = now + 300;
+    if (!g_needles.load(std::memory_order_relaxed)) { g_needlesOffWheel = false; return; } // the game's own hide stands
+    const bool hide = now < s_until;
+    if (hide == hidden) return;
+    // The movie's own pair: both only set the meter's _visible, so the vials keep their state. Sent as ShockHUD does;
+    // CallHUDFunction takes a name, and these two exist only as strings.
+    struct { int32_t name[2]; void* ret; int32_t pad[4]; } movie{{script::name_index("HUD"), 0}, nullptr, {}};
+    const wchar_t* method = hide ? L"HideNeedleMeter" : L"ShowNeedleMeter";
+    const int32_t n = static_cast<int32_t>(wcslen(method)) + 1;
+    struct { const wchar_t* data; int32_t num, max; int32_t pad[4]; } p{method, n, n, {}};
+    g_ownNeedleCall = true;
+    const bool ok = movie.name[0] >= 0 && script::call(screens::gui_controller(), "GetPlayingMovie", &movie) &&
+                    movie.ret && script::call(movie.ret, "CallMethodVoid", &p);
+    g_ownNeedleCall = false;
+    if (ok) g_needlesOffWheel = hide;
+    static bool s_logged = false;
+    if (!s_logged) {
+        s_logged = true;
+        BVR_LOG("[hudel] the needles leave an open wheel: %s", ok ? "yes" : "FAILED, the HUD movie was not reached");
+    }
+}
+void on_movie_advanced(void* movie) {
+    if (!strstr(screens::top_movie(), "HUDRadial") && !strstr(screens::top_movie(), "HUDPC")) return;
+    hudel::Live m;
+    __try {
+        void* iface = *reinterpret_cast<void**>(static_cast<uint8_t*>(movie) + patterns::kFlashMovieInterfaceOffset);
+        if (!iface) __leave;
+        using GetVariableFn = const char*(__thiscall*)(void*, const char* path);
+        using SetVariableFn = void(__thiscall*)(void*, const char* path, const char* value);
+        void** vtable = *reinterpret_cast<void***>(iface);
+        const auto get = reinterpret_cast<GetVariableFn>(vtable[patterns::kMovieInterfaceGetVariableSlot]);
+        const auto set = reinterpret_cast<SetVariableFn>(vtable[patterns::kMovieInterfaceSetVariableSlot]);
+        if (memcmp(vtable[patterns::kMovieInterfaceGetVariableSlot], patterns::kMovieInterfaceGetVariableHead,
+                   sizeof patterns::kMovieInterfaceGetVariableHead) != 0 ||
+            memcmp(vtable[patterns::kMovieInterfaceSetVariableSlot], patterns::kMovieInterfaceSetVariableHead,
+                   sizeof patterns::kMovieInterfaceSetVariableHead) != 0)
+            __leave;
+        auto number = [&](const char* path) {
+            const char* v = get(iface, path);
+            return v ? static_cast<float>(atof(v)) : 0.0f;
+        };
+        auto playing = [&](const char* path) { return number(path) > 1.0f; }; // a resting clip stands on its first frame
+        auto visible = [&](const char* path) { const char* v = get(iface, path); return v && !strcmp(v, "true"); };
+        const float rest = number("_root.logHolderDefaultY");
+        if (rest <= 0.0f) __leave; // not set up yet
+        // For subtitles the movie raises the ammo, the plasmid and the radio 100 pixels, which leaves a diary's title
+        // under the first line. 120 clears it.
+        if (number("_root.SubYOffset") == 100.0f) set(iface, "_root.SubYOffset", "120");
+        m.subtitles = playing("_root.centerBox.subtitleTextHolder._currentframe");
+        m.areaName = playing("_root.centerBox.AreaNameMovie._currentframe");
+        // The area name's backing runs under the ammo, the plasmid and the radio, and pixels drawn over each other cannot
+        // be taken apart. The movie makes room for subtitles only, so the mod does it here, the same way.
+        static bool s_raised = false;
+        const bool raise = m.areaName && !m.subtitles;
+        if (raise || s_raised) {
+            const float up = raise ? number("_root.SubYOffset") : 0.0f;
+            static constexpr const char* kRaised[][2] = {{"_root.rightBox.logHolder._y", "_root.logHolderDefaultY"},
+                                                         {"_root.ammoScrollBar._y", "_root.ammoScrollBarDefaultY"},
+                                                         {"_root.CurrentAbilityName._y", "_root.CurrentAbilityNameDefaultY"}};
+            if (!m.subtitles)
+                for (const auto& p : kRaised) {
+                    char y[32];
+                    sprintf_s(y, "%.2f", number(p[1]) - up);
+                    set(iface, p[0], y);
+                }
+            s_raised = raise;
+        }
+        m.liftForArea = raise;
+        m.lift = (rest - number("_root.rightBox.logHolder._y")) / hudel::kStageH;
+        if (m.lift < 0.0f || m.lift > 0.3f) m.lift = 0.0f;
+        if (m.subtitles) m.subtitleW = number("_root.centerBox.subtitleTextHolder.TextContents.subtitleBoxTextBox.textWidth");
+        m.hint = playing("_root.centerBox.trainingTextHolder._currentframe");
+        if (m.hint) m.hintW = number("_root.centerBox.trainingTextHolder.TextContents.trainingBoxTextBox.textWidth");
+        for (int line = 0; line < 6 && !m.pickups; ++line) {
+            char path[64];
+            sprintf_s(path, "_root.rightBox.chatBoxMovie.ChatMovie%d._currentframe", line);
+            m.pickups = playing(path);
+        }
+        m.radio = playing("_root.rightBox.logHolder._currentframe");
+        m.escort = visible("_root.GathererHealth._visible");
+        m.timer = playing("_root.flipTimer._currentframe");
+        m.challengeTimer = visible("_root.dlcTimerMovie._visible");
+        m.newDiary = playing("_root.rightBox.UnreadLogsIndicator._currentframe") ||
+                     playing("_root.rightBox.UnreadLogsIndicator_console._currentframe") ||
+                     playing("_root.rightBox.QuestUnreadLogsIndicator._currentframe");
+        m.ammo = visible("_root.ammoScrollBar._visible");
+        m.ammoW = number("_root.ammoScrollBar.SelectedAmmoIcon.description.holder.nText.textWidth");
+        m.plasmidW = number("_root.CurrentAbilityName.holder.abilityName.textWidth");
+        m.known = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        m = hudel::Live{};
+    }
+    AcquireSRWLockExclusive(&g_liveLock);
+    g_live = m;
+    ReleaseSRWLockExclusive(&g_liveLock);
 }
 void set_full_view(bool on) { g_fullView.store(on, std::memory_order_relaxed); }
 
@@ -802,6 +772,8 @@ bool world_screen_up() {
            (riding >= 1 && riding <= 4 && g_screenAnchor[riding].load(std::memory_order_relaxed) == 2);
 }
 
+bool menu_over_hands() { return g_riding.load(std::memory_order_relaxed) != 0 && !menu_scene::active(); }
+bool controllers_in_menus() { return g_menuControllers.load(std::memory_order_relaxed); }
 bool hide_backdrop() { return g_hideBackdrop.load(std::memory_order_relaxed); }
 
 float menu_read(menu::Setting id, int hand) {
@@ -827,6 +799,7 @@ float menu_read(menu::Setting id, int hand) {
         case S::HudScreenMap: return static_cast<float>(g_screenAnchor[2].load(std::memory_order_relaxed));
         case S::HudScreenMachines: return static_cast<float>(g_screenAnchor[3].load(std::memory_order_relaxed));
         case S::HudScreenOther: return static_cast<float>(g_screenAnchor[4].load(std::memory_order_relaxed));
+        case S::MenuHands: return g_menuControllers.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         case S::HudHideBackdrop: return g_hideBackdrop.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
         default: return std::numeric_limits<float>::quiet_NaN();
     }
@@ -873,6 +846,10 @@ bool menu_write(menu::Setting id, int hand, float value) {
         case S::HudScreenMap: return screen(2);
         case S::HudScreenMachines: return screen(3);
         case S::HudScreenOther: return screen(4);
+        case S::MenuHands:
+            if (g_menuControllers.exchange(value != 0, std::memory_order_relaxed) != (value != 0))
+                BVR_LOG("[hudel] menus over the world show the %s", value != 0 ? "controllers" : "hands");
+            return true;
         case S::HudHideBackdrop:
             if (g_hideBackdrop.exchange(value != 0, std::memory_order_relaxed) != (value != 0))
                 BVR_LOG("[hudel] menus: the blurred backdrop %s", value != 0 ? "hidden" : "drawn (as the game does)");

@@ -20,7 +20,9 @@
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/dial_input.h"
 #include "game/bioshock1r/menu_blur.h"
+#include "game/bioshock1r/swf_purge.h"
 #include "game/bioshock1r/menu_pointer.h"
+#include "game/bioshock1r/menu_online.h"
 #include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/mem_probe.h"
 #include "game/bioshock1r/wheel_state.h"
@@ -161,9 +163,13 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     bvr::input::set_menu_modifier_context_help(true); // modifier + menu -> BACK, held
     bvr::input::set_chord_tap_opens_panel(true);    // both-sticks TAP opens F10
     bvr::input::set_intro_skip_enter(true);
+    bvr::input::set_turn_gain_supported(true);      // input_drive writes the gain to the player's input object
     bvr::input::set_flick_press_threshold(0.5f);    // was 0.65 with no dominance test
     bvr::overlay::set_separate_layer(true);         // F10 stays native; eye processors never see it
     bvr::overlay::set_pad_drive(true);              // ray as cursor, RT as click
+
+    // Looking down at water its half-size reflection takes more draws than the view (Welcome: 434 against 406).
+    bvr::hud::set_half_size_not_world(true);
 
     // Walking into a wall must not look like the pause menu (s65). The world
     // pass is identified by a DSV-bound draw COUNT >= 32, and a view filled by
@@ -178,6 +184,9 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     // Infinite keep the count-only rule until somebody puts a headset on for
     // them, and then they opt in on this same line.
     bvr::hud::set_scene_leader_latch(true);
+    bvr::vr::set_keep_picture_on_screen_switch(true); // the hack board used to fill the view for a moment
+    bvr::vr::set_room_waits_for_depth(true); // the gun and the hands stood beside the board once for each look around
+    bvr::vr::set_screen_one_draw(true); // single frames of the hack board showed the room through it
 
     // ---- BioshockVR.ini [VR] keys this adapter owns -------------------------
     // PRECEDENCE, and it is not the obvious one: init() runs BEFORE
@@ -250,8 +259,12 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     camera_render::init(image);   // 2026-12-16: the research camera drawn by the mod
     menu_pointer::install(image); // the controllers as the menus' mouse
     menu_scene::install(image);  // the level keeps running behind the main menu
+    menu_online::install(image); // the main menu without 2K's services (F10 Display > Main menu)
     mem_probe::start();          // issue #79: address-space peak per map, logged as [memprobe]
     menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)
+    swf_purge::install(image);   // the double delete that ends the game while a save loads
+    // The blur (behind F10 too) belongs over the view: on the HUD panel it is a box that fills the pieces' cut-outs.
+    bvr::hud::set_depth_of_field(bvr::hud::DepthOfField::View);
     dial_input::init();       // pick from those wheels with the hand (F10 > Controls; on by default)
     // 2026-12-12 (the headset: menus cut to a see-through circle were hard to read): BS1's flat screen is solid with
     // rounded corners, the room around it; F10 Display can bring the circle and the dark keying back.

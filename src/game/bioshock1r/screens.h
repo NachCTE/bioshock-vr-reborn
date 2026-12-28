@@ -56,6 +56,9 @@ bool panel_screen_up();
 enum class PanelKind { None = 0, Pause, Map, Machine, Other };
 PanelKind panel_kind();
 
+// From the player's death until the Vita-Chamber opens (menu_hands.h out_of_play). Game thread, set by on_calcview.
+bool player_out_of_play();
+
 // Located LevelInfo, for anything else that needs it. Null until found.
 void* level();
 

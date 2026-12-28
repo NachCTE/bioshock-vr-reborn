@@ -40,6 +40,8 @@ bool menu_up();
 bool menu_complete();
 // Game thread, after every step of the top movie.
 void on_movie_advanced(void* movie);
+// The movie's current frame, from 0, which is the page of a menu movie. -1: not readable.
+int movie_page(void* movie);
 
 // The fixed camera in place of the player's, while the scene is up.
 void override_camera(FVector* loc, FRotator* rot);

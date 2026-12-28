@@ -472,6 +472,35 @@ int main() {
                 check(heldGhosts>4000 && freshGhosts<heldGhosts*.02,
                       "confirmed-foreground reuse still discards an object that moved away",
                       "ghosts %zu; held-only control %zu",freshGhosts,heldGhosts);
+                // The hands image: the rebuilt picture with its own hands mask in the alpha, for the
+                // layer that keeps the hands in front of a menu. The mask must cover the hand this
+                // picture shows, not the place where this eye last saw it, and the eye image itself
+                // stays opaque.
+                for(bool refine:{true,false}) {
+                    af::Params q=p;q.refine=refine;q.handsImage=true;
+                    size_t hand=0,bare=0,extra=0,old=0,open=0;
+                    const bool ran=warp.run(dev,ctx,A,M,q,why,sizeof(why)) && warp.hands();
+                    if(ran) {
+                        const auto out=readback(warp.out()),hands=readback(warp.hands());
+                        for(size_t i=0;i<(size_t)W*H;++i) {
+                            const bool marked=hands[i*4+3]>.5f;
+                            hand+=marked;
+                            bare+=!marked && hands[i*4]<.35f;
+                            extra+=marked && hands[i*4]>.8f;
+                            old+=marked && ca.mask[i] && !truth.mask[i];
+                            open+=out[i*4+3]<1 || std::fabs(out[i*4]-hands[i*4])>.002f;
+                        }
+                    }
+                    check(ran && hand>4000 && bare<hand*.02 && extra<hand*.05 && old<hand*.02 && open==0,
+                          refine?"the hands image marks the hand its picture shows"
+                                :"the mesh-only rebuild marks it too",
+                          "%zu marked, %zu dark pixels bare, %zu bright marked, %zu at the old place, "
+                          "%zu eye pixels not opaque or different",hand,bare,extra,old,open);
+                    q.handsFromFresh=false;
+                    const bool plain=warp.run(dev,ctx,A,M,q,why,sizeof(why));
+                    check(plain && !warp.hands(),"without the masks there is no hands image","run %d, hands image %s",
+                          plain,warp.hands()?"written":"absent");
+                }
                 // The player walks/turns with the cylinder. Its relative eye
                 // images stay the same, but the world-space cameras change.
                 // The far side is visible only to A, so B alone cannot fill it.
@@ -556,6 +585,51 @@ int main() {
                     check(on>area1*.9 && off<area1*.35 && gone<area1*.05,
                           "a still hand keeps the held eye's shading; a moved one does not",
                           "%zu of %zu still, %zu moving rule, %zu after it left",on,area1,off,gone);
+                }
+                // The game's bloom puts a glow around the hands in each eye's own image. A red
+                // cylinder glows on a grey wall and moves sideways between the two images.
+                {
+                    auto glow=[&](Foreground f) {
+                        for(uint32_t y=0;y<H;++y) for(uint32_t x=0;x<W;++x) {
+                            const size_t n=(size_t)y*W+x;
+                            if(f.mask[n]) {f.image.rgba[n]=0xFF2020F0u;continue;}
+                            int d=1;
+                            while(d<24 && !((int)x-d>=0 && f.mask[n-d]) && !(x+d<W && f.mask[n+d])) ++d;
+                            const uint32_t v=100+(uint32_t)(50*(24-d)/24);
+                            f.image.rgba[n]=0xFF000000u|v|(v<<8)|(v<<16);
+                        }
+                        return f;
+                    };
+                    const auto held=glow(ca);
+                    Gpu gh;af::Source H0=source_of(gh,held.image,W,H,za.image,DW,DH,a);H0.mask=mas;
+                    // Over the wall the hand uncovered: the mean error, and the pixels painted red.
+                    auto uncovered=[&](double y,double* error,size_t* red,size_t* total) {
+                        const auto nowC=glow(draw(b,W,H,y,radius,1)),nowZ=draw(b,DW,DH,y,radius,1);
+                        const auto want=glow(draw(a,W,H,y,radius,1));
+                        Gpu gn;af::Source N=source_of(gn,nowC.image,W,H,nowZ.image,DW,DH,b);
+                        auto* nt=make_tex(DW,DH,DXGI_FORMAT_R8_UNORM,D3D11_BIND_SHADER_RESOURCE,nowZ.mask.data(),DW);
+                        auto* ns=srv_of(nt);N.mask=ns;
+                        const bool ok=warp.run(dev,ctx,H0,N,p,why,sizeof(why));
+                        const auto out=readback(warp.out());
+                        *error=0;*red=*total=0;
+                        for(size_t i=0;i<(size_t)W*H;++i) if(held.mask[i] && !want.mask[i]) {
+                            ++*total;
+                            *error+=std::fabs(out[i*4+1]-((want.image.rgba[i]>>8)&255)/255.);
+                            if(out[i*4]-out[i*4+1]>.1f) ++*red;
+                        }
+                        if(*total) *error/=*total;
+                        rel(ns);rel(nt);
+                        return ok;
+                    };
+                    double error=0;size_t red=0,total=0;
+                    const bool seen=uncovered(-3,&error,&red,&total);
+                    check(seen && total>500 && error<.08,
+                          "the wall a hand uncovers keeps this eye's glow instead of a dark outline",
+                          "mean error %.4f over %zu pixels",error,total);
+                    const bool hidden=uncovered(3,&error,&red,&total);
+                    check(hidden && total>500 && red<total*.1,
+                          "wall that neither eye saw is filled from the wall, not from the hand",
+                          "%zu of %zu pixels red",red,total);
                 }
                 rel(ms);rel(mt);
             }

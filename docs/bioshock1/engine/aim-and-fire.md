@@ -73,6 +73,13 @@ cross-checked against a live hexdump of the player pawn):**
 - `+0x300` float **CollisionHeight**, the body's HALF height (`+0x2FC` CollisionRadius). 2026-12-13, read on the
   live player pawn: 68 standing, 40 crouched, with eye height 60 and 36. Crouching lowered Location by 28, the
   difference of the two, so the pawn's Location is the body's centre and the feet are CollisionHeight below it.
+- `+0x90` byte **Physics** (2 walking, 4 falling, 12 spider) and `+0xB0` **Base**, the actor it stands on, empty in the
+  air. 2026-12-27, from the class's own property table and read live over a jump. `+0x450` on a pawn is its controller.
+- **Stairs** (2026-12-27). A step moves the pawn's Location by up to 18 UU in one frame.
+  The game hides that in `+0x558` **EyeHeight**, which follows with its own ease (`+0x574` keeps the last Z), while
+  `+0x550` BaseEyeHeight stays at 60.
+  The head-bob removal builds the camera from Location and `+0x550`, so it lost that ease and every stair was a jump.
+  `EyeHeight` also carries the bob and the landing dip, so the camera keeps its own ease instead (`step_smooth.h`).
 
 **CLOSED (M7 session 11, 2026-07-25): the PLASMID direction is under our
 control too, through the same rotator out-param.** Session 10's "all-zero
@@ -533,6 +540,8 @@ re-tested, and two other documents in the tree disagreed with it.
 was the planned fix, would have changed nothing. Anything that fixes the wrench has to act on
 whatever positions the collision phantom, which is NOT a seam we hook today.
 
+(2026-12-26: that code is found and hooked - see "The wrench's hit box" at the end of this file.)
+
 Remaining live candidates for the wrench, in the order they should be tested:
 
 1. **The rig drive** (`vrhands off` A/B). The phantom must be positioned from something; if it
@@ -831,14 +840,10 @@ expressed in that frame's ray (zero-roll frame, cm) and applied to this frame's 
 whether the LOD check lets the call through every frame, and the offsets each weapon reports,
 are the first run's questions (`vraim barrel` prints both).
 
-**The barrel's direction (same day).** The same call returns the socket's X/Y/Z axes. Which one
-runs along the barrel is not assumed: per weapon, the signed axis nearest the calibrated aim ray
-is chosen (axes are 90 deg apart, the calibration within a few tens of degrees) and refused below
-cos 60 deg. It is kept in the untrimmed aim pose's own frame (roll included), so it turns with
+**The barrel's direction (same day).** The same call returns the socket's X/Y/Z axes. The barrel is
+the gun body's +X on every gun (see below; until #217 the axis nearest the aim ray was picked per weapon). It is kept in the untrimmed aim pose's own frame (roll included), so it turns with
 the wrist exactly; the fire ray takes it (and so the laser, below). The per-weapon tilt/turn trims
-are bypassed while it holds. **Open for the first run:** which axis each weapon reports, and
-whether the returned axes are the socket's world axes or their transpose (`vraim barrel` logs the
-choice and its dot with the aim ray; a transposed set would show as a poor or wandering match).
+are bypassed while it holds.
 
 **The laser on the fire ray (same day, after the first headset look: the muzzle flash lined up,
 the beam did not).** The laser no longer rebuilds its ray from the controller pose on the render
@@ -848,6 +853,10 @@ of the point MINUS the head anchor (the camera is the pose map's head plus the h
 sliders, camera.cpp). The reticle now takes the same conversion; before, it skipped the anchor
 (a few cm, invisible at reticle distance but not at the muzzle).
 
+**The ray itself carries the head anchor (2026-12-26).** `ray_pose_from_xr` adds it to the origin, as mode 4 does
+for the drawn hands. A gun's ray hid its absence, because the measured muzzle offset made up for it; the plasmid
+ray has no muzzle, so its laser and its cast started the Height slider's worth below the hand (73 cm at Height 73).
+
 **The barrel's direction comes from the gun body, not the socket (second headset look).** With
 the laser on the fire ray, the beam started at the flash but its line was off the drawn barrel by
 a different amount per weapon, while the run's log showed the socket axis chosen at 0.94-0.98 with
@@ -855,7 +864,26 @@ the calibrated aim ray on all three guns. A socket's rotation is authored for it
 direction now comes from `GetBoneCoords("muzzle", false)` - the same lookup without the socket
 flag returns the BONE the socket hangs on, i.e. the gun body's own frame (+X along the barrel on
 the shotgun's identity-ish skeleton, session 20). `vraim barrel src socket` switches back; the
-first measurement per weapon logs both axes and the angle between them.
+first measurement per weapon logs which socket axis lies along the body's +X.
+
+**The axis is fixed, not picked (#217).** Picking the axis nearest the fire ray fed on itself: the ray is locked to
+the axis picked before, so a wrong pick matched its own ray and passed on to every gun drawn after it.
+The simulator reproduced it by cancelling a pistol reload, which left the gun open: `+Z` was picked, 90 degrees off.
+The body's +X was the barrel on the pistol, shotgun, machine gun, grenade launcher, crossbow and chemical thrower.
+
+**The barrel at rest (#217, second cause).** The barrel is kept in the gun hand's controller frame.
+While the other hand turns the gun, that turn is inside the measured value, so it is only good for the frame it was measured in.
+The holds (recoil, a manual reload, a clip) kept the last measurement, whatever it was.
+Letting go of a two-handed gun while shooting therefore froze the two-handed barrel: a tester's run had the laser up to 41 degrees off for 1.1 s and for 2.8 s, because the recoil lasts 600 ms past the last shot and the next burst extends it.
+A reload within 150 ms of letting go, or straight after an equip, froze a gun still on its way for the whole reload.
+Now each gun's barrel is recorded at rest: idle, in one hand, for 500 ms (an earlier idle frame stands in until then).
+A hold uses that record.
+A gun the other hand turns is measured every frame, in a reload too, until its 150 ms ease-out ends (`two_hand::drawn_turn`).
+A gun never seen at rest is measured through a reload.
+The record holds the muzzle in the aim pose's frame with its roll, so a wrist turned during a hold carries the origin along.
+The decision is `barrel_hold.h`, tested by `tools\tests\barrel-hold-tests.cpp`.
+When a hold goes back to the record from more than 3 degrees away, the log says so (`[aim] barrel: back to the gun's rest`).
+Played in the headset on 2026-12-27 and accepted; that run's log holds no such line.
 
 **The laser drawn into the eye images (third headset look: "still the same").** The run's log
 had the body and socket axes 0.0 deg apart on every weapon - the direction source was never the
@@ -867,6 +895,9 @@ never becomes rebuild scenery. The gun is drawn through that same camera, so the
 The XR quad laser (`fixedRay`) and dot stand down while it draws and return within 250 ms if it
 stops (no DLSS/AFW image processing, a refused render target). F10 Aim > Aim laser, Advanced:
 "Draw the laser in the game image" (default on). Offline: `gpu-test laser-draw` 7/7.
+Core hides only its own quads with empty hands or in a scene, so `camera.cpp` hands the same verdict to `aim.cpp` (`set_aids_suppressed`) and the in-image laser is not built then.
+With a gun + plasmid the left ray shows only while the second hands hold a plasmid (`second_hands::holds_plasmid`): before the first one that hand is empty.
+It is hidden while that hand holds the gun together with the other one (`two_hand::held`), as nothing is cast from it then.
 
 **The real cause (fourth look: the in-image laser sat exactly where the quads had).** The barrel
 origin ADDED the per-weapon F10 origin sliders on top of the muzzle, as trims - and the tester's
@@ -895,6 +926,25 @@ VRTest sets -15, so 750 UU/s².
 The arc reads the level's value live (by property name) and falls back to 750 while the level is unreadable.
 Measured in the simulator with proximity mines, which stick where they first touch: four shots into the far wall, about 1000 UU away, stuck 3 to 5 UU above the 750 path.
 A 950 UU/s² path would have put them about 25 UU lower.
+7-BossFight pulls with the same 750 UU/s² (issue #177, measured from the projectile's own speed, frame by frame).
+
+**Havok's step and the frag grenade's damping (issue #177).** On 7-BossFight the path ended past where frag grenades came down.
+Logging a projectile's `Location` and `Velocity` every frame showed why.
+Havok moves it in fixed steps of 1/60 s: gravity first, then the speed is multiplied by (1 - damping / 60), then the move.
+A frag grenade is damped by 1.0 per second; a proximity mine is not damped at all.
+That fits every logged frame of a frag lob and a mine lob to 0.2 UU.
+The damping comes with each projectile's Havok data class (the frag's `RPGTurretProjectileHavokData`, the mine's plain `ProjectileRigidBodyData`), not with the level: the script defaults leave `hkLinearDamping` at 0, so the frag's 1.0 must come from its data object in the package (not read there).
+So the VRTest check, done with mines only, could not see it.
+The damping costs a long frag lob a lot: one fired 23 degrees up came down about 1740 UU away, where the undamped path ran on for 4550 UU.
+The projectile spawns at the start of the hand's aim ray and leaves along it at exactly 2200 UU/s, so neither the start nor the angle adds an error.
+`grenade_arc.h` sums Havok's steps in closed form, with the damping per ammo type.
+At a low frame rate Havok runs at most a few steps a frame (the simulator showed 3 to 5), so the game's flight slows down, but its shape stays the same.
+
+**Where a frag grenade touches down.** A frag grenade's centre never comes closer than about 10 UU to the floor it lies on, so its body touches the floor while its centre is still 10 UU up.
+On a shallow descent that is well short of where the centre would meet the floor: 50 UU at 12 degrees.
+The path's chords are traced 10 UU below the centre for the frag grenade (0 for the mine, whose centre sticks on the surface), and the path ends at that lowered point, on the floor.
+Four frag shots on 7-BossFight, 23 degrees up to 15 degrees down, came down 2 to 9 UU from the path's end, where the old path ended 40 to 3200 UU further on.
+The grenade tumbles, so which part of it touches first varies; a few UU is as close as a fixed radius gets.
 
 **The RPG flies straight.** Its gravity modifier is the same as the grenades', yet fired upward it exploded on the ceiling on the straight aim line (15.2 deg climb measured, 15.2 deg on the ray), not on the 750 UU/s² path that ended on the floor.
 So it is listed as straight, and its dots stay on the plain ray.
@@ -911,3 +961,29 @@ The launcher's barrel covers the first stretch of the path, and the dots there s
 A view looking exactly along +X with zero pitch (the simulator's start) gives an all-zero rotator, so only the hand origin was substituted and every shot flew along +X.
 `substitute()` now treats an all-zero out-param B as the rotator, since B is the fire rotator in both the weapon and the ability signature.
 `vraim arc` logs the current path: gravity, start, end, point count and length.
+
+## 2026-12-26 - The wrench's hit box
+
+The melee phantom is a box the wrench's tick places itself, so it can be aimed after all.
+
+| What | RVA | Shape |
+|---|---|---|
+| `AWrench` tick | 0x235350 | thiscall, ret 8. For each step of the swing it samples the `PlayerCamera_WrenchSwingACollision` bone, multiplies it by the hands actor's LocalToWorld (pawn+0x724), then calls the two below |
+| The overlap test | 0x234CD0 (`kWrenchHitBoxRva`) | thiscall(wrench, contact collector, `FMatrix*` boxToWorld, `FVector*` full extents), ret 12 |
+| The hits | 0x234500 | thiscall(wrench, collector, view location, view rotation), ret 12. The collector's contacts: array at +8 (stride 0x10), count at +0xC |
+
+Derivation: the native's name string `intAWrenchexecCreateCollisionPhantom` leads to the class, and the string
+`PlayerCamera_WrenchSwingACollision` has one reader, the tick; the two callees were confirmed live by their arguments.
+
+The box is about 182 x 46 x 20 UU (full extents; the test halves them) and stands about 100 UU ahead of the hands actor. That actor carries the
+flat camera's location and the engine's own pitch, which the pitch servo leaves behind the head by design. With the
+player's height offset at 33 UU the box measured against the rendered view:
+
+| Head pitch | Box below the line of sight | Pitch error |
+|---|---|---|
+| level | 44 UU | 7.7 deg low |
+| 25 down | 12 UU | 8.5 deg high |
+| 20 up | 78 UU | 28.7 deg low |
+
+`aim.cpp WrenchBoxDetour` carries the box from the hands actor's frame to the head's view, for a trigger swing and a
+physical one alike. In the flat game the two frames are one, so that is the box's original place.

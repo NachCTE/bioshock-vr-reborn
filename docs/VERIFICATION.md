@@ -170,6 +170,30 @@ fovDown=-55
 ```
 
 FOV angles are in degrees, left and down negative.
+Two optional sections describe the runtime and the controllers; without them nothing changes:
+
+```ini
+[runtime]
+; layers and extensions offered: cube (1), frameExtension (0; Touch stays in the hands)
+cube=0
+frameExtension=1
+; 1: an action bound only for other controllers stays dead, as on VDXR (0)
+oneProfile=1
+[controllers]
+; the aim pose in the grip pose's frame: degrees, and meters with y up and z back (-40 and 0)
+aimPitch=-60
+aimX=0
+aimY=-0.0673
+aimZ=-0.0735
+```
+
+**`xrsim-launch.ps1 -Headset quest3`** starts the sim as a Quest 3 through Virtual Desktop, from `tools/xrsim/quest3-vdxr.ini`, where each number has its source.
+It takes the Touch controllers and VDXR, so it refuses `-Controllers` and `-Runtime`; an `-Inst` copy still runs at 20 Hz, and `-Hz 72`, `80`, `90` or `120` gives a rate the headset has.
+The runtime name stays `bvr-xrsim`, because the launcher checks it and the mod only looks for `SteamVR` in it.
+The eye size is the panel's: the size VDXR recommends follows Virtual Desktop's quality setting and is not measured.
+`hand <h> point` drops the profile's grip-to-aim turn, so the gun, which follows the grip, does not follow it: to aim level, pitch the grip up instead (`hand r grip pose 0.18 1.35 -0.35 0 60 0`).
+It cannot show VDXR's frame timing, the stream (compression, latency, dropped frames), Virtual Desktop's own overlay, hand tracking, or comfort.
+
 To copy a real headset, take the `xr: view config recommends` and `xr: headset fov half-angles` lines from the mod log on that headset.
 `reset` and `fov profile` go back to the profile's FOV; `fov quest3` sets the built-in Quest 3 one.
 
@@ -180,12 +204,12 @@ To copy a real headset, take the `xr: view config recommends` and `xr: headset f
 | `xrsim-install.ps1` | Write the manifest, create the control dir, clear stale files. Throws if the DLL is missing or not x86 |
 | `xrsim-launch.ps1` | Preflight, launch the exe directly with the env var, wait for a live session, assert the runtime name |
 | `xrsim-cmd.ps1` | Send control lines and WAIT for the applied-count acknowledgement. Throws on a rejected command |
-| `xrsim-shot.ps1` | Capture per-eye PNGs + the JSON sidecar; returns a parsed object |
+| `xrsim-shot.ps1` | Capture per-eye PNGs + the JSON sidecar; returns a parsed object. `-Out` also copies the `_marked` and `_src<i>` PNGs when those are on |
 | `xrsim-state.ps1` | Read `state.json`, or wait on a `-For` predicate |
 | `xrsim-run.ps1` | Run a `.xrs` sequence from `tools\xrsim\` |
 | `xrsim-selftest.ps1` | Is the sim healthy? Run before blaming the mod |
 | `xrsim-manual-check.ps1` | Does the mouse-and-keyboard rig work end to end? Drives the real hooks with synthetic input on a running `-Interactive` game (2.11) |
-| `instance.ps1` | Make a BS1 copy in `Build\<name>\` with its own mod build, for a run in parallel with another copy. Start it from that folder with `-bvrinst=<name> -changevideo`; its log, `command.txt` and sim state are then in `<data>\inst\<name>\`, so pass that `xrsim` folder as `-Dir` |
+| `instance.ps1` | Make a BS1 copy in `Build\<name>\` with its own mod build, for a run in parallel with other copies. Start it with `xrsim-launch.ps1 -Inst <name>` (silent, no rumble, and on a Windows desktop of its own, so it never takes the focus, at 20 frames/s; `-Hz 90` for full speed, `-Sound` to hear it, `-Preview` to have its window on your desktop for `game-shot.ps1`, `game-key.ps1` or `game-click.ps1`), then pass the returned `Dir` to `xrsim-cmd.ps1`, `xrsim-shot.ps1` and `xrsim-state.ps1`, and use `game-cmd.ps1 -Inst <name>`. Its log, `command.txt` and sim state are in `<data>\inst\<name>\`, its game settings and saves in `<user>\.bvr\<name>\` |
 
 Two existing scripts gained one flag each:
 
@@ -230,7 +254,7 @@ Every command applies at a frame boundary, and a whole batch applies atomically 
 | `hand <h> follow head on\|off` | park the hand at a head-local offset (default on) |
 | `hand <h> offset <fwd> <right> <up>` | that offset |
 | `hand <h> aimtrim <pitch> <yaw>` | grip-to-aim separation. Default -40 pitch, because on Touch the grip pose runs along the HANDLE and the aim pose along the pointing direction |
-| `hand <h> valid on\|off` | untracked hand; the mod falls back to the view ray |
+| `hand <h> valid on\|off` | untracked hand; the mod falls back to the view ray. Its controller model stays placed at the grip pose, as SteamVR leaves the model of a sleeping controller |
 | `hand <h> tracking lost\|ok` | the pose stays valid but the TRACKED bits drop, as a controller that lost tracking reports; unlike `valid off` the pose is still delivered |
 | `hands reset` | both back to default, tracking restored |
 | `controllers sleep\|wake` | both controllers drop or return, as when they sleep or are switched off. While asleep `xrGetCurrentInteractionProfile` returns `XR_NULL_PATH`, every action is inactive and the action poses are untracked. The app gets one `XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED` at its next focused `xrSyncActions`, and again on wake |
@@ -276,7 +300,7 @@ Set `BVR_XRSIM_CONTROLLER_MODEL` to a `.glb` file before the launch, and the sim
 
 | Command | Effect |
 |---|---|
-| `pace free [hz]` | free-run, default 90 |
+| `pace free [hz]` | free-run; without `hz` the rate stays as it is. A run starts at `xrsim-launch.ps1 -Hz` (`BVR_XRSIM_HZ`), else 90 |
 | `pace step` / `step [n]` | `xrWaitFrame` blocks until n frames are granted |
 | `pace turbo` | never block |
 | `step timeout <ms>` / `step onstarve advance\|hold` | starvation policy (default: advance) |
@@ -309,6 +333,8 @@ Set `BVR_XRSIM_CONTROLLER_MODEL` to a `.glb` file before the launch, and the sim
 | `shot [name]` | capture the next frame |
 | `capture next <n>` / `every <n>` / `off` | capture scheduling |
 | `capture size <w> <h>` | per-eye pixels (default 1032x1104) |
+| `capture marks on\|off` | also write `<name>_marked.png` (side by side) with every quad layer outlined, at least 16 px: yellow head-locked, magenta thin (laser dots and beam pieces), cyan every other quad (HUD and menu panels, but also the menu sign and the controller models). A laser dot is only a few pixels across at the default size, so this is how to find it by eye. Every shot JSON carries each quad's `footprintL`/`footprintR` (projected eye pixels) whatever this says |
+| `capture sources on\|off` | also write `<name>_src<i>.png`: quad layer `i`'s source subimage as the app released it, alpha kept. Answers "is it already wrong in the app's image, or in the compositing" |
 | `compose always\|oncapture` | whether to composite on non-capture frames (default oncapture, so idle cost is zero) |
 | `preview on\|off\|both\|left\|right` | the headset view window and which eyes it shows (2.11) |
 | `input on\|off`, `input injected on\|off`, `keymap reload` | the mouse-and-keyboard rig; let synthetic input drive it; re-read `keymap.ini` (2.11) |

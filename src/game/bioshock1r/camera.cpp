@@ -11,11 +11,13 @@
 #include "core/gfx/frame_inspector.h"
 #include "core/gfx/hud_capture.h"
 #include "core/hooks/d3d11_debug.h"
+#include "core/hooks/d3d11_hook.h"
 #include "game/bioshock1r/resize.h"
 #include "core/ui/overlay.h"
 #include "core/input/swing.h"
 #include "core/input/xinput_bridge.h"
 #include "game/bioshock1r/holster.h"
+#include "game/bioshock1r/comfort_vignette.h"
 #include "core/util/log.h"
 #include "game/bioshock1r/aim.h"
 #include "game/bioshock1r/alt_eye.h"
@@ -39,17 +41,20 @@
 #include "core/gfx/anim_shots.h"
 #include "game/bioshock1r/scripted.h"
 #include "game/bioshock1r/quick_boot.h"
+#include "game/bioshock1r/recenter_plan.h"
 #include "game/bioshock1r/recorder.h"
 #include "game/bioshock1r/scenedraw.h"
+#include "game/bioshock1r/step_smooth.h"
 #include "game/bioshock1r/temporal.h"
 #include "game/bioshock1r/menu_blur.h"
+#include "game/bioshock1r/menu_hands.h"
 #include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/wheel_state.h"
 #include "game/bioshock1r/native_proof.h"
 #include "game/bioshock1r/second_hands.h"
 #include "game/bioshock1r/cheats.h"
 #include "game/bioshock1r/vrtest_kit.h"
-#include "game/bioshock1r/lens_water.h"
+#include "game/bioshock1r/lens_effects.h"
 #include "game/bioshock1r/research_camera.h"
 #include "game/shared/ue_math.h"
 
@@ -205,6 +210,48 @@ float crouch_ease(void* pawn, float headUp) {
     else if (dt > 0.0f) s_shown += (target - s_shown) * (1.0f - expf(-dt / kTauS));
     s_lastMs = now;
     return s_shown - target;
+}
+
+bool read_step_sample(void* pawn, StepSample& out) {
+    __try {
+        const uint8_t* p = static_cast<const uint8_t*>(pawn);
+        float loc[3], half;
+        memcpy(loc, p + kPawnLocationOffset, sizeof(loc));
+        memcpy(&half, p + patterns::kPawnHalfHeightOffset, sizeof(half));
+        const uint8_t physics = p[patterns::kActorPhysicsOffset];
+        const uint8_t* base = *reinterpret_cast<uint8_t* const*>(p + patterns::kActorStandsOnOffset);
+        out.pawn = pawn;
+        out.base = base;
+        out.baseZ = base ? *reinterpret_cast<const float*>(base + kPawnLocationOffset + 8) : 0.0f;
+        out.x = loc[0];
+        out.y = loc[1];
+        out.feetZ = loc[2] - half;
+        out.walking = physics == patterns::kPhysWalking || physics == patterns::kPhysSpider;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// What to add to the camera's height on stairs (step_smooth.h). CalcView runs several times a frame, and the pawn can
+// move between two of them: every call takes the step it sees, and the ease goes on once per frame.
+float stair_ease(void* pawn) {
+    static StepSmoother s_steps;
+    static uint64_t s_present = 0;
+    static LARGE_INTEGER s_last{}, s_freq{};
+    if (!s_freq.QuadPart) QueryPerformanceFrequency(&s_freq);
+    const uint64_t present = bvr::d3d11_hook::present_count();
+    if (present != s_present) {
+        s_present = present;
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        s_steps.advance(static_cast<float>(static_cast<double>(now.QuadPart - s_last.QuadPart) / s_freq.QuadPart));
+        s_last = now;
+    }
+    StepSample s;
+    if (!read_step_sample(pawn, s)) return 0.0f;
+    s_steps.sample(s);
+    return s_steps.offset();
 }
 std::atomic<float> g_headOffFwdUu{0.0f};
 // VR preset 1 (session 16 part 3): one button/command arming the user's full
@@ -374,6 +421,7 @@ uint64_t g_lastHeartbeatMs = 0;
 uint32_t g_heartbeatBaseCount = 0;
 bool g_haveRecenter = false;
 bvr::vr::HeadPose g_recenterPose{};
+RecenterPlanner g_recenterPlanner;
 // The seated frame's yaw zero, in ROTATOR UNITS (65536/turn), not radians.
 // Integer because the M7.5 body yaw transfer moves it: the camera and the
 // whole controller-to-world mapping are functions of (gameYaw - recenterYaw),
@@ -827,6 +875,8 @@ void apply_command(const char* cmd, const char* args) {
                 done ? "set, live and not saved" : "NO such setting (usage: vrmenu set <Key> <value> [hand])");
     } else if (strcmp(cmd, "vrholster") == 0) {
         holster::handle_command(args);
+    } else if (strcmp(cmd, "vrvignette") == 0) {
+        comfort_vignette::handle_command(args);
     } else if (strcmp(cmd, "vrcheat") == 0) {
         // 2026-10-25, for the harness: `vrcheat plasmids` | `vrcheat eve on|off` - F10 > Cheats.
         if (strncmp(args, "plasmids", 8) == 0) cheats::request_all_plasmids();
@@ -1453,6 +1503,15 @@ bool read_ptr(const void* base, int32_t off, void** out) {
     }
 }
 
+// A machine the hack button would open. The game sets it from the look alone, whatever is in the hands, and keeps it
+// until the board is closed.
+bool hack_in_reach(void* pc, void* pawn) {
+    if (!pc || !pawn || !script::ready() || !script::properties_ready(pawn)) return false;
+    void* focus = nullptr;
+    const int32_t off = script::property_offset(pc, L"CurrentHackFocus");
+    return off >= 0 && read_ptr(pc, off, &focus) && focus;
+}
+
 // The F10 menu pauses the game with the call the weapon wheel uses, which keeps the world and the hands drawing.
 // A pause somebody else holds (a wheel, the pause menu) stays theirs. Game thread.
 void menu_pause(void* pc, void* pawn, bool gameplay) {
@@ -1679,9 +1738,10 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // M5: pump the engine's own pad pipeline against the synthetic gamepad
     // (self-throttles to once per present; no-op while vrinput is off).
     input_drive::on_frame(now);
+    input_drive::apply_turn_gain(self);
     assert_crosshair(now); // M8 part 2: flat crosshair hidden by default
     assert_lockon(now);    // session 22: pad aim magnetism off by default
-    lens_water::tick(self);
+    lens_effects::tick(self);
 #ifdef BVR_DEVTOOLS
     // Developer builds: the VRTest kit. Here, not with the hands' bones: those run only while the hands are
     // drawn, and the kit is what gives the player something to draw.
@@ -1831,10 +1891,13 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // differences over time, and any fixed offset cancels in a difference,
         // so raw is both correct and the only version that cannot self-cancel.
         headYawRelRad = a.yawRad;
-        if (g_recenterRequested.exchange(false, std::memory_order_relaxed) || !g_haveRecenter) {
-            const bool standing = g_recenterStanding.load(std::memory_order_relaxed) != 0;
-            const bool heightPending = standing && g_standingHeightPending.exchange(false, std::memory_order_relaxed);
-            const bool setHeight = !g_haveRecenter || !standing || heightPending;
+        const bool standing = g_recenterStanding.load(std::memory_order_relaxed) != 0;
+        const RecenterPlan recenter =
+            g_recenterPlanner.plan(hp.space, g_recenterRequested.exchange(false, std::memory_order_relaxed), g_haveRecenter,
+                                   standing, g_standingHeightPending.load(std::memory_order_relaxed));
+        if (recenter.take) {
+            if (standing) g_standingHeightPending.store(false, std::memory_order_relaxed);
+            const bool setHeight = recenter.height;
             const float keptHeight = g_recenterPose.py; // XR +Y is up
             g_recenterPose = hp;
             if (!setHeight) g_recenterPose.py = keptHeight;
@@ -1924,13 +1987,15 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         //
         // NOT during a cinematic: an authored camera position is authored, not
         // derived, and substituting a pawn-derived origin would fight it.
+        float stairEase = 0.0f;
         if (g_killHeadBob.load(std::memory_order_relaxed) &&
             !bvr::vr::cinematic_active()) {
             float eye[3];
             if (pawn_eye_point(viewActor ? *viewActor : nullptr, eye)) {
                 loc->x = eye[0];
                 loc->y = eye[1];
-                loc->z = eye[2] + crouch_ease(*viewActor, g_headOffUpUu.load(std::memory_order_relaxed));
+                stairEase = stair_ease(*viewActor);
+                loc->z = eye[2] + crouch_ease(*viewActor, g_headOffUpUu.load(std::memory_order_relaxed)) + stairEase;
                 if (!g_loggedHeadBob.exchange(true))
                     BVR_LOG("[b1r] headbob: camera base = Pawn.Location + eyeHeight "
                             "(bob, landing dip and damage shake bypassed)");
@@ -1997,7 +2062,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // 2026-12-14: the head stops at world geometry - a lean into a wall stops at its surface, measured from the
         // body's own eye (inside its collision, so always clear) out to the head.
         if (strictGameplay && viewActor && *viewActor) {
-            const float base[3] = {baseLoc.x, baseLoc.y, baseLoc.z};
+            const float base[3] = {baseLoc.x, baseLoc.y, baseLoc.z - stairEase};
             float h[3] = {loc->x, loc->y, loc->z};
             if (hand_contact::clamp_head(*viewActor, base, h)) {
                 loc->x = h[0];
@@ -2186,10 +2251,13 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // 22), published to the input bridge as the stick-pitch-kill gate
         // and logged on transition - the harness's generic "in gameplay"
         // signal (boot.ps1 watches for this line; any save, any level).
-        bvr::input::publish_vr_gameplay(vrDrove && strictGameplay);
-        if (vrDrove && strictGameplay && loc && rot && fc.viewActor) // #154: the helmet on the headset's view
-            place_head(fc.viewActor, FVector{loc->x - aerEyeTranslation.x, loc->y - aerEyeTranslation.y,
-                                                    loc->z - aerEyeTranslation.z}, *rot);
+        bvr::input::publish_vr_gameplay(head_owns_pitch(vrDrove && strictGameplay, screens::panel_screen_up(),
+                                                        scripted::scripted_window() || scripted::bathysphere()));
+        if (vrDrove && strictGameplay && loc && rot && fc.viewActor) {
+            const FVector eye{loc->x - aerEyeTranslation.x, loc->y - aerEyeTranslation.y, loc->z - aerEyeTranslation.z};
+            place_head(fc.viewActor, eye, *rot); // #154: the helmet on the headset's view
+            lens_effects::place_on_aim(eye);
+        }
 
         // Session 31: the swing-to-attack gate. A swing composes a full right
         // trigger, so the ONE thing that must never happen is a pulse reaching a
@@ -2680,17 +2748,27 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     bvr::vr::publish_ui_pause((uiPause && !rides) || (menu_scene::menu_up() && !panelUp && !leavingScene));
     // The load stops the world on a frame of its own and brings up the flat screen for its board: the scene's last stereo
     // frame stays under it, and under the credits, instead of the room.
-    bvr::vr::hold_stereo(menu_scene::menu_up());
+    // The hack board stops the world too, over the machine the player stands at: the room snapshot is a picture at
+    // infinity put together from every spot walked, so near things showed doubled and moved against the board. It stays
+    // only past the frame's edges.
+    const bool hackNear = !menu_scene::menu_up() && hack_in_reach(self, viewActor ? *viewActor : nullptr);
+    bvr::vr::hold_stereo(menu_scene::menu_up() || hackNear, hackNear);
     // The fade covers the whole view in both eyes, one layer over the scene, not the HUD's pieces (#71).
     hud_elements::set_full_view(leavingScene);
     // The paused game's blurred backdrop (F10 HUD > Menus): skipped while a menu
     // the player opened or a weapon/plasmid wheel is up, so the world shows behind.
     menu_blur::set_suppressed(hud_elements::hide_backdrop() && (uiPause || wheel_state::open_kind() >= 0));
+    hud_elements::keep_needles_off_wheel(self, wheel_state::open_kind() >= 0);
     // Suppress the aim laser and the aim dot while a scene owns the view. The
     // game's own reticle is NOT this call - it goes out through the engine SET
     // handler in assert_crosshair, which reads the same predicate so the three
-    // can never disagree.
-    bvr::vr::publish_aim_suppressed(aim_suppressed());
+    // can never disagree. A menu that shows the controllers hides ours alone: the
+    // game draws no reticle there, and its setting is not to change under a save.
+    const bool noAids = aids_hidden(aim_suppressed(), screens::player_out_of_play(),
+                                    menu_hands(hud_elements::menu_over_hands(), hud_elements::controllers_in_menus(),
+                                               true, bvr::overlay::visible()));
+    bvr::vr::publish_aim_suppressed(noAids);
+    aim::set_aids_suppressed(noAids); // the ones drawn into the eye image, which core never sees
 
     {
         int32_t moved = body::on_calcview(self, viewActor ? *viewActor : nullptr,
@@ -2764,6 +2842,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         }
     }
     holster::tick(vrDrove && !panelUp);
+    comfort_vignette::tick(vrDrove && !panelUp);
 }
 
 void atomic_slider(const char* label, std::atomic<float>& value, float lo, float hi) {
@@ -2938,6 +3017,8 @@ float menu_read(menu::Setting id) {
     switch(id) {
         case S::RemoveBob: return static_cast<float>(g_killHeadBob.load(std::memory_order_relaxed));
         case S::Holster: return static_cast<float>(holster::enabled());
+        case S::Vignette: return static_cast<float>(comfort_vignette::enabled());
+        case S::VignetteStrength: return comfort_vignette::strength();
         case S::AutoStart: return static_cast<float>(g_autoVr.load(std::memory_order_relaxed));
         case S::GameFov: return static_cast<float>(g_gameFovDeg.load(std::memory_order_relaxed));
         case S::GameCrosshair: return static_cast<float>(g_crosshairVisible.load(std::memory_order_relaxed));
@@ -2957,6 +3038,8 @@ bool menu_write(menu::Setting id, float value) {
     switch(id) {
         case S::RemoveBob: g_killHeadBob.store(static_cast<decltype(g_killHeadBob.load())>(value), std::memory_order_relaxed); return true;
         case S::Holster: holster::set_enabled(value != 0); return true;
+        case S::Vignette: comfort_vignette::set_enabled(value != 0); return true;
+        case S::VignetteStrength: comfort_vignette::set_strength(value); return true;
         case S::AutoStart: g_autoVr.store(static_cast<decltype(g_autoVr.load())>(value), std::memory_order_relaxed); return true;
         case S::GameFov: g_gameFovDeg.store(static_cast<decltype(g_gameFovDeg.load())>(value), std::memory_order_relaxed); return true;
         case S::GameCrosshair: g_crosshairVisible.store(static_cast<decltype(g_crosshairVisible.load())>(value), std::memory_order_relaxed); return true;

@@ -134,12 +134,19 @@ XrResult on_seh(const char* what) {
 namespace {
 bool g_bootFovSet = false;
 Fov g_bootFov[2];
+float g_bootAimPitch = -40.0f;
+Vec3 g_bootAimOffset{};
 } // namespace
 
 void rig_set_boot_fov(const Fov fov[2]) {
     g_bootFov[0] = fov[0];
     g_bootFov[1] = fov[1];
     g_bootFovSet = true;
+}
+
+void rig_set_boot_aim(float pitchDeg, const Vec3& offset) {
+    g_bootAimPitch = pitchDeg;
+    g_bootAimOffset = offset;
 }
 
 void quest3_fov(Fov out[2]) {
@@ -175,9 +182,11 @@ void rig_defaults(Rig& r) {
         // along the controller HANDLE, and on Touch those are tens of degrees
         // apart (ENGINE_NOTES "Grip pose vs aim pose", M6). 40 degrees of pitch
         // is the usual separation, so a sim aim ray lands where a real one does.
-        r.aimTrimPitch[h] = -40.0f;
+        // A headset profile can set its own controllers' angle and offset.
+        r.aimTrimPitch[h] = g_bootAimPitch;
         r.aimTrimYaw[h] = 0.0f;
     }
+    r.aimOffset = g_bootAimOffset;
 
     r.ipdM = 0.063f;
     r.worldScale = 1.0f;

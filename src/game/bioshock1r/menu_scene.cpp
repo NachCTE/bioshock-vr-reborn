@@ -1,6 +1,5 @@
 #include "game/bioshock1r/menu_scene.h"
 
-#include "core/gfx/hud_capture.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/attach_census.h"
@@ -88,21 +87,6 @@ bool wr(void* base, int32_t off, const T& v) {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
-    }
-}
-
-int movie_page(void* movie) {
-    __try {
-        void* iface = *reinterpret_cast<void**>(static_cast<uint8_t*>(movie) + patterns::kFlashMovieInterfaceOffset);
-        if (!iface) return -1;
-        using FrameFn = int32_t(__thiscall*)(void*);
-        const FrameFn frame = (*reinterpret_cast<FrameFn**>(iface))[patterns::kMovieInterfaceFrameSlot];
-        if (memcmp(reinterpret_cast<const void*>(frame), patterns::kMovieInterfaceFrameHead,
-                   sizeof patterns::kMovieInterfaceFrameHead) != 0)
-            return -1;
-        return frame(iface);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return -1;
     }
 }
 
@@ -342,6 +326,21 @@ bool show_menu(void* gui) {
 
 } // namespace
 
+int movie_page(void* movie) {
+    __try {
+        void* iface = *reinterpret_cast<void**>(static_cast<uint8_t*>(movie) + patterns::kFlashMovieInterfaceOffset);
+        if (!iface) return -1;
+        using FrameFn = int32_t(__thiscall*)(void*);
+        const FrameFn frame = (*reinterpret_cast<FrameFn**>(iface))[patterns::kMovieInterfaceFrameSlot];
+        if (memcmp(reinterpret_cast<const void*>(frame), patterns::kMovieInterfaceFrameHead,
+                   sizeof patterns::kMovieInterfaceFrameHead) != 0)
+            return -1;
+        return frame(iface);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
 void install(const bvr::pattern_scan::ProcessImage& image) {
     uint8_t* target = const_cast<uint8_t*>(image.base) + patterns::kLevelIsPausedRva;
     if (!bvr::pattern_scan::is_memory_valid(target, sizeof patterns::kLevelIsPausedHead) ||
@@ -435,7 +434,6 @@ void on_calcview(void* pc, void* viewActor) {
         g_menuUp = false;
         g_pc = pc;
         g_level = level;
-        bvr::hud::set_half_size_not_world(true); // the sea's reflection, looking down
         g_state = State::Active;
         return;
     }
@@ -496,7 +494,6 @@ void on_calcview(void* pc, void* viewActor) {
         g_state = State::Idle;
         g_numCulled = 0; // they went with the level
         g_cullPending = false;
-        bvr::hud::set_half_size_not_world(false);
         bvr::vr::reset_room_snapshot(); // or the crashed plane stands around the intro's screen
         BVR_LOG("[menuscene] the menu is left (map %ls)", map);
         return;

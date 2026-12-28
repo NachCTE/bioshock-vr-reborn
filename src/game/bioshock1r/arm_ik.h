@@ -226,6 +226,7 @@ struct Input {
     bool fresh = false;             // priorPole / priorTwist are from the last frame
     float scale = 1;                // the hand's scale; the arm is drawn at the same size
     float lengthScale = 1;          // arm length vs the rig's, separate from scale
+    float upperRoll = 0;            // radians the upper arm turns about itself; moves no joint (sleeve_roll)
     // s86: each segment's own length, on top of lengthScale. BS1's rig has an upper arm
     // 1.44x its forearm; a body that fits (Dishonored's accepted fit, measured in
     // HANDS_DISHONORED.md) has 0.90x. One multiplier cannot make both segments right.
@@ -250,6 +251,22 @@ inline void stretch(const Quat& refQ, Vec segment, float scale, float lengthScal
     if (!unit(d)) d = {1, 0, 0};
     const float c[3] = {d.x, d.y, d.z};
     for (int i = 0; i < 3; ++i) out[i] = scale * (1 + (lengthScale - 1) * c[i] * c[i]);
+}
+
+// How much longer the arm is drawn for a hand `dist` from the nominal shoulder. The shoulder slides toward the hand by
+// up to `slide`; past that the arm lengthens instead, because the sleeve is open at the shoulder and a shoulder that
+// slides further carries the opening into view.
+inline float reach_stretch(float dist, float reach, float slide, float most) {
+    if (!(reach > 1e-3f)) return 1.0f;
+    return std::clamp((dist - slide) / reach, 1.0f, most);
+}
+
+// How far the upper arm turns about itself for a hand `dist` from the nominal shoulder (radians, right arm positive).
+// The sleeve has no cloth on the inner side near the shoulder, and on an arm held out and seen from above the gap shows
+// as a pointed flap. Turned by 45 degrees the gap faces down and away. A near arm keeps its authored roll.
+inline float sleeve_roll(float dist, float reach, float side) {
+    if (!(reach > 1e-3f)) return 0.0f;
+    return side * 45.0f * kDeg * std::clamp((dist / reach - 0.8f) / 0.3f, 0.0f, 1.0f);
 }
 
 // The arm's swing for one pole, before any roll: the solved joints, and the rotation
@@ -303,11 +320,12 @@ constexpr float kTrackLimit = 250 * kDeg;  // no wrist rolls further than this
 constexpr float kComfort = 80 * kDeg;      // past this the elbow lifts to take the roll
 constexpr float kMaxSwivel = 70 * kDeg;
 constexpr float kElbowShare = 0.7f;        // forearm roll at the elbow; 1.0 at the wrist
+constexpr float kElbowWring = 50 * kDeg;  // the most the upper arm's own turn may add to the twist at the elbow
 
 inline bool pose(const Ref& ref, const Input& in, Output& out) {
     out = Output{};
     if (!std::isfinite(in.scale) || in.scale < 0.05f || !std::isfinite(in.lengthScale) ||
-        in.lengthScale < 0.5f || in.lengthScale > 2.0f || !finite(in.wrist) ||
+        in.lengthScale < 0.5f || in.lengthScale > 2.0f || !std::isfinite(in.upperRoll) || !finite(in.wrist) ||
         !std::isfinite(in.upperLength) || in.upperLength < 0.25f || in.upperLength > 2.0f ||
         !std::isfinite(in.foreLength) || in.foreLength < 0.25f || in.foreLength > 2.0f)
         return false;
@@ -346,7 +364,12 @@ inline bool pose(const Ref& ref, const Input& in, Output& out) {
 
     // Upper arm at the shoulder; the clavicle hangs off it by its reference offset.
     {
-        const Quat q = mul(up, quat(ref.upper.q));
+        // The forearm already turns at the elbow with the wrist. Turned the other way too far, the sleeve is wrung there.
+        const float elbowTurn = roll * kElbowShare;
+        const float eased = std::clamp(in.upperRoll, elbowTurn - kElbowWring, elbowTurn + kElbowWring);
+        const float upperRoll = std::clamp(eased, std::min(0.0f, in.upperRoll), std::max(0.0f, in.upperRoll));
+        const Quat turned = mul(axis_angle(sol.elbow - sol.shoulder, upperRoll), up);
+        const Quat q = mul(turned, quat(ref.upper.q));
         for (int i = 0; i < 4; ++i) out.upper.q[i] = q.v[i];
         put(sol.shoulder, out.upper.p);
         stretch(quat(ref.upper.q), ue, in.scale, in.lengthScale * in.upperLength, out.upper.s);
@@ -380,6 +403,34 @@ inline bool pose(const Ref& ref, const Input& in, Output& out) {
     place(ref.twist[0], out.twist[0]);
     place(ref.twist[1], out.twist[1]);
     return true;
+}
+
+// How far a scripted scene's hands come back toward the body, against `ahead` (a unit vector), for an arm of `reach` to
+// get to its hand: the game holds them further out than the player's arm goes. `toWrist` is from the shoulder.
+inline float scene_pull(Vec toWrist, Vec ahead, float reach, float most) {
+    const float a = dot(toWrist, ahead);
+    const float aside2 = dot(toWrist, toWrist) - a * a;
+    return std::clamp(a - sqrtf((std::max)(reach * reach - aside2, 0.0f)), 0.0f, most);
+}
+
+// An arm of a scripted scene, drawn from the player's shoulder to the wrist the game animated. The game's arm ends where
+// a flat screen's view ended, so in a headset its open sleeve hangs in the air. The hand is not touched, and the elbow
+// stays on the game's side. A far hand lengthens the sleeve: a shoulder that slid toward it would bring the open end into a
+// view that looks down. All in component space; `side` +1 right.
+inline bool scene_arm(const Ref& game, Vec shoulder, Vec right, Vec up, float side, Output& out) {
+    Input in;
+    in.shoulder = shoulder;
+    in.wrist = vec(game.wristP);
+    std::copy(game.wristQ, game.wristQ + 4, in.wristQ);
+    const Vec elbow = vec(game.fore.p);
+    const float reach = (length(elbow - vec(game.upper.p)) + length(in.wrist - elbow)) * 0.995f;
+    if (!(reach > 1e-3f)) return false;
+    in.pole = (elbow - shoulder) * (1.0f / reach) + up * -0.2f;
+    in.outward = right * side;
+    const float dist = length(in.wrist - shoulder);
+    in.lengthScale = reach_stretch(dist, reach, 0.0f, 1.9f);
+    in.upperRoll = sleeve_roll(dist, reach, side);
+    return pose(game, in, out);
 }
 
 // The wrist's position once the forearm is posed: where the solved forearm puts the

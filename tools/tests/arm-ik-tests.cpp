@@ -261,6 +261,54 @@ int main() {
         in.lengthScale = 3;
         check(!pose(ref, in, o), "length scale out of range refused");
     }
+    {   // Out of reach: the shoulder slides by up to the limit, then the arm lengthens, without a step between.
+        const float reach = (A + B) * 0.995f, slide = 8;
+        check(reach_stretch(reach * 0.5f, reach, slide, 1.75f) == 1.0f, "within reach the arm keeps its length");
+        check(reach_stretch(reach + slide, reach, slide, 1.75f) == 1.0f, "the slide alone covers its own limit");
+        check(reach_stretch(reach * 9, reach, slide, 1.75f) == 1.75f, "the lengthening has a ceiling");
+        check(reach_stretch(1, 0, slide, 1.75f) == 1.0f, "no arm, no lengthening");
+        const float dist = reach * 1.4f + slide;
+        Input in = make_in(ref, vec(ref.upper.p) + Vec{dist, 0, 0}, refWrist);
+        in.lengthScale = reach_stretch(dist, reach, slide, 1.75f);
+        Output o;
+        check(pose(ref, in, o), "far reach poses");
+        check(fabsf(o.joints.shoulderShift - slide) < 0.02f, "the shoulder stops at the slide limit",
+              o.joints.shoulderShift, slide);
+        check(fabsf(o.upper.s[1] - in.scale) < 1e-4f, "the arm is no thicker for it", o.upper.s[1], in.scale);
+    }
+    {   // The upper arm turns about itself with reach: no joint moves, the forearm stays, and a near arm is untouched.
+        const float reach = (A + B) * 0.995f;
+        check(sleeve_roll(reach * 0.8f, reach, 1) == 0.0f, "a near arm keeps its roll");
+        check(fabsf(sleeve_roll(reach * 1.4f, reach, 1) - 45 * kDeg) < 1e-5f, "a far arm turns by 45 degrees");
+        check(sleeve_roll(reach * 1.4f, reach, -1) == -sleeve_roll(reach * 1.4f, reach, 1), "the arms mirror");
+        Input in = make_in(ref, vec(ref.upper.p) + Vec{reach * 0.9f, 0, 0}, refWrist);
+        Output plain, turned;
+        check(pose(ref, in, plain), "poses without the turn");
+        in.upperRoll = 45 * kDeg;
+        check(pose(ref, in, turned), "poses with the turn");
+        check(length(turned.joints.elbow - plain.joints.elbow) < 1e-4f, "the elbow stays");
+        check(length(posed_wrist(ref, turned) - in.wrist) < 0.02f, "the wrist stays on the hand");
+        const Quat d = mul(quat(turned.upper.q), conj(quat(plain.upper.q)));
+        const float angle = 2 * acosf(std::clamp(fabsf(d.v[3]), 0.0f, 1.0f));
+        check(fabsf(angle - 45 * kDeg) < 1e-3f, "the upper arm turns by what was asked", angle, 45 * kDeg);
+        const Vec along = turned.joints.elbow - turned.joints.shoulder;
+        check(length(rotate(d, along) - along) < 1e-2f, "about its own length");
+        for (int i = 0; i < 4; ++i) check(turned.fore.q[i] == plain.fore.q[i], "the forearm does not turn with it");
+        // A wrist rolled the other way: the upper arm gives its turn up, and never turns past what was asked.
+        for (int deg = -100; deg <= 100; deg += 10) {
+            const Quat wq = mul(axis_angle(in.wrist - in.shoulder, deg * kDeg), refWrist);
+            Input r = make_in(ref, in.wrist, wq);
+            check(pose(ref, r, plain), "a rolled wrist poses");
+            r.upperRoll = 45 * kDeg;
+            check(pose(ref, r, turned), "a rolled wrist poses with the turn");
+            const Quat t = mul(quat(turned.upper.q), conj(quat(plain.upper.q)));
+            Vec upperAxis = turned.joints.elbow - turned.joints.shoulder;
+            unit(upperAxis);
+            const float u = twist_angle(t, upperAxis);
+            const float want = std::clamp(turned.roll * kElbowShare + kElbowWring, 0.0f, 45 * kDeg);
+            check(fabsf(u - want) < 2e-3f, "the turn eases off against the forearm's", u, want);
+        }
+    }
     {   // s86: each segment's own length. The forearm helper keeps its fraction of the
         // forearm, and the wrist still joins.
         Input in = make_in(ref, vec(ref.upper.p) + Vec{10, 30, -40}, refWrist);
@@ -300,6 +348,55 @@ int main() {
         o.joints.elbow = o.joints.elbow + Vec{1, 0, 0};
         const float e = seg_err(o, A, B, vec(ref.wristP) + Vec{4, 4, 4});
         check(e > 0.3f, "negative control: a moved elbow fails the length check", e, 1);
+    }
+
+    {   // A scripted scene's hands, brought back until an arm reaches them, and no further.
+        const Vec ahead{1, 0, 0};
+        const float reach = 70, most = 28;
+        for (Vec w : {Vec{84, 10, -5}, Vec{75, 30, 10}, Vec{90, 0, 20}}) {
+            const float by = scene_pull(w, ahead, reach, most), left = length(w - ahead * by);
+            check(length(w) > reach, "control: the hand starts out of reach", length(w), reach);
+            check(fabsf(left - reach) < 0.01f, "a far hand comes to the arm's reach", left, reach);
+        }
+        check(scene_pull({50, 20, -10}, ahead, reach, most) == 0, "a near hand stays",
+              scene_pull({50, 20, -10}, ahead, reach, most), 0);
+        check(scene_pull({-90, 0, 0}, ahead, reach, most) == 0, "a hand behind is not pushed further back",
+              scene_pull({-90, 0, 0}, ahead, reach, most), 0);
+        check(scene_pull({200, 0, 0}, ahead, reach, most) == most, "the pull has a limit",
+              scene_pull({200, 0, 0}, ahead, reach, most), most);
+        check(scene_pull({5, 80, 0}, ahead, reach, most) <= 5, "a hand out to the side does not pass the body",
+              scene_pull({5, 80, 0}, ahead, reach, most), 5);
+    }
+
+    {   // A scripted scene's arm, joined to the player's shoulder: the open end of the sleeve (the upper arm's head) sits
+        // at the shoulder below and behind the eyes, the hand stays where the game animated it, the elbow on its side.
+        // The game's own arm starts at {0, 20, 0}, level with the eyes and in view: the control.
+        const Vec right{0, 1, 0}, up{0, 0, 1};
+        for (float ahead : {-20.0f, 0.0f, 15.0f, 30.0f, 45.0f}) {
+            const Ref g = [&] {
+                Ref r = ref;
+                for (Bone* b : {&r.clavicle, &r.upper, &r.fore, &r.twist[0], &r.twist[1]}) b->p[0] += ahead;
+                r.wristP[0] += ahead;
+                return r;
+            }();
+            const Vec shoulder{-12, 19, -25}, wrist = vec(g.wristP);
+            Output o;
+            check(scene_arm(g, shoulder, right, up, 1, o), "a scene's arm is solved", ahead, 0);
+            const float open = length(vec(o.upper.p) - shoulder), before = length(vec(g.upper.p) - shoulder);
+            check(open < 0.5f, "the sleeve's open end is at the shoulder", open, 0);
+            check(before > 0.5f, "control: the game's own arm ends away from it", before, 0);
+            check(near(posed_wrist(g, o), wrist, 0.05f), "the sleeve still ends at the game's wrist",
+                  length(posed_wrist(g, o) - wrist), 0);
+            Vec line = wrist - o.joints.shoulder;
+            unit(line);
+            const float outside = across(o.joints.elbow - o.joints.shoulder, line).y;
+            check(outside > 0, "the elbow stays outside the shoulder-wrist line", outside, 0);
+        }
+        Ref broken = ref;
+        std::copy(broken.fore.p, broken.fore.p + 3, broken.upper.p);
+        std::copy(broken.fore.p, broken.fore.p + 3, broken.wristP);
+        Output o;
+        check(!scene_arm(broken, {-12, 19, -25}, right, up, 1, o), "an arm of no length is left to the game");
     }
 
     printf("arm-ik: %d checks, %d failures\n", g_checks, g_fails);

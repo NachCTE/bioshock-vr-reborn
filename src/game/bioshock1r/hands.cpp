@@ -26,6 +26,7 @@
 
 #include "core/gfx/hud_capture.h"
 #include "core/input/xinput_bridge.h"
+#include "core/ui/overlay.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/aim.h"
@@ -37,6 +38,8 @@
 #include "game/bioshock1r/menu_backend.h"
 #include "game/bioshock1r/palette.h"
 #include "game/bioshock1r/patterns.h"
+#include "game/bioshock1r/hud_elements.h"
+#include "game/bioshock1r/menu_hands.h"
 #include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/room_capture.h"
 #include "game/bioshock1r/scripted.h"
@@ -1512,6 +1515,8 @@ void on_calcview(const FrameContext& ctx) {
     // player drag the rig around mid-scene. Same release path, same reason.
     const bool scriptedScene =
         scripted::freeze_hands_in_scenes() && scripted::scripted_window();
+    // 2026-12-27 (headset: in the plasmid injection the arms come away from the player): the scene's arms follow the head.
+    const bool moveSceneArms = gameplayView && scriptedScene && ctx.vrDriving;
     if (gameplayView && (scriptedScene || (bvr::hud::cinematic_hold() &&
                                            bvr::vr::cine_drive() !=
                                                bvr::vr::CineDrive::Off))) {
@@ -1582,7 +1587,19 @@ void on_calcview(const FrameContext& ctx) {
 
         bones::eval_probe_tick(rig); // s82 P1, a no-op unless `vrbones evalprobe on`
         if (rig) {
-            const bool hide = scripted::want_rig_hidden() || room_capture::hide_rig() || menu_scene::active();
+            // The controllers stand in for the hands in a menu (F10 HUD > Menus). F10 itself brings no controllers.
+            const bool controllers = menu_hands(hud_elements::menu_over_hands(), hud_elements::controllers_in_menus(), true,
+                                                bvr::overlay::visible()).hide && !room_capture::active();
+            static bool s_controllers = false;
+            if (controllers) {
+                void* held = nullptr;
+                current_holdable(&held);
+                palette::set_hide_all(true, held, nullptr);
+            } else if (s_controllers && !room_capture::active()) {
+                palette::set_hide_all(false, nullptr, nullptr);
+            }
+            s_controllers = controllers;
+            const bool hide = scripted::want_rig_hidden() || room_capture::hide_rig() || menu_scene::active() || controllers;
             if (hide) {
                 bones::collapse_rig(rig);
             } else if (g_rigWasCollapsed) {
@@ -1597,6 +1614,16 @@ void on_calcview(const FrameContext& ctx) {
 
     if (!gameplayView) {
         bones::m4_release(); // s83: a cutscene or scripted scene owns the hands
+        if (void* rig = moveSceneArms ? hands_actor() : nullptr) {
+            uint8_t* at = static_cast<uint8_t*>(rig) + patterns::kActorLocOffset;
+            FVector live{};
+            if (read12(at, &live)) {
+                static SceneArms s_sceneArms;
+                const FVector to = s_sceneArms.place(live, ctx, bones::scene_arms_pull());
+                write12(at, &to);
+                if (!g_rigWasCollapsed) bones::scene_arms(ctx, rig, to);
+            }
+        }
         return;
     }
 
@@ -2359,6 +2386,8 @@ void handle_command(const char* args) {
                 verb);
     }
 }
+
+bool rig_hidden() { return g_rigWasCollapsed; }
 
 bool active() {
     return g_enabled.load(std::memory_order_relaxed) &&

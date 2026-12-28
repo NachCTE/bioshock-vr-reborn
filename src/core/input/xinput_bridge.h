@@ -159,6 +159,12 @@ void set_turn_scale(float s);
 bool snap_turn();
 void set_snap_turn(bool on);
 float snap_angle_deg();
+// A game that can raise its own top turn rate: the part of the turn speed the stick has no room for goes into
+// turn_gain() (turn_curve.h). Off by default: the scaled stick is cut at full tilt.
+void set_turn_gain_supported(bool on);
+float turn_gain();
+// Times the game itself asked XInput for a pad.
+uint32_t game_polls();
 void set_snap_angle_deg(float d);
 
 // Ammo-slot select modifier (session 23). The shipped modifier is the RIGHT
@@ -265,6 +271,10 @@ enum class PadButton : int { A, B, X, Y, StickClickL, StickClickR, GripL, GripR,
 uint16_t pad_button_bit(PadButton b);
 void set_pad_button_bit(PadButton b, uint16_t bit);
 
+// 1 = the controllers are Steam Frame ones, whose buttons go straight to the pad, past the map above; 0 = any other;
+// -1 = none has been live yet. Any thread.
+int frame_controllers();
+
 // s63/s64: pre-compensate the GAME's per-axis movement deadzone, so rotating
 // the movement stick for head-relative locomotion does not bend the direction.
 // Applied in compose(), immediately after that rotation and only when one
@@ -336,6 +346,10 @@ void set_flick_press_threshold(float v);
 // swallows calls before our proxy body runs) keeps working underneath us
 // while the composed state reaches the game on the last hop. Idempotent.
 bool hijack_import_slot(void** slot);
+
+// In a simulator run only: point the game's XInputSetState import slot at a stub, so its rumble
+// never reaches the real pad. The matching GetState side needs no call.
+void drop_simulator_rumble(void** slot);
 
 // Seam command handler: args after the "vrinput" verb (game thread).
 //   on | off | status

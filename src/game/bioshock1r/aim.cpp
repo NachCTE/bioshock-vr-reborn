@@ -19,6 +19,8 @@
 #include "core/input/xinput_bridge.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/barrel_axis.h"
+#include "game/bioshock1r/barrel_hold.h"
 #include "game/bioshock1r/body.h"
 #include "game/bioshock1r/bones.h"
 #include "game/bioshock1r/grenade_arc.h"
@@ -29,6 +31,7 @@
 #include "game/bioshock1r/handback.h"
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/hands.h"
+#include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/muzzle.h"
 #include "game/bioshock1r/screens.h"
 #include "game/bioshock1r/script_call.h"
@@ -121,8 +124,8 @@ struct Barrel {
     int hand = -1;
     void* weapon = nullptr;
     float rayCm[3] = {}; // in the ray frame: fwd, right, up
-    // The barrel direction: which socket axis (0..5 = +X -X +Y -Y +Z -Z, 6 = none lies along
-    // the aim ray, -1 = not chosen yet for this weapon) and that axis in the aim pose's frame.
+    // The barrel direction: which axis (0..5 = +X -X +Y -Y +Z -Z, 6 = no socket axis lies along
+    // the gun body's +X, -1 = not chosen yet for this weapon) and that axis in the aim pose's frame.
     int axis = -1;
     float axisDot = 0.0f;
     bool dirValid = false;
@@ -136,6 +139,19 @@ struct Barrel {
     bool held = false;
 };
 Barrel g_barrel;
+// Each gun's barrel at rest in one hand, for the holds (barrel_hold.h). Both parts are in the aim pose's own frame, roll
+// included, so they turn with the wrist.
+struct BarrelRest {
+    void* weapon = nullptr;
+    int hand = -1;
+    bool settled = false;
+    float local[3] = {1, 0, 0};
+    float muzzleCm[3] = {}; // the muzzle from the ray's origin
+};
+BarrelRest g_barrelRests[8];
+int g_barrelRestNext = 0;
+barrel_hold::RestGate g_restGate;
+bool g_barrelTurned = false; // the barrel in use was measured on a gun the other hand turned
 
 // 2026-10-19: AIM HARD-LOCKED TO THE BARREL (the Darkness II mod's rule: the ray IS the gun).
 // With "Shots leave the barrel" and "Aim along the barrel" both on (the defaults), the bullet and
@@ -307,8 +323,7 @@ void sync_legacy_style() {
     g_aimStyle[0].store(st, std::memory_order_relaxed);
     g_aimStyle[1].store(st, std::memory_order_relaxed);
 }
-// 2026-12-16: the wrench and the research camera do not shoot along a ray: no aid at all while one is in hand.
-bool no_aim_item(const std::string& key) { return key == "Wrench" || key == "ResearchCamera"; }
+std::atomic<bool> g_aidsSuppressed{false}; // menu_hands.h aids_hidden(): nothing in the hands, a scene, or a menu
 // 2026-10-25: the reticle where its ray meets the scene (laser_draw measure; BO3 Zombies VR and Darkness II VR
 // trace for it), the distance above only until a measurement comes in. F10 Aim > Reticle.
 std::atomic<bool> g_dotDynamic{true};
@@ -346,6 +361,7 @@ std::atomic<int32_t> g_dumpBudget{0}; // per-seam detailed log budget
 struct Ray {
     bool valid = false;
     bool synthetic = false; // came from a `vraim test` slot
+    bool palm = false;      // out of the plasmid hand's palm
     FVector origin{};
     FRotator rot{};
 };
@@ -804,6 +820,9 @@ void __fastcall AbilityFireDetour(void* self, void* edx, void* instigator, float
 // ever, the right with g_forceRight, so AbilityFireDetour aims it along g_plasmidRayR. Only the player's casts
 // with a plasmid in hand (the wrench's melee is an ability too, and has a holdable). Whether the engine charges EVE
 // for each run is not known yet - the log line says how many casts each hand made.
+// The wrench's hit box; the detour is below, after the frame context it needs.
+Slot g_wrenchBox{"wrenchBox"};
+void __fastcall WrenchBoxDetour(void* self, void* edx, void* contacts, float* boxToWorld, float* extents);
 Slot g_abilityInit{"abilityInit"};
 int __fastcall AbilityInitDetour(void* self, void* edx, int32_t nameIndex, int32_t nameNumber) {
     using InitFn = int(__fastcall*)(void*, void*, int32_t, int32_t);
@@ -873,13 +892,14 @@ int __fastcall AbilityInitDetour(void* self, void* edx, int32_t nameIndex, int32
 // hand's (its plasmid aim mirrored) for the second hands' own object. Off VR aim, or with no ray: the game's own.
 Slot g_tkRay{"tkRay"};
 std::atomic<uint32_t> g_tkRays[2] = {0, 0};
+std::atomic<int> g_tkHand{0};
 void __fastcall TkRayDetour(void* self, void* edx, float* outOrigin, float* outDir) {
     using RayFn = void(__fastcall*)(void*, void*, float*, float*);
     const RayFn orig = reinterpret_cast<RayFn>(g_tkRay.original);
     const int hand = second_hands::is_right_ability(self) ? second_hands::role() : 0;
+    g_tkHand.store(hand, std::memory_order_relaxed);
     float o[3], d[3];
-    const bool ok = g_enabled.load(std::memory_order_relaxed) && outOrigin && outDir &&
-                    (hand ? plasmid_ray_right(o, d) : hand_ray(0, o, d));
+    const bool ok = outOrigin && outDir && telekinesis_ray(hand, o, d);
     if (!ok) {
         orig(self, edx, outOrigin, outDir);
         return;
@@ -1225,6 +1245,18 @@ bool install_all() {
         else BVR_LOG("[telekinesis] REFUSED: the view ray at RVA 0x%X does not carry the derived prologue",
                      patterns::kTkViewRayRva);
     }
+    {
+        uint8_t* fn = const_cast<uint8_t*>(g_imageBase) + patterns::kWrenchHitBoxRva;
+        bool match = false;
+        __try {
+            match = memcmp(fn, patterns::kWrenchHitBoxPrologue, sizeof patterns::kWrenchHitBoxPrologue) == 0;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            match = false;
+        }
+        if (match) install_slot(g_wrenchBox, fn, reinterpret_cast<void*>(&WrenchBoxDetour));
+        else BVR_LOG("[wrench] REFUSED: the hit box test at RVA 0x%X does not carry the derived prologue",
+                     patterns::kWrenchHitBoxRva);
+    }
     return any;
 }
 
@@ -1233,6 +1265,7 @@ void disable_all() {
     disable_slot(g_abilityFire);
     disable_slot(g_abilityInit);
     disable_slot(g_tkRay);
+    disable_slot(g_wrenchBox);
 }
 
 void set_dump(int32_t n) {
@@ -1307,7 +1340,7 @@ void log_barrel() {
             g_barrelOrigin.load(std::memory_order_relaxed) ? "ON" : "off", g_barrel.valid ? "ACTIVE" : "inactive",
             g_barrel.hand, g_barrel.rayCm[0], g_barrel.rayCm[1], g_barrel.rayCm[2], g_barrel.hits, g_barrel.misses,
             g_barrel.implausible);
-    BVR_LOG("[aim] barrel direction %s: %s, %s axis %d (%.2f with the aim ray when chosen), "
+    BVR_LOG("[aim] barrel direction %s: %s, %s axis %d (socket %.2f along the body), "
             "in the controller fwd %+.3f right %+.3f up %+.3f | usage: vraim barrel on|off|aim on|off|axis|src body|socket",
             g_barrelAim.load(std::memory_order_relaxed) ? "ON" : "off",
             g_barrel.valid && g_barrel.dirValid ? "ACTIVE" : "inactive",
@@ -1884,6 +1917,7 @@ bool gun_plasmid() {
            hands::active_hand() == 1;
 }
 bool gameplay_view() { return g_gameplayView; }
+void set_aids_suppressed(bool on) { g_aidsSuppressed.store(on, std::memory_order_relaxed); }
 bool plasmid_ray_right(float origin[3], float dir[3]) {
     if (!g_plasmidRayR.valid) return false;
     origin[0] = g_plasmidRayR.origin.x;
@@ -1910,6 +1944,11 @@ bool hand_ray(int hand, float origin[3], float dir[3]) {
     origin[2] = o.z;
     ue_rot_to_dir(r, dir);
     return true;
+}
+
+int telekinesis_hand() { return g_tkHand.load(std::memory_order_relaxed); }
+bool telekinesis_ray(int hand, float origin[3], float dir[3]) {
+    return g_enabled.load(std::memory_order_relaxed) && (hand ? plasmid_ray_right(origin, dir) : hand_ray(0, origin, dir));
 }
 
 void init(const bvr::pattern_scan::ProcessImage& image, const patterns::Symbols& symbols) {
@@ -2090,30 +2129,13 @@ static void aim_spray(void* weapon, const float m[3], const RayBase& b, float wo
     }
 }
 
-// The barrel's direction from the socket's axes. Which axis runs along the barrel is chosen once
-// per weapon - the signed axis nearest the ray the gun was aimed with (calibrated to within a
-// few tens of degrees of the barrel, and the axes are 90 apart) - and refused below cos 60 deg.
-// That axis is then kept in the aim pose's own frame, smoothed like the origin (`a`).
-// The signed axis of `axes` nearest `fwd` (0..5 = +X -X +Y -Y +Z -Z) and its dot; -1 when the
-// set is degenerate.
-static int nearest_axis(const float axes[3][3], const float fwd[3], float* dot) {
-    if (axes[0][0] == 0.0f && axes[0][1] == 0.0f && axes[0][2] == 0.0f) return -1;
-    int best = -1;
-    float bestDot = -2.0f;
-    for (int k = 0; k < 6; ++k) {
-        const float* v = axes[k / 2];
-        const float d = (k & 1 ? -1.0f : 1.0f) * (v[0] * fwd[0] + v[1] * fwd[1] + v[2] * fwd[2]);
-        if (d > bestDot) { bestDot = d; best = k; }
-    }
-    *dot = bestDot;
-    return best;
-}
-
 // After the first headset look the socket's axis was off the drawn barrel by a different amount
 // per weapon: a socket's rotation is authored for its effect. The gun body's own frame (the bone
 // the socket hangs on) is how the mesh was built - the shotgun's skeleton is identity-ish along
 // +X (session 20) - so the direction comes from there by default; `vraim barrel src socket`
-// switches back. Both choices and the angle between them are logged per weapon.
+// switches back, to the socket axis nearest the body's +X.
+// The axis is barrel_axis.h's pick: the gun body's +X, never the one nearest the fire ray (#217).
+// The direction is kept in the aim pose's own frame, smoothed like the origin (`a`).
 static void update_barrel_direction(const RayBase& b, const float socketAxes[3][3], const float boneAxes[3][3],
                                     float a) {
     const bool useSocket = g_barrelAxisSrc.load(std::memory_order_relaxed) == 1;
@@ -2123,37 +2145,12 @@ static void update_barrel_direction(const RayBase& b, const float socketAxes[3][
         return;
     }
     if (g_barrel.axis < 0) {
-        float rf[3], rr[3], ru[3];
-        ue_rot_basis(b.rayRot, rf, rr, ru);
-        float boneDot = 0.0f, sockDot = 0.0f;
-        const int bone = nearest_axis(boneAxes, rf, &boneDot);
-        const int sock = nearest_axis(socketAxes, rf, &sockDot);
-        const int best = useSocket ? sock : bone;
-        const float bestDot = useSocket ? sockDot : boneDot;
-        // 2026-10-20 (23:21 run: "the reticle locked 90 degrees to the left"): the axis is chosen once per
-        // weapon, and the Tommy Gun's was chosen mid equip - the gun turned across the ray, its side (-Y,
-        // 0.77) the nearest - and kept until the weapon changed. Only a gun lined up with the ray decides;
-        // until then the direction stays the controller's and the next frame tries again.
-        if (best < 0 || bestDot < 0.9f) {
-            g_barrel.dirValid = false;
-            return;
-        }
-        g_barrel.axisDot = bestDot;
-        g_barrel.axis = best >= 0 && bestDot >= 0.5f ? best : 6;
+        int sock = -1;
+        g_barrel.axis = barrel_axis::pick(socketAxes, boneAxes, useSocket, &sock, &g_barrel.axisDot);
         static const char* kNames[6] = {"+X", "-X", "+Y", "-Y", "+Z", "-Z"};
-        float apart = -1.0f;
-        if (bone >= 0 && sock >= 0) {
-            const float* p = boneAxes[bone / 2];
-            const float* q = socketAxes[sock / 2];
-            float d = (bone & 1 ? -1.0f : 1.0f) * (sock & 1 ? -1.0f : 1.0f) * (p[0] * q[0] + p[1] * q[1] + p[2] * q[2]);
-            d = d > 1.0f ? 1.0f : d < -1.0f ? -1.0f : d;
-            apart = acosf(d) * 57.29578f;
-        }
-        BVR_LOG("[aim] barrel direction from the %s: gun body %s (%.2f with the aim ray), muzzle socket %s (%.2f), "
-                "%.1f deg apart%s",
-                useSocket ? "muzzle socket" : "gun body", bone >= 0 ? kNames[bone] : "?", boneDot,
-                sock >= 0 ? kNames[sock] : "?", sockDot, apart,
-                g_barrel.axis < 6 ? "" : " - neither lies along the aim ray; the direction stays the controller's");
+        BVR_LOG("[aim] barrel direction from the %s: muzzle socket %s lies along the gun body's +X (%.2f)%s",
+                useSocket ? "muzzle socket" : "gun body", sock >= 0 ? kNames[sock] : "?", g_barrel.axisDot,
+                g_barrel.axis < 6 ? "" : " - no match; the direction stays the controller's");
     }
     if (g_barrel.axis >= 6) {
         g_barrel.dirValid = false;
@@ -2179,22 +2176,63 @@ static void update_barrel_direction(const RayBase& b, const float socketAxes[3][
         for (float& c : g_barrel.local) c /= n;
 }
 
+static BarrelRest* find_rest(void* weapon, int hand) {
+    for (BarrelRest& r : g_barrelRests)
+        if (weapon && r.weapon == weapon && r.hand == hand) return &r;
+    return nullptr;
+}
+
+// The barrel just measured becomes this gun's rest. `d` = the muzzle from the ray's origin, world.
+static void store_rest(const RayBase& b, void* weapon, int hand, const float d[3], float uuPerCm, bool settled) {
+    BarrelRest* r = find_rest(weapon, hand);
+    if (!r) {
+        r = &g_barrelRests[g_barrelRestNext];
+        g_barrelRestNext = (g_barrelRestNext + 1) % static_cast<int>(std::size(g_barrelRests));
+    }
+    r->weapon = weapon;
+    r->hand = hand;
+    r->settled = settled;
+    memcpy(r->local, g_barrel.local, sizeof r->local);
+    float ax[3][3];
+    ue_rot_basis(b.aimRot, ax[0], ax[1], ax[2]);
+    for (int k = 0; k < 3; ++k)
+        r->muzzleCm[k] = (d[0] * ax[k][0] + d[1] * ax[k][1] + d[2] * ax[k][2]) / uuPerCm;
+}
+
+// The rest put in use, as a measurement of the gun at rest in the last frame's pose would have it.
+static void use_rest(const RayBase& b, const BarrelRest& r) {
+    float ax[3][3], dir[3], d[3];
+    ue_rot_basis(b.aimRot, ax[0], ax[1], ax[2]);
+    for (int i = 0; i < 3; ++i) {
+        dir[i] = ax[0][i] * r.local[0] + ax[1][i] * r.local[1] + ax[2][i] * r.local[2];
+        d[i] = ax[0][i] * r.muzzleCm[0] + ax[1][i] * r.muzzleCm[1] + ax[2][i] * r.muzzleCm[2];
+    }
+    to_ray_cm(g_barrelAim.load(std::memory_order_relaxed) ? ue_dir_to_rot(dir) : b.rayRot, d, 1.0f, g_barrel.rayCm);
+    memcpy(g_barrel.local, r.local, sizeof r.local);
+    g_barrel.dirValid = true;
+    g_barrel.held = true;
+    g_barrel.hand = r.hand;
+    g_barrelTurned = false;
+}
+
 // The barrel origin for this frame: the held weapon's muzzle socket, measured against the ray
 // that placed the gun (last frame's), in that ray's frame. Only while the controller drives the
 // weapon hand - when the game animates it (a scripted beat, the hand-back) the gun is not where
 // the controller is, and the old origin stands. A short miss holds the last offset.
 // 2026-10-14: while only a clip's own motion of the gun hand is playing on the controller (the
 // recoil, the reload's gun motion - handback::gun_motion) the offset is HELD for as long as it
-// lasts: the shot leaves along the barrel as it was before the kick, where the player points,
+// lasts: the shot leaves along the barrel at rest (barrel_hold.h), where the player points,
 // and a full-auto burst longer than the miss window does not drop to the old origin.
 // 2026-10-20: NOT while two hands are on the gun. The hold keeps the barrel in the weapon hand's
 // controller frame, and two-handed the gun turns with the front hand too - so a full-auto burst
 // froze the reticle where the burst began while the drawn gun moved. Two-handed the barrel is
-// measured every frame, the kick included: the shot leaves along the drawn barrel.
+// measured every frame, the kick included: the shot leaves along the drawn barrel. After letting go the gun takes 150 ms
+// to come back to the controller and is measured until then; a hold that kept its last two-handed barrel left the laser
+// up to 41 degrees off for as long as the shooting went on (#217).
 static void update_barrel(const FrameContext& ctx, uint64_t now) {
     const RayBase& b = g_prevBase;
     const int hand = hands::active_hand() == 0 ? 0 : 1;
-    const bool twoHanded = two_hand::held();
+    const bool turned = two_hand::drawn_turn(now) > 0.0f;
     void* weapon = nullptr;
     // 2026-10-22 evening (the tester: the spray on the reticle two-handed, off left and down one-handed): the
     // block below stands down while a hand-back owns the gun hand - and one-handed, the recoil's hand-back owns it
@@ -2233,27 +2271,28 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
     // socket was turned once, on the spray's first frame, and that offset rode the gun for the rest of it (the log:
     // one "socket turned" line per spray, none after). Two-handed the hold stands down, which is why it was right.
     // The spray is aimed first, every frame; only the barrel origin is held.
-    if (!twoHanded && g_barrel.valid && g_barrel.hand == hand && handback::gun_motion(hand, now) > 0.0f &&
-        handback::weight(hand, now) >= 1.0f && handback::carry(hand, now) <= 0.0f) {
-        g_barrel.stampMs = now;
-        return;
-    }
     weapon = nullptr;
-    bool ok = (g_barrelOrigin.load(std::memory_order_relaxed) || g_barrelAim.load(std::memory_order_relaxed)) &&
-              g_gameplayView && b.valid && b.hand == hand && hands::active() &&
-              // 2026-10-22 late night (the spray "a little above the reticle" one-handed, right two-handed): the
-              // thrower's one-handed spray is its own hand-back, held for the whole spray - the barrel origin fell
-              // back to the controller and the reticle's ray with it, while the socket aimed at that ray's point
-              // from 21 cm below. The thrower keeps its barrel origin through the spray, so the reticle's ray leaves
-              // the muzzle one-handed as it does two-handed, and the spray runs parallel to it.
-              !(twoHanded ? handback::clip_owns(hand, now) : (handback::active(hand, now) && !thrower)) &&
-              hands::current_holdable(&weapon) && weapon;
-    if (ok && weapon != g_barrel.weapon) {
+    const bool inHand = (g_barrelOrigin.load(std::memory_order_relaxed) || g_barrelAim.load(std::memory_order_relaxed)) &&
+                        g_gameplayView && b.valid && b.hand == hand && hands::active() &&
+                        hands::current_holdable(&weapon) && weapon;
+    // A new world, or the gun handed to the other controller: the rests are of other guns, or of the other controller.
+    static void* s_pc = nullptr;
+    static bool s_left = false;
+    const bool left = bvr::input::left_handed();
+    if (ctx.pc != s_pc || left != s_left) {
+        s_pc = ctx.pc;
+        s_left = left;
+        for (BarrelRest& r : g_barrelRests) r = BarrelRest{};
+        g_restGate.reset();
+        g_barrel.valid = g_barrel.dirValid = g_barrel.held = false;
+    }
+    if (inHand && weapon != g_barrel.weapon) {
         g_barrel.valid = false; // a new weapon: no smoothing across the switch
         g_barrel.weapon = weapon;
         g_barrel.axis = -1;     // and its own barrel axis
         g_barrel.dirValid = false;
         g_barrel.held = false;
+        g_restGate.reset();
     }
     // The gun changed hands (the grab's hand-over): nothing measured against the other
     // controller carries over - its offset and direction were in that controller's frame.
@@ -2262,6 +2301,48 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
         g_barrel.dirValid = false;
         g_barrel.held = false;
     }
+    BarrelRest* rest = inHand && b.aimValid ? find_rest(weapon, hand) : nullptr;
+    barrel_hold::Input in;
+    in.turned = turned;
+    in.recoil = handback::gun_motion(hand, now) > 0.0f && handback::weight(hand, now) >= 1.0f &&
+                handback::carry(hand, now) <= 0.0f;
+    in.reloading = manual_reload::active(); // it opens the gun, and the muzzle with it
+    // A cancelled reload can leave the gun open and idle, and that became its rest. The first idle frame after the next
+    // reload replaces it, so the shots after it do not leave along the open gun.
+    if (in.reloading && rest) rest->settled = false;
+    // 2026-10-22 late night (the spray "a little above the reticle" one-handed, right two-handed): the
+    // thrower's one-handed spray is its own hand-back, held for the whole spray - the barrel origin fell
+    // back to the controller and the reticle's ray with it, while the socket aimed at that ray's point
+    // from 21 cm below. The thrower keeps its barrel origin through the spray, so the reticle's ray leaves
+    // the muzzle one-handed as it does two-handed, and the spray runs parallel to it.
+    in.clipOwns = turned || in.recoil ? handback::clip_owns(hand, now) : (handback::active(hand, now) && !thrower);
+    in.readable = inHand;
+    in.haveRest = rest != nullptr;
+    in.unusable = g_barrelTurned || !g_barrel.held;
+    const barrel_hold::Use use = barrel_hold::choose(in);
+    static barrel_hold::Use s_use = barrel_hold::Use::Measure;
+    if (use == barrel_hold::Use::Rest) {
+        if (s_use != use) {
+            const float* l = g_barrel.local;
+            const float dot = l[0] * rest->local[0] + l[1] * rest->local[1] + l[2] * rest->local[2];
+            const float deg = acosf(dot > 1.0f ? 1.0f : dot < -1.0f ? -1.0f : dot) * 57.29578f;
+            if (g_barrel.dirValid && deg > 3.0f)
+                BVR_LOG("[aim] barrel: back to the gun's rest for a %s, %.1f deg from the last one measured",
+                        in.recoil ? "shot" : in.reloading ? "reload" : "clip", deg);
+        }
+        use_rest(b, *rest);
+    }
+    s_use = use;
+    if (use != barrel_hold::Use::Measure) {
+        g_restGate.reset();
+        // A shot and a reload hold the barrel for as long as they last; anything else is a lapse, below.
+        if ((in.recoil || in.reloading) && g_barrel.held && (g_barrel.valid || use == barrel_hold::Use::Rest)) {
+            g_barrel.valid = true;
+            g_barrel.stampMs = now;
+            return;
+        }
+    }
+    bool ok = inHand && use == barrel_hold::Use::Measure;
     float m[3], socketAxes[3][3], boneAxes[3][3];
     if (ok) ok = muzzle::locate(weapon, m, socketAxes, boneAxes);
     if (ok) {
@@ -2290,6 +2371,11 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
             g_barrel.hand = hand;
             g_barrel.stampMs = now;
             ++g_barrel.hits;
+            g_barrelTurned = turned;
+            const bool idle = !turned && !in.recoil && !in.reloading && g_barrel.dirValid && b.aimValid &&
+                              hands_state::current(hands::hands_actor()) == hands_state::State::Idling;
+            if (g_restGate.store(idle, rest && rest->settled, now))
+                store_rest(b, weapon, hand, d, uuPerCm, g_restGate.settled(now));
             return;
         }
     }
@@ -2304,6 +2390,47 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
 // Written and read on the game thread only (commands run there too).
 static FrameContext g_lastCtx{};
 static bool g_haveCtx = false;
+
+// The wrench's hit box, for a button swing and a physical one alike. The engine carries the box on the hands actor, which
+// stands and pitches with the flat camera: in VR that is the engine's own lagging pitch at the pawn's eye height, so the
+// box swept well below the player's view and missed. Carry it on the head's view instead - in the flat game the two
+// frames are one.
+namespace {
+void __fastcall WrenchBoxDetour(void* self, void* edx, void* contacts, float* boxToWorld, float* extents) {
+    using BoxFn = void(__fastcall*)(void*, void*, void*, float*, float*);
+    const auto original = reinterpret_cast<BoxFn>(g_wrenchBox.original);
+    void *pawn = nullptr, *hands = nullptr;
+    FVector loc{};
+    FRotator rot{};
+    alignas(16) float box[16];
+    if (g_enabled.load(std::memory_order_relaxed) && g_haveCtx && g_lastCtx.vrDriving && owner_is_player_pawn(self) &&
+        read_ptr(static_cast<uint8_t*>(self) + patterns::kWeaponOwnerOffset, &pawn) &&
+        read_ptr(static_cast<uint8_t*>(pawn) + patterns::kPawnHandsActorOffset, &hands) && hands &&
+        read12(static_cast<uint8_t*>(hands) + patterns::kActorLocOffset, &loc.x) &&
+        read12(static_cast<uint8_t*>(hands) + patterns::kActorViewDirOffset, reinterpret_cast<float*>(&rot))) {
+        memcpy(box, boxToWorld, sizeof box);
+        carry_matrix(box, loc, rot, FVector{g_lastCtx.camX, g_lastCtx.camY, g_lastCtx.camZ},
+                     FRotator{g_lastCtx.camPitch, g_lastCtx.camYaw, g_lastCtx.camRoll});
+        boxToWorld = box;
+    }
+    original(self, edx, contacts, boxToWorld, extents);
+}
+} // namespace
+
+void pointing_ray_xr(int hand, float start[3], float dir[3]) {
+    const Ray& r = g_ray[hand ? 1 : 0];
+    if (g_haveCtx && g_gameplayView && r.valid && !r.synthetic && !r.palm && GetTickCount64() - g_rayStampMs <= 250) {
+        game_ray_to_xr(g_lastCtx, r.origin, r.rot, start, dir);
+        return;
+    }
+    bvr::vr::HeadPose hp{};
+    if (!bvr::vr::get_hand_pose(hand, true, hp)) return;
+    const float fwd[3] = {0.0f, 0.0f, -1.0f};
+    start[0] = hp.px;
+    start[1] = hp.py;
+    start[2] = hp.pz;
+    quat_rotate(hp.qx, hp.qy, hp.qz, hp.qw, fwd, dir);
+}
 
 void on_calcview(const FrameContext& ctx) {
     uint64_t now = GetTickCount64();
@@ -2426,7 +2553,7 @@ void on_calcview(const FrameContext& ctx) {
             const GamePose pg = ray_pose_from_xr(ctx, pp, q2, 0.0f, 0.0f);
             out.origin = pg.loc;
             out.rot = pg.rot;
-            palm = true;
+            palm = out.palm = true;
         }
 
         // Muzzle ray (session 20, right hand only): the bullet leaves along
@@ -2531,12 +2658,14 @@ void on_calcview(const FrameContext& ctx) {
     // The second ray: the right hand's plasmid with the plasmids dual-wielded (mirrored aim); the left hand's with a
     // gun + plasmid (the plasmid's cast aim). The second laser and reticle stand on it.
     const Ray* r2 = g_plasmidRayR.valid ? &g_plasmidRayR
-                    : gun_plasmid() && g_ray[0].valid && !g_ray[0].synthetic ? &g_ray[0]
-                                                                               : nullptr;
+                    : loadout::left_ray_beside_gun(gun_plasmid(), second_hands::holds_plasmid(), two_hand::held(),
+                                                   g_ray[0].valid && !g_ray[0].synthetic)
+                        ? &g_ray[0]
+                        : nullptr;
     const int h2 = r2 == &g_plasmidRayR ? 1 : 0;
     // 2026-12-16: each ray takes its hand's aim style (F10 Aim style); the wrench and the camera take none.
     const bool live = ctx.vrDriving && g_gameplayView;
-    const int st0 = no_aim_item(g_weaponKey) ? kStyleNothing : style_of(lh);
+    const int st0 = loadout::no_aim_item(g_weaponKey.c_str()) ? kStyleNothing : style_of(lh);
     const int st1 = r2 ? style_of(h2) : kStyleNothing;
     const bool beam0 = st0 != kStyleDots, beam1 = st1 != kStyleDots;
     lc.enabled = live && style_laser(st0);
@@ -2564,7 +2693,9 @@ void on_calcview(const FrameContext& ctx) {
         static char s_logged[64] = "-";
         if (strcmp(ammo, s_logged) != 0) {
             strcpy_s(s_logged, ammo);
-            if (a) BVR_LOG("[aim] grenade arc: %s, %.0f UU/s, %s", a->name, a->speedUu, a->falls ? "falls" : "straight");
+            if (a)
+                BVR_LOG("[aim] grenade arc: %s, %.0f UU/s, %s, damping %.1f/s", a->name, a->speedUu,
+                        a->falls ? "falls" : "straight", a->damping);
             else BVR_LOG("[aim] grenade arc: none for ammo '%s'", ammo);
         }
         if (a && a->falls) {
@@ -2573,7 +2704,7 @@ void on_calcview(const FrameContext& ctx) {
             const float o[3] = {g_ray[lh].origin.x, g_ray[lh].origin.y, g_ray[lh].origin.z};
             void* view = ctx.viewActor;
             g_arcGravity = level_gravity_uu();
-            g_arcN = grenade_arc::trace(o, dir, a->speedUu, g_arcGravity,
+            g_arcN = grenade_arc::trace(o, dir, *a, g_arcGravity,
                                         [view](const float* from, const float* u, float len) {
                                             return hand_contact::ray_hit_uu(view, from, u, len);
                                         },
@@ -2652,7 +2783,8 @@ void on_calcview(const FrameContext& ctx) {
     const bool aimOn = g_enabled.load(std::memory_order_relaxed);
     const bool reticle0 = aimOn && style_reticle(st0), reticle1 = aimOn && r2 && style_reticle(st1);
     g_seg = laser_draw::Segment{};
-    if (g_laserInImage.load(std::memory_order_relaxed) && fr.valid && !fr.synthetic && g_gameplayView) {
+    if (loadout::aids_in_image(g_laserInImage.load(std::memory_order_relaxed), g_gameplayView, fr.valid && !fr.synthetic,
+                               g_aidsSuppressed.load(std::memory_order_relaxed))) {
         const bool laserOn = lc.enabled;
         const bool reticleOn = reticle0;
         if (laserOn || reticleOn || laser2On || reticle1) {

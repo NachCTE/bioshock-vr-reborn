@@ -205,7 +205,7 @@ BS1 now runs Dishonored's pipeline on its OWN palette (BS1 skins on the CPU; ENG
 1.2-1.4 the hands composed on the skin palette (`palette.cpp`, the gather hook), 1.5 the held
 weapon (its static-mesh draw's LocalToWorld), VR-183 the rigid anchor, VR-184 the rigid wrist
 (a vertex copy), 1.7 the IK arm as sleeve palette matrices, 1.8 the hand-back (`handback.cpp`:
-trigger melee and scripted states; physical swings stay tracked). Not yet: 1.1's mesh cut (the
+scripted states; a trigger melee plays its clip on the controller; physical swings stay tracked). Not yet: 1.1's mesh cut (the
 palette collapse and the rigid wrist stand in), 1.6 hand poses, `fx_follow`, the game-arm
 shoulder re-seat. Measurements: HANDS_DISHONORED.md s87, s88.
 

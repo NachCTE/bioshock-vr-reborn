@@ -2,6 +2,7 @@
 
 #include "core/hooks/pattern_scan.h"
 #include "core/input/swing.h"
+#include "core/input/turn_curve.h"
 #include "core/ui/overlay.h"
 #include "core/util/log.h"
 
@@ -192,6 +193,8 @@ constexpr int16_t kPitchServoMax = 8000; // ~24% deflection
 // then carries the body). Both respect the same gates as the pitch kill
 // (vr-gameplay fresh, lifted while a grip/bumper holds a radial open).
 std::atomic<float> g_turnScale{1.0f};
+std::atomic<bool> g_turnGainSupported{false};
+std::atomic<float> g_turnGain{1.0f};
 std::atomic<bool> g_snapTurn{false};
 std::atomic<int> g_ammoMod{1}; // AmmoMod::Thumbrest (user's call, session 23)
 std::atomic<bool> g_leftHanded{false}; // weapon role on the LEFT controller (see the header)
@@ -407,6 +410,12 @@ int16_t pitch_servo_stick(uint64_t now) {
 // any thread; no allocation, no logging except the one-shot first-compose
 // line. userIndex 0 is the only slot the game plays on; other indices pass
 // through untouched.
+// A simulator run leaves the real pad alone, both ways: someone may be playing another game with it on this PC.
+bool in_simulator() {
+    static const bool on = GetEnvironmentVariableW(L"BVR_XRSIM_DIR", nullptr, 0) != 0;
+    return on;
+}
+
 void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
     if (userIndex != 0) return;
     // The swing detector's flat test seam. Live samples arrive from the XR
@@ -415,6 +424,7 @@ void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
     // game itself drives at a high rate whether or not the bridge is enabled.
     // No-op (one relaxed load) while no sim is armed.
     bvr::input::swing::sim_tick(GetTickCount64());
+    if (in_simulator()) *result = ERROR_DEVICE_NOT_CONNECTED;
     g_lastRealResult.store(*result, std::memory_order_relaxed);
     if (!g_enabled.load(std::memory_order_relaxed)) {
         // Publish the real pad's triggers anyway: the M6 aim path reads them to
@@ -490,6 +500,7 @@ void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
 
     // Session 22 turn controls (same gate cluster as the pitch kill; radial
     // states keep the raw stick).
+    float gain = 1.0f;
     if (turnGate) {
         if (g_snapTurn.load(std::memory_order_relaxed)) {
             // Snap owns the turn axis: edge-detect with the proven 0.65/0.30
@@ -510,7 +521,11 @@ void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
             out.rx = 0;
         } else {
             float s = g_turnScale.load(std::memory_order_relaxed);
-            if (s != 1.0f) {
+            if (s > 1.0f && g_turnGainSupported.load(std::memory_order_relaxed)) {
+                const TurnDrive t = turn_drive(static_cast<float>(out.rx) / 32767.0f, s);
+                out.rx = static_cast<int16_t>(lroundf(t.stick * 32767.0f));
+                gain = t.gain;
+            } else if (s != 1.0f) {
                 float v = static_cast<float>(out.rx) * s;
                 out.rx = static_cast<int16_t>(v > 32767.0f    ? 32767
                                               : v < -32768.0f ? -32768
@@ -518,6 +533,7 @@ void compose_over(DWORD userIndex, XINPUT_STATE* xs, DWORD* result) {
             }
         }
     }
+    g_turnGain.store(gain, std::memory_order_relaxed);
     // s52 head-relative locomotion: rotate the movement stick by the published
     // head-vs-body yaw residual so stick-forward tracks the head's facing.
     // Gated on the publisher's own freshness rather than turnGate: the bumper
@@ -899,6 +915,17 @@ bool hijack_import_slot(void** slot) {
     return true;
 }
 
+void drop_simulator_rumble(void** slot) {
+    if (!in_simulator() || !slot || !bvr::pattern_scan::is_memory_valid(slot, sizeof(void*))) return;
+    using SetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
+    const SetStateFn drop = [](DWORD, XINPUT_VIBRATION*) -> DWORD { return ERROR_SUCCESS; };
+    DWORD oldProtect = 0;
+    if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProtect)) return;
+    *slot = reinterpret_cast<void*>(drop);
+    VirtualProtect(slot, sizeof(void*), oldProtect, &oldProtect);
+    BVR_LOG("input: simulator run - the real pad is not read and gets no rumble");
+}
+
 void set_enabled(bool on) {
     bool was = g_enabled.exchange(on, std::memory_order_relaxed);
     if (was == on) return;
@@ -1134,6 +1161,10 @@ void set_turn_scale(float s) {
     if (s > 4.0f) s = 4.0f;
     g_turnScale.store(s, std::memory_order_relaxed);
 }
+
+void set_turn_gain_supported(bool on) { g_turnGainSupported.store(on, std::memory_order_relaxed); }
+float turn_gain() { return g_turnGain.load(std::memory_order_relaxed); }
+uint32_t game_polls() { return g_callsIat.load(std::memory_order_relaxed); }
 
 bool snap_turn() { return g_snapTurn.load(std::memory_order_relaxed); }
 void set_snap_turn(bool on) {
