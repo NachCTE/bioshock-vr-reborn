@@ -1396,6 +1396,10 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   While the camera is held, `palette.cpp` re-poses the weapon hand's fingers with CameraFire's joint rotations
   (parents first, each joint keeping its drawn offset): on the copy before the mirror for the left hand, before
   the hands are placed for the right.
+- **Past the eye's view.** The lens shows the eye's own image, so a camera turned away from the head's view asks for
+  rays that image does not have; its last row then ran down the lens in stripes.
+  The scene is folded back at the edge instead, and the picture's alpha keeps how far out each ray is: the lens goes out
+  of focus with it, as a whole and by the ray. The same picture serves both eyes.
 - **Held up, not pointed.** A camera held up like a real one does not point along the controller's aim pose. The
   screen and the photo's cone turn together against it (`vr::HandScreen::turn`, additive, identity by default;
   F10 > Hands > Research camera, the tilt/turn/roll rows; `vrcam aim p y r`). The body's place in the hand is the
