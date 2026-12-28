@@ -50,8 +50,7 @@ class Package:
                 raise PackageError("name length %d at 0x%X - not the measured layout" % (n, o))
             self.names.append(d[o:o + n * 2 - 2].decode("utf-16le"))
             o += n * 2 + 8
-        if o != io:
-            raise PackageError("name table ends at 0x%X, import table starts at 0x%X" % (o, io))
+        self._ends_before_next("name", no, o, (io, eo))
         self.imports = []
         o = io
         for _ in range(ic):
@@ -60,8 +59,7 @@ class Package:
             pkg = struct.unpack_from("<i", d, o)[0]; o += 4
             onm, o = self.fname(o)
             self.imports.append({"class_package": cpk, "class": cnm, "package": pkg, "name": onm})
-        if o > eo:
-            raise PackageError("import table ends at 0x%X, export table starts at 0x%X" % (o, eo))
+        self._ends_before_next("import", io, o, (no, eo))
         self.exports = []
         o = eo
         for i in range(ec):
@@ -78,8 +76,13 @@ class Package:
             self.exports.append({"index": i, "class_ref": cls, "super_ref": sup, "package": pkg,
                                  "unknown": unk, "name": onm, "flags": flags, "size": size,
                                  "offset": off, "tail": tail})
-        if o > len(d):
-            raise PackageError("export table ends at 0x%X, file ends at 0x%X" % (o, len(d)))
+        self._ends_before_next("export", eo, o, (no, io))
+
+    def _ends_before_next(self, what, start, end, others):
+        # Mods move the tables apart and out of order (HAVOK_AND_PACKAGES.md section 1).
+        nxt = min([t for t in others if t > start] + [len(self.d)])
+        if end > nxt:
+            raise PackageError("%s table ends at 0x%X, past 0x%X" % (what, end, nxt))
 
     # -- primitives ---------------------------------------------------------
     def cidx(self, o):

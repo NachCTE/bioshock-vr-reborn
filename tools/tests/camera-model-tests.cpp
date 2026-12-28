@@ -4,6 +4,7 @@
 // What has to hold:
 //   cooked  - names, imports and exports back to back at the end of the file: the mesh's export is found
 //   gapped  - the same tables with data between the imports and the exports (TFC Installer), or after them
+//   moved   - the names written anew after the imports, with data before the exports: any order of the tables reads
 //   refusal - a cut table and tables that overlap are refused
 #include "game/bioshock1r/camera_model.cpp"
 
@@ -48,13 +49,15 @@ struct Bytes {
 };
 
 // The mesh's export says offset 40, size 8. `gap` bytes sit before the exports and `tail` bytes after them.
-static bool find(size_t gap, size_t tail, size_t cut, bool overlap, uint64_t* off, uint32_t* size) {
+static bool find(size_t gap, size_t tail, size_t cut, bool overlap, uint64_t* off, uint32_t* size, bool importsFirst = false) {
     Bytes b;
     b.d.resize(64);
-    const uint32_t no = static_cast<uint32_t>(b.d.size());
-    b.name(L"WP_Camera"), b.name(L"Pickup"), b.name(L"StaticMesh"), b.name(L"Package");
-    const uint32_t io = static_cast<uint32_t>(b.d.size());
-    for (int cls : {3, 2}) b.fname(0), b.fname(0), b.u32(0), b.fname(cls); // -1 Package, -2 StaticMesh
+    uint32_t no = 0, io = 0;
+    for (const bool imports : {importsFirst, !importsFirst}) {
+        (imports ? io : no) = static_cast<uint32_t>(b.d.size());
+        if (imports) for (int cls : {3, 2}) b.fname(0), b.fname(0), b.u32(0), b.fname(cls); // -1 Package, -2 StaticMesh
+        else b.name(L"WP_Camera"), b.name(L"Pickup"), b.name(L"StaticMesh"), b.name(L"Package");
+    }
     uint32_t eo = static_cast<uint32_t>(b.d.size() + gap);
     b.d.resize(eo, 0xCC);
     b.exp(0x81, 0, 0, 8, 32);  // WP_Camera, a Package
@@ -84,6 +87,8 @@ int main(int argc, char** argv) {
     check(find(5000, 0, 0, false, &off, &size) && off == 40 && size == 8, "gapped: data before the exports");
     off = size = 0;
     check(find(5000, 300, 0, false, &off, &size) && off == 40 && size == 8, "gapped: data after the exports too");
+    off = size = 0;
+    check(find(5000, 0, 0, false, &off, &size, true) && off == 40 && size == 8, "moved: the names after the imports");
     check(!find(0, 0, 6, false, &off, &size), "refusal: the export table is cut");
     check(!find(0, 0, 0, true, &off, &size), "refusal: the exports start inside the imports");
     for (int i = 1; i < argc; ++i) {

@@ -104,18 +104,21 @@ bool find_mesh_export(HANDLE f, uint64_t fileSize, uint64_t* off, uint32_t* size
     memcpy(&eo, hdr + 24, 4);
     memcpy(&ic, hdr + 28, 4);
     memcpy(&io, hdr + 32, 4);
-    if (magic != 0x9E2A83C1u || no >= fileSize || no > io || io > eo || eo >= fileSize) {
+    if (magic != 0x9E2A83C1u || no >= fileSize || io >= fileSize || eo >= fileSize) {
         BVR_LOG("[cammodel] the map's package summary is not the measured layout");
         return false;
     }
-    // Each table is read at its own offset: the cooked maps keep the three back to back at the end of the file, but
-    // TFC Installer writes new data between the imports and the exports (HAVOK_AND_PACKAGES.md section 1).
+    // Each table is read at its own offset, up to the next one: the cooked maps keep the three back to back at the end of
+    // the file, but mods move them apart and out of order (HAVOK_AND_PACKAGES.md section 1).
     std::vector<uint8_t> t;
     auto table = [&](uint32_t at, uint64_t most) {
-        t.resize(static_cast<size_t>((std::min)(most, fileSize - at)));
+        uint64_t end = fileSize;
+        for (const uint32_t other : {no, io, eo})
+            if (other > at) end = (std::min)(end, uint64_t{other});
+        t.resize(static_cast<size_t>((std::min)(most, end - at)));
         return read_at(f, at, t.data(), t.size());
     };
-    if (!table(no, io - no)) return false;
+    if (!table(no, uint64_t{nc} * 266)) return false; // a name is at most 128 characters
     Cur c{t.data(), t.size()};
     // Names: the three wanted, by index.
     int32_t nWpCamera = -1, nPickup = -1, nStaticMesh = -1, nPackage = -1;
@@ -130,11 +133,11 @@ bool find_mesh_export(HANDLE f, uint64_t fileSize, uint64_t* off, uint32_t* size
         else if (is(L"Package")) nPackage = static_cast<int32_t>(i);
         c.o += static_cast<size_t>(len) * 2 + 8;
     }
-    if (c.bad || c.o != c.n || nWpCamera < 0 || nPickup < 0 || nStaticMesh < 0) {
+    if (c.bad || nWpCamera < 0 || nPickup < 0 || nStaticMesh < 0) {
         BVR_LOG("[cammodel] the map's name table: %s", c.bad ? "not the measured layout" : "no WP_Camera.Pickup");
         return false;
     }
-    if (!table(io, (std::min)(uint64_t{ic} * 31, uint64_t{eo - io}))) return false; // an import is at most 31 bytes
+    if (!table(io, uint64_t{ic} * 31)) return false; // an import is at most 31 bytes
     c = Cur{t.data(), t.size()};
     std::vector<int32_t> importName;
     for (uint32_t i = 0; i < ic && !c.bad; ++i) {
