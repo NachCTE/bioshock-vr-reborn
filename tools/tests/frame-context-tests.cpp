@@ -87,6 +87,11 @@ int main() {
         check(d<.001f,"the aim ray's origin carries the head anchor",d,0);
         check(ray.rot.pitch==hand.rot.pitch&&ray.rot.yaw==hand.rot.yaw,"the head anchor does not turn the ray",0,0);
     }
+    // The right stick's Y: the head's in play, the menu's while one is up, the head's again in a scene.
+    check(head_owns_pitch(true,false,false),"in play the stick does not pitch the view",0,1);
+    check(!head_owns_pitch(true,true,false),"the journal scrolls with the right stick",1,0);
+    check(head_owns_pitch(true,true,true),"a bathysphere ride's pause movie is no menu",0,1);
+    check(!head_owns_pitch(false,false,false),"no head drive, no claim",1,0);
     // A scripted scene's arms: the game's place plus the head's offset, however often the camera runs in a tick.
     {
         FrameContext c;
@@ -105,6 +110,11 @@ int main() {
         c.camX=130;
         at=arms.place(next,c);
         check(dist(at,FVector{126,204,281})<.001f,"the game's next place is taken up",dist(at,FVector{126,204,281}),0);
+        const FVector pull{-10,2,0};
+        for(int i=0;i<3;++i) at=arms.place(i?at:next,c,pull);
+        check(dist(at,FVector{116,206,281})<.001f,"brought back to the body once",dist(at,FVector{116,206,281}),0);
+        at=arms.place(at,c);
+        check(dist(at,FVector{126,204,281})<.001f,"and let go again",dist(at,FVector{126,204,281}),0);
         check(dist(at,next)>20,"without the shift the arms stay behind (control)",dist(at,next),30);
     }
     printf("frame-context: %d checks over %d poses, %d failed (body %.6f uu, wrists %.6f, old shoulders >= %.3f)\n",

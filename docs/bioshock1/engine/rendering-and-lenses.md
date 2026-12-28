@@ -1448,6 +1448,23 @@ class.
 To play one: `exec summon FXClass.Rec_EyeVeins` in the command file, in a map that holds the class (`exece` does not reach
 the summon handler). The short ones need `exec slomo 0.1` first.
 
+## 2026-12-27 - Telekinesis' whirlpool
+
+A pull fires the effect event `TelekinesisActive` on the hands actor, which spawns `FXClass.TK_Vortex` (1.25 s, a static mesh
+with the distortion material `TelekinVortex_Shader`) and the emitter `FXClass.TK_VortexEm` (streaks 200 units ahead, in its
+own space). A throw spawns `FXClass.TK_Burst`. All three have the hands actor as `Base` and no bone. The mesh, read from its
+vertices, is a straight cone: its mouth is 28 wide with the middle at Y -17.4, its end 5 wide at X 108, Y 1.
+
+On a monitor the hands actor is at the eye with the view's rotation, so the cone is seen from inside. In the headset the actor
+stays at the game's eye, and with a height of 28 the headset is at the cone's wall: only the lower half of the view was
+distorted, with a hard edge at the horizon. `lens_effects.cpp` now puts the cone around the headset's eye every frame, with
+its end on the casting hand's aim ray. Two more things were needed, both seen in the simulator: with the eye in the plane of
+the mouth, the rim crossed the view of one eye, so the eye is 20 units inside; and at its own size the cone's wall was
+nearer than the hands and distorted them, so it is 2.5 times larger. Seen from the eye that changes nothing else.
+
+`Location`, `Rotation` and `DrawScale` written in place are drawn on the same frame. To see it, `exec slomo 0.12` before the
+trigger; `vrhands attach find TK_` lists the actors and where they are.
+
 ## 2026-12-13 - Streaming 4096 textures
 
 **Only textures embedded in the map file count** toward the 4095 MB of address space. The HD `1-Welcome` embeds 43
@@ -1543,16 +1560,17 @@ The snapshot is a picture at infinity put together from every spot the player wa
 The last stereo pair now stands behind the board, each eye at its own pose.
 The hold is on while the controller's `CurrentHackFocus` is set: the game sets it from the look alone, before the hack button works, and in the logs it stays set until the board closes.
 It is read from the controller in `camera.cpp`, because the copy in `manual_reload.cpp` stops updating with no gun in hand.
-An opaque projection layer covers the whole view, black outside its own field of view.
-So here the pair is copied with solid alpha and blended, and the room snapshot stays under it (`hold_stereo(on, roomAround)`).
-A turned head finds the room past the pair's edges.
-The room was seen from other spots, so the two never meet exactly: the pair fades out over the outer tenth of its frame.
+The pair is drawn into the room's own projection layer, over the room and fading into it in its outer tenth (`draw_backdrop`, `hold_stereo(on, roomAround)`).
+It was a second, blended projection layer first.
+SteamVR and the simulator show the room past the edges of such a layer, but on a Quest 3 through Virtual Desktop the world ended at its rectangle, which causes strong motion sickness.
+VDXR passes the layer's alpha on, so the cut is most likely made by Virtual Desktop's compositor; the simulator does not reproduce it.
+With one layer there is nothing left for a runtime to blend.
+The two-layer version was accepted on the Steam Frame through SteamVR (2026-12-27), with the head turned past the edges too.
 The room snapshot used to copy the whole eye image, so each turn of the head left another gun, hand and laser in it, and they stood beside the board (headset, 2026-12-27).
 Now `temporal.cpp` hands it the hands mask of the guides and the eye image as it was before the laser and the reticle.
 Where the room was never seen without the hands, the picture around them fills their shape.
 The mask comes from the temporal pass, which in Stereo with DLSS and TAA off runs only for the images the room is about to take, and writes nothing there (`room_wants_depth`).
 An image that came without depth is passed over for up to a second (`core/vr/room_due.h`).
-Accepted in the headset (Steam Frame through SteamVR, 2026-12-27), with the head turned past the edges too.
 The fade itself is a full-frame movie drawn into the HUD capture.
 Cut into the HUD's pieces, or on the menu's small screen, it showed as a framed square with holes where the pieces were carved.
 While it is up the capture goes whole onto one head-locked quad 1 m ahead and 3.2 m square, past the field of view in every direction, so the fade covers the view in both eyes over the live stereo scene (`hud_elements::set_full_view`).

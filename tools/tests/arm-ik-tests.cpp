@@ -350,6 +350,24 @@ int main() {
         check(e > 0.3f, "negative control: a moved elbow fails the length check", e, 1);
     }
 
+    {   // A scripted scene's hands, brought back until an arm reaches them, and no further.
+        const Vec ahead{1, 0, 0};
+        const float reach = 70, most = 28;
+        for (Vec w : {Vec{84, 10, -5}, Vec{75, 30, 10}, Vec{90, 0, 20}}) {
+            const float by = scene_pull(w, ahead, reach, most), left = length(w - ahead * by);
+            check(length(w) > reach, "control: the hand starts out of reach", length(w), reach);
+            check(fabsf(left - reach) < 0.01f, "a far hand comes to the arm's reach", left, reach);
+        }
+        check(scene_pull({50, 20, -10}, ahead, reach, most) == 0, "a near hand stays",
+              scene_pull({50, 20, -10}, ahead, reach, most), 0);
+        check(scene_pull({-90, 0, 0}, ahead, reach, most) == 0, "a hand behind is not pushed further back",
+              scene_pull({-90, 0, 0}, ahead, reach, most), 0);
+        check(scene_pull({200, 0, 0}, ahead, reach, most) == most, "the pull has a limit",
+              scene_pull({200, 0, 0}, ahead, reach, most), most);
+        check(scene_pull({5, 80, 0}, ahead, reach, most) <= 5, "a hand out to the side does not pass the body",
+              scene_pull({5, 80, 0}, ahead, reach, most), 5);
+    }
+
     {   // A scripted scene's arm, joined to the player's shoulder: the open end of the sleeve (the upper arm's head) sits
         // at the shoulder below and behind the eyes, the hand stays where the game animated it, the elbow on its side.
         // The game's own arm starts at {0, 20, 0}, level with the eyes and in view: the control.

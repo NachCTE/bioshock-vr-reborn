@@ -2255,9 +2255,11 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // signal (boot.ps1 watches for this line; any save, any level).
         bvr::input::publish_vr_gameplay(head_owns_pitch(vrDrove && strictGameplay, screens::panel_screen_up(),
                                                         scripted::scripted_window() || scripted::bathysphere()));
-        if (vrDrove && strictGameplay && loc && rot && fc.viewActor) // #154: the helmet on the headset's view
-            place_head(fc.viewActor, FVector{loc->x - aerEyeTranslation.x, loc->y - aerEyeTranslation.y,
-                                                    loc->z - aerEyeTranslation.z}, *rot);
+        if (vrDrove && strictGameplay && loc && rot && fc.viewActor) {
+            const FVector eye{loc->x - aerEyeTranslation.x, loc->y - aerEyeTranslation.y, loc->z - aerEyeTranslation.z};
+            place_head(fc.viewActor, eye, *rot); // #154: the helmet on the headset's view
+            lens_effects::place_on_aim(eye);
+        }
 
         // Session 31: the swing-to-attack gate. A swing composes a full right
         // trigger, so the ONE thing that must never happen is a pulse reaching a

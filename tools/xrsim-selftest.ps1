@@ -80,6 +80,10 @@ try {
     $env:BVR_XRSIM_HEADSET = Join-Path $Dir "no-such-headset.ini"
     $outMissing = & $hello 2>&1 | Out-String
     $codeMissing = $LASTEXITCODE
+    $env:BVR_XRSIM_HEADSET = Join-Path $PSScriptRoot "xrsim\quest3-vdxr.ini"
+    $outQuest = & $hello --quest 2>&1 | Out-String
+    $codeQuest = $LASTEXITCODE
+    $stateQuest = Get-Content (Join-Path $Dir "state.json") -Raw | ConvertFrom-Json
     $env:BVR_XRSIM_HEADSET = $null
     Remove-Item $headsetIni -ErrorAction SilentlyContinue
     $outQ = & $hello --predict 2>&1 | Out-String
@@ -132,6 +136,14 @@ if ($codePr -ne 0 -or $outPr -notmatch "profile: bool on trigger/value") {
     Fail "profile and conversion: xr_hello32 --profile exited $codePr."
 }
 
+if ($codeQuest -ne 0 -or $outQuest -match "offers XR_KHR_composition_layer_cube" -or
+    $outQuest -notmatch "offers XR_KHR_composition_layer_cylinder" -or
+    $outQuest -notmatch "quest: X pressed at frame \d+ on /interaction_profiles/oculus/touch_controller, Frame-only action inactive, aim in grip pitch -60\.0 at -?0\.000 -0\.067 -0\.07[34]" -or
+    [double]$stateQuest.fovDeg.l -ne -54 -or [double]$stateQuest.fovDeg.r -ne 40 -or
+    [double]$stateQuest.fovDeg.u -ne 44 -or [double]$stateQuest.fovDeg.d -ne -55) {
+    Write-Host $outQuest
+    Fail "Quest 3 through VDXR: xr_hello32 --quest exited $codeQuest."
+}
 if ($codeP -ne 0 -or $outP -notmatch "system: Selftest HMD" -or
     $outP -notmatch "views: 1832x1920 and 1840x1936 recommended, 4096x4096 and 4096x4096 max" -or
     [double]$stateP.fovDeg.l -ne -52 -or [double]$stateP.fovDeg.u -ne 45) {

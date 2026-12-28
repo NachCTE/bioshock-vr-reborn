@@ -57,14 +57,19 @@ inline void set_frame_head_position(FrameContext& ctx, const FVector& render,
     ctx.camZ = render.z - eyeTranslation.z;
 }
 
+// The head owns the view's pitch, so the right stick's Y never reaches the game - except in a menu screen over the live
+// world, which scrolls its text with it (the journal, the manual). `panel`: a menu screen is up; a scripted scene or a
+// bathysphere ride (`scene`) pushes the pause movie with no menu to scroll.
+constexpr bool head_owns_pitch(bool driving, bool panel, bool scene) { return driving && (!panel || scene); }
 // The arms of a scripted scene, moved with the head. The game places them at its own camera every tick; ours adds the
 // head's offset to that camera, so without the same shift the arms stay behind when the head moves. CalcView runs
 // several times a tick: a place still holding our own write is shifted from the game's, never twice.
 struct SceneArms {
     FVector base{}, wrote{};
-    FVector place(const FVector& live, const FrameContext& ctx) {
+    FVector place(const FVector& live, const FrameContext& ctx, const FVector& pull = {}) {
         if (live.x != wrote.x || live.y != wrote.y || live.z != wrote.z) base = live;
-        wrote = FVector{base.x + (ctx.camX - ctx.baseX), base.y + (ctx.camY - ctx.baseY), base.z + (ctx.camZ - ctx.baseZ)};
+        wrote = FVector{base.x + (ctx.camX - ctx.baseX) + pull.x, base.y + (ctx.camY - ctx.baseY) + pull.y,
+                        base.z + (ctx.camZ - ctx.baseZ) + pull.z};
         return wrote;
     }
 };

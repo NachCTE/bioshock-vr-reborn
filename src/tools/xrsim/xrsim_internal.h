@@ -118,6 +118,7 @@ struct Globals {
     // The app enabled kFrameExtension, so the rig's controllers are Steam Frame ones.
     // Without it they stay Touch, which is what SteamVR emulates for such an app.
     bool frameControllers = false;
+    bool frameEnabled = false; // kFrameExtension was enabled, whatever controllers are held
     bool gazeEnabled = false; // XR_EXT_eye_gaze_interaction was enabled on the instance
 
     // Per-eye view sizes: the Quest 3 panel, or the boot headset profile's. The
@@ -127,6 +128,10 @@ struct Globals {
     uint32_t maxWidth[2] = {16384, 16384};
     uint32_t maxHeight[2] = {16384, 16384};
     char headsetProfile[MAX_PATH] = "built-in Quest 3";
+    // What the headset profile's runtime offers, whatever the headset has.
+    bool offerCube = true;
+    bool offerFrame = false;
+    bool oneProfile = false; // only the held controllers' own bindings count
 
     Hazards hazards{};
     Pacing pacing{PaceMode::Free, start_hz(), 0, kStepStarveMsDefault, true, 0, kIdleMaxMsDefault};

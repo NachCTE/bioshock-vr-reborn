@@ -155,9 +155,10 @@ struct CastRouter {
 inline bool no_aim_item(const char* key) {
     return !key || !key[0] || !strcmp(key, "Wrench") || !strcmp(key, "ResearchCamera");
 }
-// The left hand's ray beside a gun: before the first plasmid that hand is empty, so there is no ray to show.
-inline bool left_ray_beside_gun(bool gunPlasmid, bool holdsPlasmid, bool rayValid) {
-    return gunPlasmid && holdsPlasmid && rayValid;
+// The left hand's ray beside a gun: before the first plasmid that hand is empty, so there is no ray to show. Nor while it
+// holds the gun with the other hand (`holdsGun`): it casts nothing then.
+inline bool left_ray_beside_gun(bool gunPlasmid, bool holdsPlasmid, bool holdsGun, bool rayValid) {
+    return gunPlasmid && holdsPlasmid && !holdsGun && rayValid;
 }
 // The aids drawn into the eye image. `suppressed`: nothing in the hands, or a scene owns the view - core hides only
 // its own quads for that.

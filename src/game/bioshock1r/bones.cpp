@@ -1390,6 +1390,10 @@ int g_socketDirty[2 * 6] = {};
 int g_socketDirtyN = 0;
 void __cdecl ev_pre() {
     if (!g_socketDirtyN || !g_bones || !g_evCopyValid) return;
+    if (g_evCopyInst != g_skelInst) { // another rig since: these values are not its own
+        g_socketDirtyN = 0;
+        return;
+    }
     for (int k = 0; k < g_socketDirtyN; ++k) {
         const int i = g_socketDirty[k];
         if (i < 0 || i >= g_evCopyCount) continue;
@@ -7008,6 +7012,8 @@ std::atomic<bool> g_trueMirror{true};
 // unmirror_grip_point. Game thread.
 float g_mirU[3] = {0, 1, 0};
 float g_mirPlane = 0.0f;
+int g_gunReflAxis = -1; // the held gun is drawn reflected: its axis and plane, as given to the palette
+float g_gunReflPlane = 0.0f;
 // 2026-10-23: the drawn gun's correction as published this frame, written into a pose recording (the
 // left-handed crossbow's offset could not be measured from a recording without it: the replay does not
 // rebuild the mirror, and the gun's drawn place was nowhere in the file).
@@ -7584,6 +7590,8 @@ const Qts* m4_pose(const Qts* A, int n) {
         const bool want = g_m4.mirror && b && weapon && row && row->trueMirror &&
                           g_trueMirror.load(std::memory_order_relaxed);
         palette::set_gun_reflection(want ? weapon : nullptr, uAxis, plane * khOut / kwOut);
+        g_gunReflAxis = want ? uAxis : -1;
+        g_gunReflPlane = plane * khOut / kwOut;
     }
     // 2026-10-25 (the owner: only the hand that casts plays the fire animation): with one plasmid in hand the
     // game's cast clip moves BOTH hands; the free right hand keeps the pose it had before the cast. (Dual plasmids
@@ -10084,9 +10092,11 @@ void m4_compose(bool late) {
                 hp.s = sb;
                 // 20 cm below the eyes, 15 behind them and 18 to the hand's own side.
                 const float side = m4_phys(h) == 1 ? 18.0f : -18.0f;
-                for (int c = 0; c < 3; ++c)
-                    hp.shoulder[c] = g_m4.camWorld[c] + (g_m4.R[c] * side - g_m4.F[c] * 15.0f - (c == 2 ? 20.0f : 0.0f)) *
-                                                            g_m4.uuPerCm;
+                for (int c = 0; c < 3; ++c) {
+                    const float mid = g_m4.camWorld[c] - (g_m4.F[c] * 15.0f + (c == 2 ? 20.0f : 0.0f)) * g_m4.uuPerCm;
+                    hp.shoulder[c] = mid + g_m4.R[c] * side * g_m4.uuPerCm;
+                    hp.hoseShoulder[c] = mid + g_m4.R[c] * (g_gunReflAxis < 0 ? 18.0f : -18.0f) * g_m4.uuPerCm;
+                }
                 manual_reload::carry(hp);
             }
             // s88: the hand-back trace (30 Hz per hand while it is in effect): where the drawn
@@ -10463,10 +10473,14 @@ bool pivot_probe() { return g_pivotProbe.load(std::memory_order_relaxed); }
 // The arms of a scripted scene (scene_arms): the shoulders in the hands actor's space, for as long as the scene runs.
 struct SceneArmsTarget {
     uint64_t ms = 0;
-    arm_ik::Vec shoulder[2], right, up;
+    arm_ik::Vec shoulder[2], right, up, ahead;
+    float pull = 0.0f, pulled = 0.0f; // component units: for the next frame, and in the shoulders above
+    FVector back{};                   // the world's step for one of them
 };
 SceneArmsTarget g_sceneArms;
 constexpr float kSceneShoulderBackCm = 14.0f, kSceneShoulderDownCm = 12.0f;
+constexpr float kSceneReach = 0.95f;   // of the arm's length: a straight arm reads as too long
+constexpr float kSceneMostPull = 0.4f; // of the arm's length
 
 // Onto the pose the game just evaluated: the sleeves only, the hands stay the game's.
 static void scene_arms_compose() {
@@ -10476,6 +10490,7 @@ static void scene_arms_compose() {
         return;
     namespace ik = arm_ik;
     const Qts* A = g_evCopy;
+    float pull = 0.0f;
     for (int h = 0; h < 2; ++h) {
         const int* sl = h == 1 ? patterns::kBoneRSleeve : patterns::kBoneLSleeve;
         const int w = m4_wrist(h);
@@ -10487,6 +10502,10 @@ static void scene_arms_compose() {
         }
         memcpy(ref.wristP, A[w].p, 12);
         memcpy(ref.wristQ, A[w].q, 16);
+        const ik::Vec wrist = ik::vec(ref.wristP), elbow = ik::vec(ref.fore.p);
+        const float arm = ik::length(elbow - ik::vec(ref.upper.p)) + ik::length(wrist - elbow);
+        pull = (std::max)(pull, ik::scene_pull(wrist - g_sceneArms.shoulder[h] + g_sceneArms.ahead * g_sceneArms.pulled,
+                                               g_sceneArms.ahead, kSceneReach * arm, kSceneMostPull * arm));
         ik::Output o;
         if (!ik::scene_arm(ref, g_sceneArms.shoulder[h], g_sceneArms.right, g_sceneArms.up, h == 1 ? 1.0f : -1.0f,
                            o))
@@ -10501,6 +10520,14 @@ static void scene_arms_compose() {
         }
         g_socketDirtyN = (h + 1) * 5;
     }
+    g_sceneArms.pull = pull;
+}
+
+FVector scene_arms_pull() {
+    if (!g_sceneArms.ms || GetTickCount64() - g_sceneArms.ms > 250) g_sceneArms.pull = 0.0f;
+    const FVector& b = g_sceneArms.back;
+    g_sceneArms.pulled = g_sceneArms.pull;
+    return {b.x * g_sceneArms.pull, b.y * g_sceneArms.pull, b.z * g_sceneArms.pull};
 }
 
 void m4_after_eval() {
@@ -10604,6 +10631,9 @@ void scene_arms(const FrameContext& ctx, void* handsActor, const FVector& at) {
     g_sceneArms.right = arm_ik::vec(v);
     qts_rotate(inv, g_m4.U, v);
     g_sceneArms.up = arm_ik::vec(v);
+    qts_rotate(inv, g_m4.F, v);
+    g_sceneArms.ahead = arm_ik::vec(v);
+    g_sceneArms.back = {-g_m4.F[0] * k, -g_m4.F[1] * k, -g_m4.F[2] * k};
     g_sceneArms.ms = GetTickCount64();
 }
 
@@ -12150,6 +12180,13 @@ void set_weapon_part_pose(int i, const float p[3], const float q[4]) {
     g_wPartOn[i] = true;
     g_wPartPose[i] = true;
     g_wPartAny = true;
+}
+bool gun_reflection(int* axis, float* plane) {
+    const float ws = weapon_written_scale();
+    if (g_gunReflAxis < 0 || !(ws > 1e-4f)) return false;
+    *axis = g_gunReflAxis;
+    *plane = g_gunReflPlane / ws;
+    return true;
 }
 float weapon_written_scale() { return g_wHoldable && g_wWrittenValid ? g_wWrittenScale : 1.0f; }
 void arm_pose_capture(const wchar_t* dir, uint32_t delayMs, int frames) {

@@ -99,12 +99,6 @@ int main() {
     check(worstDir < 0.005f, "the beam points as the hand does", worstDir, 0);
     check(leastNoAnchor > 0.1f, "a map without the anchor is caught (m)", leastNoAnchor, 0.12);
 
-    // The right stick's Y: the head's in play, the menu's while one is up, the head's again in a scene.
-    check(head_owns_pitch(true, false, false), "in play the stick does not pitch the view", 0, 1);
-    check(!head_owns_pitch(true, true, false), "the journal scrolls with the right stick", 1, 0);
-    check(head_owns_pitch(true, true, true), "a bathysphere ride's pause movie is no menu", 0, 1);
-    check(!head_owns_pitch(false, false, false), "no head drive, no claim", 1, 0);
-
     printf("menu-hands: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

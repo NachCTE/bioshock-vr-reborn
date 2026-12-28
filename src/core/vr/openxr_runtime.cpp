@@ -42,6 +42,7 @@
 #include <tlhelp32.h>
 #include <shlobj.h>
 #include <share.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -77,9 +78,9 @@ void release_eye_image(int eye) {
     g_eyeStep.released(eye, static_cast<uint32_t>(g_images[eye].size()));
 }
 
-// Flat frames (a save, a load, a menu) turn the left eye's ring alone, and the eyes stay apart until the swapchains are
-// rebuilt. The right ring is turned on to the left one's image. Call it just before the right eye is written: the image
-// let go here is never the one a frame submits.
+// Flat frames (a save, a load, a menu) turn the left eye's ring alone. SteamVR then shows a right eye that trembles on
+// every head turn until the swapchains are rebuilt, so the right ring is turned on to the left one's image. Call it just
+// before the right eye is written: the image let go here is never the one a frame submits.
 void right_eye_in_step() {
     if (!g_eyeStep.right_needs_turn(static_cast<uint32_t>(g_images[1].size()))) return;
     uint32_t index = 0;
@@ -316,6 +317,7 @@ XrSwapchain g_backdropSwapchains[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
 std::vector<XrSwapchainImageD3D11KHR> g_backdropImages[2];
 bool g_backdropFailed = false;
 constexpr uint32_t kBackdropSize = 1536; // 2026-10-23: with the 1024 cube (was 1280)
+uint32_t g_backdropW = kBackdropSize, g_backdropH = kBackdropSize; // grows to a kept stereo frame drawn into it
 std::atomic<bool> g_roomForceBackdrop{false};
 std::atomic<uint32_t> g_backdropLayersSubmitted{0};
 XrSwapchain g_cubeSwapchain = XR_NULL_HANDLE;
@@ -2160,14 +2162,25 @@ float g_roomDepthUuPerM = 0.0f;
 ID3D11Texture2D* g_roomImage = nullptr;
 bool g_roomImageSet = false;
 
-bool ensure_backdrop_swapchains() {
+bool ensure_backdrop_swapchains(uint32_t w, uint32_t h) {
+    if (w > g_backdropW || h > g_backdropH) {
+        g_backdropW = (std::max)(w, g_backdropW);
+        g_backdropH = (std::max)(h, g_backdropH);
+        bvr::cube_snapshot::forget_images(); // the backdrop pass had views on them
+        for (int e = 0; e < 2; ++e) {
+            if (g_backdropSwapchains[e] != XR_NULL_HANDLE) xrDestroySwapchain(g_backdropSwapchains[e]);
+            g_backdropSwapchains[e] = XR_NULL_HANDLE;
+            g_backdropImages[e].clear();
+        }
+    }
     if (g_backdropSwapchains[0] != XR_NULL_HANDLE && g_backdropSwapchains[1] != XR_NULL_HANDLE) return true;
     if (g_backdropFailed || !g_swapFormat || g_session == XR_NULL_HANDLE) return false;
     XrSwapchainCreateInfo sci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     sci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
     sci.format = g_swapFormat;
     sci.sampleCount = 1;
-    sci.width = sci.height = kBackdropSize;
+    sci.width = g_backdropW;
+    sci.height = g_backdropH;
     sci.faceCount = 1;
     sci.arraySize = 1;
     sci.mipCount = 1;
@@ -2191,7 +2204,7 @@ bool ensure_backdrop_swapchains() {
         }
     }
     BVR_LOG("xr: room snapshot: no cube layer - the room goes under the screen as a projection layer "
-            "(2 x %ux%u, %u images)", kBackdropSize, kBackdropSize,
+            "(2 x %ux%u, %u images)", g_backdropW, g_backdropH,
             static_cast<unsigned>(g_backdropImages[0].size()));
     return true;
 }
@@ -2466,18 +2479,40 @@ bool room_snapshot_layer(XrCompositionLayerCubeKHR* out, bool liveOnly = false) 
     return true;
 }
 
+// The stereo frame kept under the flat screen (hold_stereo, below).
+std::atomic<bool> g_holdStereo{false};
+std::atomic<bool> g_heldRoomAround{false}; // the room snapshot goes under the kept frame, past its edges
+std::atomic<bool> g_heldOld{false}; // set by each new hold: the frames kept before it are not this scene's
+ID3D11Texture2D* g_heldTex[2] = {};
+XrPosef g_heldPose[2] = {};
+XrFovf g_heldFov = {};
+bool g_heldValid[2] = {false, false};
+XrSwapchain g_heldSwapchains[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
+std::vector<XrSwapchainImageD3D11KHR> g_heldImages[2];
+uint32_t g_heldW = 0, g_heldH = 0;
+bool g_heldFailed = false;
+XrCompositionLayerProjection g_heldProj{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+XrCompositionLayerProjectionView g_heldViews[2] = {};
+
+bool held_showing() {
+    return g_holdStereo.load(std::memory_order_relaxed) && !g_heldOld.load(std::memory_order_relaxed) &&
+           g_heldValid[0] && g_heldValid[1] && !g_heldFailed;
+}
+
 // The room as a projection layer (no cube layer on this runtime): drawn per eye from
 // the located views of this frame, rotated into the cube's world frame.
 bool room_backdrop_layer(XrCompositionLayerProjection* out, XrCompositionLayerProjectionView views[2],
-                         bool liveOnly = false) {
-    if (!g_roomSnap.load(std::memory_order_relaxed) || room_use_cube_layer()) return false;
+                         bool liveOnly = false, bool withHeld = false) {
+    if (!g_roomSnap.load(std::memory_order_relaxed) || (!withHeld && room_use_cube_layer())) return false;
     if (g_cubeResetRequested.exchange(false, std::memory_order_relaxed)) bvr::cube_snapshot::reset();
     ID3D11Texture2D* src = liveOnly ? (bvr::cube_snapshot::valid() ? bvr::cube_snapshot::texture() : nullptr)
                                     : bvr::cube_snapshot::shown();
     if (!src || g_space == XR_NULL_HANDLE) return false;
     const XrView* v = g_viewsValid ? g_views : (g_viewsContentValid ? g_viewsContent : nullptr);
     if (!v) return false;
-    if (!ensure_backdrop_swapchains()) return false;
+    D3D11_TEXTURE2D_DESC hd{};
+    if (withHeld) g_heldTex[0]->GetDesc(&hd);
+    if (!ensure_backdrop_swapchains(hd.Width, hd.Height)) return false;
     float ry[4];
     room_yaw_quat(1.0f, ry);
     ID3D11Texture2D* depth = bvr::cube_snapshot::shown_depth(liveOnly);
@@ -2501,9 +2536,19 @@ bool room_backdrop_layer(XrCompositionLayerProjection* out, XrCompositionLayerPr
             const float qe[4] = {o.x, o.y, o.z, o.w};
             float qw[4];
             bvr::xrmath::quat_mul(ry, qe, qw); // world = rotY(yaw) * headset
+            bvr::cube_snapshot::Held held{withHeld ? g_heldTex[e] : nullptr};
+            if (withHeld) {
+                const XrQuaternionf& k = g_heldPose[e].orientation;
+                const float qk[4] = {k.x, k.y, k.z, k.w};
+                float inv[4];
+                bvr::xrmath::quat_conj(qk, inv);
+                bvr::xrmath::quat_mul(inv, qe, held.q);
+                held.tanH = tanf(g_heldFov.angleRight);
+                held.tanV = tanf(g_heldFov.angleUp);
+            }
             drawn = bvr::cube_snapshot::draw_backdrop(g_context, g_backdropImages[e][idx].texture, src, depth, qw,
                                                       tanf(v[e].fov.angleLeft), tanf(v[e].fov.angleRight),
-                                                      tanf(v[e].fov.angleUp), tanf(v[e].fov.angleDown), off);
+                                                      tanf(v[e].fov.angleUp), tanf(v[e].fov.angleDown), off, &held);
         }
         XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
         const bool released = XR_SUCCEEDED(xrReleaseSwapchainImage(g_backdropSwapchains[e], &ri));
@@ -2512,7 +2557,7 @@ bool room_backdrop_layer(XrCompositionLayerProjection* out, XrCompositionLayerPr
         views[e].pose = v[e].pose;
         views[e].fov = v[e].fov;
         views[e].subImage.swapchain = g_backdropSwapchains[e];
-        views[e].subImage.imageRect = {{0, 0}, {static_cast<int32_t>(kBackdropSize), static_cast<int32_t>(kBackdropSize)}};
+        views[e].subImage.imageRect = {{0, 0}, {static_cast<int32_t>(g_backdropW), static_cast<int32_t>(g_backdropH)}};
     }
     *out = XrCompositionLayerProjection{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     out->space = g_space;
@@ -2531,22 +2576,7 @@ bool room_backdrop_layer(XrCompositionLayerProjection* out, XrCompositionLayerPr
 // 2026-12-18 (#71): the last stereo frame, kept under the flat screen while a load stops the world (BS1: leaving the
 // main menu's live scene). Only while an adapter holds it (hold_stereo); a game that never does is unchanged.
 // Render thread, but for the two flags.
-std::atomic<bool> g_holdStereo{false};
-std::atomic<bool> g_heldRoomAround{false}; // the room snapshot goes under the kept frame, past its edges
-std::atomic<bool> g_heldOld{false}; // set by each new hold: the frames kept before it are not this scene's
-ID3D11Texture2D* g_heldTex[2] = {};
-XrPosef g_heldPose[2] = {};
-XrFovf g_heldFov = {};
-bool g_heldValid[2] = {false, false};
-XrSwapchain g_heldSwapchains[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
-std::vector<XrSwapchainImageD3D11KHR> g_heldImages[2];
-uint32_t g_heldW = 0, g_heldH = 0;
-bool g_heldFailed = false;
-XrCompositionLayerProjection g_heldProj{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
-XrCompositionLayerProjectionView g_heldViews[2] = {};
-
 void destroy_held() {
-    bvr::cube_snapshot::forget_images(); // copy_solid had views on them
     for (int e = 0; e < 2; ++e) {
         if (g_heldSwapchains[e] != XR_NULL_HANDLE) xrDestroySwapchain(g_heldSwapchains[e]);
         g_heldSwapchains[e] = XR_NULL_HANDLE;
@@ -2560,11 +2590,6 @@ void destroy_held() {
     g_roomImageSet = false;
     g_heldW = g_heldH = 0;
     g_heldFailed = false;
-}
-
-bool held_showing() {
-    return g_holdStereo.load(std::memory_order_relaxed) && !g_heldOld.load(std::memory_order_relaxed) &&
-           g_heldValid[0] && g_heldValid[1] && !g_heldFailed;
 }
 
 // A stereo eye image, just captured: kept while the hold is on, a pair every kHeldEveryMs (the world can stop on any
@@ -2602,7 +2627,7 @@ bool held_keep(int eye, ID3D11Texture2D* img, float tanH, float tanV) {
     }
     if (!g_heldTex[eye]) {
         d.Usage = D3D11_USAGE_DEFAULT;
-        d.BindFlags = 0;
+        d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         d.CPUAccessFlags = 0;
         d.MiscFlags = 0;
         if (FAILED(g_device->CreateTexture2D(&d, nullptr, &g_heldTex[eye]))) return false;
@@ -2650,10 +2675,6 @@ const XrCompositionLayerBaseHeader* held_layer() {
         g_heldH = d.Height;
         BVR_LOG("xr: held stereo frame under the flat screen (2 x %ux%u)", g_heldW, g_heldH);
     }
-    // With the room under it the frame is blended: solid inside its field of view, clear past it. An opaque projection
-    // layer covers the whole view, black outside its own.
-    bool blend = g_heldRoomAround.load(std::memory_order_relaxed);
-    constexpr float kFade = 0.1f; // of the frame: the room, seen from other spots, never meets it exactly
     for (int e = 0; e < 2; ++e) {
         uint32_t idx = 0;
         XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
@@ -2661,8 +2682,7 @@ const XrCompositionLayerBaseHeader* held_layer() {
         XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
         wi.timeout = XR_INFINITE_DURATION;
         const bool ready = XR_SUCCEEDED(xrWaitSwapchainImage(g_heldSwapchains[e], &wi)) && idx < g_heldImages[e].size();
-        if (ready && blend) blend = bvr::cube_snapshot::copy_solid(g_context, g_heldImages[e][idx].texture, g_heldTex[e], kFade);
-        if (ready && !blend) g_context->CopyResource(g_heldImages[e][idx].texture, g_heldTex[e]);
+        if (ready) g_context->CopyResource(g_heldImages[e][idx].texture, g_heldTex[e]);
         XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
         if (XR_FAILED(xrReleaseSwapchainImage(g_heldSwapchains[e], &ri)) || !ready) return nullptr;
         g_heldViews[e] = XrCompositionLayerProjectionView{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW};
@@ -2672,7 +2692,6 @@ const XrCompositionLayerBaseHeader* held_layer() {
         g_heldViews[e].subImage.imageRect = {{0, 0}, {static_cast<int32_t>(g_heldW), static_cast<int32_t>(g_heldH)}};
     }
     g_heldProj = XrCompositionLayerProjection{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
-    if (blend) g_heldProj.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
     g_heldProj.space = g_space;
     g_heldProj.viewCount = 2;
     g_heldProj.views = g_heldViews;
@@ -2771,10 +2790,11 @@ bool ensure_foreground_swapchains() {
 }
 
 // Render thread, after an eye image is captured: that image into its foreground swapchain, the mask in its alpha.
-void capture_foreground(int eye, ID3D11Texture2D* eyeImage) {
+// `masked`: the image already carries it (a rebuilt eye).
+void capture_foreground(int eye, ID3D11Texture2D* eyeImage, bool masked = false) {
     g_eyeAlphaOk[eye] = false;
     EyeAlphaFn alpha = g_eyeAlphaWriter.load(std::memory_order_relaxed);
-    if (!alpha || !g_fgWanted || !ensure_foreground_swapchains()) return;
+    if ((!alpha && !masked) || !g_fgWanted || !ensure_foreground_swapchains()) return;
     uint32_t idx = 0;
     XrSwapchainImageAcquireInfo ai{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     if (XR_FAILED(xrAcquireSwapchainImage(g_fgSwapchains[eye], &ai, &idx))) return;
@@ -2783,7 +2803,7 @@ void capture_foreground(int eye, ID3D11Texture2D* eyeImage) {
     if (XR_SUCCEEDED(xrWaitSwapchainImage(g_fgSwapchains[eye], &wi)) && idx < g_fgImages[eye].size()) {
         ID3D11Texture2D* img = g_fgImages[eye][idx].texture;
         g_context->CopyResource(img, eyeImage);
-        g_eyeAlphaOk[eye] = alpha(g_context, img, static_cast<int>(g_swapFormat), g_swapW, g_swapH);
+        g_eyeAlphaOk[eye] = masked || alpha(g_context, img, static_cast<int>(g_swapFormat), g_swapW, g_swapH);
     }
     XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
     xrReleaseSwapchainImage(g_fgSwapchains[eye], &ri);
@@ -6110,7 +6130,14 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                 hf.dst = g_images[held][hidx].texture;
                                 hf.w = g_swapW; hf.h = g_swapH;
                                 hf.tanH = seamTanH; hf.tanV = seamTanV;
+                                hf.wantHands = g_fgWanted;
                                 how = rebuild(g_context, hf);
+                                // The hands of this very image: the copy from the eye's last capture is a frame
+                                // older and would double them.
+                                if (how == 1) {
+                                    g_eyeAlphaOk[held] = false;
+                                    if (hf.hands) capture_foreground(held, hf.hands, true);
+                                }
                             }
                             release_eye_image(held);
                             if (how == 1) {
@@ -6124,7 +6151,6 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                     g_eyePose[held] = g_viewsContent[held].pose;
                                 g_eyeValid[held] = true;
                                 ++g_heldRebuilds;
-                                g_eyeAlphaOk[held] = false; // its foreground copy is a frame older: doubled hands
                             } else {
                                 ++g_heldCopies;
                             }
@@ -6405,10 +6431,14 @@ void on_present_end(IDXGISwapChain* swapchain) {
                     // opaque quad over it, so the room shows all around the board.
                     // A held stereo frame, while there is one, instead of the room, or over it.
                     const bool hidden = GetTickCount64() < g_screenHiddenUntil.load(std::memory_order_relaxed);
-                    const XrCompositionLayerBaseHeader* held = hidden ? nullptr : held_layer();
-                    const bool wantRoom = !hidden && (!held || g_heldRoomAround.load(std::memory_order_relaxed));
-                    const XrCompositionLayerBaseHeader* room =
-                        wantRoom ? room_layer(&cube, &roomProj, roomViews, false) : nullptr;
+                    // Over the room it is drawn into the room's own layer. As a second, blended projection layer the
+                    // world ended at its rectangle in a headset test through Virtual Desktop (2026-12-27).
+                    const XrCompositionLayerBaseHeader* room = nullptr;
+                    if (!hidden && held_showing() && g_heldRoomAround.load(std::memory_order_relaxed) &&
+                        room_backdrop_layer(&roomProj, roomViews, false, true))
+                        room = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&roomProj);
+                    const XrCompositionLayerBaseHeader* held = hidden || room ? nullptr : held_layer();
+                    if (!hidden && !room && !held) room = room_layer(&cube, &roomProj, roomViews, false);
                     if (room || held) {
                         if (room) layers[layerCount++] = room;
                         if (held) layers[layerCount++] = held;

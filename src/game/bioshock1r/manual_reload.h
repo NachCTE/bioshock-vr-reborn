@@ -57,6 +57,7 @@ struct HandPlacement {
     float fist[3] = {};     // the middle of the finger joints, what a closed hand holds (the clip's component space)
     float across[3] = {};   // from the index finger's root to the little finger's
     float shoulder[3] = {}; // behind the free hand's shoulder, in the world: where the chemical thrower's hose runs to
+    float hoseShoulder[3] = {}; // the same on the side where the hose leaves the drawn tank: where it runs on the tank
 };
 // Game thread: a designed grip for the part the free hand carries now (grips.h), or null - bones.cpp
 // curls that hand's fingers by it, carry() places the part by it.

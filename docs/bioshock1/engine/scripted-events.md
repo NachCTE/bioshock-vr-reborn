@@ -163,7 +163,11 @@ them. `scene_arms_compose` (bones.cpp) leaves the hands, the fingers and the syr
 game animated them and re-solves only the five sleeve bones of each arm, from the wrist to
 the player's shoulders. The sleeve mesh has no cloth near the shoulder (in play the same gap
 shows from about 55 degrees down), so a scene's arm starts 14 cm further back and 12 cm lower
-than in play and lengthens to reach the wrist.
+than in play. The injection holds the hands up to 1.35 arm lengths from there, and arms that long
+read as wrong in the headset: the hands actor comes back toward the body until 0.95 of the arm's
+length reaches the further hand (`scene_pull`), and only what is left lengthens the sleeve. The
+syringe and the effects hang on the hand bones and come along. The arc of lightning beside the
+left hand is the game's own: `ElectricEquipArc` sits 10 units ahead and 10 aside of bone 6.
 
 Harness trap (session 22, marker retirement fallout): nothing pre-arms
 vrinput at boot anymore, and test presses only compose while vrinput is

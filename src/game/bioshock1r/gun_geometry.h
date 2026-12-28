@@ -151,14 +151,6 @@ inline void box_corners(const Bounds& b, const float origin[3], const float axes
     }
 }
 
-// How far a point is from the gun's box, authored units (0 inside). `p` and the frame bone's pose (`frameP`, `frameQ`)
-// are in the weapon's own frame.
-inline float box_distance(const Bounds& b, Vec frameP, arm_ik::Quat frameQ, Vec p) {
-    const Vec l = arm_ik::rotate(arm_ik::conj(frameQ), p - frameP);
-    const auto out = [](float v, float lo, float hi) { return v < lo ? lo - v : v > hi ? v - hi : 0.0f; };
-    return arm_ik::length(Vec{out(l.x, b.lo.x, b.hi.x), out(l.y, b.lo.y, b.hi.y), out(l.z, b.lo.z, b.hi.z)});
-}
-
 // The drawn gun is in the hand `hand` (world, the aim pose's origin): no corner is farther from it than the box is long
 // plus `slackUu`. A scripted scene, a hack or a teleport leaves the gun where it was last drawn, thousands of uu away.
 inline bool box_in_hand(const Bounds& b, float scale, const float corners[8][3], const float hand[3], float slackUu) {
@@ -166,6 +158,14 @@ inline bool box_in_hand(const Bounds& b, float scale, const float corners[8][3],
     for (int i = 0; i < 8; ++i)
         if (arm_ik::length(Vec{corners[i][0] - hand[0], corners[i][1] - hand[1], corners[i][2] - hand[2]}) > reach) return false;
     return true;
+}
+
+// How far a point is from the gun's box, authored units (0 inside). `p` and the frame bone's pose (`frameP`, `frameQ`)
+// are in the weapon's own frame.
+inline float box_distance(const Bounds& b, Vec frameP, arm_ik::Quat frameQ, Vec p) {
+    const Vec l = arm_ik::rotate(arm_ik::conj(frameQ), p - frameP);
+    const auto out = [](float v, float lo, float hi) { return v < lo ? lo - v : v > hi ? v - hi : 0.0f; };
+    return arm_ik::length(Vec{out(l.x, b.lo.x, b.hi.x), out(l.y, b.lo.y, b.hi.y), out(l.z, b.lo.z, b.hi.z)});
 }
 
 // ---- the mirror ---------------------------------------------------------------------------------

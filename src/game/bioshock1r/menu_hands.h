@@ -40,9 +40,4 @@ constexpr bool out_of_play(bool was, bool dead, std::wstring_view door) { return
 // play (above), or a menu that hides the hands they come from.
 constexpr bool aids_hidden(bool unarmed, bool out, const MenuHands& menu) { return unarmed || out || menu.hide; }
 
-// The head owns the view's pitch, so the right stick's Y never reaches the game - except in a menu screen over the live
-// world, which scrolls its text with it (the journal, the manual). `panel`: a menu screen is up; a scripted scene or a
-// bathysphere ride (`scene`) pushes the pause movie with no menu to scroll.
-constexpr bool head_owns_pitch(bool driving, bool panel, bool scene) { return driving && (!panel || scene); }
-
 } // namespace bvr::b1r

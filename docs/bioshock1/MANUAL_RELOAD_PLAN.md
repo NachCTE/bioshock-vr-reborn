@@ -139,7 +139,8 @@ Each step is one commit with its host tests, built and installed; the simulator 
    clip's hand never holds the tube), push it in (1.10-1.50), then the clip ends. It came from the pouch until
    2026-12-27: the tube is a hose to the fuel on the player's back, so a loose piece of it at the waist looked wrong.
    In the hand the third `Bone_Hose` (the end that goes into the tank) is in the fist, the other two run back to the
-   shoulder (`hose_point`). The wrench is no step: the two-handed grip holds it. The gun's root frame is the grip's (`palm_in_gun` equals
+   shoulder (`hose_point`). On the tank it runs to the shoulder on its own side the whole time the gun is held, with the
+   manual reload off as well (`rest_hose`). The wrench is no step: the two-handed grip holds it. The gun's root frame is the grip's (`palm_in_gun` equals
    `palm_in_grip` on every frame).
    The original plan for this step: Fetch a tank (the `ChemicalThrower_*`
    ammunition is the tank; the ammo model socket is to be found - the class names no

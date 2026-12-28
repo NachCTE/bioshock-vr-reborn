@@ -892,13 +892,14 @@ int __fastcall AbilityInitDetour(void* self, void* edx, int32_t nameIndex, int32
 // hand's (its plasmid aim mirrored) for the second hands' own object. Off VR aim, or with no ray: the game's own.
 Slot g_tkRay{"tkRay"};
 std::atomic<uint32_t> g_tkRays[2] = {0, 0};
+std::atomic<int> g_tkHand{0};
 void __fastcall TkRayDetour(void* self, void* edx, float* outOrigin, float* outDir) {
     using RayFn = void(__fastcall*)(void*, void*, float*, float*);
     const RayFn orig = reinterpret_cast<RayFn>(g_tkRay.original);
     const int hand = second_hands::is_right_ability(self) ? second_hands::role() : 0;
+    g_tkHand.store(hand, std::memory_order_relaxed);
     float o[3], d[3];
-    const bool ok = g_enabled.load(std::memory_order_relaxed) && outOrigin && outDir &&
-                    (hand ? plasmid_ray_right(o, d) : hand_ray(0, o, d));
+    const bool ok = outOrigin && outDir && telekinesis_ray(hand, o, d);
     if (!ok) {
         orig(self, edx, outOrigin, outDir);
         return;
@@ -1945,6 +1946,11 @@ bool hand_ray(int hand, float origin[3], float dir[3]) {
     return true;
 }
 
+int telekinesis_hand() { return g_tkHand.load(std::memory_order_relaxed); }
+bool telekinesis_ray(int hand, float origin[3], float dir[3]) {
+    return g_enabled.load(std::memory_order_relaxed) && (hand ? plasmid_ray_right(origin, dir) : hand_ray(0, origin, dir));
+}
+
 void init(const bvr::pattern_scan::ProcessImage& image, const patterns::Symbols& symbols) {
     g_imageBase = image.base;
     g_image = image;
@@ -2652,7 +2658,7 @@ void on_calcview(const FrameContext& ctx) {
     // The second ray: the right hand's plasmid with the plasmids dual-wielded (mirrored aim); the left hand's with a
     // gun + plasmid (the plasmid's cast aim). The second laser and reticle stand on it.
     const Ray* r2 = g_plasmidRayR.valid ? &g_plasmidRayR
-                    : loadout::left_ray_beside_gun(gun_plasmid(), second_hands::holds_plasmid(),
+                    : loadout::left_ray_beside_gun(gun_plasmid(), second_hands::holds_plasmid(), two_hand::held(),
                                                    g_ray[0].valid && !g_ray[0].synthetic)
                         ? &g_ray[0]
                         : nullptr;

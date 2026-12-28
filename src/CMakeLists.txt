@@ -67,9 +67,9 @@ add_library(bioshockvr SHARED
     core/vr/builtin_controller.cpp
     core/vr/builtin_controller.h
     core/vr/openxr_input.cpp
-    core/vr/local_moves.h
     core/vr/keep_picture.h
     core/vr/room_due.h
+    core/vr/local_moves.h
     core/vr/openxr_input.h
     core/vr/openxr_runtime.cpp
     core/vr/openxr_runtime.h
@@ -132,6 +132,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/button_icons.cpp
     game/bioshock1r/menu_blur.cpp
     game/bioshock1r/swap_hold.cpp
+    game/bioshock1r/swf_purge.cpp
     game/bioshock1r/wheel_state.h
     game/bioshock1r/wheel_mirror.h
     game/bioshock1r/wheel_dial.h
