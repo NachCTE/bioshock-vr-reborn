@@ -36,6 +36,12 @@ int main() {
     check(!menu_hands(true, false, false, false).point, "Hands, none drawn: the controller points", 1, 0);
     check(menu_hands(true, true, true, false).hide, "Controllers: the hands are hidden", 0, 1);
 
+    // The lasers go with the hands they come from, and come back with them.
+    check(aids_hidden(false, menu_hands(true, true, true, false)), "Controllers: no laser from the gun or the plasmid", 0, 1);
+    check(!aids_hidden(false, menu_hands(true, false, true, false)), "Hands: their lasers stay", 1, 0);
+    check(!aids_hidden(false, menu_hands(false, true, true, false)), "the menu closed: the lasers are back", 1, 0);
+    check(aids_hidden(true, menu_hands(false, true, true, false)), "nothing to aim with: no laser, menu or not", 0, 1);
+
     // A controller mapped into the game and back is where it was, pointing the same way, with the head anchor in it.
     float worst = 0.0f, worstDir = 0.0f, leastNoAnchor = 1000.0f;
     for (int camYaw = 0; camYaw < 65536; camYaw += 8192)

@@ -323,7 +323,7 @@ void sync_legacy_style() {
     g_aimStyle[0].store(st, std::memory_order_relaxed);
     g_aimStyle[1].store(st, std::memory_order_relaxed);
 }
-std::atomic<bool> g_aidsSuppressed{false}; // camera.cpp aim_suppressed(): nothing in the hands, or a scene
+std::atomic<bool> g_aidsSuppressed{false}; // menu_hands.h aids_hidden(): nothing in the hands, a scene, or a menu
 // 2026-10-25: the reticle where its ray meets the scene (laser_draw measure; BO3 Zombies VR and Darkness II VR
 // trace for it), the distance above only until a measurement comes in. F10 Aim > Reticle.
 std::atomic<bool> g_dotDynamic{true};
