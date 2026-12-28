@@ -68,6 +68,7 @@ std::atomic<bool> g_afwStale{true};
 std::atomic<bool> g_afwRefine{true};
 std::atomic<bool> g_afwHandFollow{true};   // the held eye's own hands follow the controllers
 std::atomic<bool> g_afwStillShade{true};   // and keep their own highlights while both are still
+std::atomic<bool> g_afwLight{true};        // a film on a screen or a flickering light reaches both eyes in the same present
 std::atomic<int> g_afwGrid{2};
 // Crash isolation (2026-10-10: the driver crashed 5-11 s into AFW twice; a 30 s offline soak
 // of the rebuild did not): off = AlternateEye with the held eye left to the compositor.
@@ -236,6 +237,15 @@ struct EyeStore {
     ID3D11Texture2D* hm = nullptr;               // its hands mask (render size), when hmValid
     ID3D11ShaderResourceView* hmSrv = nullptr;
     bool hmValid = false;
+    // The image before `out` and its depth: where the picture on a surface changed since, the
+    // rebuild takes the fresh pixel (afw_gpu.h's Params::before).
+    ID3D11Texture2D* outBefore = nullptr;
+    ID3D11ShaderResourceView* outBeforeSrv = nullptr;
+    ID3D11Texture2D* lzBefore = nullptr;
+    ID3D11ShaderResourceView* lzBeforeSrv = nullptr;
+    tgpu::Camera outCam, camBefore;
+    uint64_t outMs = 0, beforeMs = 0;
+    bool beforeValid = false;
     ID3D11Texture2D* in[2] = {};                 // input colour ping-pong (the audit)
     ID3D11ShaderResourceView* inSrv[2] = {};
     int inCur = 0;
@@ -941,6 +951,7 @@ bool ensure_tex(ID3D11Texture2D** t, ID3D11ShaderResourceView** s, uint32_t w, u
 void release_store() {
     for (EyeStore& e : g_store) {
         rel(e.outSrv); rel(e.out); rel(e.lzSrv); rel(e.lz); rel(e.hmSrv); rel(e.hm);
+        rel(e.outBeforeSrv); rel(e.outBefore); rel(e.lzBeforeSrv); rel(e.lzBefore);
         for (int i = 0; i < 2; ++i) { rel(e.inSrv[i]); rel(e.in[i]); }
         e = EyeStore{};
     }
@@ -1354,6 +1365,10 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
     //    sample may feed the next rebuild; F10 lives in a separate quad and never
     //    changes this history or its validity.
     if (g_afw.load() && written && !f.sequential) {
+        std::swap(st.out, st.outBefore); std::swap(st.outSrv, st.outBeforeSrv);
+        std::swap(st.lz, st.lzBefore); std::swap(st.lzSrv, st.lzBeforeSrv);
+        st.beforeValid = st.afwValid && st.ow == f.dstW && st.oh == f.dstH && st.lw == f.srcW && st.lh == f.srcH;
+        st.camBefore = st.outCam; st.beforeMs = st.outMs;
         const bool okOut = ensure_tex(&st.out, &st.outSrv, f.dstW, f.dstH, DXGI_FORMAT_R8G8B8A8_UNORM);
         if (okOut) {
             ctx->CopyResource(st.out, f.dst);
@@ -1367,6 +1382,7 @@ bool process_eye(ID3D11DeviceContext* ctx, const bvr::vr::EyeFrame& f) {
         if (source) {
             ctx->CopyResource(st.lz, g_guides.linear_z());
             st.lw = f.srcW; st.lh = f.srcH;
+            st.outCam = st.cam; st.outMs = now;
             st.afwValid = true;
             g_freshValid = true;
             // The hands mask rides with the depth: the rebuild takes the hands from the fresh
@@ -1609,6 +1625,8 @@ int held_rebuild(ID3D11DeviceContext* ctx, bvr::vr::HeldFrame& hf) {
     // FOV field, but the capture's disparity probe reads the hands' geometry as the world's lens
     // with a depth factor (`afw lens 1.38` scored worse than the depth gain alone).
     p.fgTanGain = g_afwLensGain.load() > 0.0f ? g_afwLensGain.load() : 1.0f;
+    p.before.valid = g_afwLight.load() && F.beforeValid && now - F.beforeMs < maxHeldAgeMs;
+    p.before.color = F.outBeforeSrv; p.before.depth = F.lzBeforeSrv; p.before.cam = F.camBefore;
     if (freshSource && native_repair::copy_output(ctx, hf.dst, F.build, hf.fresh, hf.tanH, hf.tanV)) {
         ++g_tally.afwRebuilds;
         ++g_life.afwRebuilds;
@@ -1910,6 +1928,10 @@ void handle_command(const char* verb, const char* args) {
         else if (word(args, "handfollow")) {
             g_afwHandFollow.store(strstr(args, "off") == nullptr);
             BVR_LOG("[afw] the held eye's hands follow the controllers: %s", g_afwHandFollow.load() ? "on" : "OFF");
+        }
+        else if (word(args, "light")) {
+            g_afwLight.store(strstr(args, "off") == nullptr);
+            BVR_LOG("[afw] a changing picture reaches both eyes together: %s", g_afwLight.load() ? "on" : "OFF");
         }
         else if (word(args, "stillshade")) {
             g_afwStillShade.store(strstr(args, "off") == nullptr);

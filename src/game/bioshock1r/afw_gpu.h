@@ -116,6 +116,10 @@ struct Params {
     // texel is unprojected from its source and projected into the target with the hands'
     // tangents, in both sources. 1 = the hands share the world's lens. Needs the masks.
     float fgTanGain = 1.0f;
+    // The fresh eye's image before `fresh` (its mask is not needed). Where the picture on a surface
+    // changed between the two, a film on a screen or a flickering lamp, the rebuilt eye takes the
+    // fresh pixel, so both eyes show one moment. Not valid = off.
+    Source before;
     // Opt-in native foreground composition before game post-processing. Both
     // sources are HDR at depth resolution; their old foreground is excluded.
     // Native colour is premultiplied, transmittance is the remaining world factor.
