@@ -8900,7 +8900,7 @@ void rig2_effects_hide(bool hide, const void* rig) {
             if (f.actor && s_hid[j] == f.actor && rig && hand_mesh_on(f, rig, cur))
                 script::set_bool(f.actor, L"bHidden", false);
     }
-    BVR_LOG("[hands2] the plasmid hand's %d effect(s) shown again (the left hand left the gun)", s_n);
+    BVR_LOG("[hands2] the plasmid hand's %d effect(s) shown again (the hand let go of the gun or the camera)", s_n);
     s_n = 0;
 }
 
@@ -10793,7 +10793,9 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         g_gpLeftDrawn = gp && rig2Up && !two_hand::held() && !manual_reload::active() &&
                         !manual_reload::hand_closed_on_part() && !manual_reload::dragging();
         palette::set_second_draws_left(g_gpLeftDrawn);
-        rig2_effects_hide(gp && second_hands::actor() && !g_gpLeftDrawn, second_hands::actor());
+        // The same while the free hand holds the research camera: a plasmid's ball in that palm covered the viewfinder.
+        rig2_effects_hide(second_hands::actor() && ((gp && !g_gpLeftDrawn) || ((gp || gpR) && palette::camera_free_grip() > 0.0f)),
+                          second_hands::actor());
         g_gpRightDrawn = gpR && rig2Up && !two_hand::held() && !manual_reload::active() &&
                          !manual_reload::hand_closed_on_part() && !manual_reload::dragging();
         palette::set_second_gun_right(g_gpRightDrawn);

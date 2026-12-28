@@ -1268,6 +1268,7 @@ bool world_to_hands(const float w[3], float out[3]) {
 }
 bool world_to_second_hands(const float w[3], float out[3]) { return world_to_actor(second_hands::actor(), w, out); }
 
+float camera_free_grip() { return g_cameraFreeGrip.load(std::memory_order_relaxed); }
 void set_camera_free_grip(float w) { g_cameraFreeGrip.store(w, std::memory_order_relaxed); }
 void hold_camera_grip() { g_cameraGripMs.store(GetTickCount64(), std::memory_order_relaxed); }
 
