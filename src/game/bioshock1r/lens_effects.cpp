@@ -11,6 +11,8 @@
 
 #include <windows.h>
 
+#include <MinHook.h>
+
 #include <cstdint>
 
 namespace bvr::b1r::lens_effects {
@@ -108,7 +110,24 @@ bool put(void* actor, const FVector& at, const FRotator& rot) {
     }
 }
 
+using ScaleFn = void(__fastcall*)(void* controller, void* edx, void* stack, float* result);
+ScaleFn g_scale = nullptr;
+
+void __fastcall scale_detour(void* controller, void* edx, void* stack, float* result) {
+    g_scale(controller, edx, stack, result);
+    if (result) *result = view_angle_scale(*result, vr::session_live() && !vr::cinematic_active());
+}
+
 } // namespace
+
+void install(const bvr::pattern_scan::ProcessImage& image) {
+    bvr::pattern_scan::NativeScanResult found;
+    MH_STATUS st = MH_ERROR_FUNCTION_NOT_FOUND;
+    if (bvr::pattern_scan::find_native_function(image, "APlayerController", "GetCombinedCameraAnimationsFOVScale", found))
+        st = MH_CreateHook(found.function, reinterpret_cast<void*>(&scale_detour), reinterpret_cast<void**>(&g_scale));
+    if (st == MH_OK) st = MH_EnableHook(found.function);
+    BVR_LOG("[lens] a camera animation's angle of view: %s", st == MH_OK ? "held in the headset" : MH_StatusToString(st));
+}
 
 void on_hands_event(void* hands, const wchar_t* event) {
     if (!hands || !event || wcscmp(event, L"TelekinesisActive")) return;

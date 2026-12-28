@@ -42,6 +42,10 @@ inline bool lay_out(const Sprite& s, bool inView) {
     return true;
 }
 
+// A camera animation multiplies the game's angle of view by this. In the Little Sister's rescue it opens from 100 to 150
+// degrees: on a monitor a rush, in the headset the whole world shrinks and smears. There the view keeps its angle.
+inline float view_angle_scale(float games, bool inView) { return inView ? 1.0f : games; }
+
 // Telekinesis' whirlpool is a funnel (UU, in its own frame): the middle of its mouth, 28 wide, and of its tip, 5 wide.
 constexpr float kFunnelMouth[2] = {0.0f, -17.4f}, kFunnelTip[2] = {108.0f, 1.0f};
 // The eye looks down its middle from this far inside, so that the rim of the mouth stays behind both eyes. It is made larger

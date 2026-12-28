@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/hooks/pattern_scan.h"
 #include "game/shared/ue_math.h"
 
 // The game plays its full-screen effects as sprites held in front of the camera: water on the lens, the red flash and the
@@ -7,6 +8,7 @@
 // each was a rectangle in the middle of the view, so they are made to fill the view of both eyes.
 namespace bvr::b1r::lens_effects {
 
+void install(const bvr::pattern_scan::ProcessImage& image); // a camera animation leaves the headset's angle of view alone
 void tick(void* playerController); // game thread, every CalcView
 
 // Telekinesis' whirlpool and burst hang on the hands actor itself. On a monitor that is the eye, looking where the player
