@@ -19,6 +19,11 @@ void init(void* getBoneCoords);
 // the result unwritten or non-finite.
 bool locate(void* weapon, float origin[3], float socketAxes[3][3], float boneAxes[3][3]);
 
+// Game thread. locate()'s result in the weapon ACTOR's own space, DrawScale included, as the gun is drawn (size,
+// parts, the reflected left-hand gun). From the size lane's written bone when it writes this gun, else from the
+// engine's answer and the actor's placement read in the same call (#141, barrel_compose.h).
+bool local(void* weapon, float origin[3], float socketAxes[3][3], float boneAxes[3][3]);
+
 // Game thread. A BONE of `actor`'s mesh (by GNames index) in world space - origin, then its X, Y
 // and Z axes normalised - as the engine places it now (2026-10-20, the manual reload's parts).
 bool bone_coords(void* actor, int32_t nameIndex, float origin[3], float axes[3][3]);

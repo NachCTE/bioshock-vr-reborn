@@ -9241,6 +9241,35 @@ void anim_check(const Qts* A, int n) {
     c.havePrev = true;
 }
 
+// #141: the gun hand's grip socket in the world, per compose (barrel_compose.h).
+barrel_compose::Socket g_drawnRing[16];
+uint32_t g_drawnSerial = 0;
+
+// `fix`: the gun's draw is corrected on top of the socket (the palette route without the socket write), else null.
+void push_drawn_socket(const palette::Sim* fix, const float aLoc[3], const float qa[4], float k, bool late, uint64_t now) {
+    float p[3], q[4];
+    if (!g_bones || !read_n(g_bones[patterns::kBoneWeaponAttach].p, p, 12) ||
+        !read_n(g_bones[patterns::kBoneWeaponAttach].q, q, 16))
+        return;
+    barrel_compose::Socket s;
+    for (int c = 0; c < 3; ++c) p[c] *= k;
+    qts_rotate(qa, p, s.rawP);
+    for (int c = 0; c < 3; ++c) s.rawP[c] += aLoc[c];
+    quat_mul(qa, q, s.rawQ);
+    memcpy(s.p, s.rawP, 12);
+    memcpy(s.q, s.rawQ, 16);
+    if (fix) {
+        qts_rotate(fix->q, s.rawP, s.p);
+        for (int c = 0; c < 3; ++c) s.p[c] = s.p[c] * fix->s + fix->t[c];
+        quat_mul(fix->q, s.rawQ, s.q);
+        s.scale = fix->s;
+    }
+    s.ms = now;
+    s.late = late;
+    s.serial = ++g_drawnSerial;
+    g_drawnRing[s.serial % std::size(g_drawnRing)] = s;
+}
+
 void m4_compose(bool late) {
     if (!g_m4.active || !g_skelInst || !g_bones || !g_evCopyValid || g_evCopyInst != g_skelInst) return;
     if (GetTickCount64() - g_m4.ms > 250) { // stale targets: a gated frame or a menu
@@ -10420,6 +10449,8 @@ void m4_compose(bool late) {
                 wx.lWeapon = lw;
             }
         }
+        if (palX[held].valid && heldSockets == 1 && (weaponOnSocket || wx.valid))
+            push_drawn_socket(weaponOnSocket ? nullptr : &wx.dWorld, aLoc, qa, k, late, now);
         if (late) {
             g_recWx = wx; // the drawn gun's own correction, for the recording (write_pose)
             pose_capture_write(A, n, aLoc, qa, k, palX, mir, weaponOnSocket, now);
@@ -10437,6 +10468,7 @@ void m4_compose(bool late) {
         (late ? g_m4Late : g_m4Composes).fetch_add(1, std::memory_order_relaxed);
     }
     if (!usePalette) (late ? g_m4Late : g_m4Composes).fetch_add(1, std::memory_order_relaxed);
+    if (!usePalette && g_m4.held == 1 && haveWrist[1]) push_drawn_socket(nullptr, aLoc, qa, k, late, now);
 
     // ---- s86g: PIVOTPROBE (`vrhands pivotprobe on`) --------------------------------------
     // The bone-level truth for the simulator loop (PIVOT_SIM_PROTOCOL.md): after the LATE
@@ -12248,6 +12280,30 @@ bool gun_reflection(int* axis, float* plane) {
     if (g_gunReflAxis < 0 || !(ws > 1e-4f)) return false;
     *axis = g_gunReflAxis;
     *plane = g_gunReflPlane / ws;
+    return true;
+}
+int drawn_sockets(barrel_compose::Socket* out, int cap) {
+    const uint64_t now = GetTickCount64();
+    int n = 0;
+    for (uint32_t i = 0; i < std::size(g_drawnRing) && i < g_drawnSerial && n < cap; ++i) {
+        const barrel_compose::Socket& s = g_drawnRing[(g_drawnSerial - i) % std::size(g_drawnRing)];
+        if (now - s.ms >= 100) break;
+        out[n++] = s;
+    }
+    return n;
+}
+bool weapon_written_bone(void* weapon, int i, float p[3], float q[4], float s[3]) {
+    if (!weapon || weapon != g_wHoldable || !g_wWrittenValid || i < 0 || i >= g_wBoneCount || i >= kMaxBones)
+        return false;
+    memcpy(p, g_wWritten[i].p, 12);
+    memcpy(q, g_wWritten[i].q, 16);
+    memcpy(s, g_wWritten[i].s, 12);
+    return true;
+}
+bool drawn_gun_reflection(int* axis, float* plane) {
+    if (g_gunReflAxis < 0) return false;
+    *axis = g_gunReflAxis;
+    *plane = g_gunReflPlane;
     return true;
 }
 float weapon_written_scale() { return g_wHoldable && g_wWrittenValid ? g_wWrittenScale : 1.0f; }

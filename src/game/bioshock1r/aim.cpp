@@ -20,6 +20,7 @@
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/barrel_axis.h"
+#include "game/bioshock1r/barrel_compose.h"
 #include "game/bioshock1r/barrel_hold.h"
 #include "game/bioshock1r/body.h"
 #include "game/bioshock1r/bones.h"
@@ -33,6 +34,7 @@
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/muzzle.h"
+#include "game/bioshock1r/scenedraw.h"
 #include "game/bioshock1r/screens.h"
 #include "game/bioshock1r/script_call.h"
 #include "game/bioshock1r/sound_engine.h"
@@ -152,6 +154,43 @@ BarrelRest g_barrelRests[8];
 int g_barrelRestNext = 0;
 barrel_hold::RestGate g_restGate;
 bool g_barrelTurned = false; // the barrel in use was measured on a gun the other hand turned
+// #141 (barrel_compose.h): the gun as this call composes it from the drawn grip socket, set by update_barrel.
+struct Drawn {
+    void* weapon = nullptr; // the gun in hand, composed or not
+    bool valid = false;
+    const char* why = "";
+    float muzzle[3] = {}, socketAxes[3][3] = {}, boneAxes[3][3] = {}; // world
+    float L[3] = {}, axisL[3] = {};                                   // weapon-actor space
+    barrel_compose::Socket s;
+    float dist = -1.0f; // the weapon actor from its socket, when it was calibrated this call
+};
+Drawn g_drawn;
+// Each gun's constant turn on the grip socket.
+struct GripTurn {
+    void* weapon = nullptr;
+    const wchar_t* cls = nullptr; // another class at the same address is another gun
+    bool ok = false;     // calibrated in this run
+    bool seeded = false; // q from the table below until then
+    bool saidComposed = false, saidMeasured = false;
+    float q[4] = {0, 0, 0, 1};
+};
+// The turns measured in the simulator, so a gun is composed from its first frame, moving or not; a calibration on a
+// still gun replaces them.
+struct GripSeed {
+    const wchar_t* cls;
+    float q[4];
+};
+constexpr GripSeed kGripSeeds[] = {
+    {L"Pistol", {0, 0, 0, 1}},
+    {L"MachineGun", {0.0073f, -0.0417f, 0.1731f, 0.9840f}},
+    {L"Shotgun", {0.0054f, -0.1776f, 0.1942f, 0.9647f}},
+    {L"GrenadeLauncher", {0.0053f, -0.1777f, 0.1942f, 0.9647f}},
+    {L"ChemicalThrower", {0, 0, 0, 1}},
+    {L"Crossbow", {0, 0, 0.0087f, 1}},
+};
+GripTurn g_gripTurns[8];
+int g_gripTurnNext = 0;
+bool g_barrelTrace = false; // `vraim barrel trace on`
 
 // 2026-10-19: AIM HARD-LOCKED TO THE BARREL (the Darkness II mod's rule: the ray IS the gun).
 // With "Shots leave the barrel" and "Aim along the barrel" both on (the defaults), the bullet and
@@ -2211,6 +2250,113 @@ static void use_rest(const RayBase& b, const BarrelRest& r) {
     g_barrelTurned = false;
 }
 
+// #141: the muzzle and its axes composed on the grip socket as drawn (barrel_compose.h) - what muzzle::locate
+// gives, without its lag. `from` = the ray's origin, for the reach check.
+static void compose_drawn(void* weapon, const FVector& from, float uuPerCm) {
+    GripTurn* g = nullptr;
+    const wchar_t* cls = patterns::object_class_name(weapon);
+    for (GripTurn& e : g_gripTurns)
+        if (e.weapon == weapon && e.cls == cls) g = &e;
+    if (!g) {
+        g = &g_gripTurns[g_gripTurnNext];
+        g_gripTurnNext = (g_gripTurnNext + 1) % static_cast<int>(std::size(g_gripTurns));
+        *g = GripTurn{};
+        g->weapon = weapon;
+        g->cls = cls;
+        for (const GripSeed& s : kGripSeeds)
+            if (cls && !_wcsicmp(cls, s.cls)) {
+                memcpy(g->q, s.q, sizeof g->q);
+                g->seeded = true;
+            }
+    }
+    barrel_compose::Socket ring[16];
+    const int n = bones::drawn_sockets(ring, static_cast<int>(std::size(ring)));
+    const barrel_compose::Socket* late = nullptr;
+    for (int i = 0; i < n && !late; ++i)
+        if (ring[i].late) late = &ring[i];
+    float sa[3][3], ba[3][3];
+    if (late) g_drawn.s = *late;
+    g_drawn.why = nullptr;
+    if (!late) g_drawn.why = "no scene-build compose of the grip socket in 100 ms";
+    else if (!muzzle::local(weapon, g_drawn.L, sa, ba)) g_drawn.why = "no muzzle in the gun's own space";
+    if (!g_drawn.why && !g->ok) {
+        float loc[3], wq[4];
+        FRotator rot{};
+        if (!read12(static_cast<uint8_t*>(weapon) + patterns::kActorLocOffset, loc) ||
+            !read12(static_cast<uint8_t*>(weapon) + patterns::kActorViewDirOffset, reinterpret_cast<float*>(&rot))) {
+            if (!g->seeded) g_drawn.why = "the weapon actor is unreadable";
+        } else {
+            ue_rot_to_quat(rot, wq);
+            const char* bad = barrel_compose::calibrate(ring, n, loc, wq, g->q, &g_drawn.dist);
+            g->ok = !bad;
+            if (bad && !(g->seeded && !strcmp(bad, "the gun is turning"))) g_drawn.why = bad;
+        }
+    }
+    if (!g_drawn.why) {
+        barrel_compose::point(*late, g->q, g_drawn.L, g_drawn.muzzle);
+        for (int a = 0; a < 3; ++a) {
+            barrel_compose::direction(*late, g->q, sa[a], g_drawn.socketAxes[a]);
+            barrel_compose::direction(*late, g->q, ba[a], g_drawn.boneAxes[a]);
+        }
+        const float d[3] = {g_drawn.muzzle[0] - from.x, g_drawn.muzzle[1] - from.y, g_drawn.muzzle[2] - from.z};
+        if (sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) > 120.0f * uuPerCm)
+            g_drawn.why = "the composed muzzle is over 120 cm from the ray";
+        const bool useSocket = g_barrelAxisSrc.load(std::memory_order_relaxed) == 1;
+        memcpy(g_drawn.axisL, (useSocket ? sa : ba)[0], sizeof g_drawn.axisL);
+    }
+    g_drawn.valid = !g_drawn.why;
+    bool& said = g_drawn.valid ? g->saidComposed : g->saidMeasured;
+    if (!said) {
+        said = true;
+        BVR_LOG("[aim] barrel of %ls: %s%s", cls ? cls : L"?",
+                g_drawn.valid ? "composed on the drawn grip socket" : "measured in the world - ",
+                g_drawn.valid ? "" : g_drawn.why);
+    }
+}
+
+// The composed gun put on the ray, each part under its own toggle, and recorded as the barrel in use.
+static void use_drawn(Ray& out, int hand, uint64_t now) {
+    const bool useSocket = g_barrelAxisSrc.load(std::memory_order_relaxed) == 1;
+    const float(*axes)[3] = useSocket ? g_drawn.socketAxes : g_drawn.boneAxes;
+    int sock = -1;
+    float dot = 0.0f;
+    const int axis = g_barrel.axis >= 0 ? g_barrel.axis
+                                        : barrel_axis::pick(g_drawn.socketAxes, g_drawn.boneAxes, useSocket, &sock, &dot);
+    if (axis >= 0 && axis < barrel_axis::kNone) {
+        float dir[3];
+        for (int k = 0; k < 3; ++k) dir[k] = (axis & 1 ? -1.0f : 1.0f) * axes[axis / 2][k];
+        memcpy(g_barrel.barrelAxis, dir, sizeof dir);
+        if (g_barrelAim.load(std::memory_order_relaxed)) out.rot = ue_dir_to_rot(dir); // roll stays 0
+    }
+    if (g_barrelOrigin.load(std::memory_order_relaxed))
+        out.origin = FVector{g_drawn.muzzle[0], g_drawn.muzzle[1], g_drawn.muzzle[2]};
+    memcpy(g_barrel.muzzle, g_drawn.muzzle, sizeof g_barrel.muzzle);
+    // In use once the controller-frame copy is this gun's too: until then its offset is the last gun's.
+    if (g_barrel.held && g_barrel.hand == hand) {
+        g_barrel.valid = true;
+        g_barrel.stampMs = now;
+    }
+}
+
+// `vraim barrel trace on`: one line per CalcView with the gun in hand.
+static void trace_barrel(uint64_t now) {
+    if (!g_drawn.weapon) return;
+    float m[3] = {}, sa[3][3], ba[3][3];
+    muzzle::locate(g_drawn.weapon, m, sa, ba); // the engine's world read, for reference only
+    const Ray& r = g_ray[g_prevBase.hand == 1 ? 1 : 0];
+    float dir[3];
+    ue_rot_to_dir(r.rot, dir);
+    const FRotator& c = g_prevBase.aimRot;
+    BVR_LOG("[aim] barrel trace %llu %s: %s | late %u | controller rot %d %d %d | S %.2f %.2f %.2f | actor off "
+            "socket %.3f | L %.2f %.2f %.2f axisL %.3f %.3f %.3f | origin %.2f %.2f %.2f dir %.4f %.4f %.4f | "
+            "engine muzzle %.2f %.2f %.2f",
+            static_cast<unsigned long long>(now), scenedraw::in_gameplay_build() ? "render view" : "other view",
+            g_drawn.valid ? "composed" : g_drawn.why, g_drawn.s.serial, c.pitch, c.yaw, c.roll, g_drawn.s.p[0],
+            g_drawn.s.p[1], g_drawn.s.p[2], g_drawn.dist, g_drawn.L[0], g_drawn.L[1], g_drawn.L[2], g_drawn.axisL[0],
+            g_drawn.axisL[1], g_drawn.axisL[2], r.origin.x, r.origin.y, r.origin.z, dir[0], dir[1], dir[2], m[0], m[1],
+            m[2]);
+}
+
 // The barrel origin for this frame: the held weapon's muzzle socket, measured against the ray
 // that placed the gun (last frame's), in that ray's frame. Only while the controller drives the
 // weapon hand - when the game animates it (a scripted beat, the hand-back) the gun is not where
@@ -2279,6 +2425,7 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
         s_pc = ctx.pc;
         s_left = left;
         for (BarrelRest& r : g_barrelRests) r = BarrelRest{};
+        for (GripTurn& g : g_gripTurns) g = GripTurn{};
         g_restGate.reset();
         g_barrel.valid = g_barrel.dirValid = g_barrel.held = false;
     }
@@ -2329,6 +2476,15 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
         use_rest(b, *rest);
     }
     s_use = use;
+    // #141: the muzzle composed on the grip socket as drawn. Not through a one-handed kick: the socket carries the
+    // kick, and the shot leaves along the barrel at rest on the controller (the hold below).
+    g_drawn = Drawn{};
+    g_drawn.why = in.recoil && !turned ? "a shot's kick: the hold" : "the gun is not in hand";
+    if (inHand) {
+        g_drawn.weapon = weapon;
+        if (!in.recoil || turned)
+            compose_drawn(weapon, b.rayOrigin, (ctx.worldScale > 1.0f ? ctx.worldScale : 100.0f) / 100.0f);
+    }
     if (use != barrel_hold::Use::Measure) {
         g_restGate.reset();
         // A shot and a reload hold the barrel for as long as they last; anything else is a lapse, below.
@@ -2338,32 +2494,22 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
             return;
         }
     }
-    // 2026-12-28 (#141): the gun is rigid in the hand, but the socket read is not from this pose: on_calcview runs more
-    // than once a tick and some reads show the gun a frame older (measured in the simulator: 1 deg of a 90 deg/s
-    // turn), so the laser trailed the gun. The barrel is measured while the controller is still and held while it moves.
-    // ponytail: two hands on the gun still measure every call (that barrel is not rigid in this controller's frame).
-    static FVector s_stillAt{};
-    static FRotator s_stillRot{};
-    static uint64_t s_movedMs = 0;
-    const float move[3] = {b.rayOrigin.x - s_stillAt.x, b.rayOrigin.y - s_stillAt.y, b.rayOrigin.z - s_stillAt.z};
-    const float stillUu = 0.7f * (ctx.worldScale > 1.0f ? ctx.worldScale : 100.0f) / 100.0f; // 0.7 cm
-    constexpr int kStillRot = 128;                                                            // 0.7 deg
-    if (move[0] * move[0] + move[1] * move[1] + move[2] * move[2] > stillUu * stillUu ||
-        abs(static_cast<int16_t>(b.aimRot.pitch - s_stillRot.pitch)) > kStillRot ||
-        abs(static_cast<int16_t>(b.aimRot.yaw - s_stillRot.yaw)) > kStillRot ||
-        abs(static_cast<int16_t>(b.aimRot.roll - s_stillRot.roll)) > kStillRot) {
-        s_stillAt = b.rayOrigin;
-        s_stillRot = b.aimRot;
-        s_movedMs = now;
-    }
-    if (inHand && use == barrel_hold::Use::Measure && !turned && !g_barrelTurned && g_barrel.valid &&
-        g_barrel.hand == hand && now - s_movedMs < 100) {
+    bool ok = inHand && use == barrel_hold::Use::Measure;
+    // Composed, the copy kept in the controller's frame (the holds, the rest) is taken only on the render view: there
+    // the socket just composed and `b` are one controller pose.
+    if (ok && g_drawn.valid && !scenedraw::in_gameplay_build() && g_barrel.valid && g_barrel.hand == hand &&
+        g_barrel.dirValid) {
         g_barrel.stampMs = now;
         return;
     }
-    bool ok = inHand && use == barrel_hold::Use::Measure;
     float m[3], socketAxes[3][3], boneAxes[3][3];
-    if (ok) ok = muzzle::locate(weapon, m, socketAxes, boneAxes);
+    if (ok && g_drawn.valid) {
+        memcpy(m, g_drawn.muzzle, sizeof m);
+        memcpy(socketAxes, g_drawn.socketAxes, sizeof socketAxes);
+        memcpy(boneAxes, g_drawn.boneAxes, sizeof boneAxes);
+    } else if (ok) {
+        ok = muzzle::locate(weapon, m, socketAxes, boneAxes);
+    }
     if (ok) {
         const float uuPerCm = (ctx.worldScale > 1.0f ? ctx.worldScale : 100.0f) / 100.0f;
         const float d[3] = {m[0] - b.rayOrigin.x, m[1] - b.rayOrigin.y, m[2] - b.rayOrigin.z};
@@ -2378,7 +2524,8 @@ static void update_barrel(const FrameContext& ctx, uint64_t now) {
             // Light smoothing: the socket is rigid with the hand but read a frame late, so a fast
             // turn of the wrist would otherwise shake the origin by a centimetre or two.
             // Locked: the barrel as measured, unsmoothed - the ray is the gun.
-            const float a = !barrel_locked() && g_barrel.valid && g_barrel.hand == hand ? 0.35f : 1.0f;
+            const float a =
+                !g_drawn.valid && !barrel_locked() && g_barrel.valid && g_barrel.hand == hand ? 0.35f : 1.0f;
             for (int k = 0; k < 3; ++k) g_barrel.rayCm[k] += a * (rc[k] - g_barrel.rayCm[k]);
             for (int k = 0; k < 3; ++k) g_barrel.muzzle[k] = m[k];
             if (!g_barrel.valid)
@@ -2626,10 +2773,14 @@ void on_calcview(const FrameContext& ctx) {
             base.rayRot = out.rot;
         }
 
-        if (!palm) apply_origin_offset(i, out, ctx.worldScale);
+        const bool drawn = i == base.hand && g_drawn.valid;
+        if (drawn) use_drawn(out, i, now);
+        if (!palm && !(drawn && g_barrelOrigin.load(std::memory_order_relaxed)))
+            apply_origin_offset(i, out, ctx.worldScale);
         out.valid = true;
     }
     g_prevBase = base;
+    if (g_barrelTrace) trace_barrel(now);
 
     // 2026-10-25: what each hand holds this frame (hand_loadout.h - today's rules).
     {
@@ -3308,6 +3459,8 @@ void handle_command(const char* args) {
         else if (strncmp(rest, "aim on", 6) == 0) g_barrelAim.store(true, std::memory_order_relaxed);
         else if (strncmp(rest, "aim off", 7) == 0) g_barrelAim.store(false, std::memory_order_relaxed);
         else if (strncmp(rest, "axis", 4) == 0) g_barrel.axis = -1; // choose the barrel axis again
+        else if (strncmp(rest, "trace on", 8) == 0) g_barrelTrace = true;
+        else if (strncmp(rest, "trace off", 9) == 0) g_barrelTrace = false;
         else if (strncmp(rest, "src body", 8) == 0 || strncmp(rest, "src socket", 10) == 0) {
             g_barrelAxisSrc.store(rest[4] == 's' ? 1 : 0, std::memory_order_relaxed);
             g_barrel.axis = -1;
