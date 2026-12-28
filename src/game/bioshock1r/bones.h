@@ -327,9 +327,10 @@ void eval_probe_tick(void* handsActor);
 // grip offsets, publishes the shoulders, and sets the dirty byte so the engine evaluates.
 // It never writes the actor. The composition itself runs in the evaluator hook
 // (m4_after_eval) and again at the scene build (m4_late, from hands::late_write).
-// m4_release hands the skeleton back.
+// m4_release hands the skeleton back. A `resting` hand has no controller: its whole arm hangs on
+// `head[h]`, the head it rests before.
 bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool valid[2],
-              const GamePose gp[2], const GamePose raw[2]);
+              const GamePose gp[2], const GamePose raw[2], const bool resting[2], const GamePose head[2]);
 void m4_after_eval();
 void m4_late();
 void m4_release();
