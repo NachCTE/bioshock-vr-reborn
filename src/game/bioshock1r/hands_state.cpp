@@ -1,5 +1,6 @@
 #include "game/bioshock1r/hands_state.h"
 
+#include "core/hooks/pattern_scan.h"
 #include "core/util/log.h"
 #include "game/bioshock1r/patterns.h"
 
@@ -68,14 +69,7 @@ uint64_t g_nextTryMs = 0;
 unsigned g_tries = 0;
 
 bool readable(const void* p, size_t n) {
-    if (!p) return false;
-    MEMORY_BASIC_INFORMATION mbi{};
-    if (!VirtualQuery(p, &mbi, sizeof mbi)) return false;
-    if (mbi.State != MEM_COMMIT) return false;
-    const DWORD bad = PAGE_NOACCESS | PAGE_GUARD;
-    if (mbi.Protect & bad) return false;
-    const uint8_t* base = static_cast<const uint8_t*>(mbi.BaseAddress);
-    return static_cast<const uint8_t*>(p) + n <= base + mbi.RegionSize;
+    return bvr::pattern_scan::is_memory_valid(p, n);
 }
 
 template <typename T>

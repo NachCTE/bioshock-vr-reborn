@@ -73,6 +73,9 @@ bool looks_like_object(const void* p) {
     if (!vtbl || (reinterpret_cast<uintptr_t>(vtbl) & 3)) return false;
     void* fn = nullptr;
     if (!read_ptr_at(vtbl, 0, &fn)) return false;
+    // The game's own code answers almost every call: its section stays put, so one system call finds it for good.
+    static std::atomic<const uint8_t*> s_code{nullptr}, s_codeEnd{nullptr};
+    if (fn >= s_code.load(std::memory_order_relaxed) && fn < s_codeEnd.load(std::memory_order_relaxed)) return true;
     MEMORY_BASIC_INFORMATION mbi{};
     if (!fn || VirtualQuery(fn, &mbi, sizeof(mbi)) != sizeof(mbi)) return false;
     if (mbi.State != MEM_COMMIT) return false;
@@ -81,6 +84,10 @@ bool looks_like_object(const void* p) {
         case PAGE_EXECUTE_READ:
         case PAGE_EXECUTE_READWRITE:
         case PAGE_EXECUTE_WRITECOPY:
+            if (mbi.AllocationBase == GetModuleHandleW(nullptr)) {
+                s_code.store(static_cast<const uint8_t*>(mbi.BaseAddress), std::memory_order_relaxed);
+                s_codeEnd.store(static_cast<const uint8_t*>(mbi.BaseAddress) + mbi.RegionSize, std::memory_order_relaxed);
+            }
             return true;
         default:
             return false;
