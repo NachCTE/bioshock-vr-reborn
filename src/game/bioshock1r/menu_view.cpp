@@ -208,6 +208,7 @@ void controller_preview(Backend& backend) {
 }
 void draw_page(Backend& backend,ViewState& state,Level level,const Context& context) {
     backend.page_shown(state.tab);
+    if(state.tab==Tab::Controls && level==Level::Debug) backend.controller_preview_tuning();
     if(state.tab==Tab::Controls) controller_preview(backend);
     if(state.tab==Tab::Hands || (state.tab==Tab::IK && context.handMode<4) || state.tab==Tab::Aim || state.tab==Tab::HUD) hand_selector(state,context);
     std::size_t count=0;const Spec* all=specs(count);

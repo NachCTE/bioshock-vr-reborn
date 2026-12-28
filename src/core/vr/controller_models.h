@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 struct ID3D11Device;
@@ -55,6 +56,16 @@ void release();
 void set_session(XrSession session);
 // The controls the preview can point at; a runtime's file may name only some of them, or none.
 inline constexpr const char* kPreviewParts[] = {"trigger", "stick", "a", "b", "x", "y", "menu", "grip", "thumbrest"};
+// How the picture is framed, for the panel's debug sliders. Sideways values are the right controller's, mirrored for the left.
+struct PreviewTune {
+    float distance = 0.5f; // of the distance that shows the whole model
+    float tilt = 0.25f, yaw = 0.0f; // the camera toward the head / the outer side, as a slope off face on
+    float roll = 0.0f; // degrees
+    float shiftX = 0.0f, shiftY = 0.0f; // the model in its half, in model radii
+    float brightness = 4.0f; // of an untextured model's colours
+    float part[std::size(kPreviewParts)][2] = {}; // each control's point, in tile widths: outward, down
+};
+PreviewTune& preview_tune(); // present thread
 struct Anchor {
     int hand; // 0 left, 1 right
     const char* part; // from kPreviewParts

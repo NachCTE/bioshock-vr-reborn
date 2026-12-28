@@ -943,6 +943,9 @@ constexpr PartNames kPartNames[] = {
     {"thumbrest", {"thumbrest", nullptr, nullptr}},
 };
 
+static_assert(std::size(kPartNames) == std::size(kPreviewParts)); // PreviewTune::part is in this order
+
+PreviewTune g_pvTune;
 std::mutex g_pvMutex; // the picture: drawn on the present thread, freed from whichever thread sees it idle
 ID3D11Texture2D *g_pvColor = nullptr, *g_pvDepthTex = nullptr, *g_pvResolved = nullptr;
 ID3D11RenderTargetView* g_pvRtv = nullptr;
@@ -1060,10 +1063,20 @@ void preview_render(ID3D11DeviceContext* c, const Model* byHand[2], std::vector<
             for (int i = 0; i < 3; ++i) head[i] -= d * view[i], hl += head[i] * head[i];
             hl = sqrtf(hl);
             if (vl > 1e-4f && hl > 1e-4f) {
+                const PreviewTune& t = g_pvTune;
+                for (int i = 0; i < 3; ++i) up[i] = head[i] / hl;
+                // Outward in the picture: the viewer's right for the right controller.
+                const float out[3] = {side * (up[1] * view[2] - up[2] * view[1]), side * (up[2] * view[0] - up[0] * view[2]),
+                                      side * (up[0] * view[1] - up[1] * view[0])};
                 float el = 0.0f;
-                for (int i = 0; i < 3; ++i) up[i] = head[i] / hl, view[i] += 0.25f * up[i], el += view[i] * view[i];
+                for (int i = 0; i < 3; ++i) view[i] += t.tilt * up[i] + t.yaw * out[i], el += view[i] * view[i];
                 el = sqrtf(el);
-                for (int i = 0; i < 3; ++i) k.eye[i] = face[i] + 0.5f * away * view[i] / el, target[i] = face[i]; // closer: the face fills it
+                const float cr = cosf(t.roll * 0.0174533f), sr = sinf(t.roll * 0.0174533f);
+                for (int i = 0; i < 3; ++i) {
+                    target[i] = face[i] - a.radius * (t.shiftX * out[i] + t.shiftY * up[i]); // the camera goes the other way
+                    k.eye[i] = target[i] + t.distance * away * view[i] / el; // closer: the face fills it
+                    up[i] = cr * up[i] - sr * out[i]; // the camera against the roll, so the model's head leans outward
+                }
             }
         }
         look_at(k.eye, target, k.viewProj, up);
@@ -1081,7 +1094,7 @@ void preview_render(ID3D11DeviceContext* c, const Model* byHand[2], std::vector<
             memcpy(k.world, world, sizeof k.world);
             memcpy(k.color, p.color, sizeof k.color);
             if (!image) // an untextured dark shell (ours) reads black on the dark panel: lifted, here only
-                for (int i = 0; i < 3; ++i) k.color[i] = (std::min)(1.0f, k.color[i] * 4.0f + 0.04f);
+                for (int i = 0; i < 3; ++i) k.color[i] = (std::min)(1.0f, k.color[i] * g_pvTune.brightness + 0.04f);
             k.textured = image ? 1.0f : 0.0f;
             c->UpdateSubresource(g_constants, 0, nullptr, &k, 0, 0);
             const UINT stride = sizeof(glb::Vertex), offset = 0;
@@ -1098,7 +1111,9 @@ void preview_render(ID3D11DeviceContext* c, const Model* byHand[2], std::vector<
             const float x = m[0] * at[0] + m[4] * at[1] + m[8] * at[2] + m[12], y = m[1] * at[0] + m[5] * at[1] + m[9] * at[2] + m[13],
                         w = m[3] * at[0] + m[7] * at[1] + m[11] * at[2] + m[15];
             if (w <= 0.0f) continue;
-            anchors.push_back({hand, part.part, (hand + 0.5f + 0.5f * x / w) * 0.5f, 0.5f - 0.5f * y / w});
+            const float* off = g_pvTune.part[&part - kPartNames];
+            anchors.push_back({hand, part.part, (hand + 0.5f + 0.5f * x / w + (hand ? off[0] : -off[0])) * 0.5f,
+                               0.5f - 0.5f * y / w + off[1]});
         }
     }
     c->ResolveSubresource(g_pvResolved, 0, g_pvColor, 0, DXGI_FORMAT_R8G8B8A8_UNORM);
@@ -1313,6 +1328,8 @@ void release() {
 }
 
 void set_session(XrSession session) { g_session = session; }
+
+PreviewTune& preview_tune() { return g_pvTune; }
 
 ID3D11ShaderResourceView* preview(ID3D11Device* device, ID3D11DeviceContext* context, uint32_t tile,
                                   std::vector<Anchor>& anchors) {
