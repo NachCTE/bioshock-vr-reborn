@@ -22,6 +22,7 @@
 // unchanged.
 
 #include "core/hooks/pattern_scan.h"
+#include "game/bioshock1r/barrel_compose.h"
 #include "game/bioshock1r/frame_context.h"
 
 namespace bvr::b1r::bones {
@@ -278,6 +279,15 @@ void clear_weapon_part_offsets();
 // A posed part's own size factor (on top of the weapon size) until cleared - a part held by a designed
 // grip is drawn at the hand's size, the size the grip was solved at.
 void set_weapon_part_scale(int i, float k);
+// #141 (barrel_compose.h): the gun hand's grip socket (bone 43) in the world as each recent compose drew it, those
+// younger than 100 ms, newest first. Returns how many. Game thread.
+int drawn_sockets(barrel_compose::Socket* out, int cap);
+// A held weapon's bone as the size lane last wrote it (weapon space, size and part offsets included, before the
+// actor's DrawScale). False when the lane does not write this weapon.
+bool weapon_written_bone(void* weapon, int i, float p[3], float q[4], float s[3]);
+// The reflection of the held gun as given to the palette: its axis, and the plane along it in the space
+// weapon_written_bone uses. False: drawn as it is.
+bool drawn_gun_reflection(int* axis, float* plane);
 // The weapon size the skeleton lane last WROTE (1.0 while no lane is bound): the factor between a
 // bone's clip pose and the drawn gun, steady across the frame - a GetBoneCoords read can land before
 // or after the write (2026-10-20, the pistol's carried cylinder jumping between the two).

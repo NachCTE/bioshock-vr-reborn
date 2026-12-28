@@ -591,6 +591,8 @@ inline constexpr uint32_t kActorSkelInstOffset = 0x3FC;  // AActor -> SkeletonIn
 // count, +0xF4 the bone each aliases, +0x100 a 48-byte FCoords offset in that bone's frame.
 inline constexpr uint32_t kMeshInstSocketNamesOffset = 0xE8;
 inline constexpr uint32_t kMeshInstSocketCountOffset = 0xEC;
+inline constexpr uint32_t kMeshInstSocketBonesOffset = 0xF4;   // the aliased bone FNames, 8 bytes a socket
+inline constexpr uint32_t kMeshInstSocketOffsetsOffset = 0x100; // the offsets, 48 bytes a socket
 // AActor::GetBoneCoords, the C++ behind execGetBoneCoords (+0x545090), tools\ida\rs17/rs18:
 //   FCoords* __thiscall (FCoords* out, FName BoneName /* by value */, UBOOL bGetSocketCoords), ret 0x10
 // World space (origin, then X/Y/Z axes). A socket name resolves through the table above to its

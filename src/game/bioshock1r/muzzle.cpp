@@ -2,7 +2,10 @@
 #include "game/bioshock1r/muzzle.h"
 
 #include "core/util/log.h"
+#include "core/util/xr_math.h"
+#include "game/bioshock1r/bones.h"
 #include "game/bioshock1r/patterns.h"
+#include "game/shared/ue_math.h"
 
 #include <windows.h>
 
@@ -26,6 +29,7 @@ struct Cache {
     void* inst = nullptr;
     int32_t name[2] = {};
     int socket = -1, count = 0;
+    int convention = 0; // of the socket offset, for local(): 1 rows, 2 transpose, 0 undecided
 };
 Cache g_cache;
 uint64_t g_calls = 0, g_hits = 0, g_noSocket = 0, g_unwritten = 0, g_faults = 0;
@@ -183,7 +187,6 @@ bool locate(void* weapon, float origin[3], float socketAxes[3][3], float boneAxe
 // axes as rows in the bone's frame, or the transpose) is decided once by predicting the socket's current world X
 // from the offset and the bone and comparing with what the engine returns for the socket.
 namespace {
-constexpr uint32_t kMeshInstSocketOffsetsOffset = 0x100;
 struct SocketSave {
     void* inst = nullptr;
     int socket = -1;
@@ -204,7 +207,7 @@ bool write_n(void* dst, const void* src, size_t n) {
 float* socket_coords(void* inst, int socket, int count) {
     float* data = nullptr;
     if (socket < 0 || socket >= count) return nullptr;
-    if (!read_n(static_cast<uint8_t*>(inst) + kMeshInstSocketOffsetsOffset, &data, sizeof data) || !data) return nullptr;
+    if (!read_n(static_cast<uint8_t*>(inst) + patterns::kMeshInstSocketOffsetsOffset, &data, sizeof data) || !data) return nullptr;
     return data + 12 * socket;
 }
 bool orthonormal(const float c[12]) {
@@ -234,7 +237,98 @@ void to_local(const float world[3], const float B[3][3], int convention, float o
         for (int i = 0; i < 3; ++i) out[k] += convention == 2 ? world[i] * B[i][k] : world[i] * B[k][i];
     }
 }
+// Which reading of the offset's X against the bone predicts the socket's X the engine returns?
+int solve_convention(const float offsetX[3], const float B[3][3], const float S[3][3]) {
+    float w1[3], w2[3];
+    to_world(offsetX, B, 1, w1);
+    to_world(offsetX, B, 2, w2);
+    const float d1 = w1[0] * S[0][0] + w1[1] * S[0][1] + w1[2] * S[0][2];
+    const float d2 = w2[0] * S[0][0] + w2[1] * S[0][1] + w2[2] * S[0][2];
+    const int convention = d1 >= d2 ? 1 : 2;
+    BVR_LOG("[muzzle] socket offset convention: %s (predicted socket X against the engine's: rows %.3f, transpose %.3f)",
+            convention == 1 ? "rows" : "transpose", d1, d2);
+    return convention;
+}
 } // namespace
+
+bool local(void* weapon, float origin[3], float socketAxes[3][3], float boneAxes[3][3]) {
+    if (!g_fn || !weapon) return false;
+    void* inst = nullptr;
+    int32_t name[2];
+    if (!read_n(static_cast<uint8_t*>(weapon) + patterns::kActorMeshInstOffset, &inst, sizeof inst) || !inst ||
+        !muzzle_name(inst, name))
+        return false;
+    float ds = 1.0f;
+    if (!read_n(static_cast<uint8_t*>(weapon) + patterns::kActorDrawScaleOffset, &ds, sizeof ds) || !(ds > 0.01f))
+        ds = 1.0f;
+    float o[3], sa[3][3], ba[3][3];
+    float postScale = 1.0f; // what `o` still lacks: the DrawScale, on the written-bone route
+    const int32_t* bonesTo = nullptr;
+    int32_t bone[2];
+    float p[3], q[4], s[3];
+    if (read_n(static_cast<uint8_t*>(inst) + patterns::kMeshInstSocketBonesOffset, &bonesTo, sizeof bonesTo) && bonesTo &&
+        read_n(bonesTo + 2 * g_cache.socket, bone, sizeof bone) &&
+        bones::weapon_written_bone(weapon, bones::bone_index_for_name(weapon, bone[0], bone[1]), p, q, s)) {
+        const float* c = socket_coords(inst, g_cache.socket, g_cache.count);
+        float off[12];
+        if (!c || !read_n(c, off, sizeof off) || !orthonormal(off)) return false;
+        if (!g_cache.convention) {
+            float bc[12], sc[12], B[3][3], S[3][3];
+            for (float& v : bc) v = std::numeric_limits<float>::quiet_NaN();
+            for (float& v : sc) v = std::numeric_limits<float>::quiet_NaN();
+            if (!call_guarded(weapon, bc, name[0], name[1], 0) || !call_guarded(weapon, sc, name[0], name[1], 1))
+                return false;
+            take_axes(bc, B);
+            take_axes(sc, S);
+            if ((B[0][0] == 0.0f && B[0][1] == 0.0f && B[0][2] == 0.0f) ||
+                (S[0][0] == 0.0f && S[0][1] == 0.0f && S[0][2] == 0.0f))
+                return false;
+            g_cache.convention = solve_convention(off + 3, B, S);
+        }
+        const float ex[3] = {1, 0, 0}, ey[3] = {0, 1, 0}, ez[3] = {0, 0, 1};
+        xrmath::quat_rotate(q[0], q[1], q[2], q[3], ex, ba[0]);
+        xrmath::quat_rotate(q[0], q[1], q[2], q[3], ey, ba[1]);
+        xrmath::quat_rotate(q[0], q[1], q[2], q[3], ez, ba[2]);
+        for (int k = 0; k < 3; ++k) off[k] *= s[k];
+        to_world(off, ba, g_cache.convention, o); // "world" is the weapon's space here: the bone's axes are in it
+        for (int i = 0; i < 3; ++i) o[i] += p[i];
+        for (int a = 0; a < 3; ++a) to_world(off + 3 + 3 * a, ba, g_cache.convention, sa[a]);
+        postScale = ds;
+    } else {
+        float wo[3], ws[3][3], wb[3][3], wLoc[3];
+        FRotator wRot{};
+        if (!locate(weapon, wo, ws, wb) ||
+            !read_n(static_cast<uint8_t*>(weapon) + patterns::kActorLocOffset, wLoc, 12) ||
+            !read_n(static_cast<uint8_t*>(weapon) + patterns::kActorViewDirOffset, &wRot, 12))
+            return false;
+        float wq[4], inv[4];
+        ue_rot_to_quat(wRot, wq);
+        xrmath::quat_conj(wq, inv);
+        const float d[3] = {wo[0] - wLoc[0], wo[1] - wLoc[1], wo[2] - wLoc[2]};
+        xrmath::quat_rotate(inv[0], inv[1], inv[2], inv[3], d, o);
+        for (int a = 0; a < 3; ++a) {
+            xrmath::quat_rotate(inv[0], inv[1], inv[2], inv[3], ws[a], sa[a]);
+            xrmath::quat_rotate(inv[0], inv[1], inv[2], inv[3], wb[a], ba[a]);
+        }
+    }
+    int axis = 0;
+    float plane = 0.0f;
+    if (bones::drawn_gun_reflection(&axis, &plane)) {
+        // The plane is before the DrawScale; the engine's answer has the DrawScale in it already.
+        o[axis] = 2.0f * plane * (postScale == ds ? 1.0f : ds) - o[axis];
+        for (int a = 0; a < 3; ++a) {
+            sa[a][axis] = -sa[a][axis];
+            ba[a][axis] = -ba[a][axis];
+        }
+    }
+    for (int i = 0; i < 3; ++i) {
+        origin[i] = o[i] * postScale;
+        if (!std::isfinite(origin[i])) return false;
+    }
+    memcpy(socketAxes, sa, sizeof sa);
+    memcpy(boneAxes, ba, sizeof ba);
+    return true;
+}
 
 bool aim_socket(void* weapon, const float dirWorld[3], float* degBefore, float* degAfter) {
     if (!g_fn || !weapon) return false;
@@ -269,17 +363,7 @@ bool aim_socket(void* weapon, const float dirWorld[3], float* degBefore, float* 
     take_axes(sc, S);
     if (B[0][0] == 0.0f && B[0][1] == 0.0f && B[0][2] == 0.0f) return false;
     if (S[0][0] == 0.0f && S[0][1] == 0.0f && S[0][2] == 0.0f) return false;
-    if (!g_save.convention) {
-        // Which reading of the offset's X against the bone predicts the socket's X the engine returns?
-        float w1[3], w2[3];
-        to_world(g_save.coords + 3, B, 1, w1);
-        to_world(g_save.coords + 3, B, 2, w2);
-        const float d1 = w1[0] * S[0][0] + w1[1] * S[0][1] + w1[2] * S[0][2];
-        const float d2 = w2[0] * S[0][0] + w2[1] * S[0][1] + w2[2] * S[0][2];
-        g_save.convention = d1 >= d2 ? 1 : 2;
-        BVR_LOG("[muzzle] socket offset convention: %s (predicted socket X against the engine's: rows %.3f, transpose %.3f)",
-                g_save.convention == 1 ? "rows" : "transpose", d1, d2);
-    }
+    if (!g_save.convention) g_save.convention = solve_convention(g_save.coords + 3, B, S);
     const float before = S[0][0] * dirWorld[0] + S[0][1] * dirWorld[1] + S[0][2] * dirWorld[2];
     if (degBefore) *degBefore = std::acos(before > 1.0f ? 1.0f : before < -1.0f ? -1.0f : before) * 57.29578f;
     // The wanted X in the bone's frame; Y the original Y squared up to it; Z keeps the original handedness.

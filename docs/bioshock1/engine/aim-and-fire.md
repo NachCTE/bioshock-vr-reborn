@@ -911,14 +911,21 @@ The XR quads stand down only while both eyes were drawn within 250 ms, so one fa
 A 5 s log line counts laser draws per eye and SequentialReentry presents whose camera was not the newest expected.
 Glass and water write no depth, so the beam shows over them.
 Drawing inside the game's frame was rejected: that target is HDR (bloom, tonemap), has no motion vectors for DLSS, and the AFW rebuild would warp the beam as scenery.
-Simulator: both eyes drawn with everything off and with DLAA + AFW, grenade launcher arc included.
+Simulator: both eyes drawn with everything off and with DLAA + AFW, grenade launcher arc included. Headset not yet checked.
 
-**The barrel is measured only while the controller is still (2026-12-28, #141, the gun laser trailed in the headset).**
-The plasmid laser comes from the hand pose alone and tracked; the gun's also takes the muzzle offset and axis read from the weapon's socket.
-`on_calcview` runs more than once a tick, and some of those reads show the gun one frame older than the ray they are compared with.
-In the simulator a 90 deg/s wrist turn put 0.95 deg (one frame) into the barrel axis on those reads, about 8 cm at 5 m.
-The gun is rigid in the hand, so `update_barrel` now measures only after 100 ms within 0.7 cm and 0.7 deg, and holds that while the controller moves (0.17 deg at most in the same turn).
-Two hands on the gun still measure every call, as that barrel is not rigid in the weapon hand's frame.
+**The barrel is composed on the drawn hand, not read from the world (2026-12-28, #141, the gun laser trailed in the headset).**
+A world read of the weapon's socket is 0-2 bone composes older than the pose it is compared with: in the simulator a 90 deg/s wrist turn put 0.95 deg into the barrel axis.
+`muzzle = S * R * L` (`barrel_compose.h`, `tools\tests\barrel-compose-tests.cpp`):
+- `S`, the grip socket (bone 43) in the world as each compose drew it (`bones::drawn_sockets`); the ray takes the newest scene-build one.
+- `R` is seeded per weapon class (`kGripSeeds`, measured in the simulator), so a gun is composed from its first frame, moving or not.
+  Simulator: 90 deg/s turns, weapon switches with the hand always moving and a two-handed grip kept the composed muzzle on the gun; the headset is not yet checked.
+- `R`, the weapon actor's turn on that socket, is then measured once per gun against whichever recent compose the actor is within 0.3 uu of, and only while those composes agree within 0.5 deg.
+- `L`, the muzzle and axis in the weapon actor's space (`muzzle::local`): the written pose of the bone the socket aliases (`+0xF4`) with the socket's offset (`+0x100`), or the engine's answer inverted through the actor when the size lane does not write the gun.
+A one-handed kick keeps the hold below, as the socket carries the kick.
+The copy kept in the controller's frame (holds, rest) is updated only on the render view's CalcView, where the newest compose and the last ray are one controller pose.
+When the composed barrel is unavailable the measured world read is used, and the log names the reason once per gun.
+`vraim barrel trace on` logs both.
+Not yet run in the simulator or the headset.
 
 **The real cause (fourth look: the in-image laser sat exactly where the quads had).** The barrel
 origin ADDED the per-weapon F10 origin sliders on top of the muzzle, as trims - and the tester's
