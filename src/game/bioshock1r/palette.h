@@ -160,6 +160,7 @@ bool hands_drawn(); // the game's hands were drawn in the last 250 ms, and not h
 // A world point (uu) in the game's hands' mesh space: their actor's frame and DrawScale, as the second hands' space
 // map reads it. False with no hands published. Game thread.
 bool world_to_hands(const float w[3], float out[3]);
+bool world_to_second_hands(const float w[3], float out[3]); // the same for the second hands; false while they are not up
 // 2026-12-16: the weapon hand's fingers closed in the game's camera grip (its CameraFire still) for the next 250 ms.
 // Game thread, every frame the research camera is held.
 void hold_camera_grip();

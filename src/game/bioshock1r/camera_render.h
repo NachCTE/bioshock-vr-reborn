@@ -30,7 +30,9 @@ struct Camera {
     bool screenSquare = false;   // the screen's shape: round or square, its frame the same shape
     bool eyeValid = false;
     float eye[3] = {0, 0, 0}; // the head in the game's hands' mesh space: a hands draw whose own eye (its localEyePos)
-                              // is far from it is another hands mesh's (the second hands), and gets no camera
+                              // is far from it is another hands mesh's, and gets no camera
+    bool eye2Valid = false;
+    float eye2[3] = {0, 0, 0}; // the same in the second hands' space, while they are up: a draw nearer to it is theirs
 };
 
 void init(const bvr::pattern_scan::ProcessImage& image);

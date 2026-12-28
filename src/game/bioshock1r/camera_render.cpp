@@ -120,7 +120,14 @@ bool g_sceneLogged = false;
 // mesh's space in c14 (the hands' vertex shader, dumped 2026-12-16). Ours at b1: the mesh-to-hands rows, and light.
 const char* kHlsl = R"(
 cbuffer Game : register(b0) { float4 c[15]; };
-cbuffer Cam : register(b1) { float4 m0; float4 m1; float4 m2; float4 k; float4 eye; float4 scr; float4 scrN; };
+cbuffer Cam : register(b1) { float4 m0; float4 m1; float4 m2; float4 k; float4 eye; float4 scr; float4 scrN; float4 eye2; };
+// The second hands (gun + plasmid) draw with the same index count in their own space, where the eye sits elsewhere. A
+// draw is theirs when its eye is nearer to the head in their space: the two spaces come within a few uu of each other
+// as the hands meet. Such a draw's every vertex goes behind the near plane.
+bool other_hands() {
+    const float3 a = c[14].xyz - eye.xyz, b = c[14].xyz - eye2.xyz;
+    return dot(a, a) > eye.w || (eye2.w > 0 && dot(b, b) < dot(a, a));
+}
 struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; float3 n : TEXCOORD1; float3 toEye : TEXCOORD2; };
 VO vs_main(float3 p : POSITION, float3 n : NORMAL, float2 uv : TEXCOORD0) {
     VO o;
@@ -129,10 +136,7 @@ VO vs_main(float3 p : POSITION, float3 n : NORMAL, float2 uv : TEXCOORD0) {
     o.uv = uv;
     o.n = float3(dot(m0.xyz, n), dot(m1.xyz, n), dot(m2.xyz, n));
     o.toEye = c[14].xyz - q.xyz;
-    // The second hands (gun + plasmid) draw with the same index count in their own space, where the eye sits
-    // elsewhere: that draw's every vertex goes behind the near plane.
-    float3 e = c[14].xyz - eye.xyz;
-    if (dot(e, e) > eye.w) o.pos = float4(0, 0, -1, 1);
+    if (other_hands()) o.pos = float4(0, 0, -1, 1);
     return o;
 }
 // The screen's picture: drawn once a frame into our own texture, from one eye only, so both eyes show the same
@@ -147,8 +151,7 @@ PO vs_pic(uint id : SV_VertexID) {
     float3 d = float3(-uv.x * k.w * scrN.x, -1, uv.y * k.w) * 4000.0; // the lens looks down -Y; the viewer's right is -X
     float4 P = float4(float3(m0.w, m1.w, m2.w) + float3(dot(m0.xyz, d), dot(m1.xyz, d), dot(m2.xyz, d)), 1);
     o.ray = float4(dot(P, c[10]), dot(P, c[11]), dot(P, c[12]), dot(P, c[13]));
-    float3 e = c[14].xyz - eye.xyz;
-    if (dot(e, e) > eye.w) o.pos = float4(0, 0, -1, 1);
+    if (other_hands()) o.pos = float4(0, 0, -1, 1);
     return o;
 }
 Texture2D scene : register(t1);
@@ -201,8 +204,7 @@ SO vs_screen(uint id : SV_VertexID) {
     float4 q = float4(dot(m0, float4(p, 1)), dot(m1, float4(p, 1)), dot(m2, float4(p, 1)), 1);
     o.pos = float4(dot(q, c[10]), dot(q, c[11]), dot(q, c[12]), dot(q, c[13]));
     o.uv = uv;
-    float3 e = c[14].xyz - eye.xyz;
-    if (dot(e, e) > eye.w) o.pos = float4(0, 0, -1, 1);
+    if (other_hands()) o.pos = float4(0, 0, -1, 1);
     return o;
 }
 // The eye image's alpha: 1 on the foreground (the mask), 0 elsewhere (eye_alpha).
@@ -284,7 +286,7 @@ bool create(ID3D11Device* dev) {
     bd.Usage = D3D11_USAGE_DYNAMIC;
     bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-    bd.ByteWidth = 112;
+    bd.ByteWidth = 128;
     if (FAILED(dev->CreateBuffer(&bd, nullptr, &g_cb))) return false;
 
     D3D11_TEXTURE2D_DESC td{};
@@ -547,11 +549,12 @@ bool fill_cb(ID3D11DeviceContext* ctx, const Camera& cam, bool photo = false, fl
     const float det = m.R[0] * (m.R[4] * m.R[8] - m.R[5] * m.R[7]) - m.R[1] * (m.R[3] * m.R[8] - m.R[5] * m.R[6]) +
                       m.R[2] * (m.R[3] * m.R[7] - m.R[4] * m.R[6]);
     if (photo && det > 0) wide = -wide;
-    float cb[28] = {m.R[0], m.R[1], m.R[2], m.t[0], m.R[3], m.R[4], m.R[5], m.t[1],
+    float cb[32] = {m.R[0], m.R[1], m.R[2], m.t[0], m.R[3], m.R[4], m.R[5], m.t[1],
                     m.R[6], m.R[7], m.R[8], m.t[2], 1.0f, 0.35f, cam.flash, cam.tanHalfCone,
                     cam.eye[0], cam.eye[1], cam.eye[2], cam.eyeValid ? kEyeReachUu * kEyeReachUu : 0.0f,
                     cam.screenAt[0], cam.screenAt[1], cam.screenAt[2], cam.screenHalf,
-                    wide, 0.0f, cam.screenSquare ? 1.0f : 0.0f, 0.0f};
+                    wide, 0.0f, cam.screenSquare ? 1.0f : 0.0f, 0.0f,
+                    cam.eye2[0], cam.eye2[1], cam.eye2[2], cam.eye2Valid ? 1.0f : 0.0f};
     D3D11_MAPPED_SUBRESOURCE ms{};
     if (FAILED(ctx->Map(g_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) return false;
     memcpy(ms.pData, cb, sizeof cb);
@@ -931,7 +934,7 @@ bool alpha_create(ID3D11Device* dev) {
     cd.Usage = D3D11_USAGE_DYNAMIC;
     cd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     cd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-    cd.ByteWidth = 112;
+    cd.ByteWidth = 128;
     D3D11_SAMPLER_DESC sd{};
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
