@@ -1383,12 +1383,6 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   against a computed (-1.2, 0.0, 8.6); the second hands read (28.8, 11.0, -4.5). Matching by draw order (the
   vertex ranges in gather order) held in the simulator and failed in the headset: the camera floated between the
   hands. c44-c46 (`localToWorld`) is not filled for these draws (zeros or another pass's values): do not use it.
-- **Every viewmodel draw in one space** (2026-12-28, `held_preview.cpp`). The gun and the second hands go through the
-  same eye and lens as the game's hands, so `inverse(hands' c10, c11, c13) * (draw's c10, c11, c13)` takes any of them
-  to the hands' mesh space with the eye cancelled. A pass draws the second hands, the gun, then the game's hands, in
-  either order of the two hands, so the reference is known only after the last of them. An arm the second hands draw is
-  folded away in the game's own palette, and its wrist is taken from their gather (`palette::hand_skin`). The skinned
-  vertex is 56 bytes: position, normal at 12, uv at 48. The colour texture is pixel slot 0, an sRGB view.
 - **The pose slots are roles.** `get_hand_pose(1)` is the weapon hand on whichever controller holds it (see
   `left_handed`); the camera always reads slot 1 and only the drawn side follows the hand-over.
 - **The grip.** The hands' animation package has `Default__CameraFire` and `Default__CameraLoad`: two-frame stills

@@ -479,12 +479,13 @@ D3D11_COMPARISON_FUNC base_pass_func(ID3D11DeviceContext* ctx) {
 
 // Our constants for this draw: mesh -> hands mesh space (the drawn hand, R_grip in it, the placement, the scale).
 bool fill_cb(ID3D11DeviceContext* ctx, const Camera& cam) {
-    mirror::Aff grip;
-    if (!grip_frame(cam.left, &grip)) return false;
+    mirror::Aff skin, mx;
+    if (!palette::hand_skin(cam.left, &skin, &mx)) return false;
+    const mirror::Aff hand = mirror::mul(skin, mirror::mul(mx, hand_bind())), grip = grip_in_hand();
     mirror::Aff place = turn(cam.turnDeg);
     memcpy(place.t, cam.offsetUu, sizeof place.t);
     for (float& v : place.R) v *= cam.scale;
-    const mirror::Aff m = mirror::mul(grip, place);
+    const mirror::Aff m = mirror::mul(hand, mirror::mul(grip, place));
     float cb[28] = {m.R[0], m.R[1], m.R[2], m.t[0], m.R[3], m.R[4], m.R[5], m.t[1],
                     m.R[6], m.R[7], m.R[8], m.t[2], 1.0f, 0.35f, cam.flash, cam.tanHalfCone,
                     cam.eye[0], cam.eye[1], cam.eye[2], cam.eyeValid ? kEyeReachUu * kEyeReachUu : 0.0f,
@@ -615,13 +616,6 @@ void init(const bvr::pattern_scan::ProcessImage&) {
             return 0;
         },
         nullptr, 0, nullptr);
-}
-
-bool grip_frame(bool left, mirror::Aff* out) {
-    mirror::Aff skin, mx;
-    if (!palette::hand_skin(left, &skin, &mx)) return false;
-    *out = mirror::mul(mirror::mul(skin, mirror::mul(mx, hand_bind())), grip_in_hand());
-    return true;
 }
 
 void set_camera(const Camera& c) {

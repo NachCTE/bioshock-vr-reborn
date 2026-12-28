@@ -20,7 +20,6 @@
 #include "game/bioshock1r/camera.h"
 #include "game/bioshock1r/handback.h"
 #include "game/bioshock1r/hands.h"
-#include "game/bioshock1r/held_preview.h"
 #include "game/bioshock1r/laser_draw.h"
 #include "game/bioshock1r/resize.h"
 #include "game/bioshock1r/scenedraw.h"
@@ -809,7 +808,6 @@ void squeeze_window() {
 void tap_clear(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv, unsigned flags) {
     gun_flip::on_boundary(ctx);
     camera_render::on_clear(dsv, flags);
-    held_preview::on_clear(ctx, flags);
     if (!active() || !g_dev || !(flags & D3D11_CLEAR_DEPTH)) return;
     new_interval_if_presented();
     ID3D11Texture2D* t = texture_of(dsv);
@@ -912,7 +910,6 @@ void repeat_hand_draw(ID3D11DeviceContext* ctx) {
 }
 void tap_draw_args(ID3D11DeviceContext* ctx, unsigned indexCount, unsigned startIndex, int baseVertex) {
     g_tapStart = startIndex; g_tapBase = baseVertex;
-    held_preview::before_draw(ctx, indexCount, startIndex, baseVertex);
     camera_render::before_draw(ctx, indexCount);
     g_tapIndexCount = indexCount;
     gun_flip::on_draw(ctx, indexCount);

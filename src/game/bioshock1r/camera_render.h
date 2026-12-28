@@ -6,7 +6,6 @@
 // (palette::drawn_right_hand). So it moves, mirrors and hides with the drawn hand, and the hands' depth buffer sorts
 // it against the fingers. The hands are skinned on the CPU: their vertex shader has no bones, only worldViewProj.
 #include "core/hooks/pattern_scan.h"
-#include "game/bioshock1r/mirror_math.h"
 #include <cstdint>
 struct ID3D11DeviceContext;
 struct ID3D11DepthStencilView;
@@ -36,9 +35,6 @@ struct Camera {
 void init(const bvr::pattern_scan::ProcessImage& image);
 // Game thread, every frame: draw the camera this way, or not at all.
 void set_camera(const Camera& c);
-// R_grip of a hand in the hands' mesh space, as that hand was last skinned: the frame weapons hang on, in the palm. The
-// left hand's is the right's reflected onto it. False when the hands were not skinned in the last 250 ms. Any thread.
-bool grip_frame(bool left, mirror::Aff* out);
 // Render thread, before / after each game DrawIndexed (temporal's draw tap).
 void before_draw(ID3D11DeviceContext* ctx, unsigned indexCount);
 void on_clear(ID3D11DepthStencilView* dsv, unsigned flags); // a depth-stencil clear

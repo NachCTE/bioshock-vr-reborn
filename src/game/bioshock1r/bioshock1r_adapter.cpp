@@ -17,7 +17,6 @@
 #include "game/bioshock1r/camera.h"
 #include "game/bioshock1r/alt_eye.h"
 #include "game/bioshock1r/hands.h"
-#include "game/bioshock1r/held_preview.h"
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/dial_input.h"
 #include "game/bioshock1r/menu_blur.h"
@@ -294,7 +293,6 @@ void Bioshock1RAdapter::initSettingsUi(ID3D11Device* device) {
 void Bioshock1RAdapter::settingsUiHidden() {
     menu::theme::release_art();
     vr::controller_models::preview_release_if_idle(0); // issue #79: the controller preview goes with the panel
-    held_preview::release();
 }
 
 bool Bioshock1RAdapter::drawSettingsUi() {
