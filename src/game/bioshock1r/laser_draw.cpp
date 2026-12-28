@@ -28,7 +28,7 @@ cbuffer C : register(b0) {
     float4 style[16];  // x: 0 a laser dot, 1 a reticle; y: the coloured disc's share of the radius
     float4 color;      // the laser: rgb, a = opacity
     float4 reticle;    // the reticle's fill: rgb, a = opacity
-    float4 rim;        // the reticle's rim: rgb, a = opacity
+    float4 rim;        // the reticle's rim: rgb, a = opacity, of its reticle's
     float4 reticle2;   // 2026-12-11: the second reticle's fill (style.x 2)
     float4 color2;     // 2026-12-11: the second laser (style.x 3)
     float4 screen;     // 2026-12-15: the image's width and height in pixels (the beams)
@@ -65,7 +65,7 @@ float4 ps(V i) : SV_Target {
         float fill = 1.0f - smoothstep(i.st.y - 0.06f, i.st.y, r);
         float ring = 1.0f - smoothstep(0.94f, 1.0f, r);
         float4 f = i.st.x > 1.5f ? reticle2 : reticle;
-        float a = lerp(ring * rim.a, f.a, fill);
+        float a = lerp(ring * rim.a * f.a, f.a, fill);
         float3 c = lerp(rim.rgb, f.rgb, fill);
         return float4(c * a, a);
     }
@@ -609,15 +609,15 @@ bool draw(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, uint32_t w, uint32_t h
         add_at(s.origin2, s.dir2, m > 0.0f ? m : s.reticle2Uu, s.reticle2Deg, 2);
     }
     if (n == 0) return false;
-    cb.color[0] = s.laserRgb[0]; cb.color[1] = s.laserRgb[1]; cb.color[2] = s.laserRgb[2]; cb.color[3] = 1.0f;
+    cb.color[0] = s.laserRgb[0]; cb.color[1] = s.laserRgb[1]; cb.color[2] = s.laserRgb[2]; cb.color[3] = s.opacity;
     cb.screen[0] = static_cast<float>(w); cb.screen[1] = static_cast<float>(h);
-    cb.color2[0] = s.laser2Rgb[0]; cb.color2[1] = s.laser2Rgb[1]; cb.color2[2] = s.laser2Rgb[2]; cb.color2[3] = 1.0f;
+    cb.color2[0] = s.laser2Rgb[0]; cb.color2[1] = s.laser2Rgb[1]; cb.color2[2] = s.laser2Rgb[2]; cb.color2[3] = s.opacity2;
     // 2026-10-25: the reticle as BO3 Zombies VR ships its aim aid - white at 90 %, on a dark rim (12, 0, 0) at
     // 150/255 of that.
-    cb.reticle[0] = s.reticleRgb[0]; cb.reticle[1] = s.reticleRgb[1]; cb.reticle[2] = s.reticleRgb[2]; cb.reticle[3] = 0.9f;
+    cb.reticle[0] = s.reticleRgb[0]; cb.reticle[1] = s.reticleRgb[1]; cb.reticle[2] = s.reticleRgb[2]; cb.reticle[3] = 0.9f * s.opacity;
     cb.reticle2[0] = s.reticle2Rgb[0]; cb.reticle2[1] = s.reticle2Rgb[1]; cb.reticle2[2] = s.reticle2Rgb[2];
-    cb.reticle2[3] = 0.9f;
-    cb.rim[0] = 12.0f / 255.0f; cb.rim[1] = 0.0f; cb.rim[2] = 0.0f; cb.rim[3] = 0.9f * 150.0f / 255.0f;
+    cb.reticle2[3] = 0.9f * s.opacity2;
+    cb.rim[0] = 12.0f / 255.0f; cb.rim[1] = 0.0f; cb.rim[2] = 0.0f; cb.rim[3] = 150.0f / 255.0f;
 
     Saved saved(ctx);
     D3D11_MAPPED_SUBRESOURCE m;

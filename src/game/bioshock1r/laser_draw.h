@@ -51,6 +51,7 @@ struct Segment {
     // so the two reticles of a gun and a plasmid tell themselves apart.
     float reticleRgb[3] = {1, 1, 1}, reticle2Rgb[3] = {1, 1, 1};
     float reticle2Deg = 0.5f;
+    float opacity = 1.0f, opacity2 = 1.0f; // each ray's laser and reticle: 1 solid, 0 gone
     // ...and a second laser on the second ray (origin2/dir2, the same reach as the first), each laser its hand's colour.
     bool laser2 = false;
     float laserRgb[3] = {1, 60.0f / 255.0f, 40.0f / 255.0f}, laser2Rgb[3] = {1, 60.0f / 255.0f, 40.0f / 255.0f};
