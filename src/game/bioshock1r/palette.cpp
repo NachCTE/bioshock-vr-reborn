@@ -129,14 +129,16 @@ std::atomic<bool> g_bindAllValid{false};
 // The research camera's grip (2026-12-16): the right hand's finger joints against their parents in the game's own
 // camera clip (Default__CameraFire, a two-frame still; tools\bsmesh), Havok axes, x y z w, parents first. The game
 // plays it only while the shutter fires or the film loads; held, its idle is a flat hand.
+// The thumb is ours (2026-12-28): the clip's lies over the mod's screen on the camera's back, so this one stands beside
+// it on the body's edge. Fitted to the hand's skin for the camera at 0.55 of its mesh (research_camera.cpp).
 struct FingerRow {
     int bone, parent;
     float q[4];
 };
 constexpr FingerRow kCameraGrip[] = {
-    {28, 27, {0.685989f, -0.457702f, 0.066669f, 0.561678f}},  // kBone_R_Thumb1
-    {29, 28, {0.000000f, 0.000000f, -0.200007f, 0.979794f}},  // kBone_R_Thumb2
-    {30, 29, {0.000000f, 0.000000f, 0.465647f, -0.884970f}},  // kBone_R_Thumb3
+    {28, 27, {0.684924f, -0.405990f, 0.316241f, 0.515791f}},  // kBone_R_Thumb1
+    {29, 28, {0.000000f, 0.000000f, -0.353683f, 0.935365f}},  // kBone_R_Thumb2
+    {30, 29, {0.000000f, 0.000000f, -0.218246f, 0.975894f}},  // kBone_R_Thumb3
     {31, 27, {0.054924f, -0.084632f, -0.097067f, 0.990151f}}, // kBone_R_Index1
     {32, 31, {0.000000f, 0.000000f, -0.380325f, 0.924853f}},  // kBone_R_Index2
     {33, 32, {0.000000f, 0.000000f, -0.356490f, 0.934299f}},  // kBone_R_Index3
