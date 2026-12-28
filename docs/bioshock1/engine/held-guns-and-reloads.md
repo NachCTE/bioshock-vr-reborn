@@ -1396,6 +1396,10 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   While the camera is held, `palette.cpp` re-poses the weapon hand's fingers with CameraFire's joint rotations
   (parents first, each joint keeping its drawn offset): on the copy before the mirror for the left hand, before
   the hands are placed for the right.
+- **The button under the hand.** The game's mesh has its shutter button, the large dial on the top, at the far end from
+  the hand.
+  The mesh is flipped along its own X as it loads, so the button lies under the holding hand's fingers in either hand;
+  the lens and the photo are quads of their own and are not flipped.
 - **Past the eye's view.** The lens shows the eye's own image, so a camera turned away from the head's view asks for
   rays that image does not have; its last row then ran down the lens in stripes.
   The scene is folded back at the edge instead, and the picture's alpha keeps how far out each ray is: the lens goes out
