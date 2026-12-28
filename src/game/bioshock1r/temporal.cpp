@@ -919,7 +919,7 @@ void tap_draw_args(ID3D11DeviceContext* ctx, unsigned indexCount, unsigned start
 // 2026-12-16: the research camera is drawn after a hands draw, with the hands' state still bound.
 void tap_after(ID3D11DeviceContext* ctx) {
     camera_render::after_draw(ctx, g_tapIndexCount);
-    repeat_hand_draw(ctx);
+    if (!camera_render::dropped_draw()) repeat_hand_draw(ctx);
     hand_contact::after_draw(ctx);
 }
 

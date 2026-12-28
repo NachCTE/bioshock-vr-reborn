@@ -59,12 +59,22 @@ ID3D11ShaderResourceView* g_sceneSrv = nullptr;
 D3D11_TEXTURE2D_DESC g_sceneDesc{};
 // The picture, our own texture, drawn once a frame from one eye (picture_eye).
 constexpr UINT kPicSize = 768;
+// The photo for the grading card: the picture once more, as wide as the card's window (the cone is its height), from
+// an eye pass whose foreground was not drawn. The live picture guesses what the hand and the camera cover, and a
+// camera held up to the subject covers the middle of it.
+constexpr UINT kPhotoW = 1024, kPhotoH = 640;
 ID3D11Texture2D* g_pic = nullptr;
 ID3D11RenderTargetView* g_picRtv = nullptr;
 ID3D11ShaderResourceView* g_picSrv = nullptr;
 ID3D11VertexShader* g_picVs = nullptr;
 ID3D11PixelShader* g_picPs = nullptr;
 bool g_picValid = false;
+ID3D11Texture2D* g_photo = nullptr;
+ID3D11RenderTargetView* g_photoRtv = nullptr;
+ID3D11ShaderResourceView* g_photoSrv = nullptr;
+std::atomic<bool> g_photoWanted{false}, g_photoValid{false};
+bool g_photoPass = false, g_photoDrawn = false; // this eye is drawn without its foreground, for the photo
+bool g_hideForeground = false, g_dropDraw = false;
 bool g_picPass = false; // this eye's copies are the picture's: drawn at each of its hands draws (the second hands'
                         // draw is culled whole, so whichever draw is the main hands writes it)
 uint64_t g_picPresent = ~0ull;
@@ -93,9 +103,9 @@ bool picture_eye() {
     const uint64_t pc = bvr::d3d11_hook::present_count();
     return (pc & 1) == 0 && pc != g_picPresent;
 }
-bool screen_wanted() {
+bool picture_wanted() {
     std::lock_guard<std::mutex> lock(g_camMutex);
-    return g_cam.on && g_cam.screenOn;
+    return g_cam.on && (g_cam.screenOn || g_photoWanted.load(std::memory_order_relaxed));
 }
 bool g_sceneLogged = false;
 
@@ -127,7 +137,7 @@ PO vs_pic(uint id : SV_VertexID) {
     PO o;
     float2 uv = float2((id & 1) ? 1 : -1, (id & 2) ? -1 : 1); // x right, y up, as on the screen
     o.pos = float4(uv, 0.5, 1);
-    float3 d = float3(-uv.x * k.w, -1, uv.y * k.w) * 4000.0; // the lens looks down -Y; the viewer's right is -X
+    float3 d = float3(-uv.x * k.w * scrN.x, -1, uv.y * k.w) * 4000.0; // the lens looks down -Y; the viewer's right is -X
     float4 P = float4(float3(m0.w, m1.w, m2.w) + float3(dot(m0.xyz, d), dot(m1.xyz, d), dot(m2.xyz, d)), 1);
     o.ray = float4(dot(P, c[10]), dot(P, c[11]), dot(P, c[12]), dot(P, c[13]));
     float3 e = c[14].xyz - eye.xyz;
@@ -155,6 +165,21 @@ float4 ps_pic(PO i) : SV_Target {
         col = n > 0 ? sum / n : float3(0, 0, 0);
     }
     return float4(col, 1);
+}
+// The photo in the grading card's window, under what the card draws over it: a sepia print. The scene is from before
+// the game's tone map; the curve stands in for it (a little brighter than the game's own image, measured on VRTest).
+Texture2D photo : register(t3);
+struct CO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+CO vs_card(uint id : SV_VertexID) {
+    CO o;
+    o.uv = float2(id & 1, id >> 1);
+    o.pos = float4(o.uv.x * 2 - 1, 1 - o.uv.y * 2, 0.5, 1);
+    return o;
+}
+float4 ps_card(CO i) : SV_Target {
+    float l = dot(photo.SampleLevel(clampSmp, i.uv, 0).rgb, float3(0.3, 0.59, 0.11));
+    l = 1 - exp(-0.9 * l);
+    return float4(lerp(float3(0.13, 0.08, 0.03), float3(0.95, 0.88, 0.68), l), 1);
 }
 // The screen: a quad on the back face (+Y; X across, Z up; the mesh is centred), showing the picture.
 struct SO { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
@@ -302,6 +327,12 @@ bool create(ID3D11Device* dev) {
         if (FAILED(dev->CreateTexture2D(&pd, nullptr, &g_pic)) ||
             FAILED(dev->CreateRenderTargetView(g_pic, nullptr, &g_picRtv)) ||
             FAILED(dev->CreateShaderResourceView(g_pic, nullptr, &g_picSrv)))
+            return false;
+        pd.Width = kPhotoW;
+        pd.Height = kPhotoH;
+        if (FAILED(dev->CreateTexture2D(&pd, nullptr, &g_photo)) ||
+            FAILED(dev->CreateRenderTargetView(g_photo, nullptr, &g_photoRtv)) ||
+            FAILED(dev->CreateShaderResourceView(g_photo, nullptr, &g_photoSrv)))
             return false;
     }
     ID3DBlob *vsb = nullptr, *psb = nullptr;
@@ -478,7 +509,7 @@ D3D11_COMPARISON_FUNC base_pass_func(ID3D11DeviceContext* ctx) {
 }
 
 // Our constants for this draw: mesh -> hands mesh space (the drawn hand, R_grip in it, the placement, the scale).
-bool fill_cb(ID3D11DeviceContext* ctx, const Camera& cam) {
+bool fill_cb(ID3D11DeviceContext* ctx, const Camera& cam, bool photo = false, float wide = 1.0f) {
     mirror::Aff skin, mx;
     if (!palette::hand_skin(cam.left, &skin, &mx)) return false;
     const mirror::Aff hand = mirror::mul(skin, mirror::mul(mx, hand_bind())), grip = grip_in_hand();
@@ -486,11 +517,17 @@ bool fill_cb(ID3D11DeviceContext* ctx, const Camera& cam) {
     memcpy(place.t, cam.offsetUu, sizeof place.t);
     for (float& v : place.R) v *= cam.scale;
     const mirror::Aff m = mirror::mul(hand, mirror::mul(grip, place));
+    // The mesh's X runs to the viewer's left, so a picture laid out along it is mirrored. The camera's screen lies along
+    // it too and shows it right; the photo is seen on its own and is turned round here. In the left hand the rig's
+    // mirror (mx) has turned it already.
+    const float det = m.R[0] * (m.R[4] * m.R[8] - m.R[5] * m.R[7]) - m.R[1] * (m.R[3] * m.R[8] - m.R[5] * m.R[6]) +
+                      m.R[2] * (m.R[3] * m.R[7] - m.R[4] * m.R[6]);
+    if (photo && det > 0) wide = -wide;
     float cb[28] = {m.R[0], m.R[1], m.R[2], m.t[0], m.R[3], m.R[4], m.R[5], m.t[1],
                     m.R[6], m.R[7], m.R[8], m.t[2], 1.0f, 0.35f, cam.flash, cam.tanHalfCone,
                     cam.eye[0], cam.eye[1], cam.eye[2], cam.eyeValid ? kEyeReachUu * kEyeReachUu : 0.0f,
                     cam.screenAt[0], cam.screenAt[1], cam.screenAt[2], cam.screenHalf,
-                    0.0f, g_depthSrv ? 1.0f : 0.0f, cam.screenSquare ? 1.0f : 0.0f, 0.0f};
+                    wide, g_depthSrv ? 1.0f : 0.0f, cam.screenSquare ? 1.0f : 0.0f, 0.0f};
     D3D11_MAPPED_SUBRESOURCE ms{};
     if (FAILED(ctx->Map(g_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) return false;
     memcpy(ms.pData, cb, sizeof cb);
@@ -503,10 +540,10 @@ Camera current() {
     return g_cam;
 }
 
-// The picture, from this eye's copies, with the game's hands constants still bound at VS b0.
-void draw_picture(ID3D11DeviceContext* ctx) {
+// The picture (or the photo), from this eye's copies, with the game's hands constants still bound at VS b0.
+bool draw_picture(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* target, UINT w, UINT h) {
     const Camera cam = current();
-    if (!fill_cb(ctx, cam)) return;
+    if (!fill_cb(ctx, cam, target == g_photoRtv, static_cast<float>(w) / static_cast<float>(h))) return false;
     bvr::frame_inspector::ScopedSuppress quiet;
     Saved saved(ctx);
     ID3D11RenderTargetView* rtv = nullptr;
@@ -515,8 +552,8 @@ void draw_picture(ID3D11DeviceContext* ctx) {
     D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
     UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
     ctx->RSGetViewports(&nvp, vps);
-    const D3D11_VIEWPORT vp{0, 0, static_cast<float>(kPicSize), static_cast<float>(kPicSize), 0, 1};
-    ctx->OMSetRenderTargets(1, &g_picRtv, nullptr);
+    const D3D11_VIEWPORT vp{0, 0, static_cast<float>(w), static_cast<float>(h), 0, 1};
+    ctx->OMSetRenderTargets(1, &target, nullptr);
     ctx->RSSetViewports(1, &vp);
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     ctx->IASetInputLayout(nullptr);
@@ -538,7 +575,7 @@ void draw_picture(ID3D11DeviceContext* ctx) {
     ctx->RSSetViewports(nvp, vps);
     rel(rtv);
     rel(dsv);
-    g_picValid = true;
+    return true;
 }
 
 void draw(ID3D11DeviceContext* ctx) {
@@ -554,12 +591,20 @@ void draw(ID3D11DeviceContext* ctx) {
         ctx->GetDevice(&dev);
         g_ready = dev && create(dev);
         rel(dev);
-        if (!g_ready) BVR_LOG("[camdraw] could not make the camera's D3D objects - no camera drawn");
+        if (!g_ready) {
+            BVR_LOG("[camdraw] could not make the camera's D3D objects - no camera drawn");
+            g_modelState.store(-1, std::memory_order_release);
+        }
     }
     if (!g_ready) return;
     const D3D11_COMPARISON_FUNC func = base_pass_func(ctx);
     if (!func) return;
-    if (g_picPass && cam.screenOn) draw_picture(ctx);
+    if (g_photoPass) {
+        if (g_picPass && draw_picture(ctx, g_photoRtv, kPhotoW, kPhotoH)) g_photoDrawn = true;
+        return;
+    }
+    if (g_picPass && cam.screenOn && draw_picture(ctx, g_picRtv, kPicSize, kPicSize)) g_picValid = true;
+    if (g_hideForeground) return;
     if (!fill_cb(ctx, cam)) return;
 
     bvr::frame_inspector::ScopedSuppress quiet;
@@ -597,6 +642,7 @@ void draw(ID3D11DeviceContext* ctx) {
 void register_eye_alpha();
 void init(const bvr::pattern_scan::ProcessImage&) {
     register_eye_alpha();
+    bvr::frame_inspector::set_mesh_skip([](unsigned) { return g_dropDraw; });
     CreateThread(
         nullptr, 0,
         [](void*) -> DWORD {
@@ -622,6 +668,15 @@ void set_camera(const Camera& c) {
     std::lock_guard<std::mutex> lock(g_camMutex);
     g_cam = c;
 }
+
+bool failed() { return g_modelState.load(std::memory_order_acquire) < 0; }
+
+void take_photo(bool wanted) {
+    g_photoValid.store(false, std::memory_order_relaxed);
+    g_photoWanted.store(wanted, std::memory_order_relaxed);
+}
+
+bool dropped_draw() { return g_dropDraw; }
 
 // The depth right after the hands' base pass: the hands' mask. D24S8 is copied as R24G8 and read as R24 unorm;
 // another format, and the screen shows the hands.
@@ -675,6 +730,13 @@ void copy_depth(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv) {
 // The hands' first light pass of each eye (after the eye's depth + stencil clear and its base pass; without that
 // clear seen, the first hands draw after a gap): this eye's scene and depth, copied for the screen's picture.
 void before_draw(ID3D11DeviceContext* ctx, unsigned indexCount) {
+    g_dropDraw = false;
+    if (g_hideForeground && ctx) { // the foreground draws in viewport depth 0..0.01, base and light passes alike
+        D3D11_VIEWPORT vp{};
+        UINT nv = 1;
+        ctx->RSGetViewports(&nv, &vp);
+        g_dropDraw = nv && vp.MaxDepth <= 0.5f;
+    }
     if (g_maskPending && ctx) {
         D3D11_VIEWPORT vp{};
         UINT nv = 1;
@@ -699,7 +761,7 @@ void before_draw(ID3D11DeviceContext* ctx, unsigned indexCount) {
     if (!newPass) return;
     g_eyeArmed = false;
     g_picPass = false;
-    if (!screen_wanted() || !g_ready || !picture_eye()) return;
+    if (!picture_wanted() || !g_ready || !picture_eye()) return;
     ID3D11RenderTargetView* rtv = nullptr;
     ctx->OMGetRenderTargets(1, &rtv, nullptr);
     if (!rtv) return;
@@ -754,7 +816,16 @@ void on_clear(ID3D11DepthStencilView* dsv, unsigned flags) {
     dsv->GetResource(&res);
     g_eyeDepthRes = res;
     rel(res);
-    g_maskPending = hud_elements::world_screen_up() || (screen_wanted() && picture_eye());
+    if (g_photoPass && g_photoDrawn) {
+        g_photoWanted.store(false, std::memory_order_relaxed);
+        g_photoValid.store(true, std::memory_order_relaxed);
+        BVR_LOG("[camdraw] the photo is taken");
+    }
+    g_photoDrawn = false;
+    g_photoPass = g_ready && g_photoWanted.load(std::memory_order_relaxed) && picture_wanted() && picture_eye();
+    if (g_photoPass) g_picPass = false; // the last eye's copies are not the photo's
+    g_hideForeground = g_photoPass || hud_elements::photo_card_up();
+    g_maskPending = hud_elements::world_screen_up() || (picture_wanted() && picture_eye());
 }
 
 void after_draw(ID3D11DeviceContext* ctx, unsigned indexCount) {
@@ -861,6 +932,70 @@ bool eye_alpha(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, int format, uin
     return true;
 }
 } // namespace
+
+// The photo under the grading card (camera_render.h). Drawn below what the capture already holds, so the card's paper,
+// its marks and its opening animation stay over it, and a capture that is not redrawn is not changed by a second call.
+void draw_card_photo(ID3D11DeviceContext* ctx, ID3D11Texture2D* hud, uint32_t w, uint32_t h) {
+    if (!ctx || !hud || !g_photoValid.load(std::memory_order_relaxed)) return;
+    static ID3D11VertexShader* s_vs = nullptr;
+    static ID3D11PixelShader* s_ps = nullptr;
+    static ID3D11BlendState* s_under = nullptr;
+    static bool s_tried = false, s_ready = false;
+    ID3D11Device* dev = nullptr;
+    ctx->GetDevice(&dev);
+    if (!s_tried && dev) {
+        s_tried = true;
+        ID3DBlob *vs = nullptr, *ps = nullptr;
+        D3D11_BLEND_DESC bd{};
+        auto& t = bd.RenderTarget[0];
+        t.BlendEnable = TRUE;
+        t.SrcBlend = t.SrcBlendAlpha = D3D11_BLEND_INV_DEST_ALPHA;
+        t.DestBlend = t.DestBlendAlpha = D3D11_BLEND_ONE;
+        t.BlendOp = t.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        t.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+        s_ready = compile(dev, "vs_card", "vs_4_0", &vs) && compile(dev, "ps_card", "ps_4_0", &ps) &&
+                  SUCCEEDED(dev->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &s_vs)) &&
+                  SUCCEEDED(dev->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &s_ps)) &&
+                  SUCCEEDED(dev->CreateBlendState(&bd, &s_under));
+        rel(vs);
+        rel(ps);
+        BVR_LOG("[camdraw] the photo on the grading card %s", s_ready ? "ready" : "could NOT be made");
+    }
+    ID3D11RenderTargetView* rtv = nullptr;
+    if (s_ready && dev) dev->CreateRenderTargetView(hud, nullptr, &rtv);
+    rel(dev);
+    if (!rtv) return;
+
+    bvr::frame_inspector::ScopedSuppress quiet;
+    Saved saved(ctx);
+    ID3D11RenderTargetView* oldRtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+    ID3D11DepthStencilView* oldDsv = nullptr;
+    ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, &oldDsv);
+    D3D11_VIEWPORT vps[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+    UINT nvp = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+    ctx->RSGetViewports(&nvp, vps);
+    // The card's window in the HUD movie, out to the middle of its torn paper edge, which is opaque.
+    const float fw = static_cast<float>(w), fh = static_cast<float>(h);
+    const D3D11_VIEWPORT vp{0.085f * fw, 0.115f * fh, 0.83f * fw, 0.78f * fh, 0, 1};
+    ctx->OMSetRenderTargets(1, &rtv, nullptr);
+    ctx->RSSetViewports(1, &vp);
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    ctx->IASetInputLayout(nullptr);
+    ctx->VSSetShader(s_vs, nullptr, 0);
+    ctx->PSSetShader(s_ps, nullptr, 0);
+    ctx->GSSetShader(nullptr, nullptr, 0);
+    ctx->PSSetShaderResources(3, 1, &g_photoSrv);
+    ctx->PSSetSamplers(1, 1, &g_clamp);
+    ctx->RSSetState(g_rs);
+    ctx->OMSetBlendState(s_under, nullptr, 0xFFFFFFFF);
+    ctx->OMSetDepthStencilState(g_dss[D3D11_COMPARISON_ALWAYS], 0);
+    ctx->Draw(4, 0);
+    ctx->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, oldDsv);
+    ctx->RSSetViewports(nvp, vps);
+    for (auto* r : oldRtv) rel(r);
+    rel(oldDsv);
+    rel(rtv);
+}
 
 void register_eye_alpha() { bvr::vr::set_eye_alpha_writer(&eye_alpha); }
 
