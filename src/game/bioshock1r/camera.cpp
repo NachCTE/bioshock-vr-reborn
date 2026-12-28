@@ -2693,9 +2693,9 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // handler in assert_crosshair, which reads the same predicate so the three
     // can never disagree. A menu that shows the controllers hides ours alone: the
     // game draws no reticle there, and its setting is not to change under a save.
-    const bool noAids = aids_hidden(aim_suppressed(), menu_hands(hud_elements::menu_over_hands(),
-                                                                 hud_elements::controllers_in_menus(), true,
-                                                                 bvr::overlay::visible()));
+    const bool noAids = aids_hidden(aim_suppressed(), screens::player_out_of_play(),
+                                    menu_hands(hud_elements::menu_over_hands(), hud_elements::controllers_in_menus(),
+                                               true, bvr::overlay::visible()));
     bvr::vr::publish_aim_suppressed(noAids);
     aim::set_aids_suppressed(noAids); // the ones drawn into the eye image, which core never sees
 
