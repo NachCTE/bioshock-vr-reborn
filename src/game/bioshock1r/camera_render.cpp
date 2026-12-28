@@ -568,15 +568,19 @@ D3D11_COMPARISON_FUNC base_pass_func(ID3D11DeviceContext* ctx) {
     return f;
 }
 
+// The camera's body in the right wrist's frame: R_grip in it, the placement, the scale.
+mirror::Aff in_wrist(const Camera& cam) {
+    mirror::Aff place = turn(cam.turnDeg);
+    memcpy(place.t, cam.offsetUu, sizeof place.t);
+    for (float& v : place.R) v *= cam.scale;
+    return mirror::mul(grip_in_hand(), place);
+}
+
 // Our constants for this draw: mesh -> hands mesh space (the drawn hand, R_grip in it, the placement, the scale).
 bool fill_cb(ID3D11DeviceContext* ctx, const Camera& cam, bool photo = false, float wide = 1.0f) {
     mirror::Aff skin, mx;
     if (!palette::hand_skin(cam.left, &skin, &mx)) return false;
-    const mirror::Aff hand = mirror::mul(skin, mirror::mul(mx, hand_bind())), grip = grip_in_hand();
-    mirror::Aff place = turn(cam.turnDeg);
-    memcpy(place.t, cam.offsetUu, sizeof place.t);
-    for (float& v : place.R) v *= cam.scale;
-    const mirror::Aff m = mirror::mul(hand, mirror::mul(grip, place));
+    const mirror::Aff m = mirror::mul(mirror::mul(skin, mirror::mul(mx, hand_bind())), in_wrist(cam));
     // The mesh's X runs to the viewer's left, so a picture laid out along it is mirrored. The camera's screen lies along
     // it too and shows it right; the photo is seen on its own and is turned round here. In the left hand the rig's
     // mirror (mx) has turned it already.
@@ -715,8 +719,13 @@ void init(const bvr::pattern_scan::ProcessImage&) {
                         lo[a] = (std::min)(lo[a], v.pos[a]);
                         hi[a] = (std::max)(hi[a], v.pos[a]);
                     }
-                for (auto& v : g_model.vertices)
+                // The game's camera has its shutter button at the far end from the hand that holds it here: turned
+                // round along its X, the button is under that hand's fingers, in either hand.
+                for (auto& v : g_model.vertices) {
                     for (int a = 0; a < 3; ++a) v.pos[a] -= 0.5f * (lo[a] + hi[a]);
+                    v.pos[0] = -v.pos[0];
+                    v.normal[0] = -v.normal[0];
+                }
                 BVR_LOG("[camdraw] the mesh's bounds: %.1f x %.1f x %.1f uu", hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
             }
             g_modelState.store(ok ? 1 : -1, std::memory_order_release);
@@ -728,6 +737,13 @@ void init(const bvr::pattern_scan::ProcessImage&) {
 void set_camera(const Camera& c) {
     std::lock_guard<std::mutex> lock(g_camMutex);
     g_cam = c;
+}
+
+bool body_in_wrist(mirror::Aff* out) {
+    std::lock_guard<std::mutex> lock(g_camMutex);
+    if (!g_cam.on) return false;
+    *out = in_wrist(g_cam);
+    return true;
 }
 
 bool failed() { return g_modelState.load(std::memory_order_acquire) < 0; }

@@ -30,11 +30,14 @@
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h" // cine_drive/name for the vrbones status residue line
 #include "game/bioshock1r/camera.h"
+#include "game/bioshock1r/camera_hold.h"
+#include "game/bioshock1r/camera_render.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/handback.h"
 #include "game/bioshock1r/palette.h"
 #include "game/bioshock1r/palette_math.h"
+#include "game/bioshock1r/research_camera.h"
 #include "game/bioshock1r/mirror_math.h"
 #include "game/bioshock1r/manual_reload.h"
 #include "game/bioshock1r/muzzle.h"
@@ -7781,6 +7784,39 @@ struct M4ArmHist {
 M4ArmHist g_m4Arm[2];
 std::atomic<uint32_t> g_m4Composes{0}, g_m4Late{0}, g_m4Skips{0};
 
+// The palm in each wrist's own frame, as the last compose placed it (rig units).
+arm_ik::Vec g_m4PalmLocal[2];
+// The free hand settles on the research camera (camera_hold.h): its target moves there, so the arm, the sleeve and the
+// plasmid's hand follow. The controller's own poses, which the aim and the grabs read, stay as they are.
+void hold_camera_with_free_hand(float uuPerCm, uint64_t now) {
+    static camera_hold::Hold s_hold;
+    const int g = g_m4.held, f = 1 - g;
+    const M4Hand& G = g_m4.hand[g];
+    M4Hand& F = g_m4.hand[f];
+    const mirror::Basis* basis = palette::mirror_basis();
+    mirror::Aff body;
+    arm_ik::Quat q;
+    arm_ik::Vec p;
+    bool can = research_camera::in_hand() && G.valid && F.valid && basis && uuPerCm > 0.0f &&
+               camera_render::body_in_wrist(&body);
+    if (can) {
+        if (g == 0) body = mirror::mul(basis->mbRight[0], body); // drawn mirrored: from the right wrist to the left
+        can = camera_hold::place(arm_ik::normalized(arm_ik::quat(G.q)), arm_ik::vec(G.p), body, g_m4PalmLocal[g],
+                                 g_m4.scale, f == 0 ? basis->mbLeft[0] : basis->mbRight[0], &q, &p);
+    }
+    const bool was = s_hold.on;
+    const float offCm = can ? arm_ik::length(arm_ik::vec(F.p) - p) / uuPerCm : 0.0f;
+    const float w = camera_hold::tick(s_hold, can, offCm, now);
+    if (s_hold.on != was)
+        BVR_LOG("[cam] the free hand %s the camera, %.1f cm from its place", s_hold.on ? "takes hold of" : "lets go of", offCm);
+    palette::set_camera_free_grip(w);
+    if (!can || !(w > 0.0f)) return;
+    const hand_compose::Placement at = hand_compose::toward(
+        {arm_ik::normalized(arm_ik::quat(F.q)), arm_ik::vec(F.p), 1.0f}, {q, p, 1.0f}, w);
+    memcpy(F.q, at.q.v, sizeof F.q);
+    arm_ik::put(at.at, F.p);
+}
+
 int m4_wrist(int hand) { return hand == 1 ? patterns::kBoneRWrist : patterns::kBoneLWrist; }
 void m4_range(int hand, int* first, int* last) {
     *first = hand == 1 ? patterns::kBoneRClusterFirst : patterns::kBoneLClusterFirst;
@@ -9699,6 +9735,7 @@ void m4_compose(bool late) {
                 palmLocal = hc::apply(hc::inverse(hc::frame_of(src)), palmComp);
             }
         }
+        g_m4PalmLocal[h] = palmLocal;
         const hc::Rigid D = hc::delta(target, src, palmLocal);
         int first = 0, last = 0;
         m4_range(h, &first, &last);
@@ -10855,6 +10892,7 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         for (int i = 0; i < 3; ++i) p[i] += tf[i] * o0 + tbr[i] * o1 + tu[i] * o2;
         memcpy(H.p, p, 12);
     }
+    hold_camera_with_free_hand(uuPerCm, now);
 
     // ---- the arms: shoulders and body axes ----------------------------------------------
     {
