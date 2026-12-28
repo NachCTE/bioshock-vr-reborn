@@ -29,6 +29,7 @@
 #   $g = .\tools\xrsim-launch.ps1 -Inst a                   # a BS1 copy made by instance.ps1, beside other copies
 #                                                          # then: xrsim-cmd.ps1 / xrsim-shot.ps1 -Dir $g.Dir
 #   .\tools\xrsim-launch.ps1 -Inst a -Hz 90                # a copy runs at 20 frames/s unless a test needs more
+#   .\tools\xrsim-launch.ps1 -Inst a -Watch                # show its headset view on your desktop; the game stays on its own
 #   .\tools\xrsim-launch.ps1 -Inst a -Sound                # a copy is silent unless asked, so it is not heard over a game
 [CmdletBinding()]
 param(
@@ -53,6 +54,8 @@ param(
     [switch]$NoWaitSession,
     # Let an -Inst copy be heard, at the player's own master volume.
     [switch]$Sound,
+    # The headset view window of an -Inst copy on your desktop, while the game stays on its own and takes no input.
+    [switch]$Watch,
     # A window with both eyes as the headset shows them, every layer included (issue #183).
     [switch]$Preview,
     # -Preview plus the mouse-and-keyboard rig: keep the GAME focused, F8 toggles (docs/VERIFICATION.md 2.11).
@@ -267,7 +270,7 @@ try {
     $env:BVR_XRSIM_DIR   = $Dir
     $env:BVR_XRSIM_CONTROLLERS = $Controllers
     if ($Headset) { $env:BVR_XRSIM_HEADSET = Join-Path $PSScriptRoot "xrsim\$Headset-vdxr.ini" }
-    $env:BVR_XRSIM_PREVIEW = if ($Preview -or $Interactive) { "1" } else { $null }
+    $env:BVR_XRSIM_PREVIEW = if ($Preview -or $Interactive -or $Watch) { "1" } else { $null }
     $env:BVR_XRSIM_INPUT   = if ($Interactive) { "1" } else { $null }
     $env:BVR_XRSIM_PREVIEW_FULL = if ($Fullscreen) { "1" } else { $null }
     $env:BVR_XRSIM_RUNTIME = $Runtime

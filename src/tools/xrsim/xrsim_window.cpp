@@ -17,7 +17,8 @@
 //
 // The preview window never takes focus (WS_EX_NOACTIVATE) and is OWNED by the
 // game window: Process.MainWindowHandle, which every harness script uses to find
-// the game, skips owned windows.
+// the game, skips owned windows. A game on a desktop of its own (xrsim-launch.ps1
+// -Inst) has the preview on the user's desktop instead, where nothing can own it.
 //
 // Lifetime: the thread runs between control_start and control_stop, because the
 // loader may unload this DLL after the last instance goes away and a hook or a
@@ -52,6 +53,7 @@ std::atomic<bool> g_wantLegend{true};   // the controls legend over the preview 
 std::atomic<bool> g_legendDirty{true};  // the bindings changed: rebuild the legend text
 std::atomic<HWND> g_hwnd{nullptr};      // the preview window, while it exists
 std::atomic<bool> g_previewShown{false};
+bool g_awayFromUser = false;            // the game is on another desktop than the user's; window thread only
 // Off: synthetic input (SendInput, the harness) always passes through. On: it
 // drives the rig like a real key would - how an agent tests this file end to end.
 std::atomic<bool> g_acceptInjected{false};
@@ -481,10 +483,35 @@ HMODULE this_module() {
     return m;
 }
 
+// A game started on a desktop of its own keeps its window there. This thread moves to the user's desktop, so the
+// preview is the only part of that game they see. It must run before the thread has a window.
+void join_user_desktop() {
+    wchar_t name[64] = L"";
+    GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_NAME, name, sizeof(name), nullptr);
+    if (_wcsicmp(name, L"Default") == 0) return;
+    HDESK user = OpenDesktopW(L"Default", 0, FALSE, GENERIC_ALL);
+    if (user && SetThreadDesktop(user)) {
+        g_awayFromUser = true;
+        g_wantLegend.store(false);   // nobody drives such a copy by hand
+        XRSIM_LOG("xrsim: the game is on desktop '%ls' - the preview goes to the user's", name);
+    } else {
+        XRSIM_LOG("xrsim: could not reach the user's desktop from '%ls' (error %lu)", name, GetLastError());
+        if (user) CloseDesktop(user);
+    }
+}
+
+// The copy's name (tools\instance.ps1), from <data>\inst\<name>\xrsim; empty for the main install.
+std::wstring copy_name() {
+    const wchar_t* at = wcsstr(log::dir(), L"\\inst\\");
+    return at ? std::wstring(at + 6, wcscspn(at + 6, L"\\")) : std::wstring();
+}
+
 bool create_window() {
     HWND owner = nullptr;
-    EnumWindows(find_game_window, reinterpret_cast<LPARAM>(&owner));
-    if (!owner) return false;   // the game has no window yet; try again next tick
+    if (!g_awayFromUser) {
+        EnumWindows(find_game_window, reinterpret_cast<LPARAM>(&owner));
+        if (!owner) return false;   // the game has no window yet; try again next tick
+    }
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -495,18 +522,20 @@ bool create_window() {
     RegisterClassExW(&wc);   // fails harmlessly when already registered
 
     const DWORD style = WS_OVERLAPPEDWINDOW;
-    const DWORD ex = WS_EX_NOACTIVATE;
+    const DWORD ex = WS_EX_NOACTIVATE | (owner ? 0 : WS_EX_APPWINDOW);   // no owner: give it a taskbar button
     const LONG cw = 1032;
     RECT r{0, 0, cw, static_cast<LONG>(cw / view_aspect())};
     AdjustWindowRectEx(&r, style, FALSE, ex);
-    HWND h = CreateWindowExW(ex, kClassName, L"xrsim headset view", style, 40, 40, r.right - r.left,
+    // Several copies can show theirs at once: let Windows cascade them.
+    const int at = owner ? 40 : CW_USEDEFAULT;
+    HWND h = CreateWindowExW(ex, kClassName, L"xrsim headset view", style, at, at, r.right - r.left,
                              r.bottom - r.top, owner, nullptr, wc.hInstance, nullptr);
     if (!h) {
         XRSIM_LOG("xrsim: preview window could not be created (error %lu)", GetLastError());
         return false;
     }
     g_hwnd.store(h);
-    XRSIM_LOG("xrsim: preview window created, owned by the game window");
+    XRSIM_LOG("xrsim: preview window created, %s", owner ? "owned by the game window" : "on the user's desktop");
     return true;
 }
 
@@ -521,8 +550,10 @@ void update_title(HWND h) {
         roll = g_in.down[MA_HAND_ROLL];
     }
     static const char* const kEye[] = {"both eyes", "left eye", "right eye"};
+    static const std::wstring name = copy_name();
     wchar_t t[192];
-    swprintf_s(t, L"xrsim headset view  |  input %s (F8)  |  %hs  |  %hs (F9)", on ? L"ON" : L"off",
+    if (g_awayFromUser) swprintf_s(t, L"%ls  |  xrsim headset view", name.c_str());
+    else swprintf_s(t, L"xrsim headset view  |  input %s (F8)  |  %hs  |  %hs (F9)", on ? L"ON" : L"off",
                grabR ? (move ? "moving right hand" : roll ? "rolling right hand" : "turning right hand")
                : grabL ? (move ? "moving left hand" : roll ? "rolling left hand" : "turning left hand")
                        : "mouse = head",
@@ -785,6 +816,7 @@ void reconcile() {
 
 void thread_proc() {
     g_threadId.store(GetCurrentThreadId());
+    join_user_desktop();
     load_keymap();
     while (g_running.load()) {
         // Wake on any message or every 30 ms to reconcile the wanted state.
