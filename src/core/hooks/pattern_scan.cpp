@@ -16,6 +16,7 @@
 #define PSAPI_VERSION 2 // K32GetModuleInformation from kernel32; no psapi.lib
 #include <psapi.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -35,6 +36,22 @@ bool region_is_readable(DWORD state, DWORD protect) {
             return true;
         default:
             return false;
+    }
+}
+
+// The readable region last seen at each 64 KB of address: its first page << 32 | the page past its end.
+std::atomic<uint64_t> g_regions[256];
+
+std::atomic<uint64_t>& region_slot(uintptr_t at) { return g_regions[(at >> 16) & 255]; }
+
+// One read in every page of [p, p+size), size > 0.
+bool probe_read(const volatile uint8_t* p, size_t size) {
+    __try {
+        for (size_t i = 0; i < size; i += 0x1000) (void)p[i];
+        (void)p[size - 1];
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
 }
 
@@ -84,12 +101,24 @@ bool capture_main_module(ProcessImage& out) {
 }
 
 bool is_memory_valid(const void* addr, size_t size) {
-    if (reinterpret_cast<uintptr_t>(addr) < 0x10000) return false;
+    const uintptr_t at = reinterpret_cast<uintptr_t>(addr);
+    if (at < 0x10000) return false;
+    // VirtualQuery is a system call, and the per-frame checks made it a quarter of the game thread's work. An address
+    // in a region already seen readable is proven by a read instead, so memory freed since then still fails. Any other
+    // address asks Windows first: a blind read of a thread's guard page would disarm it.
+    std::atomic<uint64_t>& slot = region_slot(at);
+    const uint64_t seen = slot.load(std::memory_order_relaxed);
+    const uint64_t last = static_cast<uint64_t>(at) + size;
+    if (size && at >= (seen >> 32) << 12 && last <= (seen & 0xFFFFFFFF) << 12 &&
+        probe_read(static_cast<const uint8_t*>(addr), size))
+        return true;
     MEMORY_BASIC_INFORMATION mbi{};
     if (VirtualQuery(addr, &mbi, sizeof(mbi)) != sizeof(mbi)) return false;
     if (!region_is_readable(mbi.State, mbi.Protect)) return false;
-    const uint8_t* regionEnd = static_cast<const uint8_t*>(mbi.BaseAddress) + mbi.RegionSize;
-    return static_cast<const uint8_t*>(addr) + size <= regionEnd;
+    const uint64_t start = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+    const uint64_t end = start + mbi.RegionSize;
+    slot.store(start >> 12 << 32 | end >> 12, std::memory_order_relaxed);
+    return last <= end;
 }
 
 std::vector<const uint8_t*> find_wide_string(const ProcessImage& img, const char* ascii) {
