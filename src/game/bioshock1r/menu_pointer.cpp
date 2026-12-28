@@ -148,6 +148,7 @@ void __fastcall advance_detour(uint8_t* movie, void*, float dt, int32_t mouse) {
     play_hover_note(movie, pointed);
     menu_scene::on_movie_advanced(movie);
     menu_online::on_movie_advanced(movie);
+    hud_elements::on_movie_advanced(movie);
 }
 
 } // namespace

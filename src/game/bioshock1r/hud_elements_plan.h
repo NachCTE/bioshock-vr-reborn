@@ -59,6 +59,12 @@ struct ElementCfg {
     float scale = 1.0f;
     int priority = 0;     // lower owns an overlap
     bool active = true;   // false = the row does not exist this frame (game state)
+    // What the piece draws, exactly, when that is known: what is copied and cleared. `rect` then only lays it out (a group's
+    // size, so a panel on a hand keeps its scale). All zero = `rect`, and in a group a margin around it.
+    float cut[4] = {};
+    float lift = 0.0f;       // the game draws it this much higher now (of the height); `rect` and `cut` are its resting place
+    bool liftForRoom = false; // the lift is the mod's own, to clear pixels for another piece: a group shows it where it rests
+    bool text = false;       // shown now and stays on the panel, `cut` exact: a piece it runs into stays with it
     bool overGroups = false; // owns its overlaps by priority even with a hand or edge group (#203)
 };
 struct HandCfg {
@@ -196,7 +202,7 @@ inline bool is_moved(const ElementCfg& e) {
 // laid out as on the panel, pushed out by the spread and turned to face the eye.
 // -1 left, +1 right, 0 neither. The prompt (centre 0.70) stays by the crosshair.
 inline int edge_side(const ElementCfg& e) {
-    if (e.posed || e.anchor != kWindow || is_moved(e)) return 0;
+    if (e.posed || e.text || e.anchor != kWindow || is_moved(e)) return 0;
     const float cx = (e.rect[0] + e.rect[2]) * 0.5f;
     return cx < 0.30f ? -1 : cx > 0.75f ? 1 : 0;
 }
@@ -286,7 +292,13 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
     for (int i = 0; i < count; ++i) {
         moved[i] = gone[i] = false;
         nReg[i] = 0;
-        valid[i] = els[i].active && pixel_rect(els[i], W, H, px[i]);
+        if (els[i].cut[2] > els[i].cut[0]) {
+            ElementCfg drawn;
+            for (int k = 0; k < 4; ++k) drawn.rect[k] = els[i].cut[k] - (k % 2 ? els[i].lift : 0.0f);
+            valid[i] = els[i].active && pixel_rect(drawn, W, H, px[i]);
+        } else {
+            valid[i] = els[i].active && pixel_rect(els[i], W, H, px[i]);
+        }
         if (!valid[i]) continue;
         const int parts = els[i].nParts < kMaxParts ? els[i].nParts : kMaxParts;
         if (parts <= 0) {
@@ -307,6 +319,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
     // on the panel, so pieces that interlock (health and EVE) travel whole.
     constexpr int kGroups = 6;
     int side[kMaxRows];
+    uint32_t rest[kMaxRows] = {}; // rows a piece off the panel goes back down: the game's lift is for the panel
     uint32_t gbox[kGroups][4], gdst[kGroups][2] = {};
     bool gUsed[kGroups] = {};
     for (auto& b : gbox) { b[0] = W; b[1] = H; b[2] = 0; b[3] = 0; }
@@ -323,20 +336,58 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         // Not for the needle meter: measured whole, and its margin would reach into the target's box.
         const uint32_t mx = els[i].overGroups ? 0 : static_cast<uint32_t>(W * 0.03f);
         const uint32_t my = els[i].overGroups ? 0 : static_cast<uint32_t>(H * 0.025f);
-        px[i][0] = px[i][0] > mx ? px[i][0] - mx : 0;
-        px[i][1] = px[i][1] > my ? px[i][1] - my : 0;
-        px[i][2] = px[i][2] + mx < W ? px[i][2] + mx : W;
-        px[i][3] = px[i][3] + my < H ? px[i][3] + my : H;
+        // A row with its own cut box takes that and no more: the margin is where its neighbours lost an edge.
+        const bool exact = els[i].cut[2] > els[i].cut[0];
+        uint32_t home[4];
+        if (!pixel_rect(els[i], W, H, home)) for (int k = 0; k < 4; ++k) home[k] = px[i][k];
+        home[0] = home[0] > mx ? home[0] - mx : 0;
+        home[1] = home[1] > my ? home[1] - my : 0;
+        home[2] = home[2] + mx < W ? home[2] + mx : W;
+        home[3] = home[3] + my < H ? home[3] + my : H;
+        if (exact) {
+            const uint32_t up = static_cast<uint32_t>(els[i].lift * H + 0.5f);
+            if (side[i] > 4 || els[i].liftForRoom) {
+                rest[i] = up;
+            } else {
+                home[1] = home[1] > up ? home[1] - up : 0;
+                home[3] = home[3] > up ? home[3] - up : 0;
+            }
+            for (int k = 0; k < 4; ++k) {
+                const uint32_t v = px[i][k] + (k % 2 ? rest[i] : 0);
+                if (k < 2 ? v < home[k] : v > home[k]) home[k] = v;
+            }
+        } else {
+            for (int k = 0; k < 4; ++k) px[i][k] = home[k];
+        }
         // The whole box, columns or not: EVE's columns end at its gauge, and its cog's spikes
         // run past them (left on the panel in the 2026-12-14 headset run).
         for (int k = 0; k < 4; ++k) reg[i][0][k] = px[i][k];
         nReg[i] = 1;
         uint32_t* b = gbox[side[i] - 1];
-        if (px[i][0] < b[0]) b[0] = px[i][0];
-        if (px[i][1] < b[1]) b[1] = px[i][1];
-        if (px[i][2] > b[2]) b[2] = px[i][2];
-        if (px[i][3] > b[3]) b[3] = px[i][3];
+        if (home[0] < b[0]) b[0] = home[0];
+        if (home[1] < b[1]) b[1] = home[1];
+        if (home[2] > b[2]) b[2] = home[2];
+        if (home[3] > b[3]) b[3] = home[3];
     }
+    for (int i = 0; i < count; ++i)
+        if (valid[i] && !side[i] && is_moved(els[i])) rest[i] = static_cast<uint32_t>(els[i].lift * H + 0.5f);
+    // Two pictures drawn over each other cannot be told apart: no line between them leaves both whole. A piece that a
+    // `text` row runs into stays on the panel, as the game draws the two, until that one is gone.
+    bool stay[kMaxRows] = {};
+    for (int i = 0; i < count; ++i) {
+        if (!valid[i] || els[i].posed || els[i].anchor == kOff || (!side[i] && !is_moved(els[i]))) continue;
+        for (int j = 0; j < count; ++j) {
+            uint32_t r[4];
+            if (j != i && valid[j] && els[j].text && !side[j] && els[j].anchor == kWindow && !is_moved(els[j]) &&
+                intersect(px[i], px[j], r))
+                stay[i] = true;
+        }
+    }
+    for (int i = 0; i < count; ++i)
+        if (stay[i]) side[i] = 0;
+    bool raised[kGroups] = {}; // the game made room below for subtitles: the spread must not push the group back into it
+    for (int i = 0; i < count; ++i)
+        if (side[i] && els[i].lift > 0.0f && !els[i].liftForRoom) raised[side[i] - 1] = true;
     auto add = [&](uint32_t (*list)[4], int* n, const uint32_t r[4]) {
         if (*n >= kOps) { ++stats->dropped; return false; }
         for (int k = 0; k < 4; ++k) list[*n][k] = r[k];
@@ -367,7 +418,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         if (!valid[i]) continue;
         const ElementCfg& e = els[i];
         const bool hide = e.anchor == kOff && !e.posed;
-        if (!hide && !is_moved(e) && !side[i]) continue;
+        if (stay[i] || (!hide && !is_moved(e) && !side[i])) continue;
         const bool newQuad = !hide && (!side[i] || !gUsed[side[i] - 1]);
         // One quad stays for the window itself; the clears must fit whole.
         if (out->clears + nReg[i] + 1 >= kOps || (newQuad && nQuads + 1 >= maxQuads) ||
@@ -385,7 +436,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
             if (!gUsed[g]) shelf(gbox[g][2] - gbox[g][0], gbox[g][3] - gbox[g][1], gdst[g]);
             gUsed[g] = true;
             dst[i][0] = gdst[g][0] + (px[i][0] - gbox[g][0]);
-            dst[i][1] = gdst[g][1] + (px[i][1] - gbox[g][1]);
+            dst[i][1] = gdst[g][1] + (px[i][1] + rest[i] - gbox[g][1]);
         } else {
             shelf(px[i][2] - px[i][0], px[i][3] - px[i][1], dst[i]);
         }
@@ -504,7 +555,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         q.pos[0] = (static_cast<float>(gbox[g][0] + gbox[g][2]) * 0.5f / W - 0.5f) * f.winWidth +
                    (g >= 2 ? spreadM : -spreadM);
         q.pos[1] = f.winUp - (static_cast<float>(gbox[g][1] + gbox[g][3]) * 0.5f / H - 0.5f) * winH +
-                   ((g & 1) ? -spreadYM : spreadYM);
+                   ((g & 1) ? (raised[g] ? 0.0f : -spreadYM) : spreadYM);
         q.pos[2] = -f.winDist;
         q.widthM = gw * mPerPx;
         q.heightM = gh * mPerPxY;
@@ -609,7 +660,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         } else if (e.anchor == kWindow || e.anchor == kWorld) {
             // Its own place on the panel, plus its own offset, at its own scale.
             const float cx = (static_cast<float>(px[i][0] + px[i][2]) * 0.5f / W - 0.5f) * f.winWidth + e.offX;
-            const float cy = -(static_cast<float>(px[i][1] + px[i][3]) * 0.5f / H - 0.5f) * winH + e.offY;
+            const float cy = -((static_cast<float>(px[i][1] + px[i][3]) * 0.5f + rest[i]) / H - 0.5f) * winH + e.offY;
             q.widthM = pw * mPerPx * scale;
             q.heightM = ph * mPerPxY * scale;
             if (e.anchor == kWindow) {

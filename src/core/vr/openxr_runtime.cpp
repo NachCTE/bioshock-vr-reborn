@@ -40,6 +40,7 @@
 #include <tlhelp32.h>
 #include <shlobj.h>
 #include <share.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -242,6 +243,8 @@ std::atomic<uint32_t> g_screenAnchors{0}; // how many times a screen was placed
 // hud_capture is copied into its own swapchain and composited head-locked
 // (g_viewSpace) during stereo gameplay. Sliders persist via vrpreset.ini.
 XrSwapchain g_hudSwapchain = XR_NULL_HANDLE;
+ID3D11Texture2D* g_hudSmooth = nullptr; // the capture averaged for the size the panel is seen at, render thread
+ID3D11RenderTargetView* g_hudSmoothRtv = nullptr;
 ID3D11Texture2D* g_hudKept = nullptr; // a provider's kept capture (HudElementPlan::keepCapture), render thread
 std::vector<XrSwapchainImageD3D11KHR> g_hudImages;
 uint32_t g_hudSwapW = 0, g_hudSwapH = 0;
@@ -2686,6 +2689,8 @@ void destroy_hud_swapchain() {
         if (rtv) rtv->Release();
     g_hudImageRtvs.clear();
     if (g_hudKept) { g_hudKept->Release(); g_hudKept = nullptr; }
+    if (g_hudSmoothRtv) { g_hudSmoothRtv->Release(); g_hudSmoothRtv = nullptr; }
+    if (g_hudSmooth) { g_hudSmooth->Release(); g_hudSmooth = nullptr; }
     g_hudImages.clear();
     g_hudSwapW = g_hudSwapH = 0;
 }
@@ -5279,6 +5284,41 @@ float hud_height_m(const D3D11_TEXTURE2D_DESC& hd) {
                         g_hudAspect.load(std::memory_order_relaxed));
 }
 
+// The capture, averaged down to what one eye pixel covers. The compositor reads it with one bilinear tap and no mip
+// levels, and the 4:3 panel squeezes a square capture most in height: a letter's thin level strokes fell between the
+// rows it read. `hudTex` itself when the panel shows it near full size, or on a failure.
+ID3D11Texture2D* smoothed_hud(ID3D11Texture2D* hudTex, const D3D11_TEXTURE2D_DESC& hd, const HudElementQuad& panel,
+                              const HudElementFrame& f) {
+    const float eyeW = static_cast<float>(g_recommendedEyeW.load(std::memory_order_relaxed));
+    const float tanW = tanf(g_views[0].fov.angleRight) - tanf(g_views[0].fov.angleLeft);
+    if (eyeW <= 0.0f || tanW <= 0.0f || panel.widthM <= 0.0f || panel.heightM <= 0.0f) return hudTex;
+    const float o[3] = {panel.pos[0] - (panel.local ? f.head[0] : 0.0f), panel.pos[1] - (panel.local ? f.head[1] : 0.0f),
+                        panel.pos[2] - (panel.local ? f.head[2] : 0.0f)};
+    const float mPerPixel = sqrtf(o[0] * o[0] + o[1] * o[1] + o[2] * o[2]) * tanW / eyeW;
+    const float x = static_cast<float>(panel.rect[2] - panel.rect[0]) / panel.widthM * mPerPixel;
+    const float y = static_cast<float>(panel.rect[3] - panel.rect[1]) / panel.heightM * mPerPixel;
+    if (x < 1.25f && y < 1.25f) return hudTex;
+    ID3D11ShaderResourceView* srv = bvr::hud::srv(g_context);
+    if (!srv) return hudTex;
+    D3D11_TEXTURE2D_DESC have{};
+    if (g_hudSmooth) g_hudSmooth->GetDesc(&have);
+    if (!g_hudSmoothRtv || have.Width != hd.Width || have.Height != hd.Height || have.Format != hd.Format) {
+        if (g_hudSmoothRtv) { g_hudSmoothRtv->Release(); g_hudSmoothRtv = nullptr; }
+        if (g_hudSmooth) { g_hudSmooth->Release(); g_hudSmooth = nullptr; }
+        D3D11_TEXTURE2D_DESC d = hd;
+        d.Usage = D3D11_USAGE_DEFAULT;
+        d.BindFlags = D3D11_BIND_RENDER_TARGET;
+        d.CPUAccessFlags = 0;
+        d.MiscFlags = 0;
+        if (FAILED(g_device->CreateTexture2D(&d, nullptr, &g_hudSmooth))) { g_hudSmooth = nullptr; return hudTex; }
+        if (FAILED(g_device->CreateRenderTargetView(g_hudSmooth, nullptr, &g_hudSmoothRtv))) { g_hudSmoothRtv = nullptr; return hudTex; }
+        BVR_LOG("xr: HUD smoothed over %.1f x %.1f capture pixels an eye pixel", x, y);
+    }
+    // At most the four taps' reach: beyond two texels apart they would skip rows again.
+    return bvr::blit::smooth(g_context, g_hudSmoothRtv, srv, hd.Width, hd.Height, (std::clamp)(x, 1.0f, 8.0f),
+                             (std::clamp)(y, 1.0f, 8.0f)) ? g_hudSmooth : hudTex;
+}
+
 // HUD elements (BS1 HUD overhaul): run a provider's plan on the HUD swapchain
 // image and append its quads. One acquire, one full copy (as the single quad
 // does), then one CopySubresourceRegion per moved piece and one ClearView for
@@ -5353,6 +5393,7 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
                                      idx < g_hudImages.size());
     if (ready && !plan.hold) {
         ID3D11Texture2D* img = g_hudImages[idx].texture;
+        hudTex = smoothed_hud(hudTex, hd, plan.quad[0], f);
         if (imgH == hd.Height)
             g_context->CopyResource(img, hudTex);
         else
