@@ -893,7 +893,7 @@ projected through the camera that image was rendered with (the build's CalcView 
 native eye, the held eye's `p.target` for an AFW rebuild), after the AFW source copy so the beam
 never becomes rebuild scenery. The gun is drawn through that same camera, so the two cannot part.
 The XR quad laser (`fixedRay`) and dot stand down while it draws and return within 250 ms if it
-stops (no DLSS/AFW image processing, a refused render target). F10 Aim > Aim laser, Advanced:
+stops (no stereo eye images, a resized output, a refused render target). F10 Aim > Aim laser, Advanced:
 "Draw the laser in the game image" (default on). Offline: `gpu-test laser-draw` 7/7.
 Core hides only its own quads with empty hands or in a scene, so `camera.cpp` hands the same verdict to `aim.cpp` (`set_aids_suppressed`) and the in-image laser is not built then.
 With a gun + plasmid the left ray shows only while the second hands hold a plasmid (`second_hands::holds_plasmid`): before the first one that hand is empty.
@@ -902,6 +902,16 @@ Every ray's aids also need the ray's end in view (`loadout::EndInView`): the eng
 Over the last quarter before that edge the laser and the reticle fade out, and they are gone at it.
 No aids show while the hands are in a `Scripted` state (`hands_state`): a Little Sister's rescue (`ExorcisingGatherer`) plays on the player's own camera with the weapon still equipped, so neither the scene gate nor the empty-hands gate sees it.
 The depth march's hit is not used for that, because it exists only while the laser is drawn.
+
+**Hidden behind the scene, DLSS and AFW off too (2026-12-28, #141).**
+The beam, dots and reticle are discarded per pixel where the image's linear view depth, viewmodel included, is nearer than the beam (tolerance 3 % + 2 uu).
+An AFW held eye looks that depth up in the fresh eye's image, through the fresh camera.
+With DLSS and AFW off the eye processor runs for the laser alone (`temporal::want_laser`): it copies the image and draws on it.
+The XR quads stand down only while both eyes were drawn within 250 ms, so one failing eye cannot leave the beam in one eye only.
+A 5 s log line counts laser draws per eye and SequentialReentry presents whose camera was not the newest expected.
+Glass and water write no depth, so the beam shows over them.
+Drawing inside the game's frame was rejected: that target is HDR (bloom, tonemap), has no motion vectors for DLSS, and the AFW rebuild would warp the beam as scenery.
+Simulator: both eyes drawn with everything off and with DLAA + AFW, grenade launcher arc included. Headset not yet checked.
 
 **The real cause (fourth look: the in-image laser sat exactly where the quads had).** The barrel
 origin ADDED the per-weapon F10 origin sliders on top of the muzzle, as trims - and the tester's

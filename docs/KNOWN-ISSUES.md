@@ -10,15 +10,13 @@ build that closed them; then prune.
 
 ### Aim laser over everything and a frame behind without DLSS or AFW - OPEN (#141)
 
-With DLSS, DLAA and AFW off, the laser and reticle are XR quad layers: the compositor draws them over the guns and
-walls, and they are placed from the game frame's ray, so in motion they trail the drawn gun a little. With DLSS, DLAA
-or AFW on they are drawn into each eye image instead and stay on the gun.
+With DLSS, DLAA and AFW off, the laser and reticle were XR quad layers: drawn over guns and walls, and trailing the gun.
+They are now drawn into each eye image in every mode and hidden behind the gun and walls (`docs/bioshock1/engine/aim-and-fire.md`), checked in the simulator only.
+With the `LaserInImage` setting off they are quads again, whatever the render mode.
 
-Tried 2026-12-16 (d2fea45, reverted in 9747b64): run the eye processor for the laser alone (copy the image, draw the
-laser on it) and hide every pixel the scene's linear depth puts behind a surface. In the simulator the gun covered the
-beam's start and the far wall its end. In the headset the beam showed in one eye at a time and still trailed the gun.
-Not understood yet: the simulator's stereo and pacing did not reproduce it. Start from the eye processor's camera
-match in SequentialReentry (`latest_camera` by image sign) before trying again.
+A first attempt (d2fea45, reverted in 9747b64) showed the beam in one eye at a time and trailing in the headset.
+One flag for both eyes could switch off the quads for an eye that drew nothing; it is per eye now.
+The simulator never reproduced the trailing: read the 5 s `in-image laser draws` log line after a headset run.
 
 ### The main menu turns flat after an item is chosen - FIXED 2026-12-18 (#71)
 
