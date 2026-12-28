@@ -835,6 +835,34 @@ and the last one (Shotgun).
 - **With the live lighthouse** the stock game shows the "connecting" box over the scene: replaying the title page connects again, and the tick, which works on the menu only while the map is Entry, is late to take the box off. The account status then reads OFFLINE.
 - **Testing it.** Compare a start with the setting on and one with it off, about 1 s after the menu shows. The log has one `[menuonline] 2K services:` line a run.
 
+### The crash while a save loads (2026-12-27, a minidump and Ghidra)
+
+A heap failure (0xC0000374, a block freed twice) on the loading screen's own thread, while the game thread was
+loading the HUD movie. No code of the mod is on the stack.
+
+- **The list.** `FD3DGameSWFRenderHandler11` (vtable `0x11B60EC`) keeps every Flash texture in an array: data at
+  `+0xDC`, count at `+0xE0`, capacity at `+0xE4`. A texture's `+0x2C` is 1 while a movie holds it;
+  `~FBitmapInfoD3d11` (`0x7712A0`) sets it to 0.
+- **The purge, `0x772290`,** walks the array from the end. For each texture with `+0x2C` at 0 it calls the deleting
+  destructor, moves the rest down and then lowers the count. The start of every draw (`0x772BA0`) and the
+  handler's destructor (`0x771620`) call it.
+- **The appends** are inline in the texture creators (`0x772590`, `0x772710`, `0x7728B0`, `0x772A00`): read the count,
+  write count + 1, store the pointer in the old last slot. Neither side takes a lock.
+- **The loading screen, `0x590700`,** is the Run of `FShockLoadingMovie`'s thread (slot 1 of its vtable). It draws its
+  movie every 33 ms while the game thread loads the level and its movies, so the purge and the appends overlap.
+- **What the dump proves.** The purge reached the free through `0x3F0B40`, the deleting destructor of the base class
+  (vtable `0x1169FD0`), not through the texture's own (`0x770B20`, vtable `0x11B15C0`). A texture carries the base
+  vtable only after its own destructor has run, so the list named a texture that was already deleted.
+- **What is inferred.** The order that gets there: the game thread reads the count, the purge removes an entry and
+  lowers it, the game thread writes its old count + 1. The slot the move left behind counts again, and it still
+  names the texture that was last: that one is in the list twice.
+
+The fix (`swf_purge.cpp`) hooks the Run to learn its thread, and the purge to skip it on that thread. The next draw
+from any other thread deletes what has gathered. The creators found are called from the game thread only during a load.
+
+Addresses: the crash stack gave the purge and the Run by return address; the creators are the other users of
+`+0xDC`/`+0xE0` in the same class; both prologues are checked before the hooks go in.
+
 ## 2026-12-12 - Enemy health arc mask, and the death sequence in the headset
 
 - **gameswf masks were leaking into the HUD capture.** `hud_capture.cpp` `fix_blend_alpha` forced the alpha write

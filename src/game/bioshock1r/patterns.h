@@ -738,6 +738,17 @@ inline constexpr uint32_t kMovieMouseButtonOffset = 0x108; // bit 0: the left bu
 // over. Read by the `cmp byte [abs32], 0` at kMovieMouseOffReadRva, in the interface's advance.
 inline constexpr uint32_t kMovieMouseOffRva = 0x1867003;
 inline constexpr uint32_t kMovieMouseOffReadRva = 0x7D7B3C;
+// The loading screen's thread and the Flash renderer's texture list (ENGINE_NOTES, "The crash while a save loads").
+// Run: uint32 __thiscall (FRunnable*), slot 1 of the loading movie's vtable; it draws until the load ends.
+// Purge: void __thiscall (FD3DGameSWFRenderHandler11*), deletes the textures no movie holds; the start of every draw calls it.
+inline constexpr uint32_t kLoadingScreenRunRva = 0x590700;
+inline constexpr uint8_t kLoadingScreenRunHead[12] = {0x55, 0x8B, 0xEC, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x6A, 0xFF, 0x68};
+inline constexpr uint32_t kLoadingScreenRunTailAt = 0x10; // after the relocated <imm32>
+inline constexpr uint8_t kLoadingScreenRunTail[14] = {0x50, 0x64, 0x89, 0x25, 0x00, 0x00, 0x00,
+                                                      0x00, 0x83, 0xEC, 0x3C, 0x57, 0x8B, 0xF9};
+inline constexpr uint32_t kSwfTexturePurgeRva = 0x772290;
+inline constexpr uint8_t kSwfTexturePurgeHead[20] = {0x56, 0x8B, 0xB1, 0xE0, 0x00, 0x00, 0x00, 0x83, 0xEE, 0x01,
+                                                     0x78, 0x7A, 0x53, 0x57, 0x8D, 0xB9, 0xDC, 0x00, 0x00, 0x00};
 inline constexpr uint32_t kSkelInstActorOffset = 0x04;   // backref to the actor
 inline constexpr uint32_t kSkelInstFreezeOffset = 0x20;  // int; SkeletonInstanceFreeze = 1
 inline constexpr uint32_t kSkelInstBonesOffset = 0x48;      // hkQsTransform* array A
