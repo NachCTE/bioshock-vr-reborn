@@ -1,6 +1,7 @@
 #include "frame_pacing.h"
 #include "frame_pacing_queue.h"
 #include <windows.h>
+#include <share.h>
 #include <cstdio>
 #include <cstring>
 
