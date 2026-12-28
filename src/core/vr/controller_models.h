@@ -56,14 +56,18 @@ void release();
 void set_session(XrSession session);
 // The controls the preview can point at; a runtime's file may name only some of them, or none.
 inline constexpr const char* kPreviewParts[] = {"trigger", "stick", "a", "b", "x", "y", "menu", "grip", "thumbrest"};
-// How the picture is framed, for the panel's debug sliders. Sideways values are the right controller's, mirrored for the left.
+// Each controller's half of the picture: this many times as high as wide. The camera frames the square at the top; the rest
+// is room for the handle below it.
+inline constexpr float kPreviewTall = 1.8f;
+// How the picture frames our own model, for the panel's debug sliders; the defaults were set in the headset (issue #212).
+// A runtime's model keeps kRuntimeTune (controller_models.cpp). Sideways values are the right controller's, mirrored for the left.
 struct PreviewTune {
-    float distance = 0.5f; // of the distance that shows the whole model
-    float tilt = 0.25f, yaw = 0.0f; // the camera toward the head / the outer side, as a slope off face on
-    float roll = 0.0f; // degrees
-    float shiftX = 0.0f, shiftY = 0.0f; // the model in its half, in model radii
+    float distance = 0.534f; // of the distance that shows the whole model
+    float tilt = -1.094f, yaw = -1.459f; // the camera toward the head / the outer side, as a slope off face on
+    float roll = -47.802f; // degrees
+    float shiftX = -0.114f, shiftY = -0.069f; // the model in its half, in model radii
     float brightness = 4.0f; // of an untextured model's colours
-    float part[std::size(kPreviewParts)][2] = {}; // each control's point, in tile widths: outward, down
+    float part[std::size(kPreviewParts)][2] = {{}, {}, {}, {}, {}, {}, {0.147f, 0.5f}}; // each control's point, in tile widths: outward, down
 };
 PreviewTune& preview_tune(); // present thread
 struct Anchor {
@@ -71,7 +75,7 @@ struct Anchor {
     const char* part; // from kPreviewParts
     float x, y; // in the picture, 0..1 from its top left
 };
-// The picture (owned here, `tile` x `tile` per controller) and the anchors the file has. Null with no session, no
+// The picture (owned here, `tile` wide per controller) and the anchors the file has. Null with no session, no
 // models yet (asleep controllers, a runtime without the extension) or no GPU memory: the caller shows text only.
 ID3D11ShaderResourceView* preview(ID3D11Device* device, ID3D11DeviceContext* context, uint32_t tile,
                                   std::vector<Anchor>& anchors);

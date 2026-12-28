@@ -72,7 +72,7 @@ std::vector<TuneRow>& tune_rows() {
         for(const char* part:vr::controller_models::kPreviewParts) {
             const std::string name=part;
             r.push_back({name+"_x","Point, "+name+": outward",&t.part[i][0],-.5f,.5f});
-            r.push_back({name+"_y","Point, "+name+": down",&t.part[i][1],-.5f,.5f});
+            r.push_back({name+"_y","Point, "+name+": down",&t.part[i][1],-1,1});
             ++i;
         }
         return r;
@@ -97,7 +97,7 @@ void save_tune(const TuneRow& r) {
     BVR_LOG("[menu] controller preview %s = %.3f%s",r.key.c_str(),*r.value,ok?"":" (NOT saved)");
 }
 std::atomic<ID3D11Device*> g_device{nullptr}; // the game's, for the Controls tab's controller preview
-constexpr uint32_t kPreviewTile = 512; // one controller's square of the picture
+constexpr uint32_t kPreviewTile = 512; // one controller's half of the picture, across
 std::string g_profile;
 int g_profileHand=-1;
 std::string g_notice;
@@ -480,6 +480,7 @@ public:
         ID3D11DeviceContext* context=nullptr;device->GetImmediateContext(&context);
         static std::vector<vr::controller_models::Anchor> anchors;
         if(ID3D11ShaderResourceView* image=vr::controller_models::preview(device,context,kPreviewTile,anchors)) {
+            p.high=.5f*vr::controller_models::kPreviewTall;
             p.image=static_cast<uint64_t>(reinterpret_cast<uintptr_t>(image));
             for(size_t i=0;i<p.labels.size() && i<labels.size();++i)
                 for(const auto& a:anchors)

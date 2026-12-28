@@ -171,7 +171,8 @@ struct ControllerLabel {
     float x = 0, y = 0;  // 0..1 from the picture's top left
 };
 struct ControllerPreview {
-    uint64_t image = 0; // an ImTextureID: both controllers side by side, twice as wide as high. 0 = no models (text only)
+    uint64_t image = 0; // an ImTextureID: both controllers side by side. 0 = no models (text only)
+    float high = 0.5f; // its height, in widths
     std::vector<ControllerLabel> labels;
 };
 struct Backend {
