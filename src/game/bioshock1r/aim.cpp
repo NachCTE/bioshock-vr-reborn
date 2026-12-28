@@ -2658,7 +2658,7 @@ void on_calcview(const FrameContext& ctx) {
     // The second ray: the right hand's plasmid with the plasmids dual-wielded (mirrored aim); the left hand's with a
     // gun + plasmid (the plasmid's cast aim). The second laser and reticle stand on it.
     const Ray* r2 = g_plasmidRayR.valid ? &g_plasmidRayR
-                    : loadout::left_ray_beside_gun(gun_plasmid(), second_hands::holds_plasmid(),
+                    : loadout::left_ray_beside_gun(gun_plasmid(), second_hands::holds_plasmid(), two_hand::held(),
                                                    g_ray[0].valid && !g_ray[0].synthetic)
                         ? &g_ray[0]
                         : nullptr;
