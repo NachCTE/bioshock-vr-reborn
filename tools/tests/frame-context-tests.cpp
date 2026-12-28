@@ -117,6 +117,16 @@ int main() {
         check(dist(at,FVector{126,204,281})<.001f,"and let go again",dist(at,FVector{126,204,281}),0);
         check(dist(at,next)>20,"without the shift the arms stay behind (control)",dist(at,next),30);
     }
+    // The headset's menu opens (the controllers are lost, the world is held): the hand stays. Without the menu it does not.
+    HeldPose<float> held;
+    float p=5;
+    check(held.step(true,false,1000,p)&&p==5,"tracked: the live pose",p,5);
+    p=0;check(!held.step(false,false,1010,p),"lost in play: no pose",p,0);
+    p=0;check(held.step(false,true,1020,p)&&p==5,"lost, then the menu is known: the last pose",p,5);
+    p=0;check(held.step(false,true,90000,p)&&p==5,"as long as the menu is up",p,5);
+    p=7;check(held.step(true,false,90010,p)&&p==7,"back: the live pose",p,7);
+    p=0;held.step(false,false,91000,p);
+    check(!held.step(false,true,91010,p),"away before the menu: not held",p,0);
     printf("frame-context: %d checks over %d poses, %d failed (body %.6f uu, wrists %.6f, old shoulders >= %.3f)\n",
         checks,poses,failed,maxBodyError,maxWristDelta,minBadShoulderShift);
     return failed?1:0;

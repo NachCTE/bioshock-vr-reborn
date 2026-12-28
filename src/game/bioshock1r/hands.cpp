@@ -1442,6 +1442,13 @@ static void drive_off_hand(const FrameContext& ctx, void* target, int heldHand,
     bones::drive_free_hand(ctx, target, gp, freeHand, actorLoc, actorRot, gpRaw.rot);
 }
 
+// The pose a hand is drawn from: the controller's, or its last one under the headset's own menu (HeldPose).
+static bool drawn_pose(int hand, bool aimPose, bvr::vr::HeadPose& hp) {
+    static HeldPose<bvr::vr::HeadPose> s_held[2][2];
+    const bool tracked = bvr::vr::get_hand_pose(hand, aimPose, hp);
+    return s_held[hand & 1][aimPose].step(tracked, bvr::vr::focus_lost(), GetTickCount64(), hp);
+}
+
 void on_calcview(const FrameContext& ctx) {
     poll_numpad_tuner(); // in-headset grip/trim tuning - see its banner
     attach_census::tick(); // s91: the spawn watch, when armed
@@ -1684,7 +1691,7 @@ void on_calcview(const FrameContext& ctx) {
         } else {
             bvr::vr::HeadPose hp{};
             bool aimPose = g_useAimPose.load(std::memory_order_relaxed);
-            if (!ctx.vrDriving || !bvr::vr::get_hand_pose(hand, aimPose, hp)) return;
+            if (!ctx.vrDriving || !drawn_pose(hand, aimPose, hp)) return;
             pos[0] = hp.px;
             pos[1] = hp.py;
             pos[2] = hp.pz;
@@ -1711,13 +1718,13 @@ void on_calcview(const FrameContext& ctx) {
             // takes the same two poses.
             if (g_mode.load(std::memory_order_relaxed) >= 3) {
                 bvr::vr::HeadPose hAim{}, hGrip{};
-                if (bvr::vr::get_hand_pose(hand, true, hAim)) {
+                if (drawn_pose(hand, true, hAim)) {
                     quat[0] = hAim.qx;
                     quat[1] = hAim.qy;
                     quat[2] = hAim.qz;
                     quat[3] = hAim.qw;
                 }
-                if (bvr::vr::get_hand_pose(hand, false, hGrip)) {
+                if (drawn_pose(hand, false, hGrip)) {
                     pos[0] = hGrip.px;
                     pos[1] = hGrip.py;
                     pos[2] = hGrip.pz;
@@ -1856,7 +1863,7 @@ void on_calcview(const FrameContext& ctx) {
             for (int h = 0; h < 2; ++h) {
                 if (h != heldMesh && !bones::off_hand_tracked()) continue;
                 bvr::vr::HeadPose hp2{};
-                if (!bvr::vr::get_hand_pose(mirrored ? 1 - h : h, /*aimPose=*/false, hp2)) continue;
+                if (!drawn_pose(mirrored ? 1 - h : h, /*aimPose=*/false, hp2)) continue;
                 const float p2[3] = {hp2.px, hp2.py, hp2.pz};
                 const float q2[4] = {hp2.qx, hp2.qy, hp2.qz, hp2.qw};
                 float trimP = 0.0f, trimY = 0.0f, trimR = 0.0f;
