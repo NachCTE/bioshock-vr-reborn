@@ -150,6 +150,25 @@ camera adapter suspends the LIVE head drive while the letterbox holds
 (authored camera plays, exactly the flat look - eye offsets still apply,
 so the cinematic stays stereo).
 
+**The scene's arms are placed at the game's camera, not at ours** (2026-12-27). While a
+scripted hand animation runs, `Hands.UpdateLocation` puts the hands actor at the pawn's
+view each tick and the syringe hangs from its hand bone. Our camera is that view plus the
+head's offset, and the body transfer that normally eats the offset stands down for the
+scene, so a head 30 cm off left the arms 30 cm behind. `SceneArms` (frame_context.h) adds
+the same offset to the actor's Location for as long as the scripted window is open.
+
+**A scene's arms end inside a headset's view** (2026-12-27). The animation is made for the
+flat screen: its sleeves stop just past that screen's edge, open and with nothing behind
+them. `scene_arms_compose` (bones.cpp) leaves the hands, the fingers and the syringe as the
+game animated them and re-solves only the five sleeve bones of each arm, from the wrist to
+the player's shoulders. The sleeve mesh has no cloth near the shoulder (in play the same gap
+shows from about 55 degrees down), so a scene's arm starts 14 cm further back and 12 cm lower
+than in play. The injection holds the hands up to 1.35 arm lengths from there, and arms that long
+read as wrong in the headset: the hands actor comes back toward the body until 0.95 of the arm's
+length reaches the further hand (`scene_pull`), and only what is left lengthens the sleeve. The
+syringe and the effects hang on the hand bones and come along. The arc of lightning beside the
+left hand is the game's own: `ElectricEquipArc` sits 10 units ahead and 10 aside of bone 6.
+
 Harness trap (session 22, marker retirement fallout): nothing pre-arms
 vrinput at boot anymore, and test presses only compose while vrinput is
 ON - boot.ps1 now sends `vrinput on` before its A-press loop; any manual
