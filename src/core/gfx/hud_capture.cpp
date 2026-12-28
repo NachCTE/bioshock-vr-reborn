@@ -1329,10 +1329,10 @@ DrawDecision on_draw(ID3D11DeviceContext* ctx, UINT vertexCount) {
     // bars. The vertex count is what separates them; it is a named constant
     // and every OTHER textureless count is logged once so a shot whose bars
     // tessellate differently shows up as data rather than as a silent miss.
+    UINT sw = 0, sh = 0, sbind = 0;
+    const bool textured = srv0_size(ctx, &sw, &sh, &sbind); // once a draw: also for the post-FX rule below
     {
-        UINT sw = 0, sh = 0;
-        bool textureless = !srv0_size(ctx, &sw, &sh);
-        if (textureless) {
+        if (!textured) {
             if (vertexCount == g_barVerts.load(std::memory_order_relaxed)) {
                 g_barSeenThisInterval = true;
                 g_lastBarVerts.store(vertexCount, std::memory_order_relaxed);
@@ -1397,8 +1397,7 @@ DrawDecision on_draw(ID3D11DeviceContext* ctx, UINT vertexCount) {
     // block comment at g_postFxRtOnly - so the real discriminator is that the
     // source was RENDERED. `vrcine postfx size` restores the old rule for an A/B.
     {
-        UINT sw = 0, sh = 0, sbind = 0;
-        if (srv0_size(ctx, &sw, &sh, &sbind) && sw == g_curW && sh == g_curH) {
+        if (textured && sw == g_curW && sh == g_curH) {
             bool rendered = (sbind & D3D11_BIND_RENDER_TARGET) != 0;
             if (g_curW == g_curH && !g_squareWarned) {
                 g_squareWarned = true;
