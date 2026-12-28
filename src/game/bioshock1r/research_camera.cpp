@@ -296,6 +296,7 @@ float tuning(int i) {
 void set_tuning(int i, float v) { // ponytail: plain floats across threads, as the vrcam command already writes them
     if (i >= 0 && i < 3) g_bodyUu[i] = v;
     else if (i >= 3 && i < 6) g_bodyDeg[i - 3] = v;
+bool in_hand() { return g_held; }
     else if (i == 6) g_meshScale = v;
     else if (i >= 7 && i < 10) g_screenAt[i - 7] = v;
     else if (i == 10) g_screenSide = v;

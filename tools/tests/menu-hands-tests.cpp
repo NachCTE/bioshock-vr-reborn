@@ -47,10 +47,11 @@ int main() {
     check(!hidden_with(nullptr, nullptr, nullptr, {&hands, nullptr, &gun}), "a draw without an actor stays", 1, 0);
 
     // No menu shows the aim lasers, and they come back when it closes.
-    check(aids_hidden(false, false, true, false), "a menu: no laser from the gun or the plasmid, hands shown or not", 0, 1);
-    check(!aids_hidden(false, false, false, false), "the menu closed: the lasers are back", 1, 0);
-    check(aids_hidden(true, false, false, false), "nothing to aim with: no laser, menu or not", 0, 1);
-    check(aids_hidden(false, false, false, true), "a rescue with a gun still equipped: no laser hangs in the scene", 0, 1);
+    check(aids_hidden(false, false, true, false, false), "a menu: no laser from the gun or the plasmid, hands shown or not", 0, 1);
+    check(!aids_hidden(false, false, false, false, false), "the menu closed: the lasers are back", 1, 0);
+    check(aids_hidden(true, false, false, false, false), "nothing to aim with: no laser, menu or not", 0, 1);
+    check(aids_hidden(false, false, false, true, false), "a rescue with a gun still equipped: no laser hangs in the scene", 0, 1);
+    check(aids_hidden(false, false, false, false, true), "the research camera in the hand: no beam over its screen", 0, 1);
 
     // ... and stay away from the death until the Vita-Chamber the player wakes in opens.
     struct Step { const wchar_t* pawn; const wchar_t* door; bool hidden; };
@@ -62,7 +63,7 @@ int main() {
                           Step{L"ShockPlayer", L"DoorClosed", false},  // the door shut behind the player
                           Step{L"Dying", L"", true}, Step{L"ShockPlayer", L"", false}}) { // dead, then a save loaded
         out = out_of_play(out, dead_state(s.pawn), s.door);
-        check(aids_hidden(false, out, false, false) == s.hidden, "a death: the lasers hide until the chamber opens", s.hidden, !s.hidden);
+        check(aids_hidden(false, out, false, false, false) == s.hidden, "a death: the lasers hide until the chamber opens", s.hidden, !s.hidden);
     }
 
     // A controller mapped into the game and back is where it was, pointing the same way, with the head anchor in it.

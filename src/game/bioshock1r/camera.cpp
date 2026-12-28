@@ -2782,7 +2782,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // The rescue of a Little Sister runs on the player's own camera, so no scene owns the view: the hands' state tells it.
     const bool noAids = aids_hidden(aim_suppressed(), screens::player_out_of_play(),
                                     hud_elements::menu_over_hands() || screens::view_covered(),
-                                    hands_state::current(hands::hands_actor()) == hands_state::State::Scripted);
+                                    hands_state::current(hands::hands_actor()) == hands_state::State::Scripted,
+                                    research_camera::in_hand());
     bvr::vr::publish_aim_suppressed(noAids);
     aim::set_aids_suppressed(noAids); // the ones drawn into the eye image, which core never sees
 

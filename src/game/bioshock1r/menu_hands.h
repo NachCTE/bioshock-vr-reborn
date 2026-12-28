@@ -42,9 +42,10 @@ constexpr bool out_of_play(bool was, bool dead, std::wstring_view door) { return
 
 // No laser and no reticle: nothing to aim with (`unarmed`: empty hands, or a scene owns the view), a player who is out of
 // play (above), a menu over the live world, whether it shows the hands or the controllers: only its pointer shows there,
-// or hands the game plays a clip of its own on (`handsScripted`: a Little Sister's rescue, an EVE injection).
-constexpr bool aids_hidden(bool unarmed, bool out, bool overWorld, bool handsScripted) {
-    return unarmed || out || overWorld || handsScripted;
+// hands the game plays a clip of its own on (`handsScripted`: a Little Sister's rescue, an EVE injection), or the
+// research camera (`camera`): its screen shows what it is aimed at, and a beam would lie over that screen.
+constexpr bool aids_hidden(bool unarmed, bool out, bool overWorld, bool handsScripted, bool camera) {
+    return unarmed || out || overWorld || handsScripted || camera;
 }
 
 } // namespace bvr::b1r
