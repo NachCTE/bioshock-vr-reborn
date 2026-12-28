@@ -1,5 +1,6 @@
 #include "hud_elements.h"
 #include "hud_elements_rows.h"
+#include "camera_render.h"
 #include "menu_logo.h"
 #include "menu_scene.h"
 #include "menu_theme.h"
@@ -441,6 +442,7 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
                  hudel::build_screen_plan(&g_screenPark, f, out);
         if (active) {
             out->quad[0].cornerFrac = bvr::cube_snapshot::screen_corner();
+            if (photoCard) camera_render::draw_card_photo(f.ctx, f.tex, f.texW, f.texH);
             out->foregroundOver = true; // the hands in front of the screen, as they are in front of the world
         }
         if (active && scene) {
@@ -661,6 +663,9 @@ bool screen_rides(int panelKind) {
 
 void set_riding_screen(int panelKind) { g_riding.store(panelKind, std::memory_order_relaxed); }
 void set_photo_card(bool up) { g_photoCard.store(up, std::memory_order_relaxed); }
+bool photo_card_up() {
+    return g_photoCard.load(std::memory_order_relaxed) && !g_riding.load(std::memory_order_relaxed);
+}
 void note_hud_call(const char* method) {
     if (g_ownNeedleCall || !method || (method[0] != 'S' && method[0] != 'H' && method[0] != 'I')) return;
     bool on;
