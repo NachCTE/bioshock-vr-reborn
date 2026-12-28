@@ -1230,18 +1230,24 @@ void set_second_draws_right(bool on) {
                                                                      : "off - the game's hands draw both");
 }
 bool second_draws_right() { return g_secondRight.load(std::memory_order_relaxed); }
-bool world_to_hands(const float w[3], float out[3]) {
-    void* a = nullptr;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        a = g_pub.instance;
-    }
+namespace {
+bool world_to_actor(void* a, const float w[3], float out[3]) {
     float L[3], B[9], k = 1.0f;
     if (!a || !actor_frame(a, L, B, &k)) return false;
     const float d[3] = {w[0] - L[0], w[1] - L[1], w[2] - L[2]};
     for (int c = 0; c < 3; ++c) out[c] = (d[0] * B[c * 3] + d[1] * B[c * 3 + 1] + d[2] * B[c * 3 + 2]) / k;
     return true;
 }
+} // namespace
+bool world_to_hands(const float w[3], float out[3]) {
+    void* a = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        a = g_pub.instance;
+    }
+    return world_to_actor(a, w, out);
+}
+bool world_to_second_hands(const float w[3], float out[3]) { return world_to_actor(second_hands::actor(), w, out); }
 
 void hold_camera_grip() { g_cameraGripMs.store(GetTickCount64(), std::memory_order_relaxed); }
 

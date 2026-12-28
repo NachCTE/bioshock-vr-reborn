@@ -254,6 +254,7 @@ void on_calcview(const FrameContext& ctx) {
     cam.scale = g_meshScale;
     const float head[3] = {ctx.camX, ctx.camY, ctx.camZ};
     cam.eyeValid = palette::world_to_hands(head, cam.eye);
+    cam.eye2Valid = palette::world_to_second_hands(head, cam.eye2);
     palette::hold_camera_grip();
     cam.screenOn = g_screenOn.load(std::memory_order_relaxed);
     cam.screenSquare = g_screenSquare.load(std::memory_order_relaxed);
@@ -295,6 +296,7 @@ void set_enabled(bool on) {
     BVR_LOG("[cam] the camera in the hand %s", on ? "ON" : "OFF (the game's lens over the view)");
 }
 bool enabled() { return g_enabled.load(std::memory_order_relaxed); }
+bool in_hand() { return g_held; }
 void set_cone_deg(float fullAngle) { g_coneDeg.store(fullAngle < 10.0f ? 10.0f : fullAngle > 90.0f ? 90.0f : fullAngle); }
 float cone_deg() { return g_coneDeg.load(std::memory_order_relaxed); }
 
@@ -312,7 +314,6 @@ float tuning(int i) {
 void set_tuning(int i, float v) { // ponytail: plain floats across threads, as the vrcam command already writes them
     if (i >= 0 && i < 3) g_bodyUu[i] = v;
     else if (i >= 3 && i < 6) g_bodyDeg[i - 3] = v;
-bool in_hand() { return g_held; }
     else if (i == 6) g_meshScale = v;
     else if (i >= 7 && i < 10) g_screenAt[i - 7] = v;
     else if (i == 10) g_screenSide = v;

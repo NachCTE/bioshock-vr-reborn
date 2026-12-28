@@ -1382,7 +1382,9 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   hand. Every skinned mesh is gathered before any is drawn, so the gather cannot mark the draw. The draw's own
   `localEyePos` (c14) tells them apart: the game thread puts the head in the game's hands' space (their actor's
   frame and DrawScale, `palette::world_to_hands`), and a draw whose c14 is more than 12 uu from it gets no camera (the
-  vertex shader puts it behind the near plane). In the simulator the game's hands read c14 (-1.2, +-3.0, 8.6)
+  vertex shader puts it behind the near plane). As the hands meet, the two spaces come within 12 uu and a second camera
+  hung in the air (headset, 2026-12-28), so the head is put in the second hands' space too, and a draw whose c14 is
+  nearer to that one is theirs. In the simulator the game's hands read c14 (-1.2, +-3.0, 8.6)
   against a computed (-1.2, 0.0, 8.6); the second hands read (28.8, 11.0, -4.5). Matching by draw order (the
   vertex ranges in gather order) held in the simulator and failed in the headset: the camera floated between the
   hands. c44-c46 (`localToWorld`) is not filled for these draws (zeros or another pass's values): do not use it.
