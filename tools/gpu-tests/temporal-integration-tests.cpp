@@ -158,7 +158,12 @@ void sr_push_eye(int sign) { stub::srTags.push_back(sign); }
 void set_sr_drift_resync(bool on) { stub::driftResync = on; }
 } // namespace bvr::vr
 namespace bvr::b1r::camera {
-void get_recenter_state(bvr::vr::HeadPose* pose, int32_t* yaw, float* ws) { *pose = {}; *yaw = 0; *ws = 100.0f; }
+// Every output is optional, as in camera.cpp: temporal.cpp asks for the world scale alone.
+void get_recenter_state(bvr::vr::HeadPose* pose, int32_t* yaw, float* ws) {
+    if (pose) *pose = {};
+    if (yaw) *yaw = 0;
+    if (ws) *ws = 100.0f;
+}
 float eye_half_separation_uu() { return 3.2f; }
 float foreground_lens_gain() { return 1.0f; }   // the pretend game draws its hand with the world's lens
 void request_game_resolution(uint32_t, uint32_t) {}
