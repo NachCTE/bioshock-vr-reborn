@@ -25,5 +25,12 @@ add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX)
 # which walking the logged call stacks needs. /Zc:inline drops unused inline functions from the DLL.
 add_compile_options(/Oy- /Zc:inline)
 
+# CMake's RelWithDebInfo default inlines only functions marked inline (/Ob1) and links incrementally, which
+# sends every call through a jump table. The D3D11 detours run thousands of times a frame, and there even an
+# atomic load was a call. Release links in full and lets the compiler choose what to inline.
+string(REPLACE "/Ob1" "/Ob2" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
+string(REPLACE "/INCREMENTAL" "/INCREMENTAL:NO" CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO
+       "${CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO}")
+
 add_subdirectory(third_party)
 add_subdirectory(src)
