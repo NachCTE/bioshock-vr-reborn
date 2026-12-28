@@ -328,7 +328,7 @@ if(BIOSHOCKVR_WITH_F10_PREVIEW)
         game/bioshock1r/menu_view.cpp
         "${CMAKE_BINARY_DIR}/generated/menu_resources.rc")
     target_include_directories(bvr_f10_preview PRIVATE .)
-    target_link_libraries(bvr_f10_preview PRIVATE imgui d3d11 windowscodecs shlwapi ole32)
+    target_link_libraries(bvr_f10_preview PRIVATE imgui d3d11 ole32)
 endif()
 set(BVR_VERSION_HEADER "${CMAKE_BINARY_DIR}/generated/bvr_version.h")
 # Once at configure time so the header exists for a fresh tree and for IDE parsing.

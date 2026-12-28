@@ -46,9 +46,11 @@ try {
         if (-not $Quiet -and ([IO.File]::ReadAllText($full)).Contains($emdash)) { $emNotes++ }
     }
     # Game-derived content. tools/uscript/README.md is the one tracked file there on purpose.
+    # The F10 panel's six pictures are this project's own art (assets/ui/f10/README.md).
     $derived = @($tracked | Where-Object {
         ($_ -like 'tools/uscript/*' -and $_ -ne 'tools/uscript/README.md') -or
-        $_ -match '\.(u|upk|bsm|blk|lbf|fsb|bik|xxx|psk|pskx|psa|tga|dds|rdc|dmp|i64|idb|swf|gfx|uc)$'
+        ($_ -notmatch '^assets/ui/f10/rapture-(background|banner|bronze|pipe|selected|water)\.dds$' -and
+         $_ -match '\.(u|upk|bsm|blk|lbf|fsb|bik|xxx|psk|pskx|psa|tga|dds|rdc|dmp|i64|idb|swf|gfx|uc)$')
     })
     if ($derived.Count) { Bad "game-derived content tracked: $($derived -join ', ')" }
 } finally { Pop-Location }
