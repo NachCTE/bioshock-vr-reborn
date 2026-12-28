@@ -5,6 +5,7 @@
 #include "game/shared/ue_math.h"
 
 #include <cmath>
+#include <cstdint>
 
 namespace bvr::b1r::lens_effects {
 
@@ -21,17 +22,21 @@ constexpr int kCameraSpace = 3;
 // Measured in the simulator, 50 units ahead. A sprite of 300 x 250 covers a monitor, one of 850 x 850 a headset's view.
 // Places are in other units: the monitor's edge is at 38 x 29, the view's at 59 (the outer side of each eye) x 51.
 constexpr float kSize = 3.7f, kRight = 1.6f, kDown = 1.75f;
+// A flashback's photo is there to be seen whole. The game shows its last picture 315 x 270, with a soft light border of a
+// tenth on every side: filling the view, that put all but the middle past what the eye can reach.
+constexpr float kPhoto = 1.5f;
 constexpr float kDone = -3.7f; // left in the unused Z: an emitter is copied from its template, and saved with the game
 
 // `inView`: over the headset's view; else as the game has it, for a scene shown on the flat screen. False if there is
 // nothing to do: not on the lens, already laid out so, or a small picture in the middle (the title card).
-inline bool lay_out(const Sprite& s, bool inView) {
+inline bool lay_out(const Sprite& s, bool inView, bool photo = false) {
     const bool done = s.size[2].min == kDone;
     if (s.space != kCameraSpace || done == inView) return false;
     if (!done && s.count == 1 && s.size[0].max > 0 && s.size[0].max <= 200 && s.size[1].max <= 100 && s.at[0].min == 0 && s.at[0].max == 0)
         return false;
     for (int k = 0; k < 2; ++k) {
-        const float place = inView ? (k ? kDown : kRight) : 1.0f / (k ? kDown : kRight), size = inView ? kSize : 1.0f / kSize;
+        float place = photo ? kPhoto : k ? kDown : kRight, size = photo ? kPhoto : kSize;
+        if (!inView) place = 1.0f / place, size = 1.0f / size;
         s.size[k].min *= size;
         s.size[k].max *= size;
         s.at[k].min *= place;
@@ -39,6 +44,21 @@ inline bool lay_out(const Sprite& s, bool inView) {
         s.offset[k] *= place;
     }
     s.size[2].min = s.size[2].max = inView ? kDone : 0.0f;
+    return true;
+}
+
+struct ColorKey { float time; uint8_t c[4]; }; // of a ColorScale: the time is a part of the sprite's life
+constexpr int kFlashKeys = 3;                  // white, white, gone: a flashback's flash. Its photos have two
+constexpr float kFlashFadeS = 0.15f;
+
+// A flashback's first white flash, drawn behind the photo, turns black and stays until the last flash (`lastDelay` s in)
+// is up in front of everything: no world shows around the photo. False if it is one already.
+inline bool make_backdrop(ColorKey* key, Range& life, float lastDelay) {
+    if (key[2].c[3]) return false;
+    const float end = lastDelay + key[1].time * life.max; // the last flash is still all white then
+    key[1] = {kFlashFadeS / end, {0, 0, 0, 255}};
+    key[2] = {1.0f, {0, 0, 0, 255}};
+    life = {end, end};
     return true;
 }
 

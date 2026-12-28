@@ -26,18 +26,60 @@ constexpr const wchar_t* kClasses[] = {
     L"FXClass.Damage_Left", L"FXClass.Damage_Right", L"FXClass.PlayerDeathOverlay", L"FXClass.GhostStatic",
     L"FXClass.GathererSaveWhiteOut", L"FXClass.GathererHarvestBlood", L"FXClass.GathererSlugSpray",
     L"FXClass.Int_blackout", L"FXClass.Int_TitleCard",
-    // the memory flashbacks
+    // the memory flashbacks: kPhotoClasses
     L"FXClass.FB_Family", L"FXClass.FB_Farm", L"FXClass.FB_Father", L"FXClass.FB_HighJack", L"FXClass.FB_Lab",
     L"FXClass.FB_Mom", L"FXClass.FB_Plane", L"FXClass.FB_PlaneBoard", L"FXClass.RYFB_Family", L"FXClass.RYFB_Family_2",
     L"FXClass.RYFB_Farm", L"FXClass.RYFB_Hijack", L"FXClass.RYFB_Lab", L"FXClass.RYFB_Plane"};
-constexpr int kClassCount = static_cast<int>(sizeof kClasses / sizeof kClasses[0]);
+constexpr int kClassCount = static_cast<int>(sizeof kClasses / sizeof kClasses[0]), kPhotoClasses = 14;
 
 struct Emitters {
     uint8_t** data;
     int32_t num, max;
 };
+struct ColorKeys {
+    ColorKey* data;
+    int32_t num, max;
+};
 
-bool lay_out(void* sprite, bool inView) {
+// The ColorScale of a flash in a flashback; null for a photo.
+ColorKey* flash_keys(uint8_t* sprite) {
+    const int32_t at = script::property_offset(sprite, L"ColorScale");
+    if (at < 0) return nullptr;
+    const auto& keys = *reinterpret_cast<ColorKeys*>(sprite + at);
+    return keys.data && keys.num == kFlashKeys ? keys.data : nullptr;
+}
+
+bool is_photo(void* sprite) {
+    __try {
+        return sprite && !flash_keys(static_cast<uint8_t*>(sprite));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The first flash of a flashback's template goes behind its photos, as a backdrop. The last flash is the last sprite.
+bool back_photos(void* defaults, int32_t emittersAt) {
+    __try {
+        const auto& list = *reinterpret_cast<Emitters*>(static_cast<uint8_t*>(defaults) + emittersAt);
+        int first = 0;
+        while (first < list.num && !flash_keys(list.data[first])) ++first;
+        if (first == 0 || first >= list.num - 1) return false; // done, or not the shape known
+        uint8_t *flash = list.data[first], *last = list.data[list.num - 1];
+        const int32_t life = script::property_offset(flash, L"LifetimeRange"), delay = script::property_offset(last, L"InitialDelayRange");
+        const int32_t material = script::property_offset(flash, L"Material");
+        if (life < 0 || delay < 0 || material < 0) return false;
+        if (!make_backdrop(flash_keys(flash), *reinterpret_cast<Range*>(flash + life), reinterpret_cast<Range*>(last + delay)->min)) return false;
+        // A flash adds light, so a black one hides nothing. A photo is solid, and its sprite's colour darkens it.
+        *reinterpret_cast<void**>(flash + material) = *reinterpret_cast<void**>(list.data[0] + material);
+        for (int i = first; i > 0; --i) list.data[i] = list.data[i - 1];
+        list.data[0] = flash;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool lay_out(void* sprite, bool inView, bool photo) {
     if (!sprite) return false;
     const int32_t size = script::property_offset(sprite, L"StartSizeRange"), at = script::property_offset(sprite, L"StartLocationRange"),
                   offset = script::property_offset(sprite, L"StartLocationOffset"),
@@ -46,7 +88,7 @@ bool lay_out(void* sprite, bool inView) {
     __try {
         auto* p = static_cast<uint8_t*>(sprite);
         return lay_out(Sprite{reinterpret_cast<Range*>(p + size), reinterpret_cast<Range*>(p + at),
-                                reinterpret_cast<float*>(p + offset), p[space], *reinterpret_cast<int32_t*>(p + count)}, inView);
+                                reinterpret_cast<float*>(p + offset), p[space], *reinterpret_cast<int32_t*>(p + count)}, inView, photo);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -65,7 +107,7 @@ int sprites_of(void* actor, int32_t emittersAt, void** out, int cap) {
 }
 
 // One guard for the whole list.
-int emitters_in(void** actors, int num, void* const* classes, void** out, int cap) {
+int emitters_in(void** actors, int num, void* const* classes, void** out, int* kind, int cap) {
     int n = 0;
     __try {
         for (int i = 0; i < num && n < cap; ++i) {
@@ -73,7 +115,7 @@ int emitters_in(void** actors, int num, void* const* classes, void** out, int ca
             if (!a) continue;
             void* cls = *reinterpret_cast<void**>(a + patterns::kUObjectClassOffset);
             for (int k = 0; cls && k < kClassCount; ++k)
-                if (cls == classes[k]) { out[n++] = a; break; }
+                if (cls == classes[k]) { kind[n] = k; out[n++] = a; break; }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -179,11 +221,11 @@ void tick(void* playerController) {
     // a saved game brings back its own.
     const bool inView = !vr::cinematic_active();
     int templates = 0, live = 0;
-    const auto lay = [inView](void* emitter, int32_t at) {
+    const auto lay = [inView](void* emitter, int32_t at, bool flashback) {
         void* sprites[8];
         const int count = emitter && at >= 0 ? sprites_of(emitter, at, sprites, 8) : 0;
         int changed = 0;
-        for (int k = 0; k < count; ++k) changed += lay_out(sprites[k], inView);
+        for (int k = 0; k < count; ++k) changed += lay_out(sprites[k], inView, flashback && is_photo(sprites[k]));
         return changed;
     };
     void* classes[kClassCount];
@@ -192,14 +234,19 @@ void tick(void* playerController) {
         classes[i] = script::find_object(kClasses[i]);
         if (!classes[i]) continue;
         any = true;
-        templates += lay(script::class_defaults(classes[i]), script::class_property_offset(classes[i], L"Emitters"));
+        void* defaults = script::class_defaults(classes[i]);
+        const int32_t at = script::class_property_offset(classes[i], L"Emitters");
+        const bool flashback = i >= kClassCount - kPhotoClasses;
+        if (flashback && defaults && at >= 0) back_photos(defaults, at);
+        templates += lay(defaults, at, flashback);
     }
     if (!any) return;
     void** actors = nullptr;
     int num = 0;
     void* found[16];
-    const int n = attach_census::level_actors(playerController, &actors, &num) ? emitters_in(actors, num, classes, found, 16) : 0;
-    for (int i = 0; i < n; ++i) live += lay(found[i], script::property_offset(found[i], L"Emitters"));
+    int kind[16];
+    const int n = attach_census::level_actors(playerController, &actors, &num) ? emitters_in(actors, num, classes, found, kind, 16) : 0;
+    for (int i = 0; i < n; ++i) live += lay(found[i], script::property_offset(found[i], L"Emitters"), kind[i] >= kClassCount - kPhotoClasses);
     if (templates || live)
         BVR_LOG("[lens] %d effect sprite(s) and %d in the level: %s", templates, live, inView ? "over the whole view" : "as on a monitor");
 }

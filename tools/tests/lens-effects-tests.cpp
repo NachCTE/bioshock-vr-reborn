@@ -21,7 +21,7 @@ struct Data {
     Range size[3], at[3];
     float offset[3];
     int space = kCameraSpace, count = 1;
-    bool fill(bool inView = true) { return lay_out(Sprite{size, at, offset, space, count}, inView); }
+    bool fill(bool inView = true, bool photo = false) { return lay_out(Sprite{size, at, offset, space, count}, inView, photo); }
 };
 static Data cover(float w, float h) { return {{{w, w}, {h, h}, {100, 100}}, {{0, 0}, {0, 0}, {50, 50}}, {0, 0, 0}}; }
 
@@ -34,8 +34,8 @@ int main() {
         {"its lightning", 300, 300, 1},          {"its lightning, the larger", 400, 400, 1},
         {"rescue flash", 300, 300, 1},           {"harvest flash", 300, 300, 1},
         {"death overlay", 300, 300, 1},          {"ghost static", 300, 250, 1},
-        {"blackout", 300, 300, 1},               {"a flashback's picture", 700, 600, 0.45f},
-        {"a flashback's dark layer", 1000, 900, 0.7f}, {"behind the title card", 1000, 900, 0.5f}};
+        {"blackout", 300, 300, 1},               {"behind the title card", 1000, 900, 0.5f}};
+    check(1000 * 0.7f * kSize >= kView && 900 * 0.7f * kSize >= kView, "a flashback's backdrop", "covers the view", 900 * 0.7f * kSize, kView);
     int small = 0;
     for (const auto& c : covers) {
         Data d = cover(c.w, c.h);
@@ -55,10 +55,31 @@ int main() {
         Data d = cover(1400, 1200);
         d.offset[0] = -33;
         check(!d.fill(false) && d.size[0].min == 1400, "a flashback on the flat screen", "is left alone", d.size[0].min, 1400);
-        d.fill();
-        check(d.fill(false) && std::fabs(d.size[0].min - 1400) < 0.01f && std::fabs(d.offset[0] + 33) < 0.01f,
+        d.fill(true, true);
+        check(d.fill(false, true) && std::fabs(d.size[0].min - 1400) < 0.01f && std::fabs(d.offset[0] + 33) < 0.01f,
               "a flashback on the flat screen", "gets its own size back", d.size[0].min, 1400);
-        check(!d.fill(false) && d.fill() && d.size[0].min > 4000, "a flashback on the flat screen", "fills the view again after", d.size[0].min, 5180);
+        check(!d.fill(false, true) && d.fill(true, true) && d.size[0].min > 2000, "a flashback on the flat screen", "is larger again after", d.size[0].min, 2100);
+    }
+    {   // what the player sees of a flashback: the whole photo, in the part of the view the eyes reach with ease
+        Data d = cover(700, 600);
+        constexpr float kUp = 0.45f, kGrown = 0.5f; // its SizeScale, at first and in the end
+        check(d.fill(true, true) && d.size[0].min * kGrown <= 0.65f * kView && d.size[1].min * kGrown <= 0.65f * kView, "a flashback's photo", "is whole in the view",
+              d.size[0].min * kGrown, 0.65f * kView);
+        check(d.size[0].min * kUp >= 0.5f * kView, "a flashback's photo", "is no stamp", d.size[0].min * kUp, 0.5f * kView);
+        check(std::fabs(d.size[0].min / d.size[1].min - 700.0f / 600.0f) < 0.001f, "a flashback's photo", "keeps its shape", d.size[0].min / d.size[1].min, 700.0f / 600.0f);
+        Data filled = cover(700, 600);
+        filled.fill();
+        check(filled.size[0].min * kUp > kView, "a photo laid out as a cover", "would run past the view: the check can fail", filled.size[0].min * kUp, kView);
+    }
+    {   // the first flash behind the photos: the game's keys, and the last flash 1.3 s in
+        ColorKey key[kFlashKeys] = {{0, {255, 255, 255, 255}}, {0.1f, {255, 255, 255, 255}}, {1, {0, 0, 0, 0}}};
+        Range life = {0.3f, 0.3f};
+        check(make_backdrop(key, life, 1.3f), "a flashback's backdrop", "is made of the first flash");
+        check(key[0].c[0] == 255 && key[1].c[0] == 0 && key[1].c[3] == 255 && key[2].c[3] == 255, "a flashback's backdrop", "flashes, then is black and solid");
+        check(std::fabs(key[1].time * life.max - 0.15f) < 0.001f, "a flashback's backdrop", "is black soon", key[1].time * life.max, 0.15f);
+        check(life.min >= 1.3f && life.max <= 1.331f, "a flashback's backdrop", "goes while the last flash is all white", life.max, 1.33f);
+        const Range was = life;
+        check(!make_backdrop(key, life, 1.3f) && life.max == was.max, "a flashback's backdrop", "is made once only", life.max, was.max);
     }
     {   // spots over the view: blood, frost. Spread over the headset's view as over the monitor's, and still inside it
         Data d{{{40, 60}, {30, 50}, {100, 100}}, {{-25, 25}, {-18, 18}, {50, 50}}, {0, 0, 0}};
@@ -82,7 +103,7 @@ int main() {
         check(!world.fill() && world.size[0].min == 300, "a sprite in the world", "is left alone", world.size[0].min, 300);
         Data off = cover(1400, 1200);
         off.offset[0] = -33;
-        check(off.fill() && off.offset[0] < -33, "a flashback's side picture", "moves out with the rest", off.offset[0], -53);
+        check(off.fill(true, true) && std::fabs(off.offset[0] / off.size[0].min + 33.0f / 1400) < 0.0001f, "a flashback's side picture", "shows the same part", off.offset[0], -49.5f);
     }
     check(view_angle_scale(1.5f, true) == 1.0f, "the rescue's camera animation", "leaves the headset's angle alone", view_angle_scale(1.5f, true), 1.0f);
     check(view_angle_scale(1.5f, false) == 1.5f, "the rescue's camera animation", "opens the flat screen's", view_angle_scale(1.5f, false), 1.5f);
