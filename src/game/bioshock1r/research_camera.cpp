@@ -7,6 +7,7 @@
 #include "hands.h"
 #include "patterns.h"
 #include "script_call.h"
+#include "temporal.h"
 #include "core/gfx/hud_capture.h"
 #include "core/input/xinput_bridge.h"
 #include "core/util/log.h"
@@ -123,6 +124,17 @@ void aim_turn(bool left, float out[4]) {
     quat_mul(t, qz, out);
 }
 
+// The near plane while the camera is in the hand: at the game's 10 cm it cuts the camera away just as the eye comes to
+// its screen.
+constexpr float kNearInHandUu = 3.0f;
+float* g_nearClip = nullptr; // the game's, null when it is not where this build has it
+void near_plane(bool inHand) {
+    const float want = inHand ? kNearInHandUu : patterns::kNearClipUu;
+    if (!g_nearClip || *g_nearClip == want) return;
+    *g_nearClip = want;
+    temporal::set_near_plane(want);
+}
+
 void put_away() {
     camera_render::set_camera({});
     screen_off();
@@ -172,6 +184,9 @@ void __fastcall detour(void* self, void* edx, void* player, void* score, void* s
 } // namespace
 
 void init(const bvr::pattern_scan::ProcessImage& image) {
+    float* nearClip = reinterpret_cast<float*>(const_cast<uint8_t*>(image.base) + patterns::kNearClipRva);
+    if (bvr::pattern_scan::is_memory_valid(nearClip, sizeof(float)) && *nearClip == patterns::kNearClipUu) g_nearClip = nearClip;
+    else BVR_LOG("[cam] no near plane at RVA 0x%X - the camera is cut away 10 cm from the eye", patterns::kNearClipRva);
     uint8_t* target = const_cast<uint8_t*>(image.base) + patterns::kCalculatePhotoRva;
     if (!bvr::pattern_scan::is_memory_valid(target, sizeof patterns::kCalculatePhotoHead) ||
         memcmp(target, patterns::kCalculatePhotoHead, sizeof patterns::kCalculatePhotoHead) != 0) {
@@ -192,6 +207,7 @@ void on_calcview(const FrameContext& ctx) {
     void* h = nullptr;
     const wchar_t* cls = hands::current_holdable(&h) && h ? patterns::object_class_name(h) : nullptr;
     g_held = cls && !_wcsicmp(cls, L"ResearchCamera") && aim::gameplay_view() && ctx.vrDriving;
+    near_plane(g_held && active());
     if (const char* fn = g_lens.settle(g_held && active(), g_held)) {
         g_ownLensCall = true;
         call_hud(ctx.pc, fn);
