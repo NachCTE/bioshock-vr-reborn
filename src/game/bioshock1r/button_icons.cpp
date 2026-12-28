@@ -34,15 +34,18 @@ namespace glyph = button_glyphs;
 using bvr::input::PadButton;
 
 // The movies whose art changes: the button glyphs and the HUD's backings, the controls screen's controller picture, the HUD
-// (two movies of the same pieces: the game loads both).
-enum File : int { kSharedLibrary, kControls, kHudRadial, kHudPc, kFileCount };
+// (two movies of the same pieces: the game loads both), the screen that puts a new plasmid in a slot.
+enum File : int { kSharedLibrary, kControls, kHudRadial, kHudPc, kPlasmidSlots, kFileCount };
 const wchar_t* const kFileNames[kFileCount] = {L"sharedlibrary.swf", L"ControlsContainer.swf", L"HUDRadial.swf",
-                                              L"HUDPC.swf"};
+                                              L"HUDPC.swf", L"PlasmiNow.swf"};
 
+constexpr int kPlaceObject2 = 26, kDefineShape3 = 32; // tag codes
 // DefineShape3 ids: the shape under Radio_Anim and Logs_Anim.
 constexpr uint16_t kRadioBacking = 1521, kDiaryBacking = 1531;
 // Under the area name, in HUDRadial.swf and HUDPC.swf.
 constexpr uint16_t kAreaBackingRadial = 126, kAreaBackingPc = 144;
+// In PlasmiNow.swf: the LB and RB glyphs, their text and its shadow.
+constexpr uint16_t kSlotPrompt[] = {125, 122, 116};
 
 struct Patch {
     int file = kSharedLibrary;
@@ -782,10 +785,10 @@ bool hook(const char* name, void* detour, void** original) {
     return MH_EnableHook(target) == MH_OK;
 }
 
-// A backing the HUD draws as a DefineShape3 of gradients, edited in place.
-void backing_patch(int file, const std::vector<uint8_t>& b, uint16_t shape, bool (*edit)(std::vector<uint8_t>&), const char* name) {
+// One tag of a movie, edited in place: `code` is its kind, and its id, `idAt` bytes in, says which.
+void tag_patch(int file, const std::vector<uint8_t>& b, int code, size_t idAt, uint16_t id, bool (*edit)(std::vector<uint8_t>&), const char* name) {
     for (const Tag& t : tags(b, header_end(b), b.size())) {
-        if (t.code != 32 || t.len < 8 || u16(b, t.body) != shape) continue;
+        if (t.code != code || t.len < 8 || u16(b, t.body + idAt) != id) continue;
         Patch p;
         p.file = file;
         p.offset = t.body;
@@ -796,7 +799,7 @@ void backing_patch(int file, const std::vector<uint8_t>& b, uint16_t shape, bool
         g_patches.push_back(std::move(p));
         return;
     }
-    BVR_LOG("[icons] %s: shape %u of %ls is not the one known - left as the game has it", name, shape, kFileNames[file]);
+    BVR_LOG("[icons] %s: %u of %ls is not the one known - left as the game has it", name, id, kFileNames[file]);
 }
 
 // The glyphs' patches, from sharedlibrary.swf.
@@ -904,13 +907,19 @@ bool install() {
         glyphs = glyph_patches(b);
         // The radio and the audio diary stand on black that darkens towards the right edge of the screen. In a headset
         // there is no edge there, and it is a black box beside them.
-        backing_patch(kSharedLibrary, b, kRadioBacking, swf::hide_gradients, "the radio's backing");
-        backing_patch(kSharedLibrary, b, kDiaryBacking, swf::hide_gradients, "the diary's backing");
+        tag_patch(kSharedLibrary, b, kDefineShape3, 0, kRadioBacking, swf::hide_gradients, "the radio's backing");
+        tag_patch(kSharedLibrary, b, kDefineShape3, 0, kDiaryBacking, swf::hide_gradients, "the diary's backing");
     }
     // The area name's backing is soft on top and runs off the bottom of the screen. In a headset the HUD ends in mid-air
     // there, so it gets the same soft end below.
     for (const auto [file, shape] : {std::pair{kHudRadial, kAreaBackingRadial}, std::pair{kHudPc, kAreaBackingPc}})
-        if (read_movie(file, b)) backing_patch(file, b, shape, swf::match_halves, "the area name's backing");
+        if (read_movie(file, b)) tag_patch(file, b, kDefineShape3, 0, shape, swf::match_halves, "the area name's backing");
+    // This screen stands 160 px further left in the 4:3 layout, the one used here. The prompt on its left starts at 146,
+    // so the LB glyph was cut in half.
+    if (read_movie(kPlasmidSlots, b))
+        for (const uint16_t piece : kSlotPrompt)
+            tag_patch(kPlasmidSlots, b, kPlaceObject2, 3, piece, [](std::vector<uint8_t>& t) { return swf::move_right(t, 24 * 20); },
+                      "the plasmid slots' prompt");
     if (g_patches.empty()) return false;
     if (!hook("CreateFileW", reinterpret_cast<void*>(&create_file), reinterpret_cast<void**>(&g_createFile)) ||
         !hook("ReadFile", reinterpret_cast<void*>(&read_file), reinterpret_cast<void**>(&g_readFile)) ||

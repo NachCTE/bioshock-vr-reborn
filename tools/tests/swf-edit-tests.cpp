@@ -1,4 +1,4 @@
-// swf-edit-tests.cpp - host tests for src/game/bioshock1r/swf_edit.h, the edits to the HUD movie's backing shapes.
+// swf-edit-tests.cpp - host tests for src/game/bioshock1r/swf_edit.h, the edits to the game's movies.
 // Run `.\tools\host-test.ps1 swf-edit`. The shapes are built here, bit by bit, the way the movies store them.
 
 #include "game/bioshock1r/swf_edit.h"
@@ -97,6 +97,39 @@ int main() {
             cut.resize(n);
             const auto cutWas = cut;
             check(!hide_gradients(cut) && !match_halves(cut) && cut == cutWas, "a body cut short is refused", static_cast<int>(n));
+        }
+    }
+    {   // a piece placed on the stage moves right, and only that
+        auto place = [](int flags, bool scaled, int bits, int x, int y) {
+            Bits s;
+            for (const int v : {flags, 98, 1, 125, 0}) s.byte(static_cast<uint8_t>(v)); // depth 354, character 125
+            s.put(scaled, 1);
+            if (scaled) { s.put(17, 5); s.put(65000, 17); s.put(65000, 17); }
+            s.put(0, 1);
+            s.put(static_cast<uint32_t>(bits), 5);
+            s.put(static_cast<uint32_t>(x), bits);
+            s.put(static_cast<uint32_t>(y), bits);
+            s.byte('L');
+            s.byte(0);
+            return s.b;
+        };
+        for (const bool scaled : {false, true})
+            for (const int x : {3643, -3643, -100}) {
+                auto b = place(0x26, scaled, 15, x, 12596);
+                check(move_right(b, 480), "a placed piece moves", x);
+                check(b == place(0x26, scaled, 15, x + 480, 12596), "by that much, and nothing else changed", x);
+            }
+        auto full = place(0x26, false, 13, 3643, 100);
+        const auto fullWas = full;
+        check(!move_right(full, 480) && full == fullWas, "a place that does not fit its field is refused");
+        auto bare = place(0x22, false, 15, 3643, 12596);
+        const auto bareWas = bare;
+        check(!move_right(bare, 480) && bare == bareWas, "a piece with no place is refused");
+        for (size_t n = 0; n < 10; ++n) {
+            auto cut = place(0x26, false, 15, 3643, 12596);
+            cut.resize(n);
+            const auto cutWas = cut;
+            check(!move_right(cut, 480) && cut == cutWas, "a place cut short is refused", static_cast<int>(n));
         }
     }
     printf("swf-edit: %d checks, %d failed\n", g_checks, g_fails);
