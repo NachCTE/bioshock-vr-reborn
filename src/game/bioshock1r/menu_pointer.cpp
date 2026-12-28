@@ -34,7 +34,7 @@ constexpr float kWakeMove = 0.03f; // of the picture: the beam this far from whe
 
 std::atomic<bool> g_menu{false};   // a menu is up
 std::atomic<bool> g_onMenu{false}; // the beam is on a menu: the triggers are the pointer's
-std::atomic<int> g_hand{1};        // the hand that points: the one that pulled its trigger last
+std::atomic<int> g_hand{1};        // the hand that points (menu_hand)
 std::atomic<bool> g_down{false};   // its trigger, as the menu's mouse button
 std::atomic<bool> g_stick{false};  // the stick or the d-pad was used since the last frame
 
@@ -49,7 +49,11 @@ bool point(uint8_t* movie) {
     static float s_u = 0.0f, s_v = 0.0f;     // where the pointer stood then
     auto field = [movie](uint32_t at) -> int32_t& { return *reinterpret_cast<int32_t*>(movie + at); };
 
-    const bool menu = (screens::panel_screen_up() || menu_scene::active()) && !bvr::overlay::visible();
+    static bool s_open = false;              // F10 over a menu does not close it
+    const bool open = screens::panel_screen_up() || menu_scene::active();
+    g_hand.store(menu_hand(g_hand.load(std::memory_order_relaxed), s_open, open), std::memory_order_relaxed);
+    s_open = open;
+    const bool menu = open && !bvr::overlay::visible();
     g_menu.store(menu, std::memory_order_relaxed);
     if (menu) {
         // With the game's hands in view the beam leaves the hand that points, and the controllers stay away.

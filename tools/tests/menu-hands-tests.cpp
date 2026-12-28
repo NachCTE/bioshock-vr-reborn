@@ -99,6 +99,11 @@ int main() {
     check(worstDir < 0.005f, "the beam points as the hand does", worstDir, 0);
     check(leastNoAnchor > 0.1f, "a map without the anchor is caught (m)", leastNoAnchor, 0.12);
 
+    // The left hand pointed in the last menu (0). The next one opens on the gun's hand (1), and a trigger can take it again.
+    check(menu_hand(0, false, true) == 1, "a menu opens with the pointer on the gun's hand", menu_hand(0, false, true), 1);
+    check(menu_hand(0, true, true) == 0, "the hand that took the pointer keeps it while the menu is up", menu_hand(0, true, true), 0);
+    check(menu_hand(0, true, false) == 0, "closing moves nothing", menu_hand(0, true, false), 0);
+
     printf("menu-hands: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }
