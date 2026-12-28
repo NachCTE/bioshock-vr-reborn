@@ -146,13 +146,14 @@ In the headset, holding the rings one or two images apart starts the trembling a
 The simulator never shows the trembling, but its capture JSON gives each eye's `image` index, which must match within a frame.
 `core/vr/eye_step.h` counts the difference, and the right eye's swapchain takes the missing turn before the next stereo frame.
 
-### The left eye stands still while the headset's own menu is open - FIXED 2026-12-28
+### The left eye stands still while the headset's own menu is open - FIXED 2026-12-28 for BS1
 
 Seen in the simulator in Stereo: after `focus lose` the left eye kept its old picture for seconds and showed black edges on a head turn, while the right eye was live.
 While the session is not focused a present waits only 20 ms for the headset's next frame.
 When a frame takes longer than that, the left present gave up and the right one took the frame alone, and at some rates every pair went the same way.
 At `refresh 30` the left eye was 118 frames old after 4 s.
 `core/vr/pair_drop.h` drops both presents of such a pair, so the next left one opens the frame for both.
+BS1 alone turns it on; BS2 and Infinite keep the old behaviour (`docs/port-candidates/a-missed-frame-is-missed-by-both-eyes.md`).
 `eyeAgeL` and `eyeAgeR` in the simulator's `state.json` show it: a healthy pair stays at 0/0.
 
 ### F10 panel swallow of the right trigger and stick - FIXED in s74 for BS2

@@ -785,6 +785,7 @@ HANDLE g_paceDone = nullptr; // auto-reset, pace -> present
 std::atomic<bool> g_paceRun{false};
 bool g_paceOutstanding = false; // present thread only
 PairDrop g_pairDrop;            // present thread only
+std::atomic<bool> g_pairDropOn{false}; // set_pair_shares_missed_frame
 XrFrameState g_paceFrameState{XR_TYPE_FRAME_STATE}; // handed over via g_paceDone
 std::atomic<int> g_paceResult{0};
 std::atomic<uint32_t> g_paceTimeouts{0}, g_paceHandoffs{0};
@@ -5753,7 +5754,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
         // keep draining the tag ring and keep the window pinned to one eye.
         int64_t tComp = phase_now();
         const int eye = sr_pop_eye();
-        g_pairDrop.no_frame(eye);
+        if (g_pairDropOn.load(std::memory_order_relaxed)) g_pairDrop.no_frame(eye);
         mirror_present(swapchain, eye);
         composite_hud(swapchain); // the window keeps its HUD even with no session
         phase_record(kPhComposite, tComp);
@@ -7821,6 +7822,7 @@ void hold_stereo(bool on, bool roomAround) {
     BVR_LOG("xr: hold the last stereo frame under the flat screen: %s", on ? "on" : "off");
 }
 void set_keep_picture_on_screen_switch(bool on) { g_keepPicture.store(on, std::memory_order_relaxed); }
+void set_pair_shares_missed_frame(bool on) { g_pairDropOn.store(on, std::memory_order_relaxed); }
 void set_screen_one_draw(bool on) { g_screenOneDraw.store(on, std::memory_order_relaxed); }
 void hide_screen(uint32_t ms) { g_screenHiddenUntil.store(GetTickCount64() + ms, std::memory_order_relaxed); }
 
@@ -8439,6 +8441,7 @@ void set_screen_aspect(float) {}
 void hold_stereo(bool, bool) {}
 void hide_screen(uint32_t) {}
 void set_keep_picture_on_screen_switch(bool) {}
+void set_pair_shares_missed_frame(bool) {}
 void set_screen_one_draw(bool) {}
 bool room_snapshot() { return false; }
 void set_room_snapshot(bool) {}
