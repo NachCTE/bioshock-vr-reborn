@@ -72,6 +72,7 @@ SceneVote g_votes[4] = {};
 ID3D11Resource* g_worldRtLatched = nullptr;
 std::atomic<bool> g_sceneLeaderLatch{false};
 std::atomic<bool> g_halfSizeNotWorld{false}; // set_half_size_not_world
+std::atomic<bool> g_lightMaskNotWorld{false}; // set_light_mask_not_world
 std::atomic<uint32_t> g_leaderRescues{0};
 // GetTickCount64 of the last gameplay CalcView the adapter reported; 0 = never.
 std::atomic<uint64_t> g_gameplayViewMs{0};
@@ -1158,7 +1159,7 @@ void on_draw_indexed(ID3D11DeviceContext* ctx) {
 
     // Only while the adapter asks (set_half_size_not_world), so every other case keeps the count-only rule.
     if (never_world(g_halfSizeNotWorld.load(std::memory_order_relaxed), g_curW, g_lbSrcW)) return;
-    count_draw(g_votes, g_curRt);
+    count_draw(g_votes, g_curRt, g_curRtLdr && g_lightMaskNotWorld.load(std::memory_order_relaxed));
 }
 
 // ---- Session 30: where does a PassThrough draw actually LAND? ----------------
@@ -1813,6 +1814,11 @@ bool fov_mismatch() {
 void set_half_size_not_world(bool on) {
     if (g_halfSizeNotWorld.exchange(on, std::memory_order_relaxed) != on)
         BVR_LOG("[hud] a target half the frame's width or less %s", on ? "is never the world (adapter request)" : "counts again");
+}
+
+void set_light_mask_not_world(bool on) {
+    if (g_lightMaskNotWorld.exchange(on, std::memory_order_relaxed) != on)
+        BVR_LOG("[hud] an RGBA8 target %s", on ? "is the world only when nothing else is drawn (adapter request)" : "counts like any other again");
 }
 
 void set_scene_leader_latch(bool on) {
