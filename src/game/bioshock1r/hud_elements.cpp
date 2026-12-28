@@ -561,7 +561,6 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
         }
         const int ip = row_index("Prompt");
         if (cfg[ip].anchor == hudel::kThing) {
-            cfg[ip].held = true; // also while it is on the panel
             static bool s_behind = false; // the panel, in the last frame
             float thing[3];
             if (focus_spot::get(thing) && hudel::thing_pose(hudel::kPromptAt, cfg[ip].rect, f, thing, cfg[ip].scale, &cfg[ip])) {
@@ -771,6 +770,10 @@ void on_movie_advanced(void* movie) {
         m.newDiary = playing("_root.rightBox.UnreadLogsIndicator._currentframe") ||
                      playing("_root.rightBox.UnreadLogsIndicator_console._currentframe") ||
                      playing("_root.rightBox.QuestUnreadLogsIndicator._currentframe");
+        // These fade out on frames 11 to 42 and then rest, unseen, on the last one, 43.
+        for (const char* path : {"_root.centerBox.GathererSaveFocus._currentframe", "_root.centerBox.GathererKillFocus._currentframe",
+                                 "_root.centerBox.GathererCollectFocus._currentframe"})
+            m.choice |= playing(path) && number(path) < 43.0f;
         m.ammo = visible("_root.ammoScrollBar._visible");
         m.ammoW = number("_root.ammoScrollBar.SelectedAmmoIcon.description.holder.nText.textWidth");
         m.plasmidW = number("_root.CurrentAbilityName.holder.abilityName.textWidth");

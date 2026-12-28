@@ -190,10 +190,11 @@ inline constexpr Row kRows[] = {
 };
 constexpr int kCount = static_cast<int>(sizeof kRows / sizeof kRows[0]);
 
-// Drawn beside the pieces, with no F10 row of their own: the "new diary" boxes on the panel, and the challenge rooms'
-// timer, which sits under the bars and goes with them.
-enum Extra { kNewDiary, kChallengeTimer, kExtras };
-inline constexpr float kExtraRect[kExtras][4] = {{0.765f, 0.300f, 0.938f, 0.505f}, {0.085f, 0.150f, 0.400f, 0.226f}};
+// Drawn beside the pieces, with no F10 row of their own: the "new diary" boxes on the panel, the challenge rooms' timer,
+// which sits under the bars and goes with them, and the choice at a Little Sister, which the prompt's lower edge cut.
+enum Extra { kNewDiary, kChallengeTimer, kChoice, kExtras };
+inline constexpr float kExtraRect[kExtras][4] = {{0.765f, 0.300f, 0.938f, 0.505f}, {0.085f, 0.150f, 0.400f, 0.226f},
+                                                {0.325f, 0.460f, 0.795f, 0.660f}};
 constexpr int kPlanned = kCount + kExtras;
 
 constexpr float kStageW = 960.0f, kStageH = 720.0f; // the movie's pixels in the 4:3 layout
@@ -215,6 +216,7 @@ struct Live {
     bool liftForArea = false; // ... or by the mod for the area name
     bool subtitles = false, areaName = false, hint = false, pickups = false, radio = false, escort = false, timer = false;
     bool newDiary = false, challengeTimer = false;
+    bool choice = false;    // harvest or rescue
     bool ammo = false;      // the ammo stands in the slot, not the plasmid
     float subtitleW = 0.0f, hintW = 0.0f, ammoW = 0.0f, plasmidW = 0.0f; // movie pixels
 };
@@ -226,7 +228,9 @@ inline void apply_live(const Live& m, int i, ElementCfg* e) {
     for (int k = 0; k < 4; ++k) edited |= e->rect[k] != row.rect[k];
     if (!edited)
         for (int k = 0; k < 4; ++k) e->cut[k] = row.cut[k];
+    e->held = e->anchor == kThing; // also while it is on the panel
     if (!m.known) return;
+    if (e->held && m.choice) e->anchor = kWindow; // stands on both sides of the view, so it stays there
     auto text = [&](float w, float bottom) {
         e->text = true;
         e->cut[0] = kTextCentre - w / kStageW * 0.5f - kTextPad;
@@ -273,8 +277,8 @@ inline void apply_live(const Live& m, int i, ElementCfg* e) {
 inline void extra_row(const Live& m, int x, ElementCfg* e) {
     for (int k = 0; k < 4; ++k) e->rect[k] = e->cut[k] = kExtraRect[x][k];
     e->priority = 14;
-    e->active = m.known && (x == kNewDiary ? m.newDiary : m.challengeTimer);
-    e->text = x == kNewDiary;
+    e->active = m.known && (x == kNewDiary ? m.newDiary : x == kChoice ? m.choice : m.challengeTimer);
+    e->text = x != kChallengeTimer;
 }
 // What of its rectangle the prompt takes along to the thing. The pickup lines, the "new diary" box, the ADAM count and the
 // dollars reach into it: on the panel that is no matter, but away from it they were cut in two. Columns, as build_plan needs.

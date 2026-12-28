@@ -113,6 +113,7 @@ static int cut_element(int a, int b, bool onHands, bool follow) {
         m.escort |= is(in[n], "Little Sister");
         m.challengeTimer |= is(in[n], "challenge timer");
         m.pickups |= t.slot == 4;
+        m.choice |= is(in[n], "harvest") || is(in[n], "rescue");
         m.ammo |= is(in[n], "ammo");
         if (is(in[n], "ammo")) m.ammoW = is(in[n], "ammo's long name") ? w : 0.043f * kStageW; // "Film"
         if (is(in[n], "plasmid")) m.plasmidW = 0.203f * kStageW; // "Hypnotize Big Daddy", by its letters
@@ -814,6 +815,43 @@ int main() {
         e.scale = 1.5f;
         check(build_plan(&e, 1, hand, &park, f, 8, &plan, &st) && plan.quad[0].pos[2] > 0 && plan.quad[2].pos[2] < 0 &&
                   !plan.quad[2].local && plan.quad[2].widthM > plan.quad[0].widthM * 1.49f, "enlarged on the panel: shown there");
+    }
+    { // the choice at a Little Sister: its button went to her with the prompt and its word stayed
+        vr::HudElementFrame f = frame();
+        f.winHeight = 0.7f;
+        int prompt = 0;
+        while (strcmp(kRows[prompt].key, "Prompt")) ++prompt;
+        auto taken = [&](int anchor, bool choice) {
+            ElementCfg els[2];
+            for (int k = 0; k < 4; ++k) els[0].rect[k] = kRows[prompt].rect[k];
+            els[0].anchor = anchor;
+            Live m;
+            m.known = true;
+            m.choice = choice;
+            apply_live(m, prompt, &els[0]);
+            extra_row(m, kChoice, &els[1]);
+            check(els[0].held == (anchor == kThing), "a prompt set to the thing keeps its place in the strip", els[0].held);
+            const float thing[3] = {f.head[0], f.head[1] - 0.5f, f.head[2] - 0.8f};
+            if (els[0].anchor == kThing) {
+                thing_pose(kPromptAt, els[0].rect, f, thing, 1.0f, &els[0]);
+                prompt_parts(false, &els[0]);
+            }
+            vr::HudElementPlan plan;
+            PlanStats st;
+            WorldPark park;
+            build_plan(els, 2, hand, &park, f, vr::kMaxHudElementQuads, &plan, &st);
+            int n = 0;
+            for (const Art& a : kArt)
+                for (int i = 0; i < plan.copies && (!strncmp(a.name, "harvest", 7) || !strncmp(a.name, "rescue", 6)); ++i) {
+                    const uint32_t* s = plan.copy[i].src;
+                    n += s[0] < a.box[2] * f.texW && a.box[0] * f.texW < s[2] && s[1] < a.box[3] * f.texH && a.box[1] * f.texH < s[3];
+                }
+            return n;
+        };
+        for (int anchor : {kThing, kWorld, kHandR}) {
+            check(taken(anchor, false) > 0, "the prompt's rectangle cuts the choice: the check can fail", taken(anchor, false), 1);
+            check(taken(anchor, true) == 0, "nothing of the choice leaves the panel", taken(anchor, true), 0);
+        }
     }
     { // what the prompt takes along to the thing: nothing of its neighbours'
         int prompt = 0;

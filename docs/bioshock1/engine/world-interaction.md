@@ -215,4 +215,7 @@ button would take, chosen by the head or by the eyes. Off by default.
   before the panel and after it (`ElementCfg::held`). The one not in use is behind the head.
 - **An open container** keeps its list up while the look is elsewhere and the focus is gone.
   The thing is then the `Owner` of the pawn's `InventoryManager.CurrentContainer`, and the list stays beside it.
+- **The choice at a Little Sister** (harvest or rescue) stands on both sides of the view, and the prompt's rectangle ends at y
+  0.620, between the rescue button and its word: the button went to her and the word stayed.
+  While the choice is shown the prompt does not leave the panel, nor does any other piece that runs into it (`kChoice`).
 - **After the focus is lost** the prompt keeps its place for 0.4 s, while the movie fades it out.
