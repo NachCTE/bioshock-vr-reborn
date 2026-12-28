@@ -234,7 +234,7 @@ PanelKind classify_panel(const char* name) {
 }
 
 bool is_panel(const char* name) {
-    if (is_panel_movie(name)) return true;
+    if (is_panel_movie(name, menu_scene::menu_up())) return true;
     for (int i = 0; i < g_extraN; ++i)
         if (contains_ci(name, g_extra[i])) return true;
     return false;
