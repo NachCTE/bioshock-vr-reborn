@@ -16,6 +16,7 @@
 #include "core/gfx/cube_snapshot.h"
 #include "hands.h"
 #include "hud_elements.h"
+#include "gaze_pickup.h"
 #include "item_scale.h"
 #include "research_camera.h"
 #include "dial_input.h"
@@ -109,6 +110,7 @@ float raw_read(Setting id,int hand) {
         case S::WeaponSize: return bones::weapon_scale();
         case S::ItemResize: return item_scale::enabled() ? 1.0f : 0.0f;
         case S::ItemSize: return item_scale::get();
+        case S::GazePickup: return gaze_pickup::enabled() ? 1.0f : 0.0f;
         case S::CamForward: case S::CamRight: case S::CamUp: case S::CamPitch: case S::CamYaw: case S::CamRoll:
         case S::CamSize: case S::CamScreenRight: case S::CamScreenUp: case S::CamScreenBack: case S::CamScreenSize: case S::CamAimPitch: case S::CamAimYaw: case S::CamAimRoll: case S::CamScreen: case S::CamScreenShape:
             return research_camera::tuning(static_cast<int>(id) - static_cast<int>(S::CamForward));
@@ -237,6 +239,7 @@ bool raw_write(Setting id,int hand,float value) {
         case S::WeaponSize: bones::set_weapon_scale(value);break;
         case S::ItemResize: item_scale::set_enabled(value!=0);break;
         case S::ItemSize: item_scale::set(value);break;
+        case S::GazePickup: gaze_pickup::set_enabled(value!=0);break;
         case S::CamForward: case S::CamRight: case S::CamUp: case S::CamPitch: case S::CamYaw: case S::CamRoll:
         case S::CamSize: case S::CamScreenRight: case S::CamScreenUp: case S::CamScreenBack: case S::CamScreenSize: case S::CamAimPitch: case S::CamAimYaw: case S::CamAimRoll: case S::CamScreen: case S::CamScreenShape:
             research_camera::set_tuning(static_cast<int>(id) - static_cast<int>(S::CamForward), value);break;

@@ -19,6 +19,9 @@ namespace bvr::vr {
 // After xrCreateInstance: create the action set + actions, suggest bindings.
 void input_create(XrInstance instance);
 
+// Before input_create: whether the instance has XR_EXT_eye_gaze_interaction, which the gaze action needs.
+void input_set_gaze_extension(bool enabled);
+
 // After session + reference spaces exist: create grip action spaces (session
 // children) and attach the action set (once per session - the attach flag
 // clears in input_on_session_teardown).
@@ -48,6 +51,11 @@ bool input_get_hand_pose(int hand, bool aimPose, float* pos3, float* quat4);
 // 2026-12-14: the same before a game's offset; and that offset, XR meters, for both of a slot's poses.
 bool input_get_hand_pose_raw(int hand, bool aimPose, float* pos3, float* quat4);
 void input_set_hand_offset(int hand, const float d3[3]);
+
+// Where the eyes look, in the same space and at the same instant as the hands. Located only while a game wants it;
+// false while the eyes are not tracked.
+void input_set_gaze_wanted(bool on);
+bool input_get_gaze_pose(float* pos3, float* quat4);
 
 // Session 20 vrrec: sim overlay on the funnel above. While any slot is armed,
 // input_get_hand_pose serves the injected poses to ALL consumers (ray, model,

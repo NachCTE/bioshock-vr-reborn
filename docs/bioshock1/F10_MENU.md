@@ -56,7 +56,7 @@ coordinates use that same viewport rather than a prior XR swapchain size.
 | Hands | Hand/model size, weapon size, profile position and rotation | Grip pivot and applicable legacy animation/visibility preferences |
 | IK | Shoulder position, arm length and elbow direction | Same useful adjustments; experimental legacy solver knobs are Debug |
 | Aim | Reticle and aim laser | Laser shape, visibility rules, profile alignment and origin |
-| Controls | Snap/smooth turning, controller shortcuts, motion wrench | Deadzone and swing attack delay |
+| Controls | Snap/smooth turning, controller shortcuts, motion wrench, choosing things to use by eye | Deadzone and swing attack delay |
 | Comfort | Movement direction, camera motion, world scale | Viewpoint and cutscene behavior |
 | HUD | Separate HUD panel | Placement and size |
 | Display | Gameplay FOV | Flat screen placement, size, distance and startup preference |

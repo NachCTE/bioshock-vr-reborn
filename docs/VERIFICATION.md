@@ -257,6 +257,9 @@ Every command applies at a frame boundary, and a whole batch applies atomically 
 | `hand <h> valid on\|off` | untracked hand; the mod falls back to the view ray. Its controller model stays placed at the grip pose, as SteamVR leaves the model of a sleeping controller |
 | `hand <h> tracking lost\|ok` | the pose stays valid but the TRACKED bits drop, as a controller that lost tracking reports; unlike `valid off` the pose is still delivered |
 | `hands reset` | both back to default, tracking restored |
+| `gaze rot <yaw> <pitch>` | where the eyes look, against the head; the first one opens them. Only when the game was launched with `$env:BVR_XRSIM_GAZE = '1'`: a Quest 3 tracks no eyes, so the sim offers `XR_EXT_eye_gaze_interaction` only then |
+| `gaze jitter <deg>` | an offset of up to this much on both axes, new at every instant |
+| `gaze off` | the eyes are not seen: the action is inactive |
 | `controllers sleep\|wake` | both controllers drop or return, as when they sleep or are switched off. While asleep `xrGetCurrentInteractionProfile` returns `XR_NULL_PATH`, every action is inactive and the action poses are untracked. The app gets one `XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED` at its next focused `xrSyncActions`, and again on wake |
 
 **Buttons and axes**
@@ -361,6 +364,7 @@ Written to `%LOCALAPPDATA%\BioshockVR\xrsim\state.json`, atomically replaced, at
 | `eyeSameSwapchain`, `projSubmits`, `projMonoSubmits`, `projStaleSubmits` | Both views on one swapchain (the mono path), and the cumulative classification of every projection submit |
 | `endPhaseMs` | xrEndFrame time minus its displayTime (negative = closed before its slot) |
 | `capNonBlackL/R`, `quadAlphaPct` | The last CAPTURE's per-eye non-black percent, and the first quad layer's alpha coverage - assertable (`@assert capNonBlackL ge 50`) |
+| `gaze` | `yp` and `jitter` in degrees, `on` while the eyes are seen, `enabled` when the app turned the extension on |
 | `controllersAsleep` | True after `controllers sleep`, until `controllers wake` |
 | `head`, `handL`, `handR`, `controls` | The committed rig. Each hand carries `valid` and `tracked` (false after `hand <h> tracking lost`) |
 | `cmdSeq`, `lastCmd`, `lastCmdError`, `errors` | The ack channel |
