@@ -940,3 +940,14 @@ It is still drawn over the world, so a wall nearer than the arrow does not hide 
 - **`Bathysphere.swf`, the board of stations, is a screen with a list to choose from,** so it gets a panel like the pause menu.
 - **The room snapshot is not taken while the HUD is drawn into the eye images.** It would otherwise keep a darkened picture and
   show it behind the loading card.
+
+## 2026-12-28 - The film of a plasmid's preview
+
+- **`PlasmidTrainingContainer.swf` holds only the frame and the subtitles.** The engine draws the film first, as one draw of 4
+  vertices with blending off and only the colour channels written. Then comes the frame from `sharedLibrary.swf`, whose inside is
+  glass of about half alpha.
+- **The film's shader returns alpha 0.** The HUD capture stored that value, so on the panel only the glass covered the world and
+  the film looked see-through.
+- **A draw with blending off covers what is under it,** so `fix_blend_alpha` reports it and `blit::opaque_alpha` repeats it,
+  writing alpha 1. No blend state can write a fixed alpha in the same draw.
+- To see it: A at a Gatherer's Garden, then Y on a plasmid. In the simulator send `vrinput test press Y 250` through `game-cmd.ps1`.
