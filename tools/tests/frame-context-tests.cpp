@@ -117,34 +117,25 @@ int main() {
         check(dist(at,FVector{126,204,281})<.001f,"and let go again",dist(at,FVector{126,204,281}),0);
         check(dist(at,next)>20,"without the shift the arms stay behind (control)",dist(at,next),30);
     }
-    // No controller tracked: the hands keep their place before the view, wherever the head turns and leans.
+    // No controller tracked: the shoulder of a resting arm keeps its place before the head, wherever that turns and leans.
     {
-        FrameContext c;
-        c.baseX=100;c.baseY=200;c.baseZ=300;
-        const float ahead=20,aside=6,above=-9; // the game's offset, along its own view
-        auto before=[](const FVector& eye,const FRotator& r,float a,float s,float t) {
-            float f[3],rt[3],up[3];ue_rot_basis(r,f,rt,up);
-            return FVector{eye.x+f[0]*a+rt[0]*s+up[0]*t,eye.y+f[1]*a+rt[1]*s+up[1]*t,eye.z+f[2]*a+rt[2]*s+up[2]*t};
-        };
-        HeadHands hands;
-        float worst=0,left=0;
+        const float ahead=-9,aside=18,above=-22;
+        float worst=0,onBody=0;
         for(int pitch=-12000;pitch<=12000;pitch+=4000)
         for(int yaw=0;yaw<65536;yaw+=8192)
         for(int roll=-4000;roll<=4000;roll+=4000) {
-            const FRotator level{0,yaw,0}; // the game's view: the head's yaw only
-            const GamePose game{before(FVector{100,200,300},level,ahead,aside,above),level};
-            c.camPitch=pitch;c.camYaw=yaw+500;c.camRoll=roll;
-            c.camX=112;c.camY=195;c.camZ=280;
-            const FRotator head{c.camPitch,c.camYaw,c.camRoll};
-            const FVector want=before(FVector{112,195,280},head,ahead,aside,above);
-            GamePose at=hands.place(game,c);
-            for(int i=0;i<2;++i) at=hands.place(at,c); // the camera runs again in the tick
-            const float e=dist(at.loc,want)+static_cast<float>(abs(at.rot.pitch-pitch)+abs(at.rot.yaw-head.yaw)+abs(at.rot.roll-roll));
+            const GamePose head{FVector{112,195,280},FRotator{pitch,yaw,roll}};
+            const FVector at=before_head(head,ahead,aside,above);
+            float f[3],r[3],u[3];ue_rot_basis(head.rot,f,r,u);
+            const float d[3]={at.x-112,at.y-195,at.z-280};
+            const float e=fabsf(d[0]*f[0]+d[1]*f[1]+d[2]*f[2]-ahead)+fabsf(d[0]*r[0]+d[1]*r[1]+d[2]*r[2]-aside)+
+                          fabsf(d[0]*u[0]+d[1]*u[1]+d[2]*u[2]-above);
             if(e>worst) worst=e;
-            if(dist(game.loc,want)>left) left=dist(game.loc,want);
+            const FVector body=before_head(GamePose{head.loc,FRotator{0,yaw,0}},ahead,aside,above);
+            if(dist(at,body)>onBody) onBody=dist(at,body);
         }
-        check(worst<.01f,"the hands stay before the head's view",worst,0);
-        check(left>20,"where the game leaves them they do not (control)",left,20);
+        check(worst<.01f,"a resting arm's shoulder stays before the head",worst,0);
+        check(onBody>15,"on the body it does not (control)",onBody,15);
     }
     // The camera stands the head anchor away from the pose map's place: what is drawn at the camera is at the head.
     FrameContext a;
@@ -158,21 +149,15 @@ int main() {
     // Only the free hand's controller is off: the hand keeps its place before the head, whichever way that looks.
     struct Xr { float px,py,pz,qx,qy,qz,qw; };
     const Xr level{1,2,3,0,0,0,1}, left90{1,2,3,0,.70710678f,0,.70710678f}, down90{1,2,3,-.70710678f,0,0,.70710678f};
-    Xr r=resting_hand(level,0);
+    Xr r=resting_hand(level,0,false);
     check(fabsf(r.px-.78f)+fabsf(r.py-1.78f)+fabsf(r.pz-2.58f)<.001f,"left hand: left, below, ahead",r.px,r.py);
-    r=resting_hand(level,1);check(fabsf(r.px-1.22f)<.001f,"right hand: on the right",r.px,1.22f);
-    r=resting_hand(left90,0);
+    r=resting_hand(level,1,true);check(fabsf(r.px-1.22f)<.001f,"right hand: on the right",r.px,1.22f);
+    r=resting_hand(left90,0,false);
     check(fabsf(r.px-.58f)+fabsf(r.py-1.78f)+fabsf(r.pz-3.22f)<.001f,"head turned left: the hand with it",r.px,r.pz);
-    r=resting_hand(down90,0);
+    r=resting_hand(down90,0,false);
     check(fabsf(r.py-1.58f)+fabsf(r.pz-3.22f)<.001f,"head looking down: the hand below it",r.py,r.pz);
-    {
-        HeadHands hands; FrameContext c; GamePose game{};
-        game.loc=FVector{10,0,0};
-        const float z=hands.place(game,c).loc.z;
-        c.camZ=50;
-        check(hands.place(game,c,true).loc.z==z,"under the headset's menu the hands stand still",hands.wrote.loc.z,z);
-        check(fabsf(hands.place(game,c).loc.z-50)<.001f,"and follow the head after it",hands.wrote.loc.z,50);
-    }
+    r=resting_hand(level,1,true);
+    check(fabsf(r.qy)+fabsf(r.qz)<.001f,"the weapon's hand points ahead, not inward",r.qy,0);
     // The headset's menu opens (the controllers are lost, the world is held): the hand stays. Without the menu it does not.
     HeldPose<float> held;
     float p=5;

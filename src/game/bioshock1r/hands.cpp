@@ -1443,11 +1443,21 @@ static void drive_off_hand(const FrameContext& ctx, void* target, int heldHand,
     bones::drive_free_hand(ctx, target, gp, freeHand, actorLoc, actorRot, gpRaw.rot);
 }
 
-// The pose a hand is drawn from: the controller's, or its last one under the headset's own menu (HeldPose).
-static bool drawn_pose(int hand, bool aimPose, bvr::vr::HeadPose& hp) {
+// The pose a hand is drawn from: the controller's, its last one under the headset's own menu (HeldPose), or with that
+// controller off a resting place before the head (resting_hand), which stands still under that menu too. `restHead`: then
+// that head, for the arm.
+static bool drawn_pose(int hand, bool aimPose, bvr::vr::HeadPose& hp, bvr::vr::HeadPose* restHead = nullptr) {
     static HeldPose<bvr::vr::HeadPose> s_held[2][2];
     const bool tracked = bvr::vr::get_hand_pose(hand, aimPose, hp);
-    return s_held[hand & 1][aimPose].step(tracked, bvr::vr::focus_lost(), GetTickCount64(), hp);
+    if (s_held[hand & 1][aimPose].step(tracked, bvr::vr::focus_lost(), GetTickCount64(), hp)) return true;
+    if (g_mode.load(std::memory_order_relaxed) != 4) return false;
+    static bvr::vr::HeadPose s_head;
+    static bool s_have = false;
+    if ((!bvr::vr::focus_lost() || !s_have) && bvr::vr::peek_head_pose(s_head)) s_have = true;
+    if (!s_have) return false;
+    hp = resting_hand(s_head, hand, hand == active_hand());
+    if (restHead) *restHead = s_head;
+    return true;
 }
 
 void on_calcview(const FrameContext& ctx) {
@@ -1694,17 +1704,6 @@ void on_calcview(const FrameContext& ctx) {
             bool aimPose = g_useAimPose.load(std::memory_order_relaxed);
             if (!ctx.vrDriving || !drawn_pose(hand, aimPose, hp)) {
                 second_hands::tick_no_controller(target);
-                if (ctx.vrDriving) {
-                    static HeadHands s_headHands;
-                    auto* at = static_cast<uint8_t*>(target);
-                    GamePose live{};
-                    if (read12(at + patterns::kActorLocOffset, &live.loc) &&
-                        read12(at + patterns::kActorViewDirOffset, &live.rot)) {
-                        const GamePose to = s_headHands.place(live, ctx, bvr::vr::focus_lost());
-                        write12(at + patterns::kActorLocOffset, &to.loc);
-                        write12(at + patterns::kActorViewDirOffset, &to.rot);
-                    }
-                }
                 return;
             }
             pos[0] = hp.px;
@@ -1862,7 +1861,8 @@ void on_calcview(const FrameContext& ctx) {
         bones::set_freeze_only(false);
         bones::wskel_drive();
         bool valid[2] = {false, false};
-        GamePose gps[2] = {}, raws[2] = {};
+        GamePose gps[2] = {}, raws[2] = {}, heads[2] = {};
+        bool resting[2] = {false, false};
         std::vector<HandStep> steps;
         {
             std::lock_guard<std::mutex> lock(g_stepMutex);
@@ -1879,12 +1879,12 @@ void on_calcview(const FrameContext& ctx) {
                 if (h != heldMesh && !bones::off_hand_tracked()) continue;
                 bvr::vr::HeadPose hp2{};
                 const int ctrl = mirrored ? 1 - h : h;
-                if (!drawn_pose(ctrl, /*aimPose=*/false, hp2)) {
-                    bvr::vr::HeadPose head{};
-                    if (h == heldMesh || !bvr::vr::peek_head_pose(head)) continue;
-                    static bvr::vr::HeadPose s_rest[2]; // stands still under the headset's own menu
-                    if (!bvr::vr::focus_lost() || s_rest[ctrl].qw == 0.0f) s_rest[ctrl] = resting_hand(head, ctrl);
-                    hp2 = s_rest[ctrl];
+                bvr::vr::HeadPose head{}; // stays zero for a hand with a controller
+                if (!drawn_pose(ctrl, /*aimPose=*/false, hp2, &head)) continue;
+                if (head.qx * head.qx + head.qy * head.qy + head.qz * head.qz + head.qw * head.qw > 0.5f) {
+                    const float hpos[3] = {head.px, head.py, head.pz}, hq[4] = {head.qx, head.qy, head.qz, head.qw};
+                    heads[h] = xr_pose_to_game(ctx, hpos, hq);
+                    resting[h] = true;
                 }
                 const float p2[3] = {hp2.px, hp2.py, hp2.pz};
                 const float q2[4] = {hp2.qx, hp2.qy, hp2.qz, hp2.qw};
@@ -1937,7 +1937,7 @@ void on_calcview(const FrameContext& ctx) {
                 valid[h] = true;
             }
         }
-        bones::m4_frame(ctx, target, heldMesh, valid, gps, raws);
+        bones::m4_frame(ctx, target, heldMesh, valid, gps, raws, resting, heads);
         g_writes.fetch_add(1, std::memory_order_relaxed);
         return;
     }

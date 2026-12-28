@@ -6978,6 +6978,7 @@ struct M4State {
     // Arms: the shoulders and body axes, WORLD, from the same formula solve_arm uses.
     float shoulder[2][3] = {};
     float F[3] = {}, R[3] = {}, U[3] = {};
+    float armAxes[2][3][3] = {}; // F, R, U for each arm: the body's, or the head's for a resting hand
     float scale = 1;             // both hands and both arms (s85: one value, never per hand)
     float upperLen = 1, foreLen = 1; // s86: each segment's length, on top of the size
     float uuPerCm = 1;
@@ -10109,7 +10110,10 @@ void m4_compose(bool late) {
                 memcpy(mf.bodyF, g_m4.F, 12);
                 memcpy(mf.bodyR, g_m4.R, 12);
                 mf.uuPerCm = g_m4.uuPerCm;
-                manual_reload::tick(mf);
+                // With no controller there are no hands to work the gun: the game plays its own reload.
+                bvr::vr::HeadPose tracked{};
+                if (bvr::vr::get_hand_pose(0, false, tracked) || bvr::vr::get_hand_pose(1, false, tracked))
+                    manual_reload::tick(mf);
                 cheats::tick(twoGun); // F10 > Cheats: a queued request runs here, on the game thread
             } else if (h != gunHand && !late && mrGun) {
                 // The free hand is placed: a part it carries moves with it (manual_reload.h carry).
@@ -10242,11 +10246,14 @@ void m4_compose(bool late) {
     // The shoulders are one bar (a shared centre and a width, from m4_frame) and stay put
     // (the s85 banner above). Each arm is solved to its composed wrist on its own.
     if (g_m4.arms) {
-        float fc[3], rc[3], uc[3];
-        to_comp_v(g_m4.F, fc);
-        to_comp_v(g_m4.R, rc);
-        to_comp_v(g_m4.U, uc);
-        const ik::Vec F = ik::vec(fc), R = ik::vec(rc), U = ik::vec(uc);
+        ik::Vec axes[2][3];
+        for (int h = 0; h < 2; ++h) {
+            for (int a = 0; a < 3; ++a) {
+                float v[3];
+                to_comp_v(g_m4.armAxes[h][a], v);
+                axes[h][a] = ik::vec(v);
+            }
+        }
         ik::Ref ref[2];
         ik::Input in[2];
         ik::Vec nominal[2];
@@ -10272,6 +10279,7 @@ void m4_compose(bool late) {
             to_comp_p(g_m4.shoulder[h], sc);
             nominal[h] = ik::vec(sc);
             const float side = h == 1 ? 1.0f : -1.0f;
+            const ik::Vec &F = axes[h][0], &R = axes[h][1], &U = axes[h][2];
             ik::Input& I = in[h];
             I.shoulder = nominal[h];
             I.wrist = ik::vec(composedWrist[h].p);
@@ -10325,6 +10333,7 @@ void m4_compose(bool late) {
                 continue;
             }
             const ik::Output& o = out[h];
+            const ik::Vec &F = axes[h][0], &R = axes[h][1], &U = axes[h][2];
             const int* sl = h == 1 ? patterns::kBoneRSleeve : patterns::kBoneLSleeve;
             const ik::Bone* ob[5] = {&o.clavicle, &o.upper, &o.fore, &o.twist[0], &o.twist[1]};
             if (usePalette) {
@@ -10641,6 +10650,9 @@ static void place_shoulders(const FrameContext& ctx, float yawRad, float uuPerCm
     for (int h = 0; h < 2; ++h) {
         const float side = h == 1 ? 1.0f : -1.0f; // left on -R
         for (int i = 0; i < 3; ++i) g_m4.shoulder[h][i] = c[i] + R[i] * hw * side;
+        memcpy(g_m4.armAxes[h][0], F, 12);
+        memcpy(g_m4.armAxes[h][1], R, 12);
+        memcpy(g_m4.armAxes[h][2], U, 12);
     }
 }
 
@@ -10675,7 +10687,7 @@ void scene_arms(const FrameContext& ctx, void* handsActor, const FVector& at) {
 }
 
 bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool valid[2],
-              const GamePose gp[2], const GamePose raw[2]) {
+              const GamePose gp[2], const GamePose raw[2], const bool resting[2], const GamePose head[2]) {
     if (!handsActor || !locate(handsActor)) return false;
     g_evTid = GetCurrentThreadId();
     if (!g_evCreated && !ev_install()) return false;
@@ -10912,6 +10924,18 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         const float yawRad = (static_cast<float>(ctx.camYaw) / kRotUnitsPerDegree) * (3.14159265f / 180.0f) -
                              ctx.driveYawOffsetRad - ctx.recenterYawRad + bodyYawRad;
         place_shoulders(ctx, yawRad, uuPerCm);
+        for (int h = 0; h < 2; ++h) {
+            if (!resting[h]) continue;
+            const float side = h == 1 ? 1.0f : -1.0f;
+            FVector s = before_head(head[h], g_m4ShFwdCm.load(std::memory_order_relaxed) * uuPerCm,
+                                    (g_m4ShRightCm.load(std::memory_order_relaxed) +
+                                     0.5f * g_m4ShWidthCm.load(std::memory_order_relaxed) * side) * uuPerCm,
+                                    g_m4ShUpCm.load(std::memory_order_relaxed) * uuPerCm);
+            if (g_headAnchor.load(std::memory_order_relaxed))
+                s = FVector{s.x + ctx.anchorX, s.y + ctx.anchorY, s.z + ctx.anchorZ}; // as the hand
+            memcpy(g_m4.shoulder[h], &s, 12);
+            ue_rot_basis(head[h].rot, g_m4.armAxes[h][0], g_m4.armAxes[h][1], g_m4.armAxes[h][2]);
+        }
         // s86: ONE size for both sides, absolute on the rig (the per-hand scale pair is a
         // mode 2/3 lane and no longer enters). "Both arms should scale together without
         // setting an option."
