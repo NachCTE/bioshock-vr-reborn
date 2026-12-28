@@ -2,13 +2,11 @@
 #include "menu_theme.h"
 #include <windows.h>
 #include <d3d11.h>
-#include <wincodec.h>
-#include <shlwapi.h>
 #include <wrl/client.h>
 #include <imgui_internal.h>
 #include <algorithm>
 #include <cstdio>
-#include <vector>
+#include <cstring>
 #undef RGB
 using Microsoft::WRL::ComPtr;
 namespace bvr::b1r::menu::theme {
@@ -82,55 +80,35 @@ static void Theme()
     s.ScaleAllSizes(g_scale);
     s.FontScaleMain = g_scale * g_text;
 }
+// The art is BC7 with one mip, already cropped to its visible part, so nothing is
+// decoded and the whole texture is drawn.
 static void LoadArt(ID3D11Device* device, int resourceId, Art& out)
 {
-    ComPtr<IWICImagingFactory> factory;
-    ComPtr<IWICBitmapDecoder> decoder;
-    ComPtr<IWICBitmapFrameDecode> frame;
-    ComPtr<IWICFormatConverter> converter;
     HMODULE module = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
         GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
         reinterpret_cast<LPCWSTR>(&LoadArt), &module);
     HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(resourceId), MAKEINTRESOURCEW(10));
     if (!resource) return;
+    constexpr DWORD kHeader = 148; // magic + DDS_HEADER + DDS_HEADER_DXT10
     const auto bytes = SizeofResource(module, resource);
     const auto data = static_cast<const BYTE*>(LockResource(LoadResource(module,resource)));
-    if (!bytes || !data) return;
-    ComPtr<IStream> stream;
-    stream.Attach(SHCreateMemStream(data,bytes));
-    if (!stream || FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,
-        CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))) ||
-        FAILED(factory->CreateDecoderFromStream(stream.Get(),nullptr,
-        WICDecodeMetadataCacheOnLoad,&decoder)) || FAILED(decoder->GetFrame(0,&frame)) ||
-        FAILED(factory->CreateFormatConverter(&converter)) ||
-        FAILED(converter->Initialize(frame.Get(),GUID_WICPixelFormat32bppRGBA,
-        WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom))) return;
-    UINT w=0,h=0;
-    converter->GetSize(&w,&h);
-    if (!w || !h || w>4096 || h>4096) return;
-    std::vector<unsigned char> pixels(w*h*4);
-    if (FAILED(converter->CopyPixels(nullptr,w*4,(UINT)pixels.size(),pixels.data()))) return;
+    if (!data || bytes <= kHeader) return;
+    DWORD head[kHeader / 4];
+    memcpy(head, data, kHeader); // head[0] "DDS ", head[21] "DX10"
+    const UINT h = head[3], w = head[4];
+    if (head[0] != 0x20534444 || head[21] != 0x30315844 ||
+        head[32] != DXGI_FORMAT_BC7_UNORM || !w || !h || w>4096 || h>4096 || w%4 || h%4 ||
+        bytes != kHeader + w*h) return;
     D3D11_TEXTURE2D_DESC d{};
     d.Width=w; d.Height=h; d.MipLevels=1; d.ArraySize=1;
-    d.Format=DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count=1;
+    d.Format=DXGI_FORMAT_BC7_UNORM; d.SampleDesc.Count=1;
     d.Usage=D3D11_USAGE_IMMUTABLE; d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
-    D3D11_SUBRESOURCE_DATA initial{pixels.data(),w*4,0};
+    D3D11_SUBRESOURCE_DATA initial{data+kHeader,w*4,0}; // 16 bytes per 4x4 block
     ComPtr<ID3D11Texture2D> t;
-    if (SUCCEEDED(device->CreateTexture2D(&d,&initial,&t)))
-        device->CreateShaderResourceView(t.Get(),nullptr,&out.texture);
-    // Ignore transparent export padding without altering the source asset.
-    UINT left=w,top=h,right=0,bottom=0;
-    for(UINT y=0;y<h;++y)for(UINT x=0;x<w;++x)
-        if(pixels[(y*w+x)*4+3]>8)
-        {left=std::min(left,x);top=std::min(top,y);right=std::max(right,x+1);bottom=std::max(bottom,y+1);}
-    if(left<right && top<bottom)
-    {
-        out.width=(float)(right-left);out.height=(float)(bottom-top);
-        out.uv0=ImVec2((float)left/w,(float)top/h);
-        out.uv1=ImVec2((float)right/w,(float)bottom/h);
-    }
-
+    if (FAILED(device->CreateTexture2D(&d,&initial,&t)) ||
+        FAILED(device->CreateShaderResourceView(t.Get(),nullptr,&out.texture))) return;
+    out.width=(float)w; out.height=(float)h;
 }
 static void Material(const Art& art, ImVec2 a, ImVec2 b, ImU32 tint=IM_COL32_WHITE, float capRatio=.17f)
 {
@@ -308,11 +286,9 @@ static float g_savedGlobalScale;
 static ID3D11Device* g_device = nullptr; // kept so the art can come back after release_art()
 static bool g_artReleased = false; // begin() loads it again once, not every frame when a file fails
 static void LoadAllArt() {
-    const HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     LoadArt(g_device,301,g_art);LoadArt(g_device,302,g_banner);
     LoadArt(g_device,303,g_button);LoadArt(g_device,304,g_selected);
     LoadArt(g_device,305,g_pipe);LoadArt(g_device,306,g_water);
-    if(SUCCEEDED(com)) CoUninitialize();
 }
 } // namespace
 void initialize(ID3D11Device* device) {
