@@ -123,9 +123,13 @@ Pose resting_hand(const Pose& head, int hand) {
 
 // The hands with no controller tracked. The game places them before its own view every tick, and that view never pitches
 // or leans (the head owns both): the same place before the head's view instead. As above, never twice in a tick.
+// `hold`: the headset's own menu is open, so they stand still where they were.
 struct HeadHands {
     GamePose game{}, wrote{};
-    GamePose place(const GamePose& live, const FrameContext& ctx) {
+    bool placed = false;
+    GamePose place(const GamePose& live, const FrameContext& ctx, bool hold = false) {
+        if (hold && placed) return wrote;
+        placed = true;
         if (live.loc.x != wrote.loc.x || live.loc.y != wrote.loc.y || live.loc.z != wrote.loc.z) game = live;
         float g[3][3], h[3][3];
         ue_rot_basis(game.rot, g[0], g[1], g[2]);

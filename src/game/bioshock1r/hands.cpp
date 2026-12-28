@@ -1700,7 +1700,7 @@ void on_calcview(const FrameContext& ctx) {
                     GamePose live{};
                     if (read12(at + patterns::kActorLocOffset, &live.loc) &&
                         read12(at + patterns::kActorViewDirOffset, &live.rot)) {
-                        const GamePose to = s_headHands.place(live, ctx);
+                        const GamePose to = s_headHands.place(live, ctx, bvr::vr::focus_lost());
                         write12(at + patterns::kActorLocOffset, &to.loc);
                         write12(at + patterns::kActorViewDirOffset, &to.rot);
                     }

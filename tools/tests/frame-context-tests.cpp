@@ -165,6 +165,14 @@ int main() {
     check(fabsf(r.px-.58f)+fabsf(r.py-1.78f)+fabsf(r.pz-3.22f)<.001f,"head turned left: the hand with it",r.px,r.pz);
     r=resting_hand(down90,0);
     check(fabsf(r.py-1.58f)+fabsf(r.pz-3.22f)<.001f,"head looking down: the hand below it",r.py,r.pz);
+    {
+        HeadHands hands; FrameContext c; GamePose game{};
+        game.loc=FVector{10,0,0};
+        const float z=hands.place(game,c).loc.z;
+        c.camZ=50;
+        check(hands.place(game,c,true).loc.z==z,"under the headset's menu the hands stand still",hands.wrote.loc.z,z);
+        check(fabsf(hands.place(game,c).loc.z-50)<.001f,"and follow the head after it",hands.wrote.loc.z,50);
+    }
     // The headset's menu opens (the controllers are lost, the world is held): the hand stays. Without the menu it does not.
     HeldPose<float> held;
     float p=5;
