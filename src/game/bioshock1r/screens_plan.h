@@ -19,6 +19,7 @@ inline bool contains_ci(const char* hay, const char* needle) {
 inline constexpr const char* kPanelMovies[] = {
     "PausePC",  "ingamemanual", "Maps",         "craftingstation", "PlasmidTraining", "Hacking",
     "GeneBank", "PlasmidEquip", "PlasmiNow",    "Warning",         "ComboLock",
+    "Bathysphere",
 };
 
 inline bool is_panel_movie(const char* name) {
