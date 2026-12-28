@@ -11,6 +11,7 @@
 #include "core/gfx/frame_inspector.h"
 #include "core/gfx/hud_capture.h"
 #include "core/hooks/d3d11_debug.h"
+#include "core/hooks/d3d11_hook.h"
 #include "game/bioshock1r/resize.h"
 #include "core/ui/overlay.h"
 #include "core/input/swing.h"
@@ -41,6 +42,7 @@
 #include "game/bioshock1r/quick_boot.h"
 #include "game/bioshock1r/recorder.h"
 #include "game/bioshock1r/scenedraw.h"
+#include "game/bioshock1r/step_smooth.h"
 #include "game/bioshock1r/temporal.h"
 #include "game/bioshock1r/menu_blur.h"
 #include "game/bioshock1r/menu_hands.h"
@@ -206,6 +208,48 @@ float crouch_ease(void* pawn, float headUp) {
     else if (dt > 0.0f) s_shown += (target - s_shown) * (1.0f - expf(-dt / kTauS));
     s_lastMs = now;
     return s_shown - target;
+}
+
+bool read_step_sample(void* pawn, StepSample& out) {
+    __try {
+        const uint8_t* p = static_cast<const uint8_t*>(pawn);
+        float loc[3], half;
+        memcpy(loc, p + kPawnLocationOffset, sizeof(loc));
+        memcpy(&half, p + patterns::kPawnHalfHeightOffset, sizeof(half));
+        const uint8_t physics = p[patterns::kActorPhysicsOffset];
+        const uint8_t* base = *reinterpret_cast<uint8_t* const*>(p + patterns::kActorStandsOnOffset);
+        out.pawn = pawn;
+        out.base = base;
+        out.baseZ = base ? *reinterpret_cast<const float*>(base + kPawnLocationOffset + 8) : 0.0f;
+        out.x = loc[0];
+        out.y = loc[1];
+        out.feetZ = loc[2] - half;
+        out.walking = physics == patterns::kPhysWalking || physics == patterns::kPhysSpider;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// What to add to the camera's height on stairs (step_smooth.h). CalcView runs several times a frame, and the pawn can
+// move between two of them: every call takes the step it sees, and the ease goes on once per frame.
+float stair_ease(void* pawn) {
+    static StepSmoother s_steps;
+    static uint64_t s_present = 0;
+    static LARGE_INTEGER s_last{}, s_freq{};
+    if (!s_freq.QuadPart) QueryPerformanceFrequency(&s_freq);
+    const uint64_t present = bvr::d3d11_hook::present_count();
+    if (present != s_present) {
+        s_present = present;
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        s_steps.advance(static_cast<float>(static_cast<double>(now.QuadPart - s_last.QuadPart) / s_freq.QuadPart));
+        s_last = now;
+    }
+    StepSample s;
+    if (!read_step_sample(pawn, s)) return 0.0f;
+    s_steps.sample(s);
+    return s_steps.offset();
 }
 std::atomic<float> g_headOffFwdUu{0.0f};
 // VR preset 1 (session 16 part 3): one button/command arming the user's full
@@ -1935,13 +1979,15 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         //
         // NOT during a cinematic: an authored camera position is authored, not
         // derived, and substituting a pawn-derived origin would fight it.
+        float stairEase = 0.0f;
         if (g_killHeadBob.load(std::memory_order_relaxed) &&
             !bvr::vr::cinematic_active()) {
             float eye[3];
             if (pawn_eye_point(viewActor ? *viewActor : nullptr, eye)) {
                 loc->x = eye[0];
                 loc->y = eye[1];
-                loc->z = eye[2] + crouch_ease(*viewActor, g_headOffUpUu.load(std::memory_order_relaxed));
+                stairEase = stair_ease(*viewActor);
+                loc->z = eye[2] + crouch_ease(*viewActor, g_headOffUpUu.load(std::memory_order_relaxed)) + stairEase;
                 if (!g_loggedHeadBob.exchange(true))
                     BVR_LOG("[b1r] headbob: camera base = Pawn.Location + eyeHeight "
                             "(bob, landing dip and damage shake bypassed)");
@@ -2008,7 +2054,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // 2026-12-14: the head stops at world geometry - a lean into a wall stops at its surface, measured from the
         // body's own eye (inside its collision, so always clear) out to the head.
         if (strictGameplay && viewActor && *viewActor) {
-            const float base[3] = {baseLoc.x, baseLoc.y, baseLoc.z};
+            const float base[3] = {baseLoc.x, baseLoc.y, baseLoc.z - stairEase};
             float h[3] = {loc->x, loc->y, loc->z};
             if (hand_contact::clamp_head(*viewActor, base, h)) {
                 loc->x = h[0];
