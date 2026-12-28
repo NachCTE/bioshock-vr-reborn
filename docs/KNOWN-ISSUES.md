@@ -52,13 +52,13 @@ stereo (3 s at most).
 The headset still showed the square with the research camera in hand.
 Judged too rare to be worth the code; reverted, and the issue closed, on 2026-12-17.
 
-### Reticle flash as the grading card opens - OPEN (#142)
+### Reticle flash as the grading card opens - FIXED 2026-12-28 (#142)
 
 Taking a photo can show the camera's reticle in the middle of the HUD for a few ms. Patching the reticle's rect for
 the card's first 200 ms did not help in the headset and was reverted.
 Cause found 2026-12-28: the game hides its camera lens at every shot, and hiding an already hidden lens plays its
 closing from fully visible.
-The repeated call is dropped now; reproduced and checked in the simulator, and not seen in the headset since.
+The repeated call is dropped now (#332); reproduced and checked in the simulator, and not seen in a headset test.
 
 ### Research camera screen is the eye's scene re-projected - OPEN (#143)
 
