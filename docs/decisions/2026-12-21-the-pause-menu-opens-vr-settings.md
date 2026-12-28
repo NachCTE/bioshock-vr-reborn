@@ -7,7 +7,7 @@ The controller beam that already drives the menu points at it, and the trigger (
 ## What it is
 
 A core quad layer in the menu picture's own space and orientation, centred under it, 0.28 of the picture's width wide and 4:1 in shape.
-`set_menu_button(true)` is called by the BS1 adapter on every camera frame the pause menu is up (player-opened, not the main menu's scene, F10 not open).
+`set_menu_button(true)` is called by the BS1 adapter on every camera frame the pause menu shows its list and not a page opened from it (player-opened, not the main menu's scene, F10 not open).
 It expires 500 ms after the last call, so a stale flag cannot leave the button up.
 The label is drawn once with GDI into a two-state atlas (normal, hovered with a brighter border) and copied to a swapchain image that stays the shown one.
 No CPU copy is kept, and the swapchain is destroyed 2 s after the button was last shown.
@@ -29,5 +29,4 @@ A quad next to the picture needs neither, and it lives in the core as an additiv
 
 ## Known limits
 
-Sub-pages of the pause menu (Load Game, options) report the same panel kind, so the button shows there too.
 The beam's drawn length is the menu pointer's fixed miss length, so it may stop short of or pass the button by a little.
