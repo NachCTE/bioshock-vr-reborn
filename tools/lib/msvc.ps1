@@ -6,6 +6,37 @@
 # from the Dishonored VR mod, where a hardcoded glob made every host suite throw on a
 # Build-Tools-only machine.
 # NOTE: keep this file pure ASCII (PowerShell 5.1 misreads BOM-less UTF-8).
+
+# Puts cl, link, rc, fxc, cmake and ninja of the newest Visual Studio on this process's
+# environment for a 32-bit build, and returns what Exit-BvrVcvars needs to undo it.
+function Enter-BvrVcvars {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found - install VS 2022 Build Tools." }
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+    if (-not $vs) { throw "Visual C++ not found - install the 'Desktop development with C++' workload." }
+    $after = cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsamd64_x86.bat`" >nul 2>nul && set"
+    if ($LASTEXITCODE -ne 0) { throw "vcvarsamd64_x86.bat failed under $vs" }
+    $saved = @{}
+    foreach ($line in $after) {
+        if ($line -notmatch '^([^=]+)=(.+)$') { continue }
+        $name = $Matches[1]; $value = $Matches[2]
+        $old = [Environment]::GetEnvironmentVariable($name)
+        if ($old -ceq $value) { continue }
+        $saved[$name] = $old
+        [Environment]::SetEnvironmentVariable($name, $value)
+    }
+    return $saved
+}
+
+function Exit-BvrVcvars($Saved) {
+    if (-not $Saved) { return }
+    foreach ($name in $Saved.Keys) {
+        # Not SetEnvironmentVariable: PowerShell 7.5 leaves an empty variable behind for $null.
+        if ($null -eq $Saved[$name]) { Remove-Item -LiteralPath "env:$name" }
+        else { Set-Item -LiteralPath "env:$name" $Saved[$name] }
+    }
+}
+
 function Get-BvrMsvcRoot {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     $root = $null
