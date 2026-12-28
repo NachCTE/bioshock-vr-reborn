@@ -872,6 +872,26 @@ from any other thread deletes what has gathered. The creators found are called f
 Addresses: the crash stack gave the purge and the Run by return address; the creators are the other users of
 `+0xDC`/`+0xE0` in the same class; both prologues are checked before the hooks go in.
 
+### The quest arrow (2026-12-28, Ghidra and the UnrealScript corpus)
+
+The arrow to the current goal is not part of the HUD movie: it is an actor of the class `GPSArrow`, a mesh drawn in the foreground depth like the hands.
+
+- **The direction.** `0x1EED00` finds the way to the goal, turns the arrow, and shows or hides it.
+  It was found through its reference to the string `ShowGPSArrow`.
+- **The place, `0x1F0C90`.** Every frame it puts the arrow at the view's position plus one of four vectors of `ShockPlayer`, turned with the view: `GPSOffsetWidescreenPC`, `GPSOffsetPC`, `GPSOffsetWidescreen` and `GPSOffset`.
+  It was found as the only function that reads all four offsets together.
+  They are 20 to 29 uu ahead and 7.5 uu up, and 100 uu are a meter.
+- **The size, `0x20A010`,** is the native `UpdateAnimation`.
+  On every step of the appearing and the hiding it writes `DrawScale` as the class default times the progress, plus the pulse times `PulseSizeModifier`.
+  A size written on the actor alone would therefore last only until the next animation.
+- **Why the headset shows two.** Stereo draws both eyes from one placement, made for the left eye's camera.
+  The left eye has the arrow in the middle and the right eye far to the left: 16.6 degrees apart, measured in the simulator.
+  AFW gives every frame the camera of its own eye and a placement of its own, so there both eyes see it in one direction.
+
+The fix (`quest_arrow.cpp`) multiplies the four vectors, the class's `DrawScale` and its `PulseSizeModifier` by 8, by name through the property lookup.
+The arrow looks as big and as high as before, and in Stereo the eyes see it 2.1 degrees apart, like the wall behind it.
+It is still drawn over the world, so a wall nearer than the arrow does not hide it.
+
 ## 2026-12-12 - Enemy health arc mask, and the death sequence in the headset
 
 - **gameswf masks were leaking into the HUD capture.** `hud_capture.cpp` `fix_blend_alpha` forced the alpha write

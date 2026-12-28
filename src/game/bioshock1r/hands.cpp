@@ -38,6 +38,7 @@
 #include "game/bioshock1r/menu_backend.h"
 #include "game/bioshock1r/palette.h"
 #include "game/bioshock1r/patterns.h"
+#include "game/bioshock1r/quest_arrow.h"
 #include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/menu_hands.h"
 #include "game/bioshock1r/menu_scene.h"
@@ -1446,6 +1447,7 @@ void on_calcview(const FrameContext& ctx) {
     poll_numpad_tuner(); // in-headset grip/trim tuning - see its banner
     attach_census::tick(); // s91: the spawn watch, when armed
     item_scale::tick();
+    if (body::is_gameplay_view(ctx.viewActor)) quest_arrow::tick(ctx.viewActor);
     // s71: the reapply cache is shared by both hands now, so exactly one caller
     // may zero it and it has to happen before either drive.
     bones::begin_write_frame();

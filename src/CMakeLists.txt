@@ -167,6 +167,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/focus_spot.cpp
     game/bioshock1r/gaze_pickup.cpp
     game/bioshock1r/item_scale.cpp
+    game/bioshock1r/quest_arrow.cpp
     game/bioshock1r/muzzle.cpp
     game/bioshock1r/muzzle.h
     game/bioshock1r/lens_effects.cpp
