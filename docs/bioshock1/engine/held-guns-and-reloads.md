@@ -1448,7 +1448,11 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   layer's blend flags as it did a quad's.
   **Not on SteamVR (headset, 2026-12-26):** SteamVR draws a quad over every projection layer, so the layer covers
   nothing there, and the hands and weapon doubled in it while the head turned. Core leaves it out on that runtime.
-  Under AFW it is left out too: the held eye's image is rebuilt, its foreground copy is a frame older.
+  **Under AFW (2026-12-27):** the held eye's image is rebuilt, so its foreground copy from the last capture is a
+  frame older and doubles the hands.
+  The rebuild therefore writes a second image while the layer is wanted: the same picture with the hands mask in
+  its alpha (`WarpGpu::hands`), which core copies for that eye.
+  Without that image the layer is left out.
 
   back. `vrcam on|off|status|probe|body|turn|screen|size|scale|fov|mesh` tunes it live.
 
