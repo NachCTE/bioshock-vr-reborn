@@ -678,8 +678,13 @@ void init(const bvr::pattern_scan::ProcessImage&) {
                         lo[a] = (std::min)(lo[a], v.pos[a]);
                         hi[a] = (std::max)(hi[a], v.pos[a]);
                     }
-                for (auto& v : g_model.vertices)
+                // The game's camera has its shutter button at the far end from the hand that holds it here: turned
+                // round along its X, the button is under that hand's fingers, in either hand.
+                for (auto& v : g_model.vertices) {
                     for (int a = 0; a < 3; ++a) v.pos[a] -= 0.5f * (lo[a] + hi[a]);
+                    v.pos[0] = -v.pos[0];
+                    v.normal[0] = -v.normal[0];
+                }
                 BVR_LOG("[camdraw] the mesh's bounds: %.1f x %.1f x %.1f uu", hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
             }
             g_modelState.store(ok ? 1 : -1, std::memory_order_release);

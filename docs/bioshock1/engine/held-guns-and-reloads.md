@@ -1396,6 +1396,10 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   While the camera is held, `palette.cpp` re-poses the weapon hand's fingers with CameraFire's joint rotations
   (parents first, each joint keeping its drawn offset): on the copy before the mirror for the left hand, before
   the hands are placed for the right.
+- **The button under the hand.** The game's mesh has its shutter button, the large dial on the top, at the far end from
+  the hand.
+  The mesh is flipped along its own X as it loads, so the button lies under the holding hand's fingers in either hand;
+  the lens and the photo are quads of their own and are not flipped.
 - **Held up, not pointed.** A camera held up like a real one does not point along the controller's aim pose. The
   screen and the photo's cone turn together against it (`vr::HandScreen::turn`, additive, identity by default;
   F10 > Hands > Research camera, the tilt/turn/roll rows; `vrcam aim p y r`). The body's place in the hand is the
