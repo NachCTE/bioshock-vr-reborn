@@ -88,15 +88,16 @@ inline bool match_halves(std::vector<uint8_t>& body) {
     return true;
 }
 
-// A PlaceObject2 body puts its character `twips` further right. False when it has no place, or no room for the new one.
-inline bool move_right(std::vector<uint8_t>& body, int twips) {
+// A PlaceObject2 body puts its character `twips` further along x (axis 0) or y (axis 1). False when it has no place, or
+// no room for the new one.
+inline bool move_along(std::vector<uint8_t>& body, int axis, int twips) {
     if (body.size() < 6 || (body[0] & 6) != 6) return false; // a character and a matrix
     BitCursor c{body, 5 * 8};
     for (int i = 0; i < 2; ++i) // scale, then rotation
         if (c.get(1)) { const int n = static_cast<int>(c.get(5)); c.bit += 2 * static_cast<size_t>(n); }
     const int bits = static_cast<int>(c.get(5));
-    const size_t at = c.bit;
-    if (bits < 2 || at + 2 * static_cast<size_t>(bits) > body.size() * 8) return false;
+    if (bits < 2 || c.bit + 2 * static_cast<size_t>(bits) > body.size() * 8) return false;
+    const size_t at = c.bit += static_cast<size_t>(axis) * static_cast<size_t>(bits);
     int x = static_cast<int>(c.get(bits));
     if (x >> (bits - 1)) x -= 1 << bits;
     x += twips;
@@ -104,6 +105,8 @@ inline bool move_right(std::vector<uint8_t>& body, int twips) {
     c.put(at, bits, static_cast<uint32_t>(x));
     return true;
 }
+inline bool move_right(std::vector<uint8_t>& body, int twips) { return move_along(body, 0, twips); }
+inline bool move_down(std::vector<uint8_t>& body, int twips) { return move_along(body, 1, twips); }
 
 // A PlaceObject2 body draws its character as tall as it is wide. False when it already does, or has no place or scale.
 inline bool as_tall_as_wide(std::vector<uint8_t>& body) {

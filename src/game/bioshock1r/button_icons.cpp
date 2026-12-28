@@ -4,6 +4,7 @@
 #include "button_prompts.h"
 #include "dxt_encode.h"
 #include "swf_edit.h"
+#include "core/gfx/hud_capture.h"
 #include "core/input/xinput_bridge.h"
 #include "core/util/log.h"
 
@@ -48,12 +49,15 @@ constexpr uint16_t kAreaBackingRadial = 126, kAreaBackingPc = 144;
 constexpr uint16_t kSlotPrompt[] = {125, 122, 116};
 // In HUDPC.swf: the "New Diary" prompt, and the button in it.
 constexpr uint16_t kDiaryPrompt = 390, kDiaryButton = 388;
+// The black bars of a cutscene (WidescreenBars), in HUDRadial.swf and HUDPC.swf.
+constexpr uint16_t kBarsRadial = 302, kBarsPc = 295;
 
 struct Patch {
     int file = kSharedLibrary;
     uint64_t offset = 0; // in the file
     std::vector<uint8_t> data;
     std::string sprite;
+    bool bars = false; // only while the player hides the cutscene bars
 };
 std::vector<Patch> g_patches; // the glyphs and the backings: built before the hooks go in, read-only after
 // The controls screen's patches take about a second to draw, longer than the game waits before it reads
@@ -648,7 +652,7 @@ BOOL WINAPI read_file(HANDLE h, LPVOID buf, DWORD want, LPDWORD got, LPOVERLAPPE
         static const std::vector<Patch> kNone;
         const std::vector<Patch>& list = file == kControls ? (g_controls.valid() ? g_controls.get() : kNone) : g_patches;
         for (const Patch& p : list) {
-            if (p.file != file) continue;
+            if (p.file != file || (p.bars && !bvr::hud::bars_hidden())) continue;
             const uint64_t a = std::max<uint64_t>(pos, p.offset), b = std::min<uint64_t>(pos + n, p.offset + p.data.size());
             if (a >= b) continue;
             memcpy(static_cast<uint8_t*>(buf) + (a - pos), p.data.data() + (a - p.offset), static_cast<size_t>(b - a));
@@ -789,7 +793,7 @@ bool hook(const char* name, void* detour, void** original) {
 
 // One tag of a movie, or of a sprite in it, edited in place: `code` is its kind, and its id, `idAt` bytes in, says which.
 void tag_patch(int file, const std::vector<uint8_t>& b, int code, size_t idAt, uint16_t id, bool (*edit)(std::vector<uint8_t>&), const char* name,
-               uint16_t sprite = 0) {
+               uint16_t sprite = 0, bool bars = false) {
     size_t from = header_end(b), to = b.size();
     if (sprite)
         for (const Tag& t : tags(b, from, to))
@@ -801,6 +805,7 @@ void tag_patch(int file, const std::vector<uint8_t>& b, int code, size_t idAt, u
         p.offset = t.body;
         p.data.assign(b.begin() + t.body, b.begin() + t.body + t.len);
         p.sprite = name;
+        p.bars = bars;
         if (!edit(p.data)) break;
         BVR_LOG("[icons] %s: ready to change", name);
         g_patches.push_back(std::move(p));
@@ -919,8 +924,14 @@ bool install() {
     }
     // The area name's backing is soft on top and runs off the bottom of the screen. In a headset the HUD ends in mid-air
     // there, so it gets the same soft end below.
-    for (const auto [file, shape] : {std::pair{kHudRadial, kAreaBackingRadial}, std::pair{kHudPc, kAreaBackingPc}})
-        if (read_movie(file, b)) tag_patch(file, b, kDefineShape3, 0, shape, swf::match_halves, "the area name's backing");
+    // The cutscene bars go above the stage. The HUD can draw them in one batch with other plain shapes, and then the draw
+    // is not the one hud_capture.cpp knows and skips: they came through as black boxes in the HUD's pieces.
+    for (const auto [file, shape, bars] : {std::tuple{kHudRadial, kAreaBackingRadial, kBarsRadial}, std::tuple{kHudPc, kAreaBackingPc, kBarsPc}})
+        if (read_movie(file, b)) {
+            tag_patch(file, b, kDefineShape3, 0, shape, swf::match_halves, "the area name's backing");
+            tag_patch(file, b, kPlaceObject2, 3, bars, [](std::vector<uint8_t>& t) { return swf::move_down(t, -1163 * 20); },
+                      "the cutscene bars", 0, true);
+        }
     // The game places this one button 12.5 % taller than wide.
     if (read_movie(kHudPc, b)) tag_patch(kHudPc, b, kPlaceObject2, 3, kDiaryButton, swf::as_tall_as_wide, "the diary prompt's button", kDiaryPrompt);
     // This screen stands 160 px further left in the 4:3 layout, the one used here. The prompt on its left starts at 146,
