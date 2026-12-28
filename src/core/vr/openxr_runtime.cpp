@@ -34,6 +34,7 @@
 #include <openxr/openxr_platform.h>
 
 #include "core/vr/controller_models.h"
+#include "core/vr/eye_quad.h"
 #include "core/vr/local_moves.h"
 #include "core/vr/openxr_input.h"
 
@@ -369,8 +370,11 @@ std::atomic<EyeAlphaFn> g_eyeAlphaWriter{nullptr};
 bool g_eyeAlphaOk[2] = {}; // render thread: the eye's latest foreground image carries a mask
 bool g_fgWanted = false;   // the last HUD plan put the foreground over a world screen
 // SteamVR draws quads over every projection layer, so there the foreground layer cannot cover the screen, and the
-// hands doubled in it while the head turned (issue #218).
-bool g_fgLayerWorks = true;
+// hands doubled in it while the head turned (issue #218). Its own runtime gets each eye's foreground as a quad of that
+// eye instead; our OpenVR shim shows every quad to both eyes, so it gets neither.
+bool g_fgLayerWorks = true, g_fgAsQuads = false;
+XrCompositionLayerQuad g_fgQuads[2]; // live to xrEndFrame
+uint32_t g_fgQuadCount = 0;          // this frame's; they go into the layer list between the menu pointer's dots
 XrSwapchain g_fgSwapchains[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
 std::vector<XrSwapchainImageD3D11KHR> g_fgImages[2];
 XrCompositionLayerProjection g_foregroundProj{XR_TYPE_COMPOSITION_LAYER_PROJECTION}; // lives to xrEndFrame
@@ -3865,6 +3869,7 @@ void init_instance() {
     xrGetInstanceProperties(g_instance, &ip);
     strcpy_s(g_runtimeName, ip.runtimeName);
     g_fgLayerWorks = !strstr(g_runtimeName, "SteamVR");
+    g_fgAsQuads = strncmp(g_runtimeName, "SteamVR/", 8) == 0;
     BVR_LOG("xr: instance created on runtime '%s' %u.%u.%u", ip.runtimeName,
             XR_VERSION_MAJOR(ip.runtimeVersion), XR_VERSION_MINOR(ip.runtimeVersion),
             XR_VERSION_PATCH(ip.runtimeVersion));
@@ -5548,9 +5553,48 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
         layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
     }
     // 2026-12-16: the game's foreground (its eye images' alpha) back over the quads.
-    g_fgWanted = plan.foregroundOver && g_fgLayerWorks;
-    if (g_fgWanted && frameProj && frameProj->viewCount == 2 && g_eyeAlphaOk[0] && g_eyeAlphaOk[1] &&
-        plan.quads < room) {
+    g_fgWanted = plan.foregroundOver && (g_fgLayerWorks || g_fgAsQuads);
+    const bool foreground = g_fgWanted && frameProj && frameProj->viewCount == 2 && g_eyeAlphaOk[0] &&
+                            g_eyeAlphaOk[1] && plan.quads + (g_fgAsQuads ? 1 : 0) < room;
+    if (foreground && g_fgAsQuads && !bvr::overlay::visible()) { // F10 stands behind them, so it would not show
+        // Just in front of the screen: SteamVR hides a quad that is behind one drawn earlier. No nearer than that: the
+        // compositor moves a quad with the head, the eye image not.
+        eye_quad::Eye eyes[2];
+        float depth = 3.0f;
+        for (int e = 0; e < 2; ++e) {
+            const XrCompositionLayerProjectionView& v = frameProj->views[e];
+            eyes[e] = {{v.pose.position.x, v.pose.position.y, v.pose.position.z},
+                       {v.pose.orientation.x, v.pose.orientation.y, v.pose.orientation.z, v.pose.orientation.w},
+                       tanf(v.fov.angleLeft), tanf(v.fov.angleRight), tanf(v.fov.angleUp), tanf(v.fov.angleDown)};
+            for (int i = 0; i < plan.quads; ++i) {
+                const HudElementQuad& h = plan.quad[i];
+                if (h.local)
+                    depth = eye_quad::nearest(eyes[e], {{h.pos[0], h.pos[1], h.pos[2]},
+                                                        {h.quat[0], h.quat[1], h.quat[2], h.quat[3]}, h.widthM, h.heightM},
+                                              depth);
+            }
+        }
+        for (int e = 0; e < 2; ++e) {
+            const eye_quad::Quad p = eye_quad::across(eyes[e], depth * 0.9f);
+            XrCompositionLayerQuad& q = g_fgQuads[e];
+            q = {XR_TYPE_COMPOSITION_LAYER_QUAD};
+            q.layerFlags =
+                XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT | XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+            q.space = frameProj->space;
+            q.eyeVisibility = e ? XR_EYE_VISIBILITY_RIGHT : XR_EYE_VISIBILITY_LEFT;
+            q.subImage = frameProj->views[e].subImage;
+            q.subImage.swapchain = g_fgSwapchains[e];
+            q.pose.position = {p.pos[0], p.pos[1], p.pos[2]};
+            q.pose.orientation = {p.quat[0], p.quat[1], p.quat[2], p.quat[3]};
+            q.size = {p.w, p.h};
+        }
+        g_fgQuadCount = 2;
+        static bool s_logged = false;
+        if (!s_logged) {
+            s_logged = true;
+            BVR_LOG("xr: the game's foreground over a world screen (a quad per eye, %.2f m away)", depth * 0.9f);
+        }
+    } else if (foreground && !g_fgAsQuads) {
         g_foregroundProj = *frameProj;
         for (int e = 0; e < 2; ++e) {
             g_foregroundViews[e] = frameProj->views[e];
@@ -6534,6 +6578,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
     // a live view space.
     const uint32_t hudAt = layerCount;
     g_fgWanted = false; // the plan below says again, if it still wants it
+    g_fgQuadCount = 0;
     if (layerCount && projectionMode && g_viewSpace != XR_NULL_HANDLE && !bvr::overlay::hides_hud()) {
         HudTextureProviderFn prov = g_hudTexProvider.load(std::memory_order_relaxed);
         ID3D11Texture2D* hudTex =
@@ -6618,29 +6663,44 @@ void on_present_end(IDXGISwapChain* swapchain) {
         // The adapter's standing model takes its layers from the pointer's dots. It is behind the menu, so it goes before it in
         // the list as well: SteamVR hides a quad that is behind one drawn earlier, also where that one is empty.
         const XrCompositionLayerBaseHeader* model[2] = {};
-        const uint32_t standing = controller_models::draw_standing(f, model, layerCount && layerCount < 14 ? 2 : 0);
+        const uint32_t standing = controller_models::draw_standing(f, model, layerCount && layerCount + g_fgQuadCount < 14 ? 2 : 0);
         if (standing) {
             std::copy_backward(layers + hudAt, layers + layerCount, layers + layerCount + standing);
             std::copy_n(model, standing, layers + hudAt);
             layerCount += standing;
         }
-        const uint32_t taken = layerCount - standing + 1 + kMaxLaserDots;
+        const uint32_t taken = layerCount + g_fgQuadCount - standing + 1 + kMaxLaserDots;
         MenuPointerRay drawnHand;
         if (layerCount && taken < 16 && !menu_pointer_ray(&drawnHand) &&
             GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
             layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
         }
         // The pause menu's "VR settings" button, under the picture and under the beam (F10's layer stays free).
-        const bool buttonRoom = layerCount && layerCount + 2 <= 16 && !g_laserLayersSubmitted.load(std::memory_order_relaxed);
+        const bool buttonRoom = layerCount && layerCount + g_fgQuadCount + 2 <= 16 && !g_laserLayersSubmitted.load(std::memory_order_relaxed);
         if (build_menu_button(buttonRoom ? menuScreen : nullptr, &menuButtonQuad)) // null: hover off, and the idle release
             layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&menuButtonQuad);
         XrCompositionLayerQuad* quads = laserQuads;
-        const int budget = (std::min)(kMaxLaserDots, 16 - 1 - static_cast<int>(layerCount));
+        const int budget = (std::min)(kMaxLaserDots, 16 - 1 - static_cast<int>(layerCount + g_fgQuadCount));
         if (g_laserLayersSubmitted.load(std::memory_order_relaxed)) menuScreen = nullptr; // the aim laser has the quads
         const uint32_t dots = build_menu_pointer(menuScreen, quads, budget);
-        if (dots && (laserImage || publish_laser_image()))
-            for (uint32_t i = 0; i < dots; ++i)
-                layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[i]);
+        const bool dotsReady = dots && (laserImage || publish_laser_image());
+        // The hands' quads fill the view, and SteamVR hides what is behind them and drawn later, also where they are empty:
+        // the dots behind them go first, the nearer ones last.
+        const auto add_dots = [&](bool nearer) {
+            const XrPosef& at = g_fgQuads[0].pose;
+            const eye_quad::Quad hands{{at.position.x, at.position.y, at.position.z},
+                                       {at.orientation.x, at.orientation.y, at.orientation.z, at.orientation.w}, 0, 0};
+            for (uint32_t i = 0; dotsReady && i < dots; ++i) {
+                const XrVector3f& p = quads[i].pose.position;
+                const float dot[3] = {p.x, p.y, p.z};
+                if ((g_fgQuadCount && eye_quad::in_front(hands, dot)) == nearer)
+                    layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[i]);
+            }
+        };
+        add_dots(false);
+        for (uint32_t i = 0; i < g_fgQuadCount; ++i)
+            layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_fgQuads[i]);
+        add_dots(true);
     }
 
     // F10 is composed last and never enters the eye processor/AFW history.
