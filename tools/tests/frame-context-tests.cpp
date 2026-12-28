@@ -117,6 +117,38 @@ int main() {
         check(dist(at,FVector{126,204,281})<.001f,"and let go again",dist(at,FVector{126,204,281}),0);
         check(dist(at,next)>20,"without the shift the arms stay behind (control)",dist(at,next),30);
     }
+    // No controller tracked: the shoulder of a resting arm keeps its place before the head, wherever that turns and leans.
+    {
+        const float ahead=-9,aside=18,above=-22;
+        float worst=0,onBody=0;
+        for(int pitch=-12000;pitch<=12000;pitch+=4000)
+        for(int yaw=0;yaw<65536;yaw+=8192)
+        for(int roll=-4000;roll<=4000;roll+=4000) {
+            const GamePose head{FVector{112,195,280},FRotator{pitch,yaw,roll}};
+            const FVector at=before_head(head,ahead,aside,above);
+            float f[3],r[3],u[3];ue_rot_basis(head.rot,f,r,u);
+            const float d[3]={at.x-112,at.y-195,at.z-280};
+            const float e=fabsf(d[0]*f[0]+d[1]*f[1]+d[2]*f[2]-ahead)+fabsf(d[0]*r[0]+d[1]*r[1]+d[2]*r[2]-aside)+
+                          fabsf(d[0]*u[0]+d[1]*u[1]+d[2]*u[2]-above);
+            if(e>worst) worst=e;
+            const FVector body=before_head(GamePose{head.loc,FRotator{0,yaw,0}},ahead,aside,above);
+            if(dist(at,body)>onBody) onBody=dist(at,body);
+        }
+        check(worst<.01f,"a resting arm's shoulder stays before the head",worst,0);
+        check(onBody>15,"on the body it does not (control)",onBody,15);
+    }
+    // Only the free hand's controller is off: the hand keeps its place before the head, whichever way that looks.
+    struct Xr { float px,py,pz,qx,qy,qz,qw; };
+    const Xr level{1,2,3,0,0,0,1}, left90{1,2,3,0,.70710678f,0,.70710678f}, down90{1,2,3,-.70710678f,0,0,.70710678f};
+    Xr r=resting_hand(level,0,false);
+    check(fabsf(r.px-.78f)+fabsf(r.py-1.78f)+fabsf(r.pz-2.58f)<.001f,"left hand: left, below, ahead",r.px,r.py);
+    r=resting_hand(level,1,true);check(fabsf(r.px-1.22f)<.001f,"right hand: on the right",r.px,1.22f);
+    r=resting_hand(left90,0,false);
+    check(fabsf(r.px-.58f)+fabsf(r.py-1.78f)+fabsf(r.pz-3.22f)<.001f,"head turned left: the hand with it",r.px,r.pz);
+    r=resting_hand(down90,0,false);
+    check(fabsf(r.py-1.58f)+fabsf(r.pz-3.22f)<.001f,"head looking down: the hand below it",r.py,r.pz);
+    r=resting_hand(level,1,true);
+    check(fabsf(r.qy)+fabsf(r.qz)<.001f,"the weapon's hand points ahead, not inward",r.qy,0);
     // The headset's menu opens (the controllers are lost, the world is held): the hand stays. Without the menu it does not.
     HeldPose<float> held;
     float p=5;

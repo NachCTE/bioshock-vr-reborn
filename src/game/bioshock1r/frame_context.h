@@ -101,6 +101,34 @@ template <class Pose> struct HeldPose {
     }
 };
 
+// Where a hand is while its controller is off (XR space, a grip pose): low in front of the head and moving with it. The
+// game's own place stands in the world while the head turns, and shows the open end of the game's sleeves. The hand with
+// the weapon (`weapon`) points it ahead.
+template <class Pose>
+Pose resting_hand(const Pose& head, int hand, bool weapon) {
+    const float side = hand == 1 ? 1.0f : -1.0f;
+    const float at[3] = {0.22f * side, -0.22f, -0.42f};
+    const float in = weapon ? 0.0f : side;
+    const float turn[4] = {0.337f, -0.163f * in, 0.059f * in, weapon ? 0.942f : 0.925f}; // 40 deg up, 20 deg inward
+    const float h[4] = {head.qx, head.qy, head.qz, head.qw};
+    float d[3], q[4];
+    quat_rotate(h[0], h[1], h[2], h[3], at, d);
+    quat_mul(h, turn, q);
+    Pose p{};
+    p.px = head.px + d[0]; p.py = head.py + d[1]; p.pz = head.pz + d[2];
+    p.qx = q[0]; p.qy = q[1]; p.qz = q[2]; p.qw = q[3];
+    return p;
+}
+
+// A point before the head, in its own axes: the shoulder of a resting arm. The sleeve is open at the shoulder, and with the
+// shoulder on the body that end came into view when the head looked down.
+inline FVector before_head(const GamePose& head, float fwd, float right, float up) {
+    float f[3], r[3], u[3];
+    ue_rot_basis(head.rot, f, r, u);
+    return FVector{head.loc.x + f[0] * fwd + r[0] * right + u[0] * up, head.loc.y + f[1] * fwd + r[1] * right + u[1] * up,
+                   head.loc.z + f[2] * fwd + r[2] * right + u[2] * up};
+}
+
 // Map an XR-space controller pose (meters + quaternion, as core reports it) into
 // game space through EXACTLY the transform this frame's camera drive used: the
 // same recenter pose, the same game yaw, the same world scale.

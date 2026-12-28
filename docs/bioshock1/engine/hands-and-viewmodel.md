@@ -52,8 +52,12 @@ rewrote much of the mechanism knowledge (each item live-proven):**
   SetRotation(NewRotation)` - via the INDEXED natives (SetLocation = 267,
   SetRotation = 299), i.e. script-driven per tick. The AHands origin is the EYE
   ANCHOR, and the whole visible mesh hangs off it.
-  The headset's own menu takes the controllers away while the world is held, and the gun, which only moves with the running world, would not come along (2026-12-28).
-  So the hands are drawn from the controllers' last poses until it closes (`HeldPose` in `frame_context.h`).
+  In VR its view rotation carries the head's yaw but no pitch and no lean, so the hands stood in the world while the head looked around.
+  The game's sleeves also end open at the elbow, which its own flat view never shows and a headset does.
+  So a hand whose controller is off is drawn as a tracked one, from a resting pose low in front of the head (`resting_hand` in `frame_context.h`, 2026-12-28).
+  Its shoulder hangs on the head too (`before_head`): on the body, the sleeve's open shoulder end came into view when the head looked down.
+  While no controller is tracked the hand reload stands aside and the game plays its own.
+  The headset's own menu takes the controllers away too, but there the world is held and the hands stand still: at the controllers' last poses (`HeldPose`), or at the last resting pose.
 - **The eye->gun offset, measured live**: the equipped pistol's actor sits at
   ~(+49 fwd, +27 right, -20 down) UU from the camera, with its own slightly
   canted rotation. That is the LEVER ARM: rotating the AHands actor swings the
