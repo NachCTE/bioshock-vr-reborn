@@ -26,6 +26,8 @@ std::atomic<bool> g_on{false};
 const void* g_returnsTo = nullptr; // where the game's call comes back to; null = this build has no such call
 gaze_focus::State g_state;         // game thread, as everything below
 uint64_t g_lastMs = 0;
+bool g_eyesChose = false; // the last look went along the eyes, that way
+float g_eyesDir[3] = {};
 
 const void* g_targetsReturnsTo = nullptr; // the same for the game's choice of targets; null = the line alone decides
 bool g_eyesTargets = false;               // the ActionTarget standing now was chosen along the eyes
@@ -187,8 +189,14 @@ bool answer_targets_view(const void* returnAddress, void** viewActor, FVector* l
     return true;
 }
 
+bool eyes_chose(float dir[3]) {
+    if (g_eyesChose) memcpy(dir, g_eyesDir, sizeof g_eyesDir);
+    return g_eyesChose;
+}
+
 void answer_focus_view(const void* returnAddress, const FrameContext& fc, bool gameplay, FVector* loc, FRotator* rot) {
     if (!g_returnsTo || returnAddress != g_returnsTo) return;
+    g_eyesChose = false;
     if (!enabled() || !gameplay || !fc.pc || !fc.viewActor || !script::ready() ||
         !script::properties_ready(fc.viewActor)) {
         back_to_head(fc.pc);
@@ -233,6 +241,8 @@ void answer_focus_view(const void* returnAddress, const FrameContext& fc, bool g
     }
     *loc = FVector{in.eye[0], in.eye[1], in.eye[2]};
     *rot = ue_dir_to_rot(out.dir);
+    g_eyesChose = true;
+    memcpy(g_eyesDir, out.dir, sizeof g_eyesDir);
     if (choose_action_target(fc, *loc, *rot)) g_eyesTargets = true;
 }
 

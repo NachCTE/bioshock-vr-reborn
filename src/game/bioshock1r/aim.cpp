@@ -2075,13 +2075,6 @@ void apply_origin_offset(int i, Ray& out, float worldScale) {
     out.origin.z += fwd[2] * of + right[2] * orr + up[2] * ou;
 }
 
-// Where the headset shows game point `p`, as a point game_point_to_xr can take: the camera
-// carries the head anchor (camera.cpp's head-offset sliders) on top of the pose map, so the
-// pose map's image of p minus the anchor is where p is drawn.
-static FVector seen_point(const FrameContext& ctx, const FVector& p) {
-    return {p.x - ctx.anchorX, p.y - ctx.anchorY, p.z - ctx.anchorZ};
-}
-
 // `v` (world UU) in the zero-roll frame of `rot`, in cm: fwd, right, up - the frame both
 // apply_origin_offset and the XR laser put their origin offsets in.
 static void to_ray_cm(const FRotator& rot, const float v[3], float uuPerCm, float out[3]) {

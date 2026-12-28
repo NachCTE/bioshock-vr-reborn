@@ -7,6 +7,7 @@ namespace {
 using S = Setting; using T = Tab; using L = Level; using K = Kind;
 using P = Scope; using C = Condition;
 constexpr const char* kHudAnchors = "On the HUD panel\0Hidden\0In the world\0Left hand\0Right hand\0";
+constexpr const char* kHudPromptAnchors = "On the HUD panel\0Hidden\0In the world\0Left hand\0Right hand\0At the thing\0";
 constexpr const char* kHudScreens = "Flat screen (as before)\0On the HUD panel\0In the world\0";
 #define BVR_HUD_COUNT(n, label, help) +1
 constexpr int kHudPieceCount = 0 BVR_HUD_PIECES(BVR_HUD_COUNT);
@@ -176,7 +177,7 @@ constexpr Spec kSpecs[] = {
     {S::ReloadJoin,"ReloadJoin",T::Hands,"Reload animation",L::Advanced,"Other hand joins within",K::Slider,0,200,"%.0f cm",nullptr,P::Global,C::ComposedHands,"At the gun: your other hand joins the reload while the game's animation has it this close to the gun, and fades back to its controller over the next 20 cm. Larger: it always joins."},
     {S::GunRecoil,"GunRecoil",T::Hands,"Reload animation",L::Basic,"Recoil",K::Slider,0,1,"%.2f",nullptr,P::Global,C::ComposedHands,"How much of each gun's firing kick moves the gun in your hand. It kicks and settles back; the shot still goes where you were pointing. 0 keeps the gun still. Never the wrench."},
 #define BVR_HUD_SPEC_ANCHOR(n, label, help) \
-    {S::HudEl##n,"HudElement." #n,T::HUD,"HUD pieces",L::Basic,label,K::Choice,0,4,nullptr,kHudAnchors,P::Global,C::Always,help},
+    {S::HudEl##n,"HudElement." #n,T::HUD,"HUD pieces",L::Basic,label,K::Choice,0,S::HudEl##n==S::HudElPrompt?5.0f:4.0f,nullptr,S::HudEl##n==S::HudElPrompt?kHudPromptAnchors:kHudAnchors,P::Global,C::Always,help},
     BVR_HUD_PIECES(BVR_HUD_SPEC_ANCHOR)
 #undef BVR_HUD_SPEC_ANCHOR
     {S::HudHandWidth,"HudHandWidth",T::HUD,"HUD on the hands",L::Advanced,"Panel width",K::Slider,.08f,.6f,"%.2f m",nullptr,P::Global,C::Always,"The pieces on a hand travel as one panel, laid out as the game draws them, this wide. 0.22 is the Dishonored VR mod's tune."},

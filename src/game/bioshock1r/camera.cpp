@@ -33,6 +33,7 @@
 #include "game/bioshock1r/screens_plan.h"
 #include "game/bioshock1r/script_call.h"
 #include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/focus_spot.h"
 #include "game/bioshock1r/gaze_pickup.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/attach_census.h"
@@ -2860,6 +2861,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     }
     comfort_vignette::tick(vrDrove && !panelUp);
     holster::tick(vrDrove && !panelUp);
+    focus_spot::tick(temporalFrame, vrDrove && strictGameplay && !panelUp);
     // LAST: this changes only what the asker gets back, for one asker that draws nothing.
     if (loc && rot)
         gaze_pickup::answer_focus_view(_ReturnAddress(), temporalFrame, vrDrove && strictGameplay && !panelUp, loc, rot);

@@ -26,7 +26,7 @@
 
 namespace bvr::b1r::hudel {
 
-enum Anchor { kWindow = 0, kOff, kWorld, kHandL, kHandR, kAnchorCount };
+enum Anchor { kWindow = 0, kOff, kWorld, kHandL, kHandR, kThing, kAnchorCount };
 constexpr int kMaxRows = 24;
 constexpr int kMaxParts = 72;
 constexpr int kMaxTrims = 24;
@@ -249,6 +249,83 @@ inline void dial_pose(const float ring[4], const float piece[4], uint32_t texW, 
     e->poseMPerPx = m;
     e->poseMPerPxY = my;
     e->posed = true;
+}
+
+// The prompt beside the thing it names: the piece's `at` (normalised, left of its text) on the thing's edge, facing the
+// head and as large to the eye as on the panel. False = no pose: it stays on the panel.
+constexpr float kPromptAt[2] = {0.512f, 0.380f}; // the text starts at x 0.530; the name and the first button are 0.342..0.415
+constexpr float kThingNearM = 0.35f; // nearer than this the eyes would cross to read it
+inline bool thing_pose(const float at01[2], const float piece[4], const vr::HudElementFrame& f,
+                       const float thing[3], float scale, ElementCfg* e) {
+    if (!f.headValid || !f.texW || !f.texH || !(f.winDist > 0.0f) || !(f.winHeight > 0.0f)) return false;
+    float z[3], right[3], up[3], at[3];
+    float d = 0.0f;
+    for (int k = 0; k < 3; ++k) { z[k] = f.head[k] - thing[k]; d += z[k] * z[k]; }
+    d = std::sqrt(d);
+    if (!(d > 0.01f)) return false;
+    for (int k = 0; k < 3; ++k) z[k] /= d;
+    if (d < kThingNearM) d = kThingNearM;
+    for (int k = 0; k < 3; ++k) at[k] = f.head[k] - z[k] * d;
+    // Upright to the head, as on the panel: level in the room would look tilted on a thing the eyes went to.
+    const float r0[3] = {1, 0, 0};
+    xrmath::quat_rotate(f.headQ[0], f.headQ[1], f.headQ[2], f.headQ[3], r0, right);
+    const float along = right[0] * z[0] + right[1] * z[1] + right[2] * z[2];
+    for (int k = 0; k < 3; ++k) right[k] -= z[k] * along;
+    const float len = std::sqrt(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
+    if (!(len > 0.001f)) return false;
+    for (int k = 0; k < 3; ++k) right[k] /= len;
+    up[0] = z[1] * right[2] - z[2] * right[1];
+    up[1] = z[2] * right[0] - z[0] * right[2];
+    up[2] = z[0] * right[1] - z[1] * right[0];
+    float q[4];
+    basis_quat(right, up, z, q);
+    const float pxAspect = (f.winWidth / static_cast<float>(f.texW)) / (f.winHeight / static_cast<float>(f.texH));
+    const float ring[4] = {at01[0] - 0.05f, at01[1], at01[0] + 0.05f, at01[1]};
+    dial_pose(ring, piece, f.texW, f.texH, at, q, 0.1f * f.winWidth * d / f.winDist * scale, pxAspect, e);
+    return e->posed;
+}
+
+// SteamVR tests quads for depth, also where they are empty: one behind a quad drawn earlier is hidden, and two in one place
+// flicker. So the prompt must lie wholly before or behind the panel: one that would cut through it comes nearer along the
+// same lines of sight, which keeps its size to the eye. `behind` is where it was last, so it does not go back and forth.
+inline void clear_of_panel(const float piece[4], const vr::HudElementFrame& f, ElementCfg* e, bool* behind) {
+    const float axis[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, -1}};
+    float right[3], up[3], fwd[3], c = 0.0f, r = 0.0f, u = 0.0f;
+    xrmath::quat_rotate(e->poseQuat[0], e->poseQuat[1], e->poseQuat[2], e->poseQuat[3], axis[0], right);
+    xrmath::quat_rotate(e->poseQuat[0], e->poseQuat[1], e->poseQuat[2], e->poseQuat[3], axis[1], up);
+    xrmath::quat_rotate(f.headQ[0], f.headQ[1], f.headQ[2], f.headQ[3], axis[2], fwd);
+    for (int k = 0; k < 3; ++k) {
+        c += fwd[k] * (e->posePos[k] - f.head[k]);
+        r += fwd[k] * right[k];
+        u += fwd[k] * up[k];
+    }
+    const float half = std::fabs(r) * (piece[2] - piece[0]) * 0.5f * f.texW * e->poseMPerPx +
+                       std::fabs(u) * (piece[3] - piece[1]) * 0.5f * f.texH * e->poseMPerPxY;
+    *behind = c - half > f.winDist + (*behind ? 0.01f : 0.08f);
+    const float most = f.winDist - 0.01f;
+    if (*behind || c + half <= most) return;
+    const float s = most / (c + half);
+    for (int k = 0; k < 3; ++k) e->posePos[k] = f.head[k] + (e->posePos[k] - f.head[k]) * s;
+    e->poseMPerPx *= s;
+    e->poseMPerPxY *= s;
+}
+// The far quads first, for the same reason. Equal ones keep their order.
+inline void far_first(const vr::HudElementFrame& f, vr::HudElementPlan* out) {
+    const float z0[3] = {0, 0, -1};
+    float fwd[3], depth[vr::kMaxHudElementQuads];
+    xrmath::quat_rotate(f.headQ[0], f.headQ[1], f.headQ[2], f.headQ[3], z0, fwd);
+    for (int i = 0; i < out->quads; ++i) {
+        const vr::HudElementQuad q = out->quad[i];
+        float d = -q.pos[2];
+        if (q.local) {
+            d = 0.0f;
+            for (int k = 0; k < 3; ++k) d += fwd[k] * (q.pos[k] - f.head[k]);
+        }
+        int j = i;
+        for (; j > 0 && depth[j - 1] < d - 0.001f; --j) { depth[j] = depth[j - 1]; out->quad[j] = out->quad[j - 1]; }
+        depth[j] = d;
+        out->quad[j] = q;
+    }
 }
 
 // A riding screen (pause menu, map, a machine) shown in the world: the whole

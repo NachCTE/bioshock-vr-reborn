@@ -618,6 +618,163 @@ int main() {
         els[0].liftForRoom = true; // raised by the mod for the area name: the player sees it stay where it was
         check(std::fabs(bottom(0.0f) - bottom(0.15f)) < 0.002f, "raised for room: shown at its resting place", bottom(0.0f) - bottom(0.15f), 0);
     }
+    { // the prompt at the thing it names (thing_pose)
+        vr::HudElementFrame f = frame();
+        f.winHeight = 0.7f; // the capture's pixels are not square on the panel
+        const float piece[4] = {0.525f, 0.300f, 0.850f, 0.620f};
+        const float at[4] = {kPromptAt[0], kPromptAt[1], kPromptAt[0], kPromptAt[1]}; // the point alone, as a piece
+        auto dist = [](const float a[3], const float b[3]) {
+            return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+        };
+        // A point as the head sees it: across and up per metre ahead.
+        auto seen = [&](const float p[3], float* x, float* y) {
+            const float inv[4] = {-f.headQ[0], -f.headQ[1], -f.headQ[2], f.headQ[3]};
+            const float d[3] = {p[0] - f.head[0], p[1] - f.head[1], p[2] - f.head[2]};
+            float v[3];
+            bvr::xrmath::quat_rotate(inv[0], inv[1], inv[2], inv[3], d, v);
+            *x = v[0] / -v[2];
+            *y = v[1] / -v[2];
+        };
+        // Head 50 degrees down and turned 20; things ahead, to the side and near the feet.
+        const float cp = std::cos(-0.4363f), sp = std::sin(-0.4363f), cy = std::cos(0.1745f), sy = std::sin(0.1745f);
+        f.headQ[0] = cy * sp; f.headQ[1] = sy * cp; f.headQ[2] = -sy * sp; f.headQ[3] = cy * cp;
+        const float things[][3] = {{-0.3f, 0.5f, -1.0f}, {0.6f, 0.4f, -0.9f}, {-1.0f, 0.2f, -0.8f}, {0.0f, 0.0f, -0.3f}};
+        for (const auto& t : things) {
+            ElementCfg c;
+            check(thing_pose(kPromptAt, at, f, t, 1.0f, &c) && c.posed, "at the thing: posed");
+            check(dist(c.posePos, t) < 0.001f, "the point left of the text is on the thing", dist(c.posePos, t), 0);
+            const float d = dist(f.head, t), px = f.winWidth / f.texW / f.winDist, py = f.winHeight / f.texH / f.winDist;
+            check(std::fabs(c.poseMPerPx / d - px) < px * 0.001f, "as wide to the eye as on the panel", c.poseMPerPx / d, px);
+            check(std::fabs(c.poseMPerPxY / d - py) < py * 0.001f, "as tall to the eye as on the panel", c.poseMPerPxY / d, py);
+            const float r0[3] = {0.1f, 0, 0};
+            float r[3], x0, y0, x1, y1;
+            bvr::xrmath::quat_rotate(c.poseQuat[0], c.poseQuat[1], c.poseQuat[2], c.poseQuat[3], r0, r);
+            const float side[3] = {t[0] + r[0], t[1] + r[1], t[2] + r[2]};
+            seen(t, &x0, &y0);
+            seen(side, &x1, &y1);
+            check(x1 > x0 && std::fabs(y1 - y0) < 0.001f, "its lines run level across the view", y1 - y0, 0);
+            // The name and its button, as measured in a dump: beside the thing, not off above it.
+            const float words[4] = {0.530f, 0.342f, 0.620f, 0.415f};
+            thing_pose(kPromptAt, words, f, t, 1.0f, &c);
+            const float side2[3] = {c.posePos[0] - r[0] * 10 * c.poseMPerPx * 0.045f * f.texW, c.posePos[1] - r[1] * 10 * c.poseMPerPx * 0.045f * f.texW,
+                                    c.posePos[2] - r[2] * 10 * c.poseMPerPx * 0.045f * f.texW}; // their left end
+            const float off[3] = {side2[0] - t[0], side2[1] - t[1], side2[2] - t[2]};
+            const float deg = 57.2958f * std::sqrt(off[0] * off[0] + off[1] * off[1] + off[2] * off[2]) / d;
+            check(deg < 1.5f, "the words start within 1.5 degrees of the thing", deg, 1.5);
+            thing_pose(kPromptAt, piece, f, t, 1.0f, &c);
+            seen(c.posePos, &x1, &y1);
+            check(x1 > x0, "the text is right of the thing", x1 - x0, 0);
+        }
+        const float close[3] = {f.head[0], f.head[1] - 0.06f, f.head[2] - 0.08f};
+        ElementCfg c;
+        thing_pose(kPromptAt, at, f, close, 1.0f, &c);
+        check(std::fabs(dist(c.posePos, f.head) - kThingNearM) < 0.001f, "a thing at the face: held off", dist(c.posePos, f.head), kThingNearM);
+        c = ElementCfg{};
+        check(!thing_pose(kPromptAt, piece, f, f.head, 1.0f, &c) && !c.posed, "no direction: the panel keeps it");
+        f.headValid = false;
+        check(!thing_pose(kPromptAt, piece, f, things[0], 1.0f, &c) && !c.posed, "no head: the panel keeps it");
+    }
+    { // the prompt at the thing against the quads around it, as a compositor that tests them for depth shows them
+        vr::HudElementFrame f = frame();
+        f.winHeight = 0.7f;
+        f.headQ[0] = -0.2588f; f.headQ[3] = 0.9659f; // 30 degrees down
+        auto row = [](const char* key) { int i = 0; while (strcmp(kRows[i].key, key)) ++i; return i; };
+        const float axis[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, -1}};
+        float ax[3][3];
+        for (int k = 0; k < 3; ++k) bvr::xrmath::quat_rotate(f.headQ[0], f.headQ[1], f.headQ[2], f.headQ[3], axis[k], ax[k]);
+        ElementCfg els[2];
+        for (int k = 0; k < 4; ++k) els[1].rect[k] = kRows[row("Money")].rect[k]; // a piece in front of the panel's plane
+        els[1].anchor = kHandR;
+        const float* const rect = kRows[row("Prompt")].rect;
+        int carved = 0;
+        // How many points of the prompt lie behind a quad drawn before it, or in one place with it.
+        auto hidden = [&](const float thing[3], bool* behind, bool fixed, float* depth) {
+            for (int k = 0; k < 4; ++k) els[0].rect[k] = rect[k];
+            els[0].anchor = kThing;
+            thing_pose(kPromptAt, rect, f, thing, 1.0f, &els[0]);
+            if (fixed) clear_of_panel(rect, f, &els[0], behind);
+            prompt_parts(false, &els[0]);
+            vr::HudElementPlan plan;
+            PlanStats st;
+            WorldPark park;
+            build_plan(els, 2, hand, &park, f, 8, &plan, &st);
+            if (fixed) far_first(f, &plan);
+            int n = 0, seen = -1;
+            for (int i = 0; i < plan.quads; ++i) {
+                const vr::HudElementQuad& q = plan.quad[i];
+                if (!q.local || std::fabs(q.pos[0] - els[0].posePos[0]) + std::fabs(q.pos[2] - els[0].posePos[2]) > 1e-5f) continue;
+                seen = i;
+                float right[3], up[3];
+                bvr::xrmath::quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], axis[0], right);
+                bvr::xrmath::quat_rotate(q.quat[0], q.quat[1], q.quat[2], q.quat[3], axis[1], up);
+                for (int a = -2; a <= 2; ++a)
+                    for (int b = -2; b <= 2; ++b) {
+                        float v[3] = {};
+                        for (int m = 0; m < 3; ++m)
+                            for (int k = 0; k < 3; ++k)
+                                v[m] += ax[m][k] * (q.pos[k] + right[k] * q.widthM * a * 0.25f + up[k] * q.heightM * b * 0.25f - f.head[k]);
+                        if (!a && !b) *depth = v[2];
+                        for (int j = 0; j < i; ++j) // the panel and its pieces: all in the plane winDist ahead
+                            if (!plan.quad[j].local && v[2] > f.winDist - 0.005f) { ++n; break; }
+                    }
+            }
+            check(seen >= 0, "the prompt is in the plan");
+            // Nothing carves the words out of the copy: the corners and the middle of an open list and of a name.
+            const float words[][2] = {{0.531f, 0.310f}, {0.690f, 0.315f}, {0.531f, 0.344f}, {0.600f, 0.380f}, {0.825f, 0.344f}, {0.780f, 0.500f}, {0.803f, 0.600f}};
+            for (const auto& w : words) {
+                const uint32_t* q = plan.quad[seen < 0 ? 0 : seen].rect;
+                const float x = q[0] + (w[0] - rect[0]) / (rect[2] - rect[0]) * (q[2] - q[0]);
+                const float y = q[1] + (w[1] - rect[1]) / (rect[3] - rect[1]) * (q[3] - q[1]);
+                for (int j = 0; j < plan.postClears; ++j) {
+                    const uint32_t* c = plan.postClear[j];
+                    carved += x >= c[0] && x < c[2] && y >= c[1] && y < c[3];
+                }
+            }
+            return n;
+        };
+        int before = 0, after = 0, flips = 0;
+        for (float x = -0.4f; x <= 0.41f; x += 0.2f)
+            for (float y = -0.4f; y <= 0.41f; y += 0.2f)
+                for (float d = 0.4f; d < 2.6f; d += 0.03f) {
+                    float t[3], depth = 0;
+                    for (int k = 0; k < 3; ++k) t[k] = f.head[k] + (ax[2][k] + ax[0][k] * x + ax[1][k] * y) * d;
+                    bool behind = false;
+                    before += hidden(t, &behind, false, &depth);
+                    after += hidden(t, &behind, true, &depth);
+                    // The head never holds still: the same thing 5 mm nearer and farther stays on one side of the panel.
+                    const bool was = behind;
+                    for (int n = 0; n < 6; ++n) {
+                        for (int k = 0; k < 3; ++k) t[k] += ax[2][k] * (n % 2 ? 0.005f : -0.005f);
+                        hidden(t, &behind, true, &depth);
+                        flips += behind != was && n > 1;
+                    }
+                }
+        check(before > 0, "drawn after the panel, a far prompt is hidden: the check can fail", before, 1);
+        check(after == 0, "no point of the prompt behind or in the panel's plane when drawn after it", after, 0);
+        check(carved == 0, "the words stay in the prompt's picture", carved, 0);
+        check(flips == 0, "the prompt does not jump through the panel", flips, 0);
+    }
+    { // what the prompt takes along to the thing: nothing of its neighbours'
+        int prompt = 0;
+        while (strcmp(kRows[prompt].key, "Prompt")) ++prompt;
+        auto cuts = [&](const char* name, bool newDiary, bool parts) {
+            ElementCfg e;
+            for (int k = 0; k < 4; ++k) e.rect[k] = e.parts[0][k] = kRows[prompt].rect[k];
+            e.nParts = 1;
+            if (parts) prompt_parts(newDiary, &e);
+            const float* box = nullptr;
+            for (const Art& a : kArt)
+                if (!strcmp(a.name, name)) box = a.box;
+            int n = 0;
+            for (int j = 0; box && j < e.nParts; ++j)
+                n += e.parts[j][0] < box[2] && box[0] < e.parts[j][2] && e.parts[j][1] < box[3] && box[1] < e.parts[j][3];
+            return box ? n : -1;
+        };
+        for (const char* name : {"pickup line", "dollars", "ADAM count", "long hint"})
+            check(cuts(name, false, true) == 0, name, cuts(name, false, true), 0);
+        check(cuts("new diary", true, true) == 0, "new diary", cuts("new diary", true, true), 0);
+        check(cuts("dollars", false, false) > 0 && cuts("new diary", true, false) > 0, "the whole rectangle cuts them: the check can fail");
+    }
     printf("hud-elements: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }
