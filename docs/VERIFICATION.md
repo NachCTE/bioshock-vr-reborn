@@ -25,7 +25,7 @@ settles a tier-3 question is worse.
 |---|---|---|---|
 | The simulator itself works | `xrsim-selftest.ps1` | `.\tools\xrsim-selftest.ps1` | exit 0 = healthy. **Exit 1 = the SIM is broken; do not go looking in the mod** |
 | **Play a change by hand, no headset** | `xrsim-launch.ps1 -Interactive` | `.\tools\xrsim-launch.ps1 -Game bs1 -Interactive` | The "xrsim headset view" window shows both eyes with every layer; mouse and keyboard are the headset and controllers, F8 toggles. See 2.11 |
-| The mod opens an XR session at all | `xrsim-launch.ps1` | `.\tools\xrsim-launch.ps1 -Game bs1` | Returns `Runtime = bvr-xrsim`, `SessionState`, `Frame`. Any other runtime name throws |
+| The mod opens an XR session at all | `xrsim-launch.ps1` | `.\tools\xrsim-launch.ps1 -Game bs1` | Returns `Runtime = bvr-xrsim` (`bvr-xrsim as SteamVR` with `-Runtime steamvr`), `SessionState`, `Frame`. Any other runtime name throws |
 | **BS1 starts in a save or a level, no logos or menu** | `xrsim-launch.ps1` | `.\tools\xrsim-launch.ps1 -Game bs1 -Release -ExtraArgs '-nointro','-loadsave'` (also `-loadsave=<name>`, `-loadmap=<map>`; `docs/bioshock1/TESTING.md`) | Log: `[quickboot] <map> is up after <n> ms` |
 | **BS1 regression run on the test map VRTest** | `demo-test.ps1` | `.\tools\demo-test.ps1` (`-Rebaseline` first; `-Check grid\|turn\|down\|weapon` for one pose) | One PASS/FAIL row per check: the kit is on, each pose is stereo, each eye is within `-MaxDiff` of its baseline. Exit 0 = all passed. Needs a `-Dev` build and `install.ps1 -DemoMap`; baselines live in `%LOCALAPPDATA%\BioshockVR\baselines\vrtest` and never go into the repo |
 | The game reaches gameplay unattended | `boot.ps1` | `powershell -ExecutionPolicy Bypass -File .\tools\boot.ps1 -Attach` | exit 0 + `GAMEPLAY REACHED`; detector is `view state: GAMEPLAY` in the mod log |
@@ -75,6 +75,7 @@ The two paths to the headset offer the mod different things, and the mod takes d
 `vdxr` answers like Virtual Desktop's VDXR: its D3D11 swapchain format list in its order, the cube layer, the STAGE space, and three images per swapchain.
 `steamvr` answers like our SteamVR shim (`src/tools/ovrshim`): D3D11 alone with no cube layer, the four 8-bit formats, LOCAL and VIEW only, and one image per swapchain.
 With `steamvr` the mod puts the room snapshot under the screen as a projection layer, as it does on Steam Link.
+It also names the runtime `bvr-xrsim as SteamVR`, because the mod draws the hands into the eyes only when the name contains `SteamVR`.
 In both, swapchain images are TYPELESS textures as on the real runtimes, so a view the mod creates with a null description fails in the simulator too.
 The sim log says which runtime it answers as on the instance line.
 
@@ -137,7 +138,7 @@ Two traps, both of which fail by **silently falling back to VDXR**:
    absolute `library_path` with no BOM.
 
 `xrsim-launch.ps1` then asserts the runtime **name** in the mod log and throws on
-anything that is not `bvr-xrsim`. **Never skip that check** - it is the only
+anything that does not start with `bvr-xrsim`. **Never skip that check** - it is the only
 thing standing between you and a whole session of measurements taken against the
 wrong runtime.
 
@@ -349,7 +350,7 @@ Written to `%LOCALAPPDATA%\BioshockVR\xrsim\state.json`, atomically replaced, at
 
 | Field | Meaning |
 |---|---|
-| `runtime` | Must be `bvr-xrsim`. Anything else and you are on the real runtime |
+| `runtime` | Must start with `bvr-xrsim`. Anything else and you are on the real runtime |
 | `frame`, `waitFrames`, `beginFrames`, `endFrames` | The frame gate. `waited - begun` and `begun - ended` expose the mod's 1:1 discipline |
 | `framesDiscarded`, `endsOutOfOrder` | Protocol violations, counted rather than fatal |
 | `beginsWithoutWait`, `waitsNotBegun`, `imageOrderErrors`, `layersRejected`, `lastLayerError` | Call-order and submission checks. A begin with no wait before it, an acquire/wait/release out of order and a layer a runtime cannot composite (never-released swapchain, `imageArrayIndex` past the array, `imageRect` outside the swapchain, a projection without two views) return the error a real runtime returns; a wait before the previous one is begun is only counted |
@@ -735,8 +736,8 @@ $a.NonBlackPctL      -gt 50     # something was rendered
 
 1. **The loader silently picked VDXR.** Elevated shell, bad manifest path, BOM,
    or a 64-bit DLL. Everything "works" but nothing renders and the session never
-   focuses. `xrsim-launch.ps1` throws on any runtime name that is not
-   `bvr-xrsim`. Never skip it.
+   focuses. `xrsim-launch.ps1` throws on any runtime name that does not
+   start with `bvr-xrsim`. Never skip it.
 2. **A second game instance.** `boot.ps1` without `-Attach` launches through
    Steam, which does not know about a directly launched process. Two
    `BioshockHD.exe` fighting over the GPU is the worst version of the standing

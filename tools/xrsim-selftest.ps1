@@ -41,6 +41,7 @@ $saved  = $env:XR_RUNTIME_JSON
 $savedD = $env:BVR_XRSIM_DIR
 $savedC = $env:BVR_XRSIM_CONTROLLERS
 $savedH = $env:BVR_XRSIM_HEADSET
+$savedR = $env:BVR_XRSIM_RUNTIME
 # An implicit x64 layer (OBS's mirror, VD's compatibility layer) fails the loader for any
 # 32-bit client before the sim is even reached; xr_hello32 has no guard of its own.
 . (Join-Path $PSScriptRoot "lib\xr-layers.ps1")
@@ -51,8 +52,12 @@ try {
     # 2>&1 under 'Stop' turns the loader's stderr into a terminating error.
     $ErrorActionPreference = 'Continue'
     $env:BVR_XRSIM_CONTROLLERS = $null
+    $env:BVR_XRSIM_RUNTIME = $null
     $out = & $hello 2>&1 | Out-String
     $code = $LASTEXITCODE
+    $env:BVR_XRSIM_RUNTIME = 'steamvr'
+    $outR = & $hello 2>&1 | Out-String
+    $env:BVR_XRSIM_RUNTIME = $null
     $env:BVR_XRSIM_CONTROLLERS = 'frame'
     $outF = & $hello --frame 2>&1 | Out-String
     $codeF = $LASTEXITCODE
@@ -96,6 +101,7 @@ try {
     $env:BVR_XRSIM_DIR   = $savedD
     $env:BVR_XRSIM_CONTROLLERS = $savedC
     $env:BVR_XRSIM_HEADSET = $savedH
+    $env:BVR_XRSIM_RUNTIME = $savedR
     Restore-BvrXrLayerEnv $layerEnv
 }
 
@@ -104,6 +110,12 @@ Write-Host $out
 # Catches "the loader picked the real runtime anyway" before anything else.
 if ($out -notmatch "runtime:\s*bvr-xrsim") {
     Fail "xr_hello32 did not report runtime 'bvr-xrsim'. XR_RUNTIME_JSON did not take (elevated shell? bad manifest path? 64-bit dll?)."
+}
+
+# The mod takes its SteamVR path by this name, and only -Runtime steamvr may carry it.
+if ($out -match "runtime:.*SteamVR" -or $outR -notmatch "runtime:\s*bvr-xrsim as SteamVR") {
+    Write-Host $outR
+    Fail "the runtime name must contain SteamVR with -Runtime steamvr, and only then."
 }
 
 # Unlike a real runtime, the sim must ALWAYS report a system and always reach
