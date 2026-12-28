@@ -21,6 +21,7 @@
 #include "core/util/xr_math.h"
 #include "core/vr/openxr_runtime.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -54,6 +55,11 @@ struct ElementCfg {
     float poseQuat[4] = {0, 0, 0, 1};
     float poseMPerPx = 0.0f;
     float poseMPerPxY = 0.0f;
+    // SteamVR can show a quad's new rectangle and place before its new picture (seen in the headset): a piece that comes and goes
+    // then shows, for a frame, what was there before it. A held piece keeps its place in the strip, empty while it is on the
+    // panel, and two places in the list: first, for when it is `behind` the panel, and after what is on the panel.
+    bool held = false;
+    bool behind = false;
     float offX = 0.0f;    // metres: right on the panel/world plane or across the hand panel
     float offY = 0.0f;    // metres: up
     float scale = 1.0f;
@@ -301,31 +307,13 @@ inline void clear_of_panel(const float piece[4], const vr::HudElementFrame& f, E
     }
     const float half = std::fabs(r) * (piece[2] - piece[0]) * 0.5f * f.texW * e->poseMPerPx +
                        std::fabs(u) * (piece[3] - piece[1]) * 0.5f * f.texH * e->poseMPerPxY;
-    *behind = c - half > f.winDist + (*behind ? 0.01f : 0.08f);
+    *behind = e->behind = c - half > f.winDist + (*behind ? 0.01f : 0.08f);
     const float most = f.winDist - 0.01f;
     if (*behind || c + half <= most) return;
     const float s = most / (c + half);
     for (int k = 0; k < 3; ++k) e->posePos[k] = f.head[k] + (e->posePos[k] - f.head[k]) * s;
     e->poseMPerPx *= s;
     e->poseMPerPxY *= s;
-}
-// The far quads first, for the same reason. Equal ones keep their order.
-inline void far_first(const vr::HudElementFrame& f, vr::HudElementPlan* out) {
-    const float z0[3] = {0, 0, -1};
-    float fwd[3], depth[vr::kMaxHudElementQuads];
-    xrmath::quat_rotate(f.headQ[0], f.headQ[1], f.headQ[2], f.headQ[3], z0, fwd);
-    for (int i = 0; i < out->quads; ++i) {
-        const vr::HudElementQuad q = out->quad[i];
-        float d = -q.pos[2];
-        if (q.local) {
-            d = 0.0f;
-            for (int k = 0; k < 3; ++k) d += fwd[k] * (q.pos[k] - f.head[k]);
-        }
-        int j = i;
-        for (; j > 0 && depth[j - 1] < d - 0.001f; --j) { depth[j] = depth[j - 1]; out->quad[j] = out->quad[j - 1]; }
-        depth[j] = d;
-        out->quad[j] = q;
-    }
 }
 
 // A riding screen (pause menu, map, a machine) shown in the world: the whole
@@ -491,12 +479,19 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         shelfX += pw + kPad;
         if (ph > shelfH) shelfH = ph;
     };
+    int held = -1;
+    for (int i = 0; i < count && held < 0; ++i)
+        if (valid[i] && els[i].held && !side[i] && maxQuads > 2) held = i;
+    if (held >= 0) {
+        shelf(px[held][2] - px[held][0], px[held][3] - px[held][1], dst[held]);
+        nQuads = 2;
+    }
     for (int i = 0; i < count; ++i) {
         if (!valid[i]) continue;
         const ElementCfg& e = els[i];
         const bool hide = e.anchor == kOff && !e.posed;
         if (stay[i] || (!hide && !is_moved(e) && !side[i])) continue;
-        const bool newQuad = !hide && (!side[i] || !gUsed[side[i] - 1]);
+        const bool newQuad = !hide && i != held && (!side[i] || !gUsed[side[i] - 1]);
         // One quad stays for the window itself; the clears must fit whole.
         if (out->clears + nReg[i] + 1 >= kOps || (newQuad && nQuads + 1 >= maxQuads) ||
             (!hide && out->copies >= kOps)) {
@@ -514,7 +509,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
             gUsed[g] = true;
             dst[i][0] = gdst[g][0] + (px[i][0] - gbox[g][0]);
             dst[i][1] = gdst[g][1] + (px[i][1] + rest[i] - gbox[g][1]);
-        } else {
+        } else if (i != held) {
             shelf(px[i][2] - px[i][0], px[i][3] - px[i][1], dst[i]);
         }
         vr::HudElementCopy& c = out->copy[out->copies++];
@@ -523,7 +518,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         c.dstY = dst[i][1];
         moved[i] = true;
     }
-    if (!out->clears) return false;
+    if (!out->clears && held < 0) return false;
     if (nQuads) {
         // Rounded up so small layout edits do not recreate the swapchain.
         const uint32_t need = kPad + shelfY + shelfH + kPad;
@@ -614,13 +609,64 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
 
     // The window: the capture minus what moved or hid, exactly where it was.
     const float winH = f.winHeight;
+    const float mPerPx = f.winWidth / static_cast<float>(W), mPerPxY = winH / static_cast<float>(H);
+    // A moved piece's quad, in the strip and in the room.
+    auto place = [&](int i, vr::HudElementQuad& q) {
+        const ElementCfg& e = els[i];
+        const uint32_t pw = px[i][2] - px[i][0], ph = px[i][3] - px[i][1];
+        q.rect[0] = dst[i][0]; q.rect[1] = dst[i][1]; q.rect[2] = dst[i][0] + pw; q.rect[3] = dst[i][1] + ph;
+        const float scale = e.scale > 0.05f ? e.scale : 0.05f;
+        if (e.posed) {
+            q.local = true;
+            for (int k = 0; k < 3; ++k) q.pos[k] = e.posePos[k];
+            for (int k = 0; k < 4; ++k) q.quat[k] = e.poseQuat[k];
+            q.widthM = pw * e.poseMPerPx;
+            q.heightM = ph * (e.poseMPerPxY > 0.0f ? e.poseMPerPxY : e.poseMPerPx);
+        } else if (e.anchor == kWindow || e.anchor == kWorld) {
+            // Its own place on the panel, plus its own offset, at its own scale.
+            const float cx = (static_cast<float>(px[i][0] + px[i][2]) * 0.5f / W - 0.5f) * f.winWidth + e.offX;
+            const float cy = -((static_cast<float>(px[i][1] + px[i][3]) * 0.5f + rest[i]) / H - 0.5f) * winH + e.offY;
+            q.widthM = pw * mPerPx * scale;
+            q.heightM = ph * mPerPxY * scale;
+            if (e.anchor == kWindow) {
+                q.local = false;
+                q.pos[0] = cx; q.pos[1] = f.winUp + cy; q.pos[2] = -f.winDist;
+            } else {
+                if (!park->valid) {
+                    if (!f.headValid) return false;
+                    park_world(f, park);
+                }
+                const float off[3] = {cx, cy, 0.0f};
+                float o[3];
+                xrmath::quat_rotate(park->quat[0], park->quat[1], park->quat[2], park->quat[3], off, o);
+                q.local = true;
+                for (int k = 0; k < 3; ++k) q.pos[k] = park->pos[k] + o[k];
+                for (int k = 0; k < 4; ++k) q.quat[k] = park->quat[k];
+            }
+        }
+        return true;
+    };
+    auto put_held = [&](bool behind) {
+        if (held < 0) return;
+        vr::HudElementQuad& q = out->quad[out->quads++];
+        const bool placed = place(held, q);
+        if (moved[held] && placed && els[held].behind == behind) {
+            ++stats->moved;
+            return;
+        }
+        q.local = false; // not in use: behind the head, as large to the eye as the panel (the runtime smooths by the first quad)
+        q.pos[0] = 0.0f; q.pos[1] = f.winUp; q.pos[2] = f.winDist;
+        for (int k = 0; k < 4; ++k) q.quat[k] = k == 3 ? 1.0f : 0.0f;
+        q.widthM = (q.rect[2] - q.rect[0]) * mPerPx;
+        q.heightM = (q.rect[3] - q.rect[1]) * mPerPxY;
+    };
+    put_held(true);
     vr::HudElementQuad& win = out->quad[out->quads++];
     win.rect[0] = 0; win.rect[1] = 0; win.rect[2] = W; win.rect[3] = H;
     win.local = false;
     win.pos[0] = 0.0f; win.pos[1] = f.winUp; win.pos[2] = -f.winDist;
     win.widthM = f.winWidth;
     win.heightM = winH;
-    const float mPerPx = f.winWidth / static_cast<float>(W), mPerPxY = winH / static_cast<float>(H);
 
     // The edge groups: laid out as on the panel, pushed out, turned to face the eye.
     for (int g = 0; g < 4; ++g) {
@@ -644,6 +690,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
     }
     // The hand groups. Billboard: above the grip, facing the head. Watch: on the wrist, the
     // panel's width along the forearm, seen only from its own side.
+    const int hands = out->quads;
     for (int g = 4; g < kGroups; ++g) {
         if (!gUsed[g]) continue;
         const int h = g - 4;
@@ -721,43 +768,17 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         ++out->quads;
         ++stats->moved;
     }
+    const int handsEnd = out->quads;
     for (int i = 0; i < count; ++i) {
-        if (!moved[i] || side[i]) continue;
-        const ElementCfg& e = els[i];
-        const uint32_t pw = px[i][2] - px[i][0], ph = px[i][3] - px[i][1];
+        if (!moved[i] || side[i] || i == held) continue;
         vr::HudElementQuad& q = out->quad[out->quads];
-        q.rect[0] = dst[i][0]; q.rect[1] = dst[i][1]; q.rect[2] = dst[i][0] + pw; q.rect[3] = dst[i][1] + ph;
-        const float scale = e.scale > 0.05f ? e.scale : 0.05f;
-        if (e.posed) {
-            q.local = true;
-            for (int k = 0; k < 3; ++k) q.pos[k] = e.posePos[k];
-            for (int k = 0; k < 4; ++k) q.quat[k] = e.poseQuat[k];
-            q.widthM = pw * e.poseMPerPx;
-            q.heightM = ph * (e.poseMPerPxY > 0.0f ? e.poseMPerPxY : e.poseMPerPx);
-        } else if (e.anchor == kWindow || e.anchor == kWorld) {
-            // Its own place on the panel, plus its own offset, at its own scale.
-            const float cx = (static_cast<float>(px[i][0] + px[i][2]) * 0.5f / W - 0.5f) * f.winWidth + e.offX;
-            const float cy = -((static_cast<float>(px[i][1] + px[i][3]) * 0.5f + rest[i]) / H - 0.5f) * winH + e.offY;
-            q.widthM = pw * mPerPx * scale;
-            q.heightM = ph * mPerPxY * scale;
-            if (e.anchor == kWindow) {
-                q.local = false;
-                q.pos[0] = cx; q.pos[1] = f.winUp + cy; q.pos[2] = -f.winDist;
-            } else {
-                if (!park->valid) {
-                    if (!f.headValid) { ++stats->dropped; continue; }
-                    park_world(f, park);
-                }
-                const float off[3] = {cx, cy, 0.0f};
-                float o[3];
-                xrmath::quat_rotate(park->quat[0], park->quat[1], park->quat[2], park->quat[3], off, o);
-                q.local = true;
-                for (int k = 0; k < 3; ++k) q.pos[k] = park->pos[k] + o[k];
-                for (int k = 0; k < 4; ++k) q.quat[k] = park->quat[k];
-            }
-        }
+        if (!place(i, q)) { ++stats->dropped; continue; }
         ++out->quads;
         ++stats->moved;
+    }
+    if (held >= 0) {
+        put_held(false);
+        std::rotate(out->quad + hands, out->quad + handsEnd, out->quad + out->quads); // the hands' panels are nearer still
     }
     return true;
 }

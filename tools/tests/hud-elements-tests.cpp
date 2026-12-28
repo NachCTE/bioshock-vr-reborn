@@ -692,13 +692,14 @@ int main() {
             for (int k = 0; k < 4; ++k) els[0].rect[k] = rect[k];
             els[0].anchor = kThing;
             thing_pose(kPromptAt, rect, f, thing, 1.0f, &els[0]);
+            els[0].held = fixed;
+            els[0].behind = false;
             if (fixed) clear_of_panel(rect, f, &els[0], behind);
             prompt_parts(false, &els[0]);
             vr::HudElementPlan plan;
             PlanStats st;
             WorldPark park;
             build_plan(els, 2, hand, &park, f, 8, &plan, &st);
-            if (fixed) far_first(f, &plan);
             int n = 0, seen = -1;
             for (int i = 0; i < plan.quads; ++i) {
                 const vr::HudElementQuad& q = plan.quad[i];
@@ -753,6 +754,66 @@ int main() {
         check(after == 0, "no point of the prompt behind or in the panel's plane when drawn after it", after, 0);
         check(carved == 0, "the words stay in the prompt's picture", carved, 0);
         check(flips == 0, "the prompt does not jump through the panel", flips, 0);
+    }
+    { // the prompt comes to the thing: a compositor may show the frame's quads over the picture of the frame before
+        vr::HudElementFrame f = frame();
+        f.winHeight = 0.7f;
+        auto row = [](const char* key) { int i = 0; while (strcmp(kRows[i].key, key)) ++i; return i; };
+        const float* const rect = kRows[row("Prompt")].rect;
+        // Pixels of other pieces, from the frame before, under the quads that changed; `far` = a thing behind the panel.
+        auto strangers = [&](bool held, bool far, int* changed) {
+            ElementCfg els[3];
+            const char* keys[3] = {"Prompt", "Ammo", "Money"};
+            for (int i = 0; i < 3; ++i)
+                for (int k = 0; k < 4; ++k) els[i].rect[k] = kRows[row(keys[i])].rect[k];
+            els[1].anchor = els[2].anchor = kWorld;
+            els[0].held = held;
+            WorldPark park;
+            PlanStats st;
+            vr::HudElementPlan was, now;
+            build_plan(els, 3, hand, &park, f, vr::kMaxHudElementQuads, &was, &st); // on the panel
+            const float thing[3] = {f.head[0], f.head[1], f.head[2] - (far ? 4.0f : 0.6f)};
+            els[0].anchor = kThing;
+            thing_pose(kPromptAt, rect, f, thing, 1.0f, &els[0]);
+            bool behind = false;
+            clear_of_panel(rect, f, &els[0], &behind);
+            check(behind == far, "the thing is on the side meant", behind, far);
+            build_plan(els, 3, hand, &park, f, vr::kMaxHudElementQuads, &now, &st);
+            long long n = 0;
+            *changed = was.quads != now.quads;
+            for (int i = 0; i < now.quads; ++i) {
+                const vr::HudElementQuad& q = now.quad[i];
+                const bool same = i < was.quads && !memcmp(q.rect, was.quad[i].rect, sizeof q.rect);
+                *changed += !same;
+                if (!q.local || std::fabs(q.pos[0] - els[0].posePos[0]) + std::fabs(q.pos[2] - els[0].posePos[2]) > 1e-5f) continue;
+                for (int j = 0; j < was.copies; ++j) {
+                    const vr::HudElementCopy& o = was.copy[j];
+                    const long long x0 = (std::max)(q.rect[0], o.dstX), x1 = (std::min)(q.rect[2], o.dstX + o.src[2] - o.src[0]);
+                    const long long y0 = (std::max)(q.rect[1], o.dstY), y1 = (std::min)(q.rect[3], o.dstY + o.src[3] - o.src[1]);
+                    if (x1 > x0 && y1 > y0) n += (x1 - x0) * (y1 - y0);
+                }
+            }
+            return static_cast<double>(n);
+        };
+        int changed = 0;
+        check(strangers(false, false, &changed) > 0 && changed > 0, "without its own place the ammo shows there: the check can fail");
+        for (bool far : {false, true}) {
+            const double n = strangers(true, far, &changed);
+            check(n == 0, "nothing of another piece where the prompt comes up", n, 0);
+            check(changed == 0, "no quad changes its place in the list or its rectangle", changed, 0);
+        }
+        // Not in use, the held quads are behind the head, and a prompt with its own place on the panel keeps that place.
+        ElementCfg e;
+        for (int k = 0; k < 4; ++k) e.rect[k] = rect[k];
+        e.held = true;
+        WorldPark park;
+        PlanStats st;
+        vr::HudElementPlan plan;
+        check(build_plan(&e, 1, hand, &park, f, 8, &plan, &st) && plan.quads == 3 && plan.quad[0].pos[2] > 0 &&
+                  plan.quad[2].pos[2] > 0 && plan.copies == 0, "on the panel: both of its quads are behind the head", plan.quads, 3);
+        e.scale = 1.5f;
+        check(build_plan(&e, 1, hand, &park, f, 8, &plan, &st) && plan.quad[0].pos[2] > 0 && plan.quad[2].pos[2] < 0 &&
+                  !plan.quad[2].local && plan.quad[2].widthM > plan.quad[0].widthM * 1.49f, "enlarged on the panel: shown there");
     }
     { // what the prompt takes along to the thing: nothing of its neighbours'
         int prompt = 0;
