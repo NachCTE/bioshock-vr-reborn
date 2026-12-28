@@ -155,6 +155,7 @@ bool postfx_cine_size();
 // is redirected to the HUD panel. For a stretch an adapter knows has no HUD to protect (BS1: the player dying, the
 // research camera in hand). A depth-of-field pass set to Skip (below) stays dropped meanwhile.
 void set_all_in_frame(bool on);
+bool all_in_frame();
 // 2026-12-13 (additive): the depth-of-field pass (BS1: the research camera in hand, the blur fading out as a wheel
 // closes). It is a full-screen copy of the scene that samples a plain copy of the depth buffer, recognised by its
 // R24G8_TYPELESS format, and is not rendered to, so the post-FX rule rejects it and it lands on the HUD panel as a flat

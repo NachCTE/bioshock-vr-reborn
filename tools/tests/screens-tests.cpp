@@ -27,10 +27,16 @@ int main() {
     for (const char* m : {"..\\FlashMovies\\HUDRadial.swf", "..\\FlashMovies\\HUDPC.swf", "..\\FlashMovies\\Fadeout.swf", ""})
         check(is_panel_movie(m), false, m);
 
-    check(hud_in_frame(false, false), false, "in play, from the revival on, the HUD is on its panel");
-    check(hud_in_frame(true, false), true, "the death's effects stay in the frame");
-    check(hud_in_frame(true, true), false, "the first death's message is a panel");
-    check(hud_in_frame(false, true), false, "a menu is a panel");
+    check(is_view_film("..\\FlashMovies\\GenericBinkContainer.swf"), true, "the harvest's film is over the view");
+    check(is_view_film("..\\FlashMovies\\Fadeout.swf"), true, "the fade before a bathysphere leaves is over the view");
+    for (const char* m : {"..\\FlashMovies\\HUDRadial.swf", "..\\FlashMovies\\PlasmidTrainingContainer.swf", ""})
+        check(is_view_film(m), false, m);
+
+    check(hud_in_frame(false, false, false), false, "in play, from the revival on, the HUD is on its panel");
+    check(hud_in_frame(true, false, false), true, "the death's effects stay in the frame");
+    check(hud_in_frame(true, false, true), false, "the first death's message is a panel");
+    check(hud_in_frame(false, true, false), true, "a film stays in the frame");
+    check(hud_in_frame(false, true, true), false, "a screen over a film is a panel");
 
     // Where the "VR settings" button shows.
     for (int page : {1, 47, 28, -1}) check(is_menu_list_page(page), true, "a list page");
