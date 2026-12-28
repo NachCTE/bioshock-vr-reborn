@@ -1394,8 +1394,9 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   with the right fingers closed (about 105 to 130 degrees summed over each finger's three joints, against about 20
   at rest). The game plays them only for the shutter and the film; its idle for the camera is none, a flat hand.
   While the camera is held, `palette.cpp` re-poses the weapon hand's fingers with CameraFire's joint rotations
-  (parents first, each joint keeping its drawn offset): on the copy before the mirror for the left hand, before
-  the hands are placed for the right.
+  (parents first, each joint at its rest offset): on the final pose of the drawn hand, just before it is placed.
+  The rest offset matters (2026-12-28): a right hand drawn from a mirrored plasmid pose has its joints spaced wider, and with the drawn offsets its fingers hovered above a camera held in the left hand.
+  The grip also comes after the free hand's own finger corrections, which would otherwise be added on top of it.
   The thumb is the exception (2026-12-28): the clip's covers the finder, so its three joints are ours.
   They were solved on the hand's own skin and bones: the pad flat on the back face, upright between the finder's ring and the body's edge.
 - **The button under the hand.** The game's mesh has its shutter button, the large dial on the top, at the far end from
