@@ -41,7 +41,10 @@ constexpr bool dead_state(std::wstring_view state) {
 constexpr bool out_of_play(bool was, bool dead, std::wstring_view door) { return dead || (was && door == L"DoorClosed"); }
 
 // No laser and no reticle: nothing to aim with (`unarmed`: empty hands, or a scene owns the view), a player who is out of
-// play (above), or a menu that hides the hands they come from.
-constexpr bool aids_hidden(bool unarmed, bool out, const MenuHands& menu) { return unarmed || out || menu.hide; }
+// play (above), a menu over the live world, whether it shows the hands or the controllers: only its pointer shows there,
+// or hands the game plays a clip of its own on (`handsScripted`: a Little Sister's rescue, an EVE injection).
+constexpr bool aids_hidden(bool unarmed, bool out, bool overWorld, bool handsScripted) {
+    return unarmed || out || overWorld || handsScripted;
+}
 
 } // namespace bvr::b1r
