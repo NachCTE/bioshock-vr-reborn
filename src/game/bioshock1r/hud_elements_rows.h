@@ -161,7 +161,7 @@ inline constexpr Row kRows[] = {
     // sits above it, the button line (0.775..0.803) below. Each owns its rectangle while the
     // wheel is up (the game is paused, nothing else shows there).
     {"Wheel",     {0.2870f, 0.2380f, 0.6818f, 0.7630f}, -1, kWheelOpen, kWheelParts, 2},  // HandsIcons radials (the ring)
-    {"WheelName", {0.3000f, 0.1850f, 0.6688f, 0.2380f}, -1, kWheelOpen},  // the highlighted item's name
+    {"WheelName", {0.2480f, 0.1850f, 0.7270f, 0.2380f}, -1, kWheelOpen},  // the highlighted item's name, the French camera the longest
     {"WheelLabel",{0.3350f, 0.7470f, 0.6350f, 0.8120f}, -1, kWheelOpen, kWheelLabelParts, 2}, // SELECT WEAPON / SELECT PLASMID
     // The text fields are x 0.150..0.847, centred on kTextCentre; a full line fills them.
     {"Subtitles", {0.176f, 0.775f, 0.822f, 0.940f}, 3,  kSubtitles, nullptr, 0, nullptr, 0,

@@ -1062,8 +1062,8 @@ int main() {
                     check(plan.quad[i].rect[k] == first.quad[i].rect[k], "a piece's place in the picture with any weapon",
                           plan.quad[i].rect[k], first.quad[i].rect[k]);
             // The chosen item's name goes with one piece, whole. "Pistol", "Machine Gun", "Chemical Thrower", "Research Camera",
-            // "Grenade Launcher" (the top of its G went with the health)
-            for (const float w : {0.080f, 0.217f, 0.288f, 0.289f, 0.301f}) {
+            // "Grenade Launcher" (the top of its G went with the health), "Hypnotize Big Daddy 2", the French camera
+            for (const float w : {0.080f, 0.217f, 0.288f, 0.289f, 0.301f, 0.360f, 0.466f}) {
                 const float text[4] = {0.4873f - w * 0.5f, 0.197f, 0.4873f + w * 0.5f + 0.004f, 0.236f};
                 int none = 0, twice = 0;
                 for (uint32_t y = uint32_t(text[1] * f.texH); y < uint32_t(text[3] * f.texH); y += 2)

@@ -644,6 +644,7 @@ Every real ammo name keeps the layout, up to the longest Italian one (368 movie 
 **The chosen item's name (2026-12-29).** With the grenade launcher chosen, a light speck stood below the right end of the health bar: the top of the name's first letter.
 The health and EVE group is copied with a margin that reaches 0.355 x 0.217 of the picture, a centred name wider than about 0.26 starts left of that, and an edge group keeps what it overlaps of the centre.
 The name's row now owns its pixels (`overGroups`).
+Its box is as wide as the longest name in the five Latin languages, the French camera's (0.466 of the picture); by the font's widths the old one, 0.369, cut even "Hypnotize Big Daddy 2".
 
 **The speaker's photo (2026-12-29).** The headset still showed a blink when a recording started.
 The photo of the radio and of a diary slides in from below the screen for about 0.2 s, and the piece's box ended at 0.950 of the height.
