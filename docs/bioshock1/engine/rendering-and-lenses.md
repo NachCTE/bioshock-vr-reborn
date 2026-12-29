@@ -1738,3 +1738,98 @@ Measured in the simulator, Stereo, 2736x2836 per eye, no frame limit, standing s
 
 `skinshare status` logs the streams and the time per eye since the last status, and `skinshare off` gives the engine's own behaviour to compare with.
 The addresses were found by reading the device's Lock and the dispatch in the current exe; the two vtables are named by their RTTI.
+
+## 2026-12-28 - One texture priority pass for both eyes
+
+The frame submit (`kFrameSubmitRva`) does not touch the picture.
+It is the priority pass of the texture streamer, the owner of `Level.blk`, and it runs at the end of every scene build.
+It stores the camera, clears the priority of every streamed resource and sets it again from the build's lists of visible objects and their distance (0x5C68F0, with the inlined `FVisibilityPriorityStrategy`).
+Then it sets the event `ProcessView`, which wakes the streaming thread; nothing else signals or reads that event.
+The visible lists are only read, so a build whose pass is skipped leaves nothing behind.
+
+In Stereo it ran once per eye, and the second result replaced the first after a few milliseconds.
+`SubmitDetour` now runs it in one of the two builds.
+The eyes take turns by frame (`texture_order_turn.h`): each lens sees a band at its outer edge that the other one does not, and with a fixed eye the textures in the other band would only get the priority of hidden objects.
+A frame without a second build runs it in the first.
+Found by decompiling the function, its callees and the place that creates the event.
+
+## 2026-12-29 - The skinner's inner loop
+
+`VertexSkinTask` runs one loop over the rigid vertices and one over the skinned ones (`kSkinVerticesRva`).
+Both are written with SSE, but each vector is first stored to the stack as three floats and then read back as one.
+The processor cannot forward such stores to the read, so it waits for them, several times per vertex.
+The skinned loop also puts the position and the three basis vectors through all four bones and adds the results.
+
+`skin_kernel.h` replaces the function: it reads the vectors directly, blends the four bone matrices first and transforms once.
+The algebra is the same, so the result differs only by float rounding.
+The engine also sets the rounding to truncation for the loop; ours leaves it alone.
+
+The main thread waits for the workers in the dispatch, so the gain is its own.
+In Neptune's Bounty with 9 streams, the first eye's dispatch went from 0.58 ms to 0.20 ms (simulator, `skinshare status`).
+The function has two more callers (0x5962FD, 0x6768E2), which get the same replacement.
+
+## 2026-12-29 - Constants that did not change
+
+The draw preparation (0x7763C0) uploads the shader constants of every draw, once for the vertex stage and once for the pixel stage.
+Both go through `kConstantUploadRva`: it takes the next of 512 buffers of a size class, maps it with DISCARD, copies the constants and unmaps it.
+The caller then binds the buffer if it is not the one it bound last.
+
+The pool starts with a pointer to its size classes (`constant_reuse.h`, `Ring`): the next index at +4, the 512 buffers at +8, 20 bytes per class.
+Up to 16 floats go into class 0, and every further 64 floats take the next class.
+
+In Neptune's Bounty a stereo frame has about 1200 draws, so 2400 uploads of about 500 bytes.
+39 % of them repeat the upload before them in the same stage, or its beginning.
+`constant_reuse.cpp` returns the last buffer for those, so the draw skips the map and the bind.
+The buffer must still be the newest one of its class, which proves that nothing has overwritten it.
+
+## 2026-12-29 - Shadow maps once for both eyes
+
+The lamps' shadows are what makes the glass tunnels of Neptune's Bounty slow: about 3.4 of 10 ms of the main thread for both eyes.
+0x692AB0 collects them for a view: for every lamp and every caster it chooses a map size from the size on the screen, rounded up to 16, and packs the maps into one 1024x1024 atlas.
+When the atlas is full it draws what it has (`kShadowBatchRva`) and starts again, which gives up to 37 batches a view there.
+
+A batch has four steps: clear the atlas, draw the depth of every caster as the lamp sees it, make a 256x256 copy of the atlas, and project every shadow onto the picture.
+Only the last step depends on the eye.
+Its record of a shadow (0xD0 bytes, built by 0x690FE0) holds the lamp, the casters, the lamp's matrices, the rectangle in the atlas and the fade.
+The words at 0x18, 0x1C and from 0xC4 on are never written, and a lamp's shadow leaves 0xBC and 0xC0 out too, so they differ without a reason.
+
+`shadow_share.cpp` gives every batch of the first eye an atlas of its own.
+When a batch of the second eye has the same records, it runs with that atlas and without the first three steps.
+83 to 100 % of the second eye's batches do; the others contain a map whose size differs between the eyes, and are drawn as before.
+The engine finds the atlas through two texture objects (`kTargetsShadowAtlasOffset`, `kTargetsShadowSmallOffset`), so their views are exchanged for the length of the batch and put back.
+An atlas with its copy takes 4.25 MB of video memory, and they are made as batches need them.
+
+## 2026-12-29 - Room in the shadow atlas
+
+0x692AB0 fills one atlas at a time: it walks the list of all shadows that are left and asks `kAtlasFindRva` for a place for each, first within the part of the atlas already in use, then in all of it.
+The search walks a tree of rectangles and has no memory, so in a full atlas every question visits every node.
+In the glass tunnels, with up to 24 atlases a view, that took 0.55 ms a frame for both eyes.
+
+`shadow_pack.h` keeps for every node the side of the largest square that still fits below it and passes over what is too small.
+It ends at the node the engine's own search would end at, and the engine splits that node as before, so the atlases come out the same.
+
+## 2026-12-29 - How a shadow gets onto the picture
+
+The last step of a shadow batch lays every shadow on the picture by itself (0x76E030, slot 0xE0 of the render device's vtable), up to 260 times an eye in the glass tunnels.
+Each takes two draws of a box, which is the part of the lamp's light the shadow can be in.
+The first marks in the stencil buffer the pixels whose surface is inside the box; the second reads the depth of a marked pixel, finds its place in the shadow map and writes how much light is taken.
+
+There are two kinds, told apart by the word at 0xB8 of the record:
+
+- 0: a lamp's shadow. It is added to one channel of a picture that the lighting reads later. The channel is in bits 14 and 15 at 0x90 of the lamp.
+- 1: a shadow without a lamp. It multiplies the picture by the colour at 0xBC (squared, with a linear alpha), and fades out over the distance at 0xC0 behind the end of the shadow map.
+
+A record without casters has a texture at 0xB4 instead of a map and shades a whole light.
+
+A character can have both kinds at once, and the engine takes the second away as the character walks out of the place that gives it.
+Its colour starts near white and darkens over about ten frames, so the shadow fades in; at the end it leaves the list at full strength, so it vanishes in one frame.
+In Neptune's Bounty this happens to splicers about a step from the door at the end of the glass corridor, with and without the mod's own handling of the shadow maps.
+
+The record has two matrices from the world to the lamp, at 0x20 and 0x60.
+They differ in the depth: the first reaches 1 where the shadow map ends, the second where the box ends.
+The rectangle at 0xA0 is the map in the atlas, and its centre is half a texel off the middle.
+Around an edge, where the small copy of the atlas is above 0, the shader takes a 3x3 tent of comparisons, elsewhere a single one at (-1, -1).
+
+Laying all shadows of a view in one pass of our own gave the same picture and saved 0.3 to 0.5 ms of the main thread a frame.
+It cost the graphics card 0.1 to 0.7 ms more an eye than the engine's draws, and the frame rate fell in the tunnels, so it is not in the mod.
+There the card is as busy as the main thread: at 2736x2836 an eye on an RTX 5080 it needs about 8.5 ms a frame, 4 of them for the lit surfaces and 2 for these shadows.

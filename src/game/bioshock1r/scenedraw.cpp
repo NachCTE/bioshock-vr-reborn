@@ -18,10 +18,14 @@
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/alt_eye.h"
 #include "game/bioshock1r/camera.h"
+#include "game/bioshock1r/constant_reuse.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/fg_sync.h"
 #include "game/bioshock1r/patterns.h"
+#include "game/bioshock1r/shadow_pack.h"
+#include "game/bioshock1r/shadow_share.h"
 #include "game/bioshock1r/skin_share.h"
+#include "game/bioshock1r/texture_order_turn.h"
 #include "game/bioshock1r/vrstereo_plan.h"
 
 #include <windows.h>
@@ -834,6 +838,7 @@ void __fastcall BuildDetour(void* ecx, void* edx, void* a1, void* a2, void* a3,
     // in maybe_second_build the same way.
     if (depth == 0 && g_stereo.load(std::memory_order_relaxed))
         bvr::vr::sr_push_eye(-1);
+    if (depth == 0) shadow_share::begin_frame(g_stereo.load(std::memory_order_relaxed));
 
     LARGE_INTEGER t0, t1;
     QueryPerformanceCounter(&t0);
@@ -956,6 +961,15 @@ void* __fastcall FgCtorDetour(void* self, void* edx, void* scene, void* parentVi
     return ret;
 }
 
+// The submit only orders the texture streaming and wakes its thread, so of a doubled frame one build does it.
+bool order_textures_now(uint32_t tid) {
+    static TextureOrderTurn turn; // game thread only
+    if (!g_stereo.load(std::memory_order_relaxed) ||
+        g_gameplayBuildTid.load(std::memory_order_relaxed) != tid)
+        return true;
+    return g_secondPassTid.load(std::memory_order_relaxed) == tid ? turn.second() : turn.first();
+}
+
 void __fastcall SubmitDetour(void* ecx, void* edx, FVec3* loc, FRot3* rot,
                              void* arg3) {
     uint32_t tid = GetCurrentThreadId();
@@ -1000,8 +1014,9 @@ void __fastcall SubmitDetour(void* ecx, void* edx, FVec3* loc, FRot3* rot,
 
     LARGE_INTEGER t0, t1;
     QueryPerformanceCounter(&t0);
-    reinterpret_cast<SubmitFn>(g_submit.original)(ecx, edx, loc, rot,
-                                                  arg3); // never guarded
+    if (order_textures_now(tid))
+        reinterpret_cast<SubmitFn>(g_submit.original)(ecx, edx, loc, rot,
+                                                      arg3); // never guarded
     QueryPerformanceCounter(&t1);
     g_call1Us.store(qpc_us(t0, t1), std::memory_order_relaxed);
 
@@ -1470,6 +1485,9 @@ void handle_command(const char* args) {
                             "continues unguarded");
                 ensure_watchdog();
                 skin_share::install();
+                constant_reuse::install();
+                shadow_share::install();
+                shadow_pack::install();
                 g_stereo.store(true, std::memory_order_relaxed);
                 BVR_LOG("[reentry] STEREO ON (%s render): every build doubled "
                         "L/R, submits tagged for per-present eye capture "

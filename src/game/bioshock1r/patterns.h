@@ -142,6 +142,9 @@ inline constexpr uint8_t kDrainPrologue[5] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF};
 // disk-image byte walk confirmed: arg2 IS the FRotator* (3 dwords copied to
 // the frame block +0x14), ECX is dead at entry (`push ecx` = stack alloc),
 // literal `C2 0C 00` ret, SetEvent call site 0x585C62 / ret RVA 0x585C68.
+// 2026-12-28: the pump it wakes is the texture streamer's (the event is named
+// "ProcessView"), and the rest of it is that streamer's priority pass
+// (docs/bioshock1/engine/rendering-and-lenses.md).
 inline constexpr uint32_t kFrameSubmitRva = 0x597920;
 inline constexpr uint8_t kFrameSubmitPrologue[10] = {0x55, 0x8B, 0xEC, 0x51,
                                                      0x64, 0xA1, 0x2C, 0x00,
@@ -798,6 +801,46 @@ inline constexpr uint32_t kDynPoolVertexArrayOffset = 0xFCC;
 inline constexpr uint32_t kDynPoolVertexUsedOffset = 0xFD8;
 inline constexpr uint32_t kDynPoolSecondArrayOffset = 0x101C;
 inline constexpr uint32_t kDynPoolSecondUsedOffset = 0x1028;
+// THE SKINNER'S INNER LOOP (rendering-and-lenses.md, section of that name). ecx = rigid vertices, edx = their count, on
+// the stack: skinned vertices, their count, palette, output; the CALLER cleans the stack. Callers: VertexSkinTask, on a
+// worker or inline (0x5FE442, 0x5FE555), and 0x5962FD, 0x6768E2.
+inline constexpr uint32_t kSkinVerticesRva = 0x5FDCD0;
+inline constexpr uint8_t kSkinVerticesPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC,
+                                                    0x38, 0x02, 0x00, 0x00, 0x0F, 0xAE, 0x5C, 0x24};
+// THE CONSTANT UPLOAD (rendering-and-lenses.md "Constants that did not change"): thiscall(pool, const float* data,
+// uint32 floats), ret 8, returns the buffer. The draw preparation (0x7763C0) calls it for the vertex and then for the
+// pixel stage of every draw, and binds the buffer when it is not the one it bound last. The pool's layout:
+// constant_reuse.h, Ring.
+inline constexpr uint32_t kConstantUploadRva = 0x7B1020;
+inline constexpr uint8_t kConstantUploadPrologue[] = {0x55, 0x8B, 0xEC, 0x64, 0xA1, 0x00,
+                                                      0x00, 0x00, 0x00, 0x6A, 0xFF, 0x68};
+// THE SHADOW MAPS (rendering-and-lenses.md "Shadow maps once for both eyes"). The batch, thiscall(scene; device,
+// {infos, count}, target rectangle), ret 0xC: begin (device slot 0x14), the depth of every info, end (slot 0x18), then
+// the projection of every info onto the picture (slot 0xE0). The depth function also draws the whole-light shadows.
+inline constexpr uint32_t kShadowBatchRva = 0x693520;
+inline constexpr uint8_t kShadowBatchPrologue[] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68};
+inline constexpr uint32_t kShadowDepthRva = 0x6BA1C0;
+inline constexpr uint8_t kShadowDepthPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10,
+                                                   0x53, 0x8B, 0x5D, 0x08, 0x56, 0x89};
+inline constexpr uint32_t kShadowBeginRva = 0x76D530;
+inline constexpr uint8_t kShadowBeginPrologue[] = {0x55, 0x8B, 0xEC, 0x8B, 0x55, 0x08,
+                                                   0x56, 0x8B, 0xF1, 0xC7, 0x86, 0x48};
+inline constexpr uint32_t kShadowEndRva = 0x76D5E0;
+inline constexpr uint8_t kShadowEndPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8,
+                                                 0x81, 0xEC, 0xD4, 0x01, 0x00, 0x00};
+// device -> driver -> its render targets -> {atlas, its small copy}, and a target's views; it holds the first twice.
+inline constexpr uint32_t kDeviceDriverOffset = 0x26C;
+inline constexpr uint32_t kDriverTargetsOffset = 0xD4;
+inline constexpr uint32_t kTargetsShadowAtlasOffset = 0x30;
+inline constexpr uint32_t kTargetsShadowSmallOffset = 0x34;
+inline constexpr uint32_t kTargetSurfaceOffset = 0x4;
+inline constexpr uint32_t kTargetRtvOffset = 0x24;
+inline constexpr uint32_t kTargetSrvOffset = 0x28;
+// The search for room in an atlas, thiscall(layout; node, w, h, may the used size grow), ret 0x10, recursive. The layout
+// and its nodes are in shadow_pack.h.
+inline constexpr uint32_t kAtlasFindRva = 0x692830;
+inline constexpr uint8_t kAtlasFindPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C,
+                                                 0x8B, 0x45, 0x0C, 0x8B, 0x51, 0x0C};
 
 // ---- s87: THE SKIN PALETTE (CPU skinning; Dishonored's palette route) --------------------
 // BS1 skins skeletal meshes ON THE CPU. The hands are ONE draw of 26178 indices (NEWPlayerHands

@@ -3,6 +3,7 @@
 #include "core/util/log.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/scenedraw.h"
+#include "game/bioshock1r/skin_kernel.h"
 #include "game/bioshock1r/skin_share_pool.h"
 
 #include <windows.h>
@@ -57,9 +58,30 @@ void __fastcall DispatchDetour(void* device, void* edx, uint8_t** streams, int c
     t.ticks.fetch_add(b.QuadPart - a.QuadPart, std::memory_order_relaxed);
 }
 
-bool hook(uint32_t rva, void* detour, void** original) {
+void __cdecl skin_vertices(const uint8_t* rigid, int rigidCount, const uint8_t* skinned, int skinnedCount,
+                           const uint8_t* palette, uint8_t* out) {
+    skin_kernel::run(rigid, rigidCount, skinned, skinnedCount, palette, out);
+}
+
+// The engine's own convention (patterns.h, kSkinVerticesRva) to cdecl.
+__declspec(naked) void SkinVerticesDetour() {
+    __asm {
+        push dword ptr [esp + 16]
+        push dword ptr [esp + 16]
+        push dword ptr [esp + 16]
+        push dword ptr [esp + 16]
+        push edx
+        push ecx
+        call skin_vertices
+        add esp, 24
+        ret
+    }
+}
+
+template <size_t N>
+bool hook(uint32_t rva, const uint8_t (&prologue)[N], void* detour, void** original) {
     void* target = const_cast<uint8_t*>(g_base) + rva;
-    if (memcmp(target, patterns::kDynPoolPrologue, sizeof patterns::kDynPoolPrologue) != 0) {
+    if (memcmp(target, prologue, N) != 0) {
         BVR_LOG("[skinshare] REFUSED: RVA 0x%X does not begin as derived", rva);
         return false;
     }
@@ -94,11 +116,14 @@ void install() {
     g_base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
     if (!patterns::rva_trusted()) return; // another build of the exe: each eye skins its own
     // The dispatch first: its size check has to be there before any buffer is kept.
-    g_installed = hook(patterns::kSkinDispatchRva, reinterpret_cast<void*>(&DispatchDetour),
-                       reinterpret_cast<void**>(&g_dispatch)) &&
-                  hook(patterns::kDynPoolResetRva, reinterpret_cast<void*>(&ResetDetour),
+    g_installed = hook(patterns::kSkinDispatchRva, patterns::kDynPoolPrologue,
+                       reinterpret_cast<void*>(&DispatchDetour), reinterpret_cast<void**>(&g_dispatch)) &&
+                  hook(patterns::kDynPoolResetRva, patterns::kDynPoolPrologue, reinterpret_cast<void*>(&ResetDetour),
                        reinterpret_cast<void**>(&g_reset));
     if (g_installed) BVR_LOG("[skinshare] hooked: the second eye keeps the meshes the first one skinned");
+    if (hook(patterns::kSkinVerticesRva, patterns::kSkinVerticesPrologue,
+             reinterpret_cast<void*>(&SkinVerticesDetour), nullptr))
+        BVR_LOG("[skinshare] the vertex skinner is ours");
 }
 
 void handle_command(const char* args) {

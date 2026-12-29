@@ -99,6 +99,12 @@ unanimous for every entry.
 | kSkinGatherRva | 0x3ED660 | 0x3F88A0 | sig 16, same 1840 |
 | kDynPoolResetRva | - | 0x7A2870 | derived on this build: called from the device's Lock (0x752470); rendering-and-lenses.md "One skinning for both eyes" |
 | kSkinDispatchRva | - | 0x76F3C0 | derived on this build: called from 0x5E2DB0; same section |
+| kSkinVerticesRva | 0x5EBAB0 | 0x5FDCD0 | derived on this build: called by `VertexSkinTask`, which the gather queues; [The skinner's inner loop](rendering-and-lenses.md) |
+| kConstantUploadRva | - | 0x7B1020 | derived on this build: called twice by the draw preparation (0x7763C0), before `VSSetConstantBuffers` and `PSSetConstantBuffers`; [Constants that did not change](rendering-and-lenses.md) |
+| kShadowBatchRva | - | 0x693520 | derived on this build: holds the string "Render Shadow Infos %i"; [Shadow maps once for both eyes](rendering-and-lenses.md) |
+| kShadowDepthRva | - | 0x6BA1C0 | derived on this build: the first loop of the batch calls it for every shadow |
+| kShadowBeginRva, kShadowEndRva | - | 0x76D530, 0x76D5E0 | derived on this build: slots 0x14 and 0x18 of the render device's vtable (RVA 0x11B13D8), called by the batch before and after that loop |
+| kAtlasFindRva | - | 0x692830 | derived on this build: 0x692AB0, which fills the shadow atlases, calls it twice for every shadow; [Room in the shadow atlas](rendering-and-lenses.md) |
 | kStaticMeshDrawRva | 0x3DBCF0 | 0x3E6F40 | sig 16, same 765 |
 | kSkelInstEvaluateRva | 0x597CF0 | 0x5A9E20 | sig 48, same 4096 |
 | kRenderDeviceVtableRva | 0xE38E7C | 0x11AE2C0 | 21 votes; RTTI `.?AVUD3DRenderDevice11@@` |
