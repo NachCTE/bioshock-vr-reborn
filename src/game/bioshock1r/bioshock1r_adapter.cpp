@@ -171,6 +171,8 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
 
     // Looking down at water its half-size reflection takes more draws than the view (Welcome: 434 against 406).
     bvr::hud::set_half_size_not_world(true);
+    // By the sea windows of Fisheries the light mask takes more draws than the view (286 against 252).
+    bvr::hud::set_light_mask_not_world(true);
 
     // Walking into a wall must not look like the pause menu (s65). The world
     // pass is identified by a DSV-bound draw COUNT >= 32, and a view filled by

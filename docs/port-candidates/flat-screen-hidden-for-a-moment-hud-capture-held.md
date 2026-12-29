@@ -2,7 +2,7 @@
 
 Kind: a core switch BS1 opts into; BS2 and Infinite keep the old default.
 
-**Opt-in line:** `bvr::vr::hide_screen(ms)`; from a HUD elements provider, the plan's `hold`, `hide` and `picture` fields; `bvr::hud::set_half_size_not_world(true)` at start
+**Opt-in line:** `bvr::vr::hide_screen(ms)`; from a HUD elements provider, the plan's `hold`, `hide` and `picture` fields; `bvr::hud::set_half_size_not_world(true)` and `bvr::hud::set_light_mask_not_world(true)` at start
 
 **Core default:** never called; the plan's fields false and null, a half-size target still counts, so the HUD capture works as before
 

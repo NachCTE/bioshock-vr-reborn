@@ -1563,6 +1563,12 @@ the eye image. Looking around from where a level starts, the reflection also win
 SubBay, Arcadia, Recreation and Hephaestus. BS1 now keeps the rule on (the choice: `core/gfx/scene_vote.h`). DLSS SR does
 not trip it, because it makes the game's own back buffer smaller.
 
+**Many lights.** The light mask can win too (2026-12-28).
+It is an RGBA8 target of the view's own size in which the lights' shadows are gathered between the view's two passes, so the size rule does not see it.
+In the glass tunnel of Fisheries, at (-764, 4823) facing the round door, the mask took 286 draws and the view 252.
+The HUD, the wheel and the pause menu then went into the eye image, too large and cut off.
+The view is drawn in R11G11B10_FLOAT, so BS1 now lets an RGBA8 target count only when nothing else is drawn (`bvr::hud::set_light_mask_not_world`).
+
 The scene ends when the player controller or the `LevelInfo` is another object, or the level's clock goes back. The clock
 alone is not enough: a save made in `0-Lighthouse` loads the same map with a clock that can be ahead of the menu's.
 

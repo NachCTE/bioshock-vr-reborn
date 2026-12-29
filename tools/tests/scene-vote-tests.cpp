@@ -3,6 +3,8 @@
 //   ahead     - looking ahead the view takes the most draws, with the rule or without it
 //   down      - looking down at water the half-size reflection takes more (434 against 406 in Welcome): the view still
 //               wins with the rule, and loses without it (control)
+//   lights    - by the windows of Fisheries the light mask takes more (286 against 252): the view still wins when the
+//               mask is known, and loses when it is not (control); a mask alone still counts
 //   sizes     - the world has the back buffer's size in every DLSS mode, so the rule never drops it
 //   table     - draws are counted per target, a full table drops newcomers and keeps its counts
 #include "core/gfx/scene_vote.h"
@@ -41,7 +43,7 @@ static uintptr_t winner(const Pass (&passes)[P], unsigned frameWidth, bool rule)
 }
 
 int main() {
-    enum : uintptr_t { kReflection = 1, kView = 2, kHands = 3 };
+    enum : uintptr_t { kReflection = 1, kView = 2, kHands = 3, kLightMask = 4, kShadowMap = 5 };
 
     // ---- ahead ----
     const Pass ahead[] = {{kReflection, 1024, 420}, {kView, 2048, 618}, {kHands, 2048, 8}};
@@ -54,6 +56,22 @@ int main() {
     check_u(winner(down, 2048, false), kReflection, "looking down at water, without it (control)");
     const Pass odd[] = {{kReflection, 1032, 434}, {kView, 2065, 406}};
     check_u(winner(odd, 2065, true), kView, "half of an odd width, rounded down");
+
+    // ---- lights ----
+    for (bool known : {true, false}) {
+        SceneVote lights[4] = {};
+        for (int i = 0; i < 149; ++i) count_draw(lights, target(kView));
+        for (int i = 0; i < 286; ++i) count_draw(lights, target(kLightMask), known);
+        for (int i = 0; i < 144; ++i) count_draw(lights, target(kShadowMap));
+        for (int i = 0; i < 103; ++i) count_draw(lights, target(kView));
+        check_u(reinterpret_cast<uintptr_t>(busiest(lights)->res) / 16, known ? kView : kLightMask,
+                known ? "many lights, the mask known" : "many lights, the mask not known (control)");
+    }
+    SceneVote maskFirst[4] = {};
+    for (int i = 0; i < 40; ++i) count_draw(maskFirst, target(kLightMask), true);
+    check_u(reinterpret_cast<uintptr_t>(busiest(maskFirst)->res) / 16, kLightMask, "a mask alone still counts");
+    count_draw(maskFirst, target(kView));
+    check_u(reinterpret_cast<uintptr_t>(busiest(maskFirst)->res) / 16, kView, "a thin view after the mask wins");
 
     // ---- sizes ----
     for (unsigned w : {688u, 1024u, 1384u, 2064u, 3024u}) check_u(never_world(true, w, w), 0, "a target of the back buffer's size counts");

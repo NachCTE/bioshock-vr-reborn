@@ -9,6 +9,7 @@ namespace bvr::hud {
 struct SceneVote {
     ID3D11Resource* res; // identity only
     unsigned n;
+    bool lightMask; // see count_draw
 };
 
 // A water reflection is drawn at half size, and looking down it takes more draws than the view itself.
@@ -17,22 +18,25 @@ inline bool never_world(bool halfSizeNotWorld, unsigned targetWidth, unsigned fr
     return halfSizeNotWorld && frameWidth && targetWidth * 2 <= frameWidth;
 }
 
+// lightMask: the target the lights' shadows are gathered in, as large as the view. Where many lights shine it takes more
+// draws than the view itself.
 template <int N>
-void count_draw(SceneVote (&votes)[N], ID3D11Resource* res) {
+void count_draw(SceneVote (&votes)[N], ID3D11Resource* res, bool lightMask = false) {
     for (SceneVote& v : votes) {
         if (v.res && v.res != res) continue;
         v.res = res;
+        v.lightMask = lightMask;
         ++v.n;
         return;
     }
 }
 
-// The first of equals wins; nullptr when nothing was drawn.
+// A light mask wins only when nothing else was drawn. The first of equals wins; nullptr when nothing was drawn.
 template <int N>
 SceneVote* busiest(SceneVote (&votes)[N]) {
     SceneVote* best = nullptr;
     for (SceneVote& v : votes)
-        if (v.res && (!best || v.n > best->n)) best = &v;
+        if (v.res && (!best || (v.lightMask == best->lightMask ? v.n > best->n : best->lightMask))) best = &v;
     return best;
 }
 

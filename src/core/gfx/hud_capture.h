@@ -364,6 +364,9 @@ bool scene_leader_latch();
 // world. A water reflection drawn at half size can take more draws than the view itself (looking down at the sea).
 // BS1 keeps it on (bioshock1r_adapter.cpp).
 void set_half_size_not_world(bool on);
+// 2026-12-28 (additive, off by default): for a game that draws its world in a float format. While on, an RGBA8 target is
+// voted the world only when nothing else is drawn: BS1's light mask has that format and the view's size.
+void set_light_mask_not_world(bool on);
 unsigned scene_leader_rescues();
 
 // The latch above only rescues a world it was once confident about. A small level
