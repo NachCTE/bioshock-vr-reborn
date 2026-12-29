@@ -1780,12 +1780,12 @@ The buffer must still be the newest one of its class, which proves that nothing 
 
 The lamps' shadows are what makes the glass tunnels of Neptune's Bounty slow: about 3.4 of 10 ms of the main thread for both eyes.
 0x692AB0 collects them for a view: for every lamp and every caster it chooses a map size from the size on the screen, rounded up to 16, and packs the maps into one 1024x1024 atlas.
-When the atlas is full it draws what it has (`kShadowBatchRva`) and starts again, which gives up to 24 batches a view there.
+When the atlas is full it draws what it has (`kShadowBatchRva`) and starts again, which gives up to 37 batches a view there.
 
 A batch has four steps: clear the atlas, draw the depth of every caster as the lamp sees it, make a 256x256 copy of the atlas, and project every shadow onto the picture.
 Only the last step depends on the eye.
 Its record of a shadow (0xD0 bytes, built by 0x690FE0) holds the lamp, the casters, the lamp's matrices, the rectangle in the atlas and the fade.
-The words at 0x18, 0x1C and from 0xBC on are never written, so they differ without a reason.
+The words at 0x18, 0x1C and from 0xC4 on are never written, and a lamp's shadow leaves 0xBC and 0xC0 out too, so they differ without a reason.
 
 `shadow_share.cpp` gives every batch of the first eye an atlas of its own.
 When a batch of the second eye has the same records, it runs with that atlas and without the first three steps.
@@ -1801,3 +1801,25 @@ In the glass tunnels, with up to 24 atlases a view, that took 0.55 ms a frame fo
 
 `shadow_pack.h` keeps for every node the side of the largest square that still fits below it and passes over what is too small.
 It ends at the node the engine's own search would end at, and the engine splits that node as before, so the atlases come out the same.
+
+## 2026-12-29 - How a shadow gets onto the picture
+
+The last step of a shadow batch lays every shadow on the picture by itself (0x76E030, slot 0xE0 of the render device's vtable), up to 260 times an eye in the glass tunnels.
+Each takes two draws of a box, which is the part of the lamp's light the shadow can be in.
+The first marks in the stencil buffer the pixels whose surface is inside the box; the second reads the depth of a marked pixel, finds its place in the shadow map and writes how much light is taken.
+
+There are two kinds, told apart by the word at 0xB8 of the record:
+
+- 0: a lamp's shadow. It is added to one channel of a picture that the lighting reads later. The channel is in bits 14 and 15 at 0x90 of the lamp.
+- 1: a shadow without a lamp. It multiplies the picture by the colour at 0xBC (squared, with a linear alpha), and fades out over the distance at 0xC0 behind the end of the shadow map.
+
+A record without casters has a texture at 0xB4 instead of a map and shades a whole light.
+
+The record has two matrices from the world to the lamp, at 0x20 and 0x60.
+They differ in the depth: the first reaches 1 where the shadow map ends, the second where the box ends.
+The rectangle at 0xA0 is the map in the atlas, and its centre is half a texel off the middle.
+Around an edge, where the small copy of the atlas is above 0, the shader takes a 3x3 tent of comparisons, elsewhere a single one at (-1, -1).
+
+Laying all shadows of a view in one pass of our own gave the same picture and saved 0.3 to 0.5 ms of the main thread a frame.
+It cost the graphics card 0.1 to 0.7 ms more an eye than the engine's draws, and the frame rate fell in the tunnels, so it is not in the mod.
+There the card is as busy as the main thread: at 2736x2836 an eye on an RTX 5080 it needs about 8.5 ms a frame, 4 of them for the lit surfaces and 2 for these shadows.
