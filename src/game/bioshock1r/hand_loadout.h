@@ -150,6 +150,26 @@ struct CastRouter {
     }
 };
 
+// ---- gun + plasmid: the gun stays out ------------------------------------------------------------------------------
+// A new plasmid makes the game switch to it and put the gun away (ShockPlayer.AddAvailableAbilityClass, issue #363).
+// With gun + plasmid on the player never asks for plasmid mode, so once the game's hands idle there after a gun, the
+// gun is asked back; the new plasmid stays in the other hand. A save made in plasmid mode shows no gun first.
+struct GunKeep {
+    static constexpr uint64_t kRetryMs = 700; // an equip that did not take is asked again
+    bool hadGun = false;
+    uint64_t askedMs = 0;
+    bool ask(bool enabled, bool weaponMode, bool abilityIdle, uint64_t nowMs) {
+        if (!enabled || weaponMode) {
+            hadGun = enabled;
+            askedMs = 0;
+            return false;
+        }
+        if (!hadGun || !abilityIdle || (askedMs && nowMs - askedMs < kRetryMs)) return false;
+        askedMs = nowMs;
+        return true;
+    }
+};
+
 // ---- the aim aids (laser, reticle) --------------------------------------------------------------------------------
 // 2026-12-16: the wrench and the research camera do not shoot along a ray: no aid while one is in hand. Nor before
 // the item is known (an empty key): a wrench just picked up showed the laser until its name was read.

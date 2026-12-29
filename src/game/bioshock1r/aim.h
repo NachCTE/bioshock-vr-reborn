@@ -111,6 +111,8 @@ bool dual_plasmids();
 // 2026-12-11: gun + plasmid (F10 Controls > Gun + plasmid) is on and a weapon is in hand: the left hand's plasmid
 // runs on the second hands (second_hands.h), cast by the left trigger, and the game keeps the gun out.
 bool gun_plasmid();
+// The F10 setting alone, whatever is in hand.
+bool gun_plasmid_on();
 // The camera is the gameplay view (no menu, cinematic or scripted camera) as of the last CalcView.
 bool gameplay_view();
 // Where a drawn hand points, as the headset shows it (LOCAL space, metres; `dir` a unit vector): its fire ray, from the

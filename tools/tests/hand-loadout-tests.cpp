@@ -191,6 +191,18 @@ int main() {
         CastPlan p = r.take(single, 10, -1);
         check(!p.hand[1], "the right hand let go of the plasmid: its latch does not cast", p.count(), 0);
     }
+    // gun + plasmid: a new plasmid makes the game put the gun away (issue #363); it is asked back
+    {
+        GunKeep k;
+        check(!k.ask(true, false, true, 0), "gun keep: no gun seen yet (a save in plasmid mode) asks nothing");
+        check(!k.ask(true, true, false, 10), "gun keep: the gun out asks nothing");
+        check(!k.ask(true, false, false, 20), "gun keep: not while the hands are busy or a screen is up");
+        check(k.ask(true, false, true, 30), "gun keep: hands idle in plasmid mode - ask the gun back");
+        check(!k.ask(true, false, true, 40), "gun keep: once, not every frame");
+        check(k.ask(true, false, true, 30 + GunKeep::kRetryMs), "gun keep: asked again when it did not take");
+        check(!k.ask(false, false, true, 2000), "gun keep: gun + plasmid off");
+        check(!k.ask(true, false, true, 3000), "gun keep: off forgets the gun");
+    }
     printf("hand-loadout: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

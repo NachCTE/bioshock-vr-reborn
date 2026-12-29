@@ -1958,6 +1958,7 @@ bool gun_plasmid() {
     return g_gunPlasmid.load(std::memory_order_relaxed) && g_weaponInHand.load(std::memory_order_relaxed) &&
            hands::active_hand() == 1;
 }
+bool gun_plasmid_on() { return g_gunPlasmid.load(std::memory_order_relaxed); }
 bool gameplay_view() { return g_gameplayView; }
 void set_aids_suppressed(bool on) { g_aidsSuppressed.store(on, std::memory_order_relaxed); }
 bool plasmid_ray_right(float origin[3], float dir[3]) {
