@@ -280,6 +280,11 @@ inline void extra_row(const Live& m, int x, ElementCfg* e) {
     e->active = m.known && (x == kNewDiary ? m.newDiary : x == kChoice ? m.choice : m.challengeTimer);
     e->text = x != kChallengeTimer;
 }
+// The movie shows the ammo or the plasmid by the last SetActiveHands it got. Every hands actor sends it, the second hands
+// too, and a leftover of theirs in a save: a plasmid's name stood in the slot with a gun out. The movie then took the gun
+// for put away, and a weapon wheel hid the slot until the next shot. True = the ammo has to be asked for.
+inline bool ammo_row_lost(bool toldPlasmid, bool gunInGameHands) { return toldPlasmid && gunInGameHands; }
+
 // What of its rectangle the prompt takes along to the thing. The pickup lines, the "new diary" box, the ADAM count and the
 // dollars reach into it: on the panel that is no matter, but away from it they were cut in two. Columns, as build_plan needs.
 inline void prompt_parts(bool newDiary, ElementCfg* e) {

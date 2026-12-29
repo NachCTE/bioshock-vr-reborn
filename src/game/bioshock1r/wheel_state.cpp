@@ -138,6 +138,8 @@ void __cdecl detour(void* movie, const char* method, const char* fmt, ...) {
         if (is_hud(movie)) {
             drop = research_camera::drop_hud_call(method);
             hud_elements::note_hud_call(method);
+            if (!strcmp(method, "SetActiveHands") && fmt && !strcmp(fmt, "%ls"))
+                hud_elements::note_hud_hands(!wcscmp(*reinterpret_cast<const wchar_t* const*>(&fmt + 1), L"Ability"));
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         drop = false;

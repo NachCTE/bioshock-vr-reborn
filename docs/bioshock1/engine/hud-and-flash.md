@@ -692,10 +692,13 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   the maximum (`setHealthBar`/`setBioAmmoBar`: BGMid width x max/100, the end cap follows).
 - **Ammo and plasmid share ONE slot.** `ammoScrollBar` (the three-ring ammo holder, ~55..290 x
   552..668) and `CurrentAbilityName` (the plasmid gear and name bar, 58..483 x 591..670, frame 2)
-  sit on top of each other. `SetActiveHands("Weapon"|"Plasmid")` (called from `Hands.uc`) shows
+  sit on top of each other. `SetActiveHands("Weapon"|"Ability")` (called from `Hands.uc`) shows
   one and hides the other (`ammoScrollBar._visible`, `CurrentAbilityName.gotoAndStop(1|2)`), so
   they are separated by STATE: two rows on one rectangle, the active one chosen from the held
   item (`aim.cpp`'s profile hand: plasmids are hand 0).
+  Every hands actor makes that call from `Hands.SetHandsMode`, so the mod's second hands, and one of theirs left in a save, told the movie "Ability" with a gun in the game's hands.
+  The movie then sent `SwitchHandModes` when a weapon wheel opened and hid the slot, and no ammo count showed until a shot made the game's hands call again.
+  `keep_ammo_with_gun` answers such a call with "Weapon" while the game's hands are in weapon mode.
 - **The weapon and plasmid wheels** are `HandsIcons`' two 8-slot radials (`weaponScrollBar`,
   `abilityScrollBar`, "SELECT WEAPON" / "SELECT PLASMID"), both at (-393,209) inside HandsIcons
   (root 19.2+160, -25.95, scale 1.75): the wheel's centre is stage (662, 340), open size about
