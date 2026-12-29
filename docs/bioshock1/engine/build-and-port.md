@@ -104,6 +104,7 @@ unanimous for every entry.
 | kShadowBatchRva | - | 0x693520 | derived on this build: holds the string "Render Shadow Infos %i"; [Shadow maps once for both eyes](rendering-and-lenses.md) |
 | kShadowDepthRva | - | 0x6BA1C0 | derived on this build: the first loop of the batch calls it for every shadow |
 | kShadowBeginRva, kShadowEndRva | - | 0x76D530, 0x76D5E0 | derived on this build: slots 0x14 and 0x18 of the render device's vtable (RVA 0x11B13D8), called by the batch before and after that loop |
+| kAtlasFindRva | - | 0x692830 | derived on this build: 0x692AB0, which fills the shadow atlases, calls it twice for every shadow; [Room in the shadow atlas](rendering-and-lenses.md) |
 | kStaticMeshDrawRva | 0x3DBCF0 | 0x3E6F40 | sig 16, same 765 |
 | kSkelInstEvaluateRva | 0x597CF0 | 0x5A9E20 | sig 48, same 4096 |
 | kRenderDeviceVtableRva | 0xE38E7C | 0x11AE2C0 | 21 votes; RTTI `.?AVUD3DRenderDevice11@@` |

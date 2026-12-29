@@ -836,6 +836,11 @@ inline constexpr uint32_t kTargetsShadowSmallOffset = 0x34;
 inline constexpr uint32_t kTargetSurfaceOffset = 0x4;
 inline constexpr uint32_t kTargetRtvOffset = 0x24;
 inline constexpr uint32_t kTargetSrvOffset = 0x28;
+// The search for room in an atlas, thiscall(layout; node, w, h, may the used size grow), ret 0x10, recursive. The layout
+// and its nodes are in shadow_pack.h.
+inline constexpr uint32_t kAtlasFindRva = 0x692830;
+inline constexpr uint8_t kAtlasFindPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C,
+                                                 0x8B, 0x45, 0x0C, 0x8B, 0x51, 0x0C};
 
 // ---- s87: THE SKIN PALETTE (CPU skinning; Dishonored's palette route) --------------------
 // BS1 skins skeletal meshes ON THE CPU. The hands are ONE draw of 26178 indices (NEWPlayerHands

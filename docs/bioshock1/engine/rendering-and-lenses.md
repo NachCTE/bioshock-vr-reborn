@@ -1792,3 +1792,12 @@ When a batch of the second eye has the same records, it runs with that atlas and
 83 to 100 % of the second eye's batches do; the others contain a map whose size differs between the eyes, and are drawn as before.
 The engine finds the atlas through two texture objects (`kTargetsShadowAtlasOffset`, `kTargetsShadowSmallOffset`), so their views are exchanged for the length of the batch and put back.
 An atlas with its copy takes 4.25 MB of video memory, and they are made as batches need them.
+
+## 2026-12-29 - Room in the shadow atlas
+
+0x692AB0 fills one atlas at a time: it walks the list of all shadows that are left and asks `kAtlasFindRva` for a place for each, first within the part of the atlas already in use, then in all of it.
+The search walks a tree of rectangles and has no memory, so in a full atlas every question visits every node.
+In the glass tunnels, with up to 24 atlases a view, that took 0.55 ms a frame for both eyes.
+
+`shadow_pack.h` keeps for every node the side of the largest square that still fits below it and passes over what is too small.
+It ends at the node the engine's own search would end at, and the engine splits that node as before, so the atlases come out the same.
