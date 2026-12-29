@@ -1394,8 +1394,11 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   with the right fingers closed (about 105 to 130 degrees summed over each finger's three joints, against about 20
   at rest). The game plays them only for the shutter and the film; its idle for the camera is none, a flat hand.
   While the camera is held, `palette.cpp` re-poses the weapon hand's fingers with CameraFire's joint rotations
-  (parents first, each joint keeping its drawn offset): on the copy before the mirror for the left hand, before
-  the hands are placed for the right.
+  (parents first, each joint at its rest offset): on the final pose of the drawn hand, just before it is placed.
+  The rest offset matters (2026-12-28): a right hand drawn from a mirrored plasmid pose has its joints spaced wider, and with the drawn offsets its fingers hovered above a camera held in the left hand.
+  The grip also comes after the free hand's own finger corrections, which would otherwise be added on top of it.
+  The thumb is the exception (2026-12-28): the clip's covers the finder, so its three joints are ours.
+  They were solved on the hand's own skin and bones: the pad flat on the back face, upright between the finder's ring and the body's edge.
 - **The button under the hand.** The game's mesh has its shutter button, the large dial on the top, at the far end from
   the hand.
   The mesh is flipped along its own X as it loads, so the button lies under the holding hand's fingers in either hand;
@@ -1404,6 +1407,7 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   hand's own, reflected in the camera's middle plane (`camera_hold.h`): the wrist through the rig's left-right basis,
   the fingers by the same grip through the same basis, in the game's hands and in the second hands alike.
   Its palm takes hold within 8 cm of that place and lets go past 14 cm.
+  What a plasmid hangs on the free hand (Security Bullseye's ball, the ice shards, the insects) is hidden while that hand holds the camera (`rig2_effects_hide`): the ball covered the finder.
   Only the drawn hand's target moves (`bones.cpp hold_camera_with_free_hand`), so the arm and the sleeve follow; the
   aim, the photo and the grabs still read the controllers, and the camera points with the holding hand alone.
 - **Past the eye's view.** The lens shows the eye's own image, so a camera turned away from the head's view asks for
