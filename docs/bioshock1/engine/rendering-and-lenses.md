@@ -1815,6 +1815,10 @@ There are two kinds, told apart by the word at 0xB8 of the record:
 
 A record without casters has a texture at 0xB4 instead of a map and shades a whole light.
 
+A character can have both kinds at once, and the engine takes the second away as the character walks out of the place that gives it.
+Its colour starts near white and darkens over about ten frames, so the shadow fades in; at the end it leaves the list at full strength, so it vanishes in one frame.
+In Neptune's Bounty this happens to splicers about a step from the door at the end of the glass corridor, with and without the mod's own handling of the shadow maps.
+
 The record has two matrices from the world to the lamp, at 0x20 and 0x60.
 They differ in the depth: the first reaches 1 where the shadow map ends, the second where the box ends.
 The rectangle at 0xA0 is the map in the atlas, and its centre is half a texel off the middle.
