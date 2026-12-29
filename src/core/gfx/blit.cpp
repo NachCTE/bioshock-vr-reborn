@@ -71,6 +71,7 @@ QuadOut vs_quad(uint id : SV_VertexID) {
     o.uv = lerp(rect.xy, rect.zw, o.at);
     return o;
 }
+float4 ps_opaque() : SV_Target { return 1; }
 // The outermost pixel fades: a hard edge steps from pixel to pixel as the head moves.
 float4 ps_quad(QuadOut i) : SV_Target {
     float2 in_px = min(i.at, 1 - i.at) / max(fwidth(i.at), 1e-6);
@@ -461,7 +462,59 @@ bool stretch_copy(ID3D11DeviceContext* ctx, ID3D11Texture2D* dst, ID3D11Texture2
     return true;
 }
 
+namespace {
+ID3D11PixelShader* g_psOpaque = nullptr;
+ID3D11BlendState* g_alphaOnly = nullptr;
+
+void release_opaque() {
+    if (g_psOpaque) { g_psOpaque->Release(); g_psOpaque = nullptr; }
+    if (g_alphaOnly) { g_alphaOnly->Release(); g_alphaOnly = nullptr; }
+}
+} // namespace
+
+bool opaque_alpha(ID3D11DeviceContext* ctx, UINT vertexCount, UINT startVertex) {
+    static bool failed = false;
+    if (failed) return false;
+    if (!g_alphaOnly) {
+        ID3D11Device* dev = nullptr;
+        ctx->GetDevice(&dev);
+        ID3DBlob* ps = nullptr;
+        D3D11_BLEND_DESC bd{};
+        bd.RenderTarget[0].SrcBlend = bd.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+        bd.RenderTarget[0].DestBlend = bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
+        bd.RenderTarget[0].BlendOp = bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALPHA;
+        const bool ok = dev &&
+            SUCCEEDED(D3DCompile(kShader, strlen(kShader), nullptr, nullptr, nullptr, "ps_opaque", "ps_4_0", 0, 0, &ps, nullptr)) &&
+            SUCCEEDED(dev->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &g_psOpaque)) &&
+            SUCCEEDED(dev->CreateBlendState(&bd, &g_alphaOnly));
+        if (ps) ps->Release();
+        if (dev) dev->Release();
+        if (!ok) {
+            release_opaque();
+            failed = true;
+            BVR_LOG("[blit] opaque alpha FAILED - a film on the HUD panel stays see-through");
+            return false;
+        }
+    }
+    ID3D11PixelShader* oldPs = nullptr;
+    ctx->PSGetShader(&oldPs, nullptr, nullptr);
+    ID3D11BlendState* oldBlend = nullptr;
+    FLOAT oldBf[4];
+    UINT oldMask = 0;
+    ctx->OMGetBlendState(&oldBlend, oldBf, &oldMask);
+    ctx->PSSetShader(g_psOpaque, nullptr, 0);
+    ctx->OMSetBlendState(g_alphaOnly, nullptr, 0xFFFFFFFF);
+    ctx->Draw(vertexCount, startVertex);
+    ctx->PSSetShader(oldPs, nullptr, 0);
+    ctx->OMSetBlendState(oldBlend, oldBf, oldMask);
+    if (oldPs) oldPs->Release();
+    if (oldBlend) oldBlend->Release();
+    return true;
+}
+
 void release() {
+    release_opaque();
     release_quad();
     release_stretch();
     if (g_vs) { g_vs->Release(); g_vs = nullptr; }

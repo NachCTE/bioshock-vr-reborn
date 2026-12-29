@@ -50,10 +50,10 @@ bool active() { return g_enabled.load(std::memory_order_relaxed) && !camera_rend
 std::atomic<float> g_coneDeg{50.0f};
 // Where the camera sits in the hand: the body in R_grip's frame (uu, then degrees about its x, y, z), drawn by
 // camera_render; the screen in the hand's aim pose (meters, XR axes: x right, y up, z back) and its side.
-// The mesh is centred on its bounds (34 x 28.5 x 37.5 uu: X across, its lens along Y, Z up). The body's place was
-// tuned by the user in the headset (F10 > Hands > Research camera, 2026-12-16): held up like a real camera, the
-// fingers closed on it.
-float g_bodyUu[3] = {6.5f, -6.6f, 0.9f};
+// The mesh is centred on its bounds (34 x 28.5 x 37.5 uu: X across, its lens along Y, Z up). The body's turn was
+// tuned by the user in the headset (F10 > Hands > Research camera, 2026-12-16): held up like a real camera. Its place
+// goes with the size: the palm on the body's side, the index finger over the shutter's corner.
+float g_bodyUu[3] = {3.8f, -9.1f, 0.0f};
 float g_bodyDeg[3] = {82.0f, 0.0f, 90.0f};
 // The screen and the photo's cone turned against the aim pose (degrees about its x, y, z: pitch, yaw, roll), since a
 // camera held up does not point where a gun would. Yaw and roll mirror in the left hand.
@@ -69,7 +69,7 @@ float g_screenSide = 22.0f;
 std::atomic<uint64_t> g_shutterMs{0};
 std::atomic<bool> g_takePending{false};
 constexpr uint64_t kShutterCloseMs = 120, kFlashMs = 300;
-float g_meshScale = 0.4f;
+float g_meshScale = 0.55f;
 
 // The camera this frame (game thread).
 CameraLens g_lens;
@@ -297,6 +297,7 @@ void set_enabled(bool on) {
 }
 bool enabled() { return g_enabled.load(std::memory_order_relaxed); }
 bool in_hand() { return g_held; }
+float size() { return g_meshScale; }
 void set_cone_deg(float fullAngle) { g_coneDeg.store(fullAngle < 10.0f ? 10.0f : fullAngle > 90.0f ? 90.0f : fullAngle); }
 float cone_deg() { return g_coneDeg.load(std::memory_order_relaxed); }
 

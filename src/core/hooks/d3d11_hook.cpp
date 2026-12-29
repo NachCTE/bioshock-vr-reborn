@@ -123,7 +123,8 @@ HRESULT WINAPI PresentDetour(IDXGISwapChain* swapchain, UINT syncInterval, UINT 
             ID3D11DeviceContext* context = nullptr;
             device->GetImmediateContext(&context);
             if (context) {
-                if (!diag::skip("letterbox")) hud::letterbox_sample(context, swapchain);
+                static const bool sampled = !diag::skip("letterbox"); // the environment is read once
+                if (sampled) hud::letterbox_sample(context, swapchain);
                 context->Release();
             }
             device->Release();
@@ -132,12 +133,13 @@ HRESULT WINAPI PresentDetour(IDXGISwapChain* swapchain, UINT syncInterval, UINT 
     vr::set_present_stage("vrBegin");
     vr::on_present_begin(swapchain); // xrWaitFrame paces the game while a session runs
     vr::set_present_stage("overlay");
+    static const bool overlayOn = !diag::skip("overlay");
     { frame_pacing::Scope span(frame_pacing::Overlay);
-      if (!diag::skip("overlay")) overlay::on_present(swapchain); }
+      if (overlayOn) overlay::on_present(swapchain); }
     vr::set_present_stage("vrEnd");
     vr::on_present_end(swapchain);   // processes/captures eyes, then submits separate UI layers
     { frame_pacing::Scope span(frame_pacing::Mirror);
-      if (!diag::skip("overlay")) overlay::draw_mirror(); } // desktop only, after every eye consumer
+      if (overlayOn) overlay::draw_mirror(); } // desktop only, after every eye consumer
     vr::set_present_stage("hudPresent");
     // HUD capture rolls LAST: every consumer of the redirected HUD RT (eye
     // capture, window composite, quad copy - all inside on_present_end) has

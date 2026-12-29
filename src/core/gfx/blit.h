@@ -54,6 +54,10 @@ bool stretch_band(ID3D11DeviceContext* ctx, ID3D11RenderTargetView* dst,
                   ID3D11ShaderResourceView* src, UINT dstW, UINT dstH,
                   float topFrac, float heightFrac);
 
+// Repeat the draw that was just made, writing only alpha 1: for a draw that replaces what is under it while its shader's
+// alpha says otherwise. Everything but the pixel shader and the blend state stays as the draw had it.
+bool opaque_alpha(ID3D11DeviceContext* ctx, UINT vertexCount, UINT startVertex);
+
 // Texture to texture: a plain CopyResource when the sizes match, else a bilinear
 // stretch (through sampleable / renderable intermediates, so neither texture needs a
 // view of its own). For the eye swapchains when a super-resolution output size makes

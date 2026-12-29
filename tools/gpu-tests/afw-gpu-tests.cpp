@@ -9,6 +9,7 @@
 #include "game/bioshock1r/afw_gpu.h"
 #include "game/bioshock1r/afw_motion.h"
 
+#include <deque>
 #include <algorithm>
 
 using namespace gt;
@@ -234,6 +235,151 @@ int main() {
                 }
             }
         }
+    }
+    // Light that flickers, or a film on the walls. The left eye is rebuilt from an image drawn before
+    // the change. The player turns, the head sways and the hand moves meanwhile.
+    {
+        const uint32_t W = 640, H = 600;
+        Scene s0 = make_scene(), s1 = make_scene(), s2 = make_scene();
+        s0.detail = s1.detail = s2.detail = 0.25;
+        s1.objShift[1] = 2.5; s2.objShift[1] = 5.0;
+        const Cam h0 = head(-150, 20, 60, 0.0, -4.0, W, H), h2 = head(-147, 20.6, 60, 0.8, -4.0, W, H);
+        const Cam r2 = eye_of(h2, +1), l2 = eye_of(h2, -1);
+        // `own`: a constant sheen only the right eye sees, as a highlight would be.
+        // `film` >= 0: a picture on the walls that scrolls, at this moment of it. -2: still bars in front
+        // of them that write no depth.
+        auto lit = [&](const Scene& s, const Cam& c, double brightness, double own, double film = -1) {
+            Render r = render(s, c, W, H, kNear, kFar, 2);
+            for (size_t i = 0; i < r.rgba.size(); ++i) {
+                uint32_t& px = r.rgba[i];
+                double light = brightness;
+                if (film >= 0 || film == -2) {
+                    double d[3];
+                    pixel_dir(c, W, H, i % W + 0.5, i / W + 0.5, d);
+                    const Hit hit = s.cast(c.loc, d);
+                    if (hit.id == 0 && film == -2) {
+                        const double y = c.loc[1] + (hit.p[1] - c.loc[1]) * 0.7, x = c.loc[0] + (hit.p[0] - c.loc[0]) * 0.7;
+                        if (std::fmod(std::fabs(x + y), 12.0) < 1.0) light *= 1.8;
+                    } else if (hit.id == 0) light *= 0.7 + 0.3 * std::sin(0.25 * (hit.p[0] + hit.p[1] + hit.p[2]) + film);
+                }
+                uint32_t v = 0xFF000000u;
+                for (int k = 0; k < 24; k += 8) v |= (uint32_t)std::min(255.0, ((px >> k) & 255) * light + own * 255 + 0.5) << k;
+                px = v;
+            }
+            return r;
+        };
+        std::vector<uint8_t> handMask((size_t)W * H, 0);
+        for (uint32_t y = 0; y < H; ++y)
+            for (uint32_t x = 0; x < W; ++x) {
+                double d[3];
+                pixel_dir(l2, W, H, x + 0.5, y + 0.5, d);
+                handMask[(size_t)y * W + x] = s2.cast(l2.loc, d).id == 3 || s1.cast(l2.loc, d).id == 3 || s0.cast(l2.loc, d).id == 3;
+            }
+        std::vector<float> image;
+        static constexpr double kSway = 0.04, kWalk = 1;   // 10 cm/s, a fast walk
+        // The light (and the film) in the fresh eye's image before, in the held one and now.
+        auto step = [&](double before, double after, double own, bool follow, double film0 = -1, double film1 = -1, double film2 = -1,
+                        double pace = kSway) -> Score {
+            const bool rest = pace == 0;   // nothing moves, only the picture changes
+            const double turn = rest ? 0 : 0.4;
+            const Cam c0 = eye_of(head(-147 - 3 * pace, 20.6 - 0.6 * pace, 60, 0.8 - 2 * turn, -4.0, W, H), +1);
+            const Cam c1 = eye_of(head(-147 - 1.5 * pace, 20.6 - 0.3 * pace, 60, 0.8 - turn, -4.0, W, H), -1);
+            const Render a0 = lit(rest ? s2 : s0, c0, before, own, film0), a1 = lit(rest ? s2 : s1, c1, before, 0, film1), a2 = lit(s2, r2, after, own, film2);
+            Gpu g0, g1, g2;
+            const af::Source R0 = source_of(g0, a0, W, H, a0, W, H, c0), L1 = source_of(g1, a1, W, H, a1, W, H, c1),
+                             R2 = source_of(g2, a2, W, H, a2, W, H, r2);
+            af::Params p;
+            p.w = W; p.h = H; p.target = to_tcam(l2);
+            if (follow) p.before = R0;
+            if (!warp.run(dev, ctx, L1, R2, p, why, sizeof(why))) return Score{1, 1, 1};
+            image = readback(warp.out());
+            return score(image, lit(s2, l2, after, 0, film2), handMask, W, H);
+        };
+        const Score dimOff = step(1.0, 0.7, 0, false), dim = step(1.0, 0.7, 0, true);
+        const Score upOff = step(0.7, 1.0, 0, false), up = step(0.7, 1.0, 0, true);
+        const Score still = step(1.0, 1.0, 0.1, false), steady = step(1.0, 1.0, 0.1, true);
+        printf("    error (mean / hand region), follow vs not: light down %.4f / %.4f vs %.4f / %.4f | up %.4f / %.4f vs %.4f / %.4f"
+               " | steady %.4f / %.4f vs %.4f / %.4f\n", dim.mean, dim.handRegion, dimOff.mean, dimOff.handRegion, up.mean,
+               up.handRegion, upOff.mean, upOff.handRegion, steady.mean, steady.handRegion, still.mean, still.handRegion);
+        check(dim.mean < 0.4 * dimOff.mean && up.mean < 0.4 * upOff.mean, "a flickering light reaches the held eye in the same present",
+              "down %.4f vs %.4f, up %.4f vs %.4f", dim.mean, dimOff.mean, up.mean, upOff.mean);
+        // Behind the hand only the held eye sees the wall, so there the light stays a present old.
+        check(dim.handRegion < 0.75 * dimOff.handRegion && up.handRegion < 0.75 * upOff.handRegion,
+              "most of the light follows beside a moving hand too", "down %.4f vs %.4f, up %.4f vs %.4f", dim.handRegion,
+              dimOff.handRegion, up.handRegion, upOff.handRegion);
+        check(steady.mean < still.mean * 1.03 + 0.0002 && steady.handRegion < still.handRegion * 1.03 + 0.0002,
+              "steady light: no smear, no trail behind the hand, the other eye's highlights stay there",
+              "mean %.4f vs %.4f, hand region %.4f vs %.4f", steady.mean, still.mean, steady.handRegion, still.handRegion);
+
+        // A film moves ON the walls and the mean light stays: before the held image, or after it.
+        const Score lateOff = step(1, 1, 0, false, 0, 0, 1.5), late1 = step(1, 1, 0, true, 0, 0, 1.5);
+        const Score earlyOff = step(1, 1, 0, false, 0, 1.5, 1.5), early = step(1, 1, 0, true, 0, 1.5, 1.5);
+        check(late1.mean < 0.4 * lateOff.mean, "a film on a wall shows both eyes one moment", "%.4f vs %.4f", late1.mean, lateOff.mean);
+        check(early.mean < earlyOff.mean * 1.1 + 0.0005, "a held image that already has that moment gets no worse", "%.4f vs %.4f",
+              early.mean, earlyOff.mean);
+
+        // One that changes in every present: the held image shows neither moment.
+        const Score restOff = step(1, 1, 0, false, 0, 1.5, 3, 0), rest = step(1, 1, 0, true, 0, 1.5, 3, 0);
+        check(rest.mean < 0.25 * restOff.mean, "a film that changes in every present shows both eyes one moment", "%.4f vs %.4f",
+              rest.mean, restOff.mean);
+
+        const Score swayOff = step(1, 1, 0, false, 0, 1.5, 3), sway = step(1, 1, 0, true, 0, 1.5, 3);
+        check(sway.mean < 0.5 * swayOff.mean, "it does so while the head sways too", "%.4f vs %.4f", sway.mean, swayOff.mean);
+
+        // In a walk the fix steps back, and the image is what it was without it.
+        const Score walkOff = step(1.0, 0.7, 0, false, -1, -1, -1, kWalk), walk = step(1.0, 0.7, 0, true, -1, -1, -1, kWalk);
+        check(walk.mean < walkOff.mean * 1.01, "a walk in flickering light gets no worse", "%.4f vs %.4f", walk.mean, walkOff.mean);
+
+        // A bright pixel where the plain rebuild has none within 3 pixels is a ghost of a bar.
+        step(0.5, 0.5, 0, false, -2, -2, -2, kWalk);
+        const std::vector<float> plain = image;
+        step(0.5, 0.5, 0, true, -2, -2, -2, kWalk);
+        int ghosts = 0;
+        for (int y = 3; y < (int)H - 3; ++y)
+            for (int x = 3; x < (int)W - 3; ++x) {
+                float brightest = 0;
+                for (int j = -3; j <= 3; ++j)
+                    for (int i = -3; i <= 3; ++i) brightest = (std::max)(brightest, plain[((size_t)(y + j) * W + x + i) * 4 + 1]);
+                ghosts += image[((size_t)y * W + x) * 4 + 1] - brightest > 0.06f;
+            }
+        check(ghosts < 150, "bars that write no depth leave no ghosts in a walk", "%d of %u pixels", ghosts, W * H);
+
+        // The hand moves while the light flickers, then both stop: nothing may go on bouncing
+        // between the eyes afterwards.
+        const double light[12] = {1.0, 1.0, 0.7, 0.7, 1.0, 1.0, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7};
+        const Cam cams[2] = {eye_of(h0, -1), eye_of(h0, +1)};
+        auto play = [&](bool follow) {
+            std::deque<Gpu> gpus;
+            std::vector<af::Source> src;
+            std::vector<std::vector<float>> out;
+            for (int k = 0; k < 12; ++k) {
+                Scene s = make_scene();
+                s.detail = 0.25;
+                s.objShift[1] = 2.5 * std::min(k, 5);
+                gpus.emplace_back();
+                src.push_back(source_of(gpus.back(), lit(s, cams[k & 1], light[k], 0), W, H, render(s, cams[k & 1], W, H, kNear, kFar, 2),
+                                        W, H, cams[k & 1]));
+                if (!k) continue;
+                af::Params p;
+                p.w = W; p.h = H; p.target = to_tcam(cams[(k & 1) ^ 1]);
+                if (follow && k > 1) p.before = src[k - 2];
+                if (!warp.run(dev, ctx, src[k - 1], src[k], p, why, sizeof(why))) return out;
+                out.push_back(readback(warp.out()));
+            }
+            return out;
+        };
+        const auto on = play(true), off = play(false);
+        // Pixels that differ from the plain rebuild by 2/255 or more, 2 and 6 presents after the stop.
+        auto left = [&](size_t k) {
+            int n = 0;
+            for (size_t i = 0; k < on.size() && k < off.size() && i < (size_t)W * H; ++i)
+                n += std::fabs(on[k][i * 4] - off[k][i * 4]) + std::fabs(on[k][i * 4 + 1] - off[k][i * 4 + 1]) +
+                     std::fabs(on[k][i * 4 + 2] - off[k][i * 4 + 2]) >= 3 * 2 / 255.0f;
+            return n;
+        };
+        const int during = left(3), soon = left(7), late = left(10);
+        check(on.size() == 11 && during > 10000 && soon < 300 && late < 30, "a hand that moved in flickering light leaves no outline",
+              "%d pixels changed during the flicker, %d two presents after it, %d at the end", during, soon, late);
     }
     // The viewmodel: a hand that moves WITH the camera (the game's hands follow the head and
     // the controllers). One frame of walking with the sticks at the headset's rate: 1.5 uu

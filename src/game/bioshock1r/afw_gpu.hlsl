@@ -31,6 +31,10 @@ cbuffer W : register(b0) {
     float4 handFromW[2];    // xyz each grip in the source image (uu), w its weight (0 = none)
     float4 handTo[2];       // xyz the grip now; [0].w full weight within (uu), [1].w none beyond
     float4 handM[6];        // per hand, the rows of R_now * R_source^T
+    float4 beforeLoc;       // the fresh eye's image before this one: w = bound (compose)
+    float4 beforeFwdTanH;
+    float4 beforeRightTanV;
+    float4 beforeUp;
 };
 
 // Where a source hand point is now: `held` as its image drew it, `base` after locomotion.
@@ -234,6 +238,8 @@ Texture2D<float> maskA : register(t9);
 Texture2D<float> maskB : register(t10);
 Texture2D<float4> nativeForeground : register(t11);
 Texture2D<float> foregroundTransmittance : register(t12);
+Texture2D<float4> beforeImage : register(t13);   // the fresh eye's image before this one
+Texture2D<float> beforeDepth : register(t14);
 
 float2 source_dims(bool a) { return a ? dims.xy : othDims.xy; }
 float source_z(bool a,float2 s) {
@@ -409,6 +415,45 @@ bool beside_hand(bool a,float2 s) {
     return source_hand(a,s) || source_hand(a,s+t) || source_hand(a,s-t) ||
         source_hand(a,s+float2(t.x,-t.y)) || source_hand(a,s+float2(-t.x,t.y));
 }
+float2 before_uv(float3 world,out float z) {
+    const float3 q=world-beforeLoc.xyz;
+    z=dot(q,beforeFwdTanH.xyz);
+    return z<=0.5f?float2(-1,-1):float2(dot(q,beforeRightTanV.xyz)/(z*beforeFwdTanH.w)*0.5f+0.5f,
+                                        0.5f-dot(q,beforeUp.xyz)/(z*beforeRightTanV.w)*0.5f);
+}
+// 0..1: how much the picture on this surface changed since the fresh eye drew it last, as a film on
+// a screen or a flickering lamp does. The held image lies between those two, so where this is not 0
+// it shows another moment than the fresh eye. Only images the game drew are compared, both of one
+// eye: highlights that belong to a viewpoint cancel out, and no error of a rebuild can come back.
+float changed(float3 world,float2 freshUv) {
+    if(beforeLoc.w<0.5f) return 0;
+    float z;
+    const float2 uv=before_uv(world,z);
+    if(z<=0.5f) return 0;
+    // Bars and glass write no depth, so a head that moves shifts them past the surface, which looks
+    // like a change and would leave a ghost of them. So only while the view keeps its place.
+    const float shift=length(othLocStaleRel.xyz-beforeLoc.xyz)/z*outDims.x*0.5f/othFwdTanH.w;   // pixels
+    const float still=1-smoothstep(0.75f,2.0f,shift);
+    if(still<=0) return 0;
+    const float2 texel=1.0f/outDims.xy;
+    const float nowZ=source_z(false,freshUv);
+    // A mean of a few texels. Resampling an image that moved differs too, by a
+    // part of the contrast there.
+    static const float2 kNear[5]={float2(0,0),float2(2,1),float2(-1,2),float2(-2,-1),float2(1,-2)};
+    float3 now=0,was=0,low=1,high=0;float n=0;
+    [loop] for(int k=0;k<5;++k) {
+        const float2 o=kNear[k]*texel,u=uv+o,f=freshUv+o;
+        if(any(u<=0) || any(u>=1) || any(f<=0) || any(f>=1)) continue;
+        // The same surface in both, so neither a hand nor what it uncovered.
+        const float bz=source_z(false,f),pz=beforeDepth.SampleLevel(pnt,u,0);
+        if(pz<=0 || source_hand(false,f) || abs((pz-z)-(bz-nowZ))>z*compose.x+1.0f) continue;
+        const float3 old=beforeImage.SampleLevel(lin,u,0).rgb;
+        now+=imageB.SampleLevel(lin,f,0).rgb;was+=old;low=min(low,old);high=max(high,old);n+=1;
+    }
+    if(n<2) return 0;
+    const float3 d=abs(now-was)/n-0.4f*saturate(length((uv-freshUv)*outDims.xy))*(high-low);
+    return still*smoothstep(1.5f/255.0f,6.0f/255.0f,max(d.x,max(d.y,d.z)));
+}
 // The glow around the hands is part of both images, at a different place in each. Where the held
 // hand moved away and the fresh eye fills in, its colour has no glow and reads as a dark outline.
 // Carry over the difference the two eyes show on the same world surface next to this pixel.
@@ -487,7 +532,7 @@ float4 refined_compose(float4 pos) {
     float4 color;
     if(cls>=0) {
         color=source_color(chooseA,uv);
-        if(cls==1 && useA && !worldOnly && (a.hand || za.y>0.5f)) color.rgb=saturate(color.rgb+held_look(sp));
+        if(cls==1 && useA && !worldOnly && (a.hand || za.y>0.5f)) color.rgb=saturate(color.rgb+held_look(sp)*(1-changed(b.world,b.uv)));
     } else if(useB && !worldOnly && hand_crack(sp,8,uv)) {
         color=source_color(false,uv);cls=4;
     } else {
@@ -519,6 +564,8 @@ float4 refined_compose(float4 pos) {
         }
     }
     const bool hand=cls==4 || (cls==0 && a.hand);
+    if(cls==0 && !worldOnly && !a.hand && goodB && !b.hand)
+        color=lerp(color,source_color(false,b.uv),changed(b.world,b.uv));
     if(compose.y>0.5f) {
         if(cls==0 && a.hand) cls=5;
         color.rgb*=cls==1?float3(0.6,0.7,1.4):cls==4?float3(0.6,1.4,0.6):cls==5?float3(1.4,1.4,0.5):

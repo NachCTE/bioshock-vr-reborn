@@ -25,7 +25,8 @@ param(
     [switch]$NoPictures,
     [switch]$Delete, # remove this capture folder only after every present replays successfully
     [double]$FgTan = 0,
-    [int]$Refine = -1
+    [int]$Refine = -1,
+    [switch]$NoLight           # leave a changed picture a present old in the rebuilt eye (a control)
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -53,7 +54,7 @@ try {
             /link d3d11.lib d3dcompiler.lib | Where-Object { $_ -notmatch '^[\w\-]+\.cpp$' }
         if ($LASTEXITCODE -ne 0) { throw "afw-replay compilation failed" }
     }
-    & $exe $Capture $Out $Mask $Gain $Stale $Grid ([int][bool]$Tint) ([int](-not $NoHeld)) ([int](-not $NoFresh)) ([int](-not $NoPictures)) $FgTan $Refine
+    & $exe $Capture $Out $Mask $Gain $Stale $Grid ([int][bool]$Tint) ([int](-not $NoHeld)) ([int](-not $NoFresh)) ([int](-not $NoPictures)) $FgTan $Refine ([int](-not $NoLight))
     if ($LASTEXITCODE -ne 0) { throw "afw-replay failed ($LASTEXITCODE)" }
 } finally {
     Pop-Location

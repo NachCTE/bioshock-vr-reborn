@@ -276,7 +276,7 @@ command.
    eyes' colour, linear depth and hands mask, the rebuilt image, and a header with both
    cameras, the target, every lever and the sizes - to `%LOCALAPPDATA%\BioshockVR\dumps\`.
    `tools\afw-replay.ps1 -Capture <folder>` re-runs the production rebuild on it with any
-   lever changed (`-Mask 0`, `-Gain`, `-Stale 0`, `-Grid`, `-Tint`, `-NoHeld`, `-NoFresh`),
+   lever changed (`-Mask 0`, `-Gain`, `-Stale 0`, `-Grid`, `-Tint`, `-NoHeld`, `-NoFresh`, `-NoLight`),
    writes BMPs of everything, prints the hands' depth from the masks (median and 2-98%
    band: a hand at arm's length reads 45-80 uu; several times nearer means the squeezed range
    was not re-expanded) and the camera deltas, and scores each rebuild against the next native
@@ -998,3 +998,42 @@ Three faults of `refined_compose` were behind it:
 
 Still open: the tops of the fingers and some plasmid parts are missing from the hands mask, so they are carried as world.
 On a detailed floor the fill is blurred, because the pixels it replaces exist in neither image.
+
+## 2026-12-27: a film or a flickering light showed each eye another moment with AFW
+
+**Seen.** In the cutscene in front of the Welcome bathysphere a film plays behind the windows and lights the room.
+With AFW the two eyes showed different pictures of it, and the light flashed in one eye and then in the other.
+Stereo does not do it.
+
+**Cause.** The rebuilt eye takes its pixels from its own previous image wherever the depths agree, and that image is one present old.
+Depth does not change when only the picture on a surface does, so the old moment stayed, and the eyes swap roles every present.
+
+**Fix.** `changed` in `afw_gpu.hlsl` compares the fresh eye's image with the one the game drew for the same eye two presents earlier.
+Where the picture on the surface changed, the rebuilt eye takes the fresh pixel, so both eyes show one moment.
+Each eye's store keeps its previous image and depth for that; the two pairs swap, so nothing more is copied per present.
+
+Two limits came out of the attempts before it:
+
+- The reference must be an image the game drew. An earlier version compared with the previous rebuild and added the difference; its errors came back in the other eye, and pixels around a hand that had moved kept flickering.
+- Bars and glass that write no depth lie at another place in each eye, and a head that moves shifts them past the surface, so the fresh pixel would draw a dotted ghost of them.
+  Telling such a bar from a change, by a search along its line or by what lies around the pixel, always left some ghosts in the game.
+  So the fix fades out where the view shifts the surface by 0.75 to 2 pixels between the two images: it works for a player who stands and looks around, and in a walk the image is what it was without it.
+- Resampling an image that moved looks like a small change on a detailed texture, so a part of the contrast there is subtracted first.
+
+A pixel that the fresh eye cannot see keeps its old light for one present.
+The HDR repair path (`NativeForegroundRepair=1`) does not do this.
+`afw light on|off` switches it for a comparison; it is on by default.
+
+Measured in the simulator, as the mean difference (0 to 255) between what changed in the left eye's image and what changed in the right eye's from one present to the next.
+The parallax between the eyes is in it, so Stereo is not 0 either:
+
+| Scene | AFW before | AFW now | Stereo |
+|---|---|---|---|
+| Cutscene, bright shots | 2.1 to 2.2 | 1.7 to 1.8 | 0.6 |
+| Cutscene, dark shots with the film | 7.7 to 8.3 | 2.4 to 2.7 | 1.7 to 2.0 |
+
+A walk past a lattice shows 162 to 167 stray bright pixels per image (155 before), a head turn 64 (60 before).
+Compare the modes at the same moment of the scene: its shots differ more than the modes do.
+Wait for the log line that confirms `afw light`, because the mod reads its command file once a second and a second command replaces the first.
+
+**Headset (2026-12-28, AFW):** accepted; both eyes show the same moment in that cutscene.

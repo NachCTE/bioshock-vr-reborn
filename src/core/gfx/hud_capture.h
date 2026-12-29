@@ -66,7 +66,9 @@ ID3D11DepthStencilView* capture_dsv();
 // Swap the bound blend state for its alpha-corrected variant (gameswf states
 // accumulate garbage coverage in the alpha channel; the variant fixes only
 // the alpha ops). Call after binding the substitution, before the draw.
-void fix_blend_alpha(ID3D11DeviceContext* ctx);
+// True for a draw that replaces what is under it (blending off): no blend state
+// can write a fixed alpha, so follow that draw with blit::opaque_alpha.
+bool fix_blend_alpha(ID3D11DeviceContext* ctx);
 
 // Present boundary (render thread, called at the END of the present detour,
 // after every consumer of the RT ran): clears the RT for the next interval
