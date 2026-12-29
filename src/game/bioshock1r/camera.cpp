@@ -1648,6 +1648,11 @@ void place_head(void* pawn, const FVector& eye, const FRotator& view) {
 void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
                                FVector* loc, FRotator* rot) {
     if (gaze_pickup::answer_targets_view(_ReturnAddress(), viewActor, loc, rot)) return;
+    if (aim::cast_view_asked(_ReturnAddress())) {
+        g_original(self, edx, viewActor, loc, rot);
+        aim::answer_cast_view(loc, rot);
+        return;
+    }
     // 2026-12-15: the research camera's photo asks for the view (CalculatePhoto, patterns.h): the camera in the hand
     // answers, and nothing else of this frame's camera work runs a second time.
     if (research_camera::photo_view(nullptr, nullptr)) {
@@ -2878,6 +2883,7 @@ void atomic_slider(const char* label, std::atomic<float>& value, float lo, float
 bool install(void* eventPlayerCalcView) {
     if (!eventPlayerCalcView) return false;
     gaze_pickup::init(eventPlayerCalcView);
+    aim::init_cast_views(eventPlayerCalcView);
 
     MH_STATUS status = MH_CreateHook(eventPlayerCalcView,
                                      reinterpret_cast<void*>(&CalcViewDetour),

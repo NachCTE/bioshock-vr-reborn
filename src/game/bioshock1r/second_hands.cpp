@@ -206,6 +206,9 @@ void destroy(const char* why) {
     if (!rig) return;
     drop_object(prop_ptr(rig, L"CurrentAbility")); // a right-hand Telekinesis hold lets go first
     take_ability_effects(rig);
+    bool weaponMode = false;
+    if (g_main && script::get_bool(g_main, L"bIsInWeaponMode", &weaponMode) && weaponMode)
+        script::set_bool(g_main, L"ShouldDisplayTargetIndicator", false);
     destroy_attached(rig);
     int role = 0;
     uint32_t flags = 0;
@@ -821,6 +824,13 @@ void tick(void* mainHands, bool wanted, int hand, bool gun) {
     // hands' animation notifies act on the LOCAL PLAYER's hands and holdable, not on their owner. Hanging the gun back
     // on its bone (the first fix) left it drawn wrong and dead to the trigger (headset), so the game is asked to equip
     // it again properly - ShockPawn.Equip(gun, forceSwitch) - once per loss.
+    // Gun + plasmid: the game moves the target indicator (Target Dummy's preview) only while ITS hands say to show one,
+    // and they hold the gun: they say what the hands holding the plasmid say.
+    if (gun) {
+        bool show = false;
+        if (script::get_bool(rig, L"ShouldDisplayTargetIndicator", &show))
+            script::set_bool(mainHands, L"ShouldDisplayTargetIndicator", show);
+    }
     if (gun) {
         static void* s_asked = nullptr;
         static uint64_t s_askedMs = 0;

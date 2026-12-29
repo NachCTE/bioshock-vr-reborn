@@ -126,6 +126,11 @@ bool plasmid_ray_right(float origin[3], float dir[3]);
 int telekinesis_hand();
 bool telekinesis_ray(int hand, float origin[3], float dir[3]);
 bool dual_cast_pad(bvr::input::PadOverride* pad);
+// 2026-12-29: the casts that aim by the view (patterns.h kAirBlastViewReturnRva) get the plasmid hand's ray as theirs.
+// cast_view_asked: is this eventPlayerCalcView call one of them. answer_cast_view: writes over the game's answer.
+void init_cast_views(const void* eventPlayerCalcView);
+bool cast_view_asked(const void* returnAddress);
+void answer_cast_view(FVector* loc, FRotator* rot);
 // 2026-10-14: this frame's laser and reticle on the fire ray, in world UU, for the in-image
 // laser (laser_draw.h). Game thread: temporal.cpp's note_camera carries it with the build.
 // Invalid when neither would show, or when the in-image laser is switched off.
