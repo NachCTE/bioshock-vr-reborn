@@ -45,6 +45,7 @@
 #include "game/bioshock1r/grip_rest_poses.h"
 #include "game/bioshock1r/grip_crossbow_lever.h"
 #include "game/bioshock1r/hand_pose.h"
+#include "game/bioshock1r/hud_elements.h"
 #include "game/bioshock1r/cheats.h"
 #include "game/bioshock1r/second_hands.h"
 #include "game/bioshock1r/script_call.h"
@@ -10782,6 +10783,7 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         const bool gp = !m && !c && aim::gun_plasmid();
         const bool gpR = m && aim::gun_plasmid();
         second_hands::tick(handsActor, (c || gp || gpR) && aim::gameplay_view(), gp ? 0 : 1, gp || gpR);
+        hud_elements::keep_ammo_with_gun(handsActor);
         // Their left arm drawn in place of the game's - except while the left hand is on the gun (the fore-grip, a
         // part or a magazine of the manual reload), when the game's left arm is the one that holds it.
         // ...and the game's hand for a whole manual reload: its grips and alignments are built on the game's hand

@@ -55,6 +55,7 @@ std::atomic<bool> g_needles{false}; // the boss fight's needle meter is shown (#
 std::atomic<bool> g_needlesOffWheel{false}; // hidden by keep_needles_off_wheel, not by the game
 hudel::Live g_live;                 // under g_liveLock: what the movie shows since its last step
 SRWLOCK g_liveLock = SRWLOCK_INIT;
+bool g_hudToldPlasmid = false;      // game thread: the last SetActiveHands was for a plasmid
 bool g_ownNeedleCall = false;       // game thread: keep_needles_off_wheel's call, not the game's
 // The Menus rows: 0 flat screen (as before), 1 the HUD panel, 2 the world;
 // indexed by screens::PanelKind (Pause 1, Map 2, Machine 3).
@@ -682,6 +683,24 @@ void note_hud_call(const char* method) {
     else if (!strcmp(method, "HideNeedleMeter") || !strcmp(method, "InitializeMovie")) on = false;
     else return;
     if (g_needles.exchange(on, std::memory_order_relaxed) != on) BVR_LOG("[hudel] the boss fight's needles %s", on ? "are shown" : "are hidden");
+}
+void note_hud_hands(bool plasmid) { g_hudToldPlasmid = plasmid; }
+void keep_ammo_with_gun(void* gameHands) {
+    bool gun = false;
+    if (!g_hudToldPlasmid || !gameHands || !script::get_bool(gameHands, L"bIsInWeaponMode", &gun) ||
+        !hudel::ammo_row_lost(g_hudToldPlasmid, gun))
+        return;
+    struct { int32_t name[2]; void* ret; int32_t pad[4]; } movie{{script::name_index("HUD"), 0}, nullptr, {}};
+    struct Text { const wchar_t* data; int32_t num, max; };
+    struct { Text method, arg; int32_t pad[4]; } p{{L"SetActiveHands", 15, 15}, {L"Weapon", 7, 7}, {}};
+    const bool ok = movie.name[0] >= 0 && script::call(screens::gui_controller(), "GetPlayingMovie", &movie) && movie.ret &&
+                    script::call(movie.ret, "CallMethodString", &p);
+    g_hudToldPlasmid = false; // asked once, also if it failed
+    static bool s_logged = false;
+    if (!s_logged) {
+        s_logged = true;
+        BVR_LOG("[hudel] the second hands put a plasmid in the ammo's slot - the ammo asked back: %s", ok ? "yes" : "FAILED");
+    }
 }
 void keep_needles_off_wheel(void* pc, bool wheelOpen) {
     // A load clears the meter in the movie without a call. Left set, closing a wheel would show it in any level.

@@ -32,6 +32,8 @@ void set_riding_screen(int panelKind);    // 0 = none
 void set_photo_card(bool up);
 bool photo_card_up(); // the grading card stands in the world: the hands are not drawn, they would cover it
 void note_hud_call(const char* method);   // wheel_state's HUD movie call routine: the boss fight's needle meter (#203)
+void note_hud_hands(bool plasmid);        // the same routine: SetActiveHands, which of the two the slot shows
+void keep_ammo_with_gun(void* gameHands); // bones.cpp, every tick after the second hands
 // camera.cpp, every CalcView: the needle meter is hidden while a wheel is up. Its vials reach into the wheel's
 // rectangles, and went to the hand with it. `pc` tells a new world, which starts without the meter.
 void keep_needles_off_wheel(void* pc, bool wheelOpen);

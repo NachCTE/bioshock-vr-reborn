@@ -853,6 +853,11 @@ int main() {
             check(taken(anchor, true) == 0, "nothing of the choice leaves the panel", taken(anchor, true), 0);
         }
     }
+    { // the slot the ammo and the plasmid share follows the game's hands, whichever hands spoke last
+        check(ammo_row_lost(true, true), "the second hands' plasmid with a gun out: the ammo is asked for");
+        check(!ammo_row_lost(true, false), "a plasmid in the game's hands keeps its name");
+        check(!ammo_row_lost(false, true) && !ammo_row_lost(false, false), "the ammo already shown: nothing to ask");
+    }
     { // what the prompt takes along to the thing: nothing of its neighbours'
         int prompt = 0;
         while (strcmp(kRows[prompt].key, "Prompt")) ++prompt;
