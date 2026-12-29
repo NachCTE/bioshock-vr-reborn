@@ -1026,7 +1026,9 @@ int main() {
         f.texW = 2736; // the headset the fault was seen in
         f.texH = 2836;
         vr::HudElementPlan first;
-        for (const float name : {90.0f, 0.0f, 130.0f, 180.0f, 230.0f, 276.0f}) {
+        // "00 Buck", none (the wrench), "Frag Grenade", "Heat-seeking RPG", "Machine Gun Rounds", "Antipersonnel Auto Rounds",
+        // "Armor-piercing Pistol Rounds", the longest English one, then the longest German, French and Italian ones
+        for (const float name : {77.0f, 0.0f, 136.0f, 176.0f, 209.0f, 261.0f, 278.0f, 319.0f, 354.0f, 368.0f}) {
             Live m;
             m.known = m.ammo = true;
             m.ammoW = name;
@@ -1059,6 +1061,31 @@ int main() {
                 for (int k = 0; k < 2; ++k)
                     check(plan.quad[i].rect[k] == first.quad[i].rect[k], "a piece's place in the picture with any weapon",
                           plan.quad[i].rect[k], first.quad[i].rect[k]);
+            // The chosen item's name goes with one piece, whole. "Pistol", "Machine Gun", "Chemical Thrower", "Research Camera",
+            // "Grenade Launcher" (the top of its G went with the health)
+            for (const float w : {0.080f, 0.217f, 0.288f, 0.289f, 0.301f}) {
+                const float text[4] = {0.4873f - w * 0.5f, 0.197f, 0.4873f + w * 0.5f + 0.004f, 0.236f};
+                int none = 0, twice = 0;
+                for (uint32_t y = uint32_t(text[1] * f.texH); y < uint32_t(text[3] * f.texH); y += 2)
+                    for (uint32_t x = uint32_t(text[0] * f.texW); x < uint32_t(text[2] * f.texW); x += 2) {
+                        int n = 0;
+                        for (int c = 0; c < plan.copies; ++c) {
+                            const vr::HudElementCopy& k = plan.copy[c];
+                            if (x < k.src[0] || x >= k.src[2] || y < k.src[1] || y >= k.src[3]) continue;
+                            const uint32_t sx = k.dstX + x - k.src[0], sy = k.dstY + y - k.src[1];
+                            bool carved = false;
+                            for (int q = 0; q < plan.postClears; ++q)
+                                carved |= sx >= plan.postClear[q][0] && sx < plan.postClear[q][2] && sy >= plan.postClear[q][1] &&
+                                          sy < plan.postClear[q][3];
+                            n += !carved;
+                        }
+                        none += n == 0;
+                        twice += n > 1;
+                    }
+                check(none == 0, "all of the chosen item's name goes to the hand", none, 0);
+                check(twice == 0, "no other piece takes a part of the name along", twice, 0);
+                check(pixels(plan, f, text, true) == 0, "nothing of the name stays on the panel", pixels(plan, f, text, true), 0);
+            }
         }
     }
     { // the prompt is off the screen while a wheel is up

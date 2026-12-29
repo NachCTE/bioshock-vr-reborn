@@ -639,6 +639,11 @@ Otherwise the group's new rectangle covered rows that were not cleared, and Stea
 Each corner's group now has a place for every piece set to it, shown or not, and keeps its quad while it is empty.
 The place is sized by the longest ammo name, not by the one shown: sized by the shown name, choosing a weapon with a longer one moved the open wheel's discs in the picture, and in the headset they flickered and showed up in other places.
 In the simulator the strip then changed between 1472 and 1792 rows with the chosen weapon; it now stays at 1792 while the wheel is open.
+Every real ammo name keeps the layout, up to the longest Italian one (368 movie pixels).
+
+**The chosen item's name (2026-12-29).** With the grenade launcher chosen, a light speck stood below the right end of the health bar: the top of the name's first letter.
+The health and EVE group is copied with a margin that reaches 0.355 x 0.217 of the picture, a centred name wider than about 0.26 starts left of that, and an edge group keeps what it overlaps of the centre.
+The name's row now owns its pixels (`overGroups`).
 
 **The speaker's photo (2026-12-29).** The headset still showed a blink when a recording started.
 The photo of the radio and of a diary slides in from below the screen for about 0.2 s, and the piece's box ended at 0.950 of the height.

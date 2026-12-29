@@ -261,6 +261,9 @@ inline void apply_live(const Live& m, int i, ElementCfg* e) {
         e->cut[3] = bottom;
     };
     switch (row.state) {
+        case kWheelOpen: // a long name starts inside the health group's margin, and the top of its first letter went with that
+            e->overGroups |= !strcmp(row.key, "WheelName");
+            break;
         case kWeaponInHand:
             e->active = m.ammo;
             e->lift = m.lift;
