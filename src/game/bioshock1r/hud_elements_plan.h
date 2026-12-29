@@ -449,8 +449,11 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         }
         // The whole box, columns or not: EVE's columns end at its gauge, and its cog's spikes
         // run past them (left on the panel in the 2026-12-14 headset run).
-        for (int k = 0; k < 4; ++k) reg[i][0][k] = px[i][k];
-        nReg[i] = 1;
+        // One with its own cut box is measured, columns too.
+        if (!exact || nReg[i] < 2) {
+            for (int k = 0; k < 4; ++k) reg[i][0][k] = px[i][k];
+            nReg[i] = 1;
+        }
         join(gbox[side[i] - 1], home);
         if (side[i] <= 4) join(gfull[side[i] - 1], home); // raised for subtitles
     }
@@ -465,7 +468,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
             uint32_t r[4];
             if (j != i && valid[j] && els[j].text && !side[j] && els[j].anchor == kWindow && !is_moved(els[j]) &&
                 intersect(px[i], px[j], r))
-                stay[i] = true;
+                for (int k = 0; k < nReg[i]; ++k) stay[i] |= intersect(reg[i][k], px[j], r);
         }
     }
     for (int i = 0; i < count; ++i)
@@ -558,7 +561,8 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
     // column possibly holding several runs sorted by y: carve the gaps between
     // columns, and above, between and below the runs of each column.
     for (int p = 0; p < count; ++p) {
-        if (!moved[p] || els[p].nParts <= 0 || side[p]) continue; // a group keeps the panel's pixels
+        // A group keeps the panel's pixels, but for a piece with its own cut box.
+        if (!moved[p] || els[p].nParts <= 0 || (side[p] && els[p].cut[2] <= els[p].cut[0])) continue;
         uint32_t x = px[p][0], r[4], o[4];
         auto carve = [&](uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
             if (x1 <= x0 || y1 <= y0) return;

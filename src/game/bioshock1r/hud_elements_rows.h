@@ -171,9 +171,10 @@ inline constexpr Row kRows[] = {
     // Dollars 0.832..0.939 x 0.437..0.549, ADAM from x 0.798.
     {"Money",     {0.840f, 0.455f, 1.000f, 0.580f}, 10, kAlways, nullptr, 0, nullptr, 0,
                   {0.790f, 0.433f, 0.945f, 0.556f}},                     // rightBox.CreditCount, AdamCount
-    // The radio is 0.801..1 x 0.726..0.923; a diary's title reaches x 0.760, y 0.945.
+    // The radio is 0.801..1 x 0.726..0.923; a diary's title reaches x 0.760, y 0.945. The speaker's photo slides in from
+    // below the screen: down to its edge, or the photo's lower part stood on the panel by itself for 0.2 s.
     {"AudioLog",  {0.800f, 0.700f, 1.000f, 0.930f}, 11, kRadio, nullptr, 0, nullptr, 0,
-                  {0.745f, 0.722f, 1.000f, 0.950f}},                     // rightBox.logHolder
+                  {0.745f, 0.722f, 1.000f, 1.000f}},                     // rightBox.logHolder
     {"Escort",    {0.045f, 0.195f, 0.315f, 0.285f}, 12, kEscort, nullptr, 0, nullptr, 0,
                   {0.060f, 0.222f, 0.418f, 0.314f}},                     // GathererHealth, 0.065..0.412 x 0.228..0.308
     {"Timers",    {0.030f, 0.440f, 0.320f, 0.690f}, 13, kTimer, nullptr, 0, nullptr, 0,
@@ -258,7 +259,20 @@ inline void apply_live(const Live& m, int i, ElementCfg* e) {
                 for (int k = 0; k < 4; ++k) e->cut[k] = lines[k];
             }
             break;
-        case kRadio: e->active = m.radio; e->lift = m.lift; e->liftForRoom = m.liftForArea; break;
+        case kRadio:
+            e->active = m.radio;
+            e->lift = m.lift;
+            e->liftForRoom = m.liftForArea;
+            // Raised over a text: only what is right of the text's field reaches lower than the diary's title.
+            if (!edited && m.lift > 0.0f) {
+                const float columns[2][4] = {{0.745f, 0.0f, 0.857f, 0.948f - m.lift}, {0.857f, 0.0f, 1.0f, 1.0f}};
+                e->nParts = 2;
+                for (int j = 0; j < 2; ++j)
+                    for (int k = 0; k < 4; ++k) e->parts[j][k] = columns[j][k];
+                // Still from the screen's edge. Not on a hand: a box that grows with a subtitle would move the radio there.
+                if (!m.liftForArea && e->anchor == kWindow) e->cut[3] = 1.0f + m.lift;
+            }
+            break;
         case kEscort: e->active = m.escort; break;
         case kTimer: e->active = m.timer; break;
         case kSubtitles:

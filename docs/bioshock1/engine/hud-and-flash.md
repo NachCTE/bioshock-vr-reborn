@@ -640,6 +640,12 @@ Each corner's group now has a place for every piece set to it, shown or not, and
 The place is sized by the longest ammo name, not by the one shown: sized by the shown name, choosing a weapon with a longer one moved the open wheel's discs in the picture, and in the headset they flickered and showed up in other places.
 In the simulator the strip then changed between 1472 and 1792 rows with the chosen weapon; it now stays at 1792 while the wheel is open.
 
+**The speaker's photo (2026-12-29).** The headset still showed a blink when a recording started.
+The photo of the radio and of a diary slides in from below the screen for about 0.2 s, and the piece's box ended at 0.950 of the height.
+What was below it stayed on the panel, away from the rest of the photo by the spread.
+The box now goes down to the screen's edge, and over a subtitle its part right of the text does.
+With the area name up at the same moment, the photo's lowest part still shows on the panel.
+
 **What each piece draws now (2026-12-27).** One rectangle per piece with a safety margin cut its
 neighbours: the radio, long hints and subtitles, the ADAM count, the Little Sister's health, a
 diary's title, the "new diary" box. The table (`hud_elements_rows.h`) now holds the drawn box of

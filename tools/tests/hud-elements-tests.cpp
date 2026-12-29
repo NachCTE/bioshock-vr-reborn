@@ -933,6 +933,54 @@ int main() {
             check(strangers == 0, what, strangers, 0);
         }
     }
+    { // the speaker's photo slides in from below the screen: all of it goes with the radio, none stays on the panel
+        const vr::HudElementFrame f = frame();
+        for (const bool subtitles : {false, true}) {
+            Live m;
+            m.known = m.ammo = m.radio = true;
+            m.subtitles = subtitles;
+            m.subtitleW = 660.0f; // the widest line
+            m.lift = subtitles ? 120.0f / kStageH : 0.0f;
+            ElementCfg els[kPlanned];
+            for (int i = 0; i < kCount; ++i) {
+                for (int k = 0; k < 4; ++k) els[i].rect[k] = kRows[i].rect[k];
+                els[i].priority = kRows[i].priority;
+                els[i].active = kRows[i].state != kNeedleMeter && kRows[i].state != kWheelOpen;
+                apply_live(m, i, &els[i]);
+            }
+            for (int x = 0; x < kExtras; ++x) extra_row(m, x, &els[kCount + x]);
+            WorldPark park;
+            PlanStats st;
+            static vr::HudElementPlan plan;
+            build_plan(els, kPlanned, hand, &park, f, vr::kMaxHudElementQuads, &plan, &st, 0.08f, 0.09f);
+            // Left on the panel, or shown a second time, of a box of the capture.
+            auto count = [&](const float box[4], bool onPanel) {
+                int n = 0;
+                for (uint32_t y = uint32_t(box[1] * f.texH); y < uint32_t(box[3] * f.texH); y += 2)
+                    for (uint32_t x = uint32_t(box[0] * f.texW); x < uint32_t(box[2] * f.texW); x += 2) {
+                        auto in = [](const uint32_t r[4], uint32_t px, uint32_t py) {
+                            return px >= r[0] && px < r[2] && py >= r[1] && py < r[3];
+                        };
+                        bool cleared = false, copied = false;
+                        for (int c = 0; c < plan.clears; ++c) cleared |= in(plan.clear[c], x, y);
+                        for (int c = 0; c < plan.copies; ++c) {
+                            const vr::HudElementCopy& k = plan.copy[c];
+                            if (!in(k.src, x, y)) continue;
+                            bool carved = false;
+                            for (int q = 0; q < plan.postClears; ++q)
+                                carved |= in(plan.postClear[q], k.dstX + x - k.src[0], k.dstY + y - k.src[1]);
+                            copied |= !carved;
+                        }
+                        n += onPanel ? !(cleared && copied) : cleared || copied;
+                    }
+                return n;
+            };
+            const float photo[4] = {subtitles ? 0.857f : 0.801f, 0.930f - m.lift, 1.0f, 1.0f}; // on its way in
+            check(count(photo, true) == 0, subtitles ? "the photo over a subtitle" : "the photo", count(photo, true), 0);
+            const float line[4] = {0.155f, 0.786f, 0.842f, 0.833f};
+            if (subtitles) check(count(line, false) == 0, "the subtitle stays whole", count(line, false), 0);
+        }
+    }
     { // choosing another weapon on the open wheel: only the ammo's name gets longer or shorter, no piece may change its place
         // in the picture (SteamVR shows the old picture at the new places for a frame: the wheel's discs stood elsewhere)
         vr::HudElementFrame f = frame();
