@@ -118,6 +118,7 @@ bool g_sceneLogged = false;
 
 // The game's constants stay bound at b0: worldViewProj in c10-c13 (rows, dotted with the position), the eye in the
 // mesh's space in c14 (the hands' vertex shader, dumped 2026-12-16). Ours at b1: the mesh-to-hands rows, and light.
+constexpr UINT kScreenVertices = 64 * (6 + 10) * 6; // vs_screen: segments round, rows across, two triangles each
 const char* kHlsl = R"(
 cbuffer Game : register(b0) { float4 c[15]; };
 cbuffer Cam : register(b1) { float4 m0; float4 m1; float4 m2; float4 k; float4 eye; float4 scr; float4 scrN; float4 eye2; };
@@ -199,15 +200,42 @@ float4 ps_card(CO i) : SV_Target {
     l = 1 - exp(-0.9 * l);
     return float4(lerp(float3(0.13, 0.08, 0.03), float3(0.95, 0.88, 0.68), l), 1);
 }
-// The screen: a quad on the back face (+Y; X across, Z up; the mesh is centred), showing the picture.
-struct SO { float4 pos : SV_Position; float2 uv : TEXCOORD0; float3 toEye : TEXCOORD1; };
+// The screen: a bulging glass in a rounded frame, standing out of the back face (+Y; X across, Z up; the mesh is
+// centred). Its own measure d runs from 0 in the middle through kGlass, the glass's edge, to 1, the frame's outer edge.
+// Lengths across and up are in halves of the screen's side.
+static const float kGlass = 0.88;
+float shape(float2 uv) { // round (scrN.z 0) or square with slightly rounded corners (1)
+    float2 a = abs(uv), q = a - 0.86;
+    return scrN.z > 0.5 ? 0.86 + length(max(q, 0)) + min(max(q.x, q.y), 0) : length(uv);
+}
+// How far out of the back face the surface stands at d (x), and how that changes with d (y).
+float2 relief(float d) {
+    if (d < kGlass) return float2(0.17 - 0.11 * d * d / (kGlass * kGlass), -0.22 * d / (kGlass * kGlass));
+    float t = saturate((d - kGlass) / (1 - kGlass)), s = sqrt(max(t * (1 - t), 0.01));
+    return float2(0.06 * (1 - t) + 0.3 * sqrt(t * (1 - t)), (0.15 * (1 - 2 * t) / s - 0.06) / (1 - kGlass));
+}
+static const uint kSegs = 64, kGlassRows = 6, kFrameRows = 10; // kScreenVertices counts them
+struct SO { float4 pos : SV_Position; float2 uv : TEXCOORD0; float3 toEye : TEXCOORD1; float d : TEXCOORD2; };
 SO vs_screen(uint id : SV_VertexID) {
     SO o;
-    float2 uv = float2((id & 1) ? 1 : -1, (id & 2) ? -1 : 1);
-    float3 p = float3(scr.x - uv.x * scr.w, 14.3 + scr.z, scr.y + uv.y * scr.w);
+    uint quad = id / 6, corner = id % 6;
+    uint row = quad / kSegs + (corner == 1 || corner == 2 || corner == 4 ? 1 : 0);
+    uint seg = quad % kSegs + (corner == 2 || corner == 4 || corner == 5 ? 1 : 0);
+    float d = row <= kGlassRows ? kGlass * row / kGlassRows
+                                : 1 - (1 - kGlass) * (0.5 + 0.5 * cos(3.14159265 * (row - kGlassRows) / kFrameRows));
+    float2 dir;
+    sincos(6.2831853 * (seg % kSegs) / kSegs, dir.y, dir.x);
+    float lo = 0, hi = 1.5; // along dir to where the shape's measure is d
+    for (int n = 0; n < 12; ++n) {
+        float mid = (lo + hi) * 0.5;
+        if (shape(dir * mid) < d) lo = mid; else hi = mid;
+    }
+    float2 uv = dir * (row == 0 ? 0 : hi);
+    float3 p = float3(scr.x - uv.x * scr.w, 14.3 + scr.z + relief(d).x * scr.w, scr.y + uv.y * scr.w);
     float4 q = float4(dot(m0, float4(p, 1)), dot(m1, float4(p, 1)), dot(m2, float4(p, 1)), 1);
     o.pos = float4(dot(q, c[10]), dot(q, c[11]), dot(q, c[12]), dot(q, c[13]));
     o.uv = uv;
+    o.d = d;
     // The eye in the screen's own axes: right, up, out of it.
     float3 e = c[14].xyz - q.xyz;
     o.toEye = float3(-dot(e, float3(m0.x, m1.x, m2.x)), dot(e, float3(m0.z, m1.z, m2.z)), dot(e, float3(m0.y, m1.y, m2.y)));
@@ -234,42 +262,45 @@ float3 soft(float2 t, float radius) {
     }
     return sum / 24;
 }
-// Round (scrN.z 0) or square (1), with a bevelled brass frame of the same shape; outside it, nothing (the camera's
-// body shows). d: the distance out from the centre in the shape's own measure (1 = the frame's outer edge).
+// The mark in the middle, the size the game's own camera view gives it (its HUD's CameraOverlay, a 720-line stage): a
+// thin grey circle round a dark see-through ring, clear in the middle.
+float3 mark(float3 col, float2 at) {
+    float r = length(at), w = max(fwidth(r), 1e-4);
+    col *= 1 - 0.557 * smoothstep(0.039 - w, 0.039 + w, r) * (1 - smoothstep(0.155 - w, 0.155 + w, r));
+    float ring = smoothstep(0.149 - w, 0.149 + w, r) * (1 - smoothstep(0.155 - w, 0.155 + w, r));
+    return lerp(col, float3(0.37, 0.37, 0.37), 0.75 * ring);
+}
 float4 ps_screen(SO i) : SV_Target {
-    float2 a = abs(i.uv);
-    float d;
-    if (scrN.z > 0.5) { // a square with slightly rounded corners
-        float2 q = a - 0.86;
-        d = 0.86 + length(max(q, 0)) + min(max(q.x, q.y), 0);
-    } else {
-        d = length(i.uv);
-    }
-    clip(1.0 - d);
+    float d = i.d;
+    float3 v = normalize(i.toEye);
+    // The picture lies behind the glass, so it moves against the frame as the eye does and each eye sees it deeper.
+    float2 at = i.uv - v.xy / max(v.z, 0.25) * 0.25;
+    float3 marked = mark(float3(1, 1, 1), at), dark = mark(float3(0, 0, 0), at);
     float3 col;
-    if (d < 0.88) {
+    if (d < kGlass) {
         // In focus in the middle and soft towards the frame, as the game's own camera view is; out of focus as a whole
         // the further the camera points out of what the eye sees.
-        float2 t = i.uv * float2(0.5, -0.5) + 0.5;
+        float2 t = at * float2(0.5, -0.5) + 0.5;
         float4 all = pic.SampleLevel(clampSmp, 0.5, 16);
         float away = saturate(max(pic.SampleLevel(clampSmp, t, 4).a, 1.6 * all.a));
         col = soft(t, 0.016 * smoothstep(0.35, 0.88, d) + 0.085 * away);
+        col = dark + col * (marked - dark);
+        col *= 1 - smoothstep(0.85, 1.05, shape(at)); // past the picture's edge, the dark inside of the camera
         // Convex glass: the light above slides over it as the camera turns, and its rim mirrors the room. Both are as
         // bright as the room is.
-        float3 v = normalize(i.toEye), g = normalize(float3(i.uv * 0.55, 1));
+        float3 g = normalize(float3(i.uv * 0.55, 1));
         float3 m = reflect(-v, g);
         float sun = saturate(dot(m, normalize(float3(-0.45, 0.75, 0.6))));
         float rim = pow(1 - saturate(dot(g, v)), 3);
         col = col * (1 - 0.5 * rim) + (all.rgb + 0.02) * (0.9 * pow(sun, 40) + 0.12 * pow(sun, 5) + 0.6 * rim);
-        if ((a.x < 0.006 && a.y < 0.08) || (a.y < 0.006 && a.x < 0.08)) col = float3(0.6, 0.6, 0.55); // the cross
-        col *= 1 - 0.35 * smoothstep(0.7, 0.88, d); // a little vignette into the frame
+        col *= 1 - 0.55 * smoothstep(0.7, 0.88, d); // the frame's shade on the glass
     } else {
-        // the frame: lit from the upper left on its outer slope, shadowed on its inner one
-        float2 n = normalize(i.uv + 1e-4);
-        float lit = dot(n, normalize(float2(-0.6, 0.8)));
-        float slope = d < 0.93 ? -lit : lit;
-        col = float3(0.42, 0.33, 0.2) * (0.55 + 0.45 * slope);
-        col = lerp(col, float3(0.05, 0.045, 0.04), smoothstep(0.985, 1.0, d)); // the dark outer lip
+        // The brass frame, lit from the upper left, with a glint where it faces between the light and the eye.
+        float3 n = normalize(float3(-relief(d).y * i.uv / max(length(i.uv), 1e-4), 1));
+        float3 l = normalize(float3(-0.5, 0.7, 0.5));
+        col = float3(0.42, 0.33, 0.2) * (0.25 + 0.85 * saturate(dot(n, l))) +
+              float3(0.5, 0.42, 0.28) * pow(saturate(dot(n, normalize(l + v))), 24);
+        col *= smoothstep(1.0, 0.985, d) * 0.85 + 0.15; // the seam with the body
     }
     return float4(lerp(col, float3(4, 4, 4), k.z), 1);
 }
@@ -691,13 +722,12 @@ void draw(ID3D11DeviceContext* ctx) {
     ctx->OMSetDepthStencilState(g_dss[func], 0);
     ctx->DrawIndexed(static_cast<UINT>(g_model.indices.size()), 0, 0);
     if (cam.screenOn && g_picValid) {
-        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
         ctx->IASetInputLayout(nullptr);
         ctx->VSSetShader(g_screenVs, nullptr, 0);
         ctx->PSSetShader(g_screenPs, nullptr, 0);
         ctx->PSSetShaderResources(3, 1, &g_picSrv);
         ctx->PSSetSamplers(1, 1, &g_clamp);
-        ctx->Draw(4, 0);
+        ctx->Draw(kScreenVertices, 0);
     }
     if (g_draws.fetch_add(1, std::memory_order_relaxed) == 0) BVR_LOG("[camdraw] the camera drawn with the hands");
 }
