@@ -18,6 +18,7 @@
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/alt_eye.h"
 #include "game/bioshock1r/camera.h"
+#include "game/bioshock1r/constant_reuse.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/fg_sync.h"
 #include "game/bioshock1r/patterns.h"
@@ -1481,6 +1482,7 @@ void handle_command(const char* args) {
                             "continues unguarded");
                 ensure_watchdog();
                 skin_share::install();
+                constant_reuse::install();
                 g_stereo.store(true, std::memory_order_relaxed);
                 BVR_LOG("[reentry] STEREO ON (%s render): every build doubled "
                         "L/R, submits tagged for per-present eye capture "

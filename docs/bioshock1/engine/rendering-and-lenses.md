@@ -1761,3 +1761,17 @@ The engine also sets the rounding to truncation for the loop; ours leaves it alo
 The main thread waits for the workers in the dispatch, so the gain is its own.
 In Neptune's Bounty with 9 streams, the first eye's dispatch went from 0.58 ms to 0.20 ms (simulator, `skinshare status`).
 The function has two more callers (0x5962FD, 0x6768E2), which get the same replacement.
+
+## 2026-12-29 - Constants that did not change
+
+The draw preparation (0x7763C0) uploads the shader constants of every draw, once for the vertex stage and once for the pixel stage.
+Both go through `kConstantUploadRva`: it takes the next of 512 buffers of a size class, maps it with DISCARD, copies the constants and unmaps it.
+The caller then binds the buffer if it is not the one it bound last.
+
+The pool starts with a pointer to its size classes (`constant_reuse.h`, `Ring`): the next index at +4, the 512 buffers at +8, 20 bytes per class.
+Up to 16 floats go into class 0, and every further 64 floats take the next class.
+
+In Neptune's Bounty a stereo frame has about 1200 draws, so 2400 uploads of about 500 bytes.
+39 % of them repeat the upload before them in the same stage, or its beginning.
+`constant_reuse.cpp` returns the last buffer for those, so the draw skips the map and the bind.
+The buffer must still be the newest one of its class, which proves that nothing has overwritten it.

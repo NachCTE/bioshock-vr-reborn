@@ -807,6 +807,13 @@ inline constexpr uint32_t kDynPoolSecondUsedOffset = 0x1028;
 inline constexpr uint32_t kSkinVerticesRva = 0x5FDCD0;
 inline constexpr uint8_t kSkinVerticesPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC,
                                                     0x38, 0x02, 0x00, 0x00, 0x0F, 0xAE, 0x5C, 0x24};
+// THE CONSTANT UPLOAD (rendering-and-lenses.md "Constants that did not change"): thiscall(pool, const float* data,
+// uint32 floats), ret 8, returns the buffer. The draw preparation (0x7763C0) calls it for the vertex and then for the
+// pixel stage of every draw, and binds the buffer when it is not the one it bound last. The pool's layout:
+// constant_reuse.h, Ring.
+inline constexpr uint32_t kConstantUploadRva = 0x7B1020;
+inline constexpr uint8_t kConstantUploadPrologue[] = {0x55, 0x8B, 0xEC, 0x64, 0xA1, 0x00,
+                                                      0x00, 0x00, 0x00, 0x6A, 0xFF, 0x68};
 
 // ---- s87: THE SKIN PALETTE (CPU skinning; Dishonored's palette route) --------------------
 // BS1 skins skeletal meshes ON THE CPU. The hands are ONE draw of 26178 indices (NEWPlayerHands
