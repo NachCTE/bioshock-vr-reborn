@@ -178,6 +178,26 @@ static int cut_element(int a, int b, bool onHands, bool follow) {
     return -1;
 }
 
+// Of a box of the capture, every second pixel each way: how many are left on the panel (`onPanel`) or went along with a piece.
+static int pixels(const vr::HudElementPlan& plan, const vr::HudElementFrame& f, const float box[4], bool onPanel) {
+    int n = 0;
+    auto in = [](const uint32_t r[4], uint32_t px, uint32_t py) { return px >= r[0] && px < r[2] && py >= r[1] && py < r[3]; };
+    for (uint32_t y = uint32_t(box[1] * f.texH); y < uint32_t(box[3] * f.texH); y += 2)
+        for (uint32_t x = uint32_t(box[0] * f.texW); x < uint32_t(box[2] * f.texW); x += 2) {
+            bool cleared = false, copied = false;
+            for (int c = 0; c < plan.clears; ++c) cleared |= in(plan.clear[c], x, y);
+            for (int c = 0; c < plan.copies; ++c) {
+                const vr::HudElementCopy& k = plan.copy[c];
+                if (!in(k.src, x, y)) continue;
+                bool carved = false;
+                for (int q = 0; q < plan.postClears; ++q)
+                    carved |= in(plan.postClear[q], k.dstX + x - k.src[0], k.dstY + y - k.src[1]);
+                copied |= !carved;
+            }
+            n += onPanel ? !cleared : copied;
+        }
+    return n;
+}
 int main() {
     const HandCfg hand;
     vr::HudElementPlan plan;
@@ -958,32 +978,51 @@ int main() {
             PlanStats st;
             static vr::HudElementPlan plan;
             build_plan(els, kPlanned, hand, &park, f, vr::kMaxHudElementQuads, &plan, &st, 0.08f, 0.09f);
-            // Left on the panel, or shown a second time, of a box of the capture.
-            auto count = [&](const float box[4], bool onPanel) {
-                int n = 0;
-                for (uint32_t y = uint32_t(box[1] * f.texH); y < uint32_t(box[3] * f.texH); y += 2)
-                    for (uint32_t x = uint32_t(box[0] * f.texW); x < uint32_t(box[2] * f.texW); x += 2) {
-                        auto in = [](const uint32_t r[4], uint32_t px, uint32_t py) {
-                            return px >= r[0] && px < r[2] && py >= r[1] && py < r[3];
-                        };
-                        bool cleared = false, copied = false;
-                        for (int c = 0; c < plan.clears; ++c) cleared |= in(plan.clear[c], x, y);
-                        for (int c = 0; c < plan.copies; ++c) {
-                            const vr::HudElementCopy& k = plan.copy[c];
-                            if (!in(k.src, x, y)) continue;
-                            bool carved = false;
-                            for (int q = 0; q < plan.postClears; ++q)
-                                carved |= in(plan.postClear[q], k.dstX + x - k.src[0], k.dstY + y - k.src[1]);
-                            copied |= !carved;
-                        }
-                        n += onPanel ? !(cleared && copied) : cleared || copied;
-                    }
-                return n;
-            };
             const float photo[4] = {subtitles ? 0.857f : 0.801f, 0.930f - m.lift, 1.0f, 1.0f}; // on its way in
-            check(count(photo, true) == 0, subtitles ? "the photo over a subtitle" : "the photo", count(photo, true), 0);
+            check(pixels(plan, f, photo, true) == 0, subtitles ? "the photo over a subtitle" : "the photo", pixels(plan, f, photo, true), 0);
+            const int whole = pixels(vr::HudElementPlan{}, f, photo, true);
+            check(pixels(plan, f, photo, false) == whole, "the photo is with the radio", pixels(plan, f, photo, false), whole);
             const float line[4] = {0.155f, 0.786f, 0.842f, 0.833f};
-            if (subtitles) check(count(line, false) == 0, "the subtitle stays whole", count(line, false), 0);
+            if (subtitles) check(pixels(plan, f, line, false) == 0, "the subtitle stays whole", pixels(plan, f, line, false), 0);
+        }
+    }
+    { // the wheel at the hand: its button line is hidden, the stick's icon in front of it too
+        const vr::HudElementFrame f = frame();
+        for (const float name : {90.0f, 276.0f}) { // "00 Buck", "Armor-piercing Auto Rounds"
+            Live m;
+            m.known = m.ammo = true;
+            m.ammoW = name;
+            ElementCfg els[kPlanned];
+            for (int i = 0; i < kCount; ++i) {
+                const Row& r = kRows[i];
+                for (int k = 0; k < 4; ++k) els[i].rect[k] = r.rect[k];
+                els[i].priority = r.priority;
+                els[i].active = r.state != kNeedleMeter;
+                els[i].nParts = r.nParts;
+                for (int j = 0; j < r.nParts; ++j)
+                    for (int k = 0; k < 4; ++k) els[i].parts[j][k] = r.parts[j][k];
+                apply_live(m, i, &els[i]);
+                if (!strcmp(r.key, "Wheel")) {
+                    const float centre[3] = {0.2f, 1.3f, -0.35f}, q[4] = {0, 0, 0, 1};
+                    dial_pose(r.rect, r.rect, f.texW, f.texH, centre, q, 0.35f, 4.0f / 3.0f, &els[i]);
+                }
+                if (!strcmp(r.key, "WheelLabel")) els[i].anchor = kOff;
+            }
+            for (int x = 0; x < kExtras; ++x) extra_row(m, x, &els[kCount + x]);
+            WorldPark park;
+            PlanStats st;
+            static vr::HudElementPlan plan;
+            build_plan(els, kPlanned, hand, &park, f, vr::kMaxHudElementQuads, &plan, &st, 0.08f, 0.09f);
+            const float icon[4] = {0.345f, 0.750f, 0.386f, 0.804f}, words[4] = {0.400f, 0.783f, 0.628f, 0.808f};
+            const float slot[4] = {0.443f, 0.630f, 0.531f, 0.753f}; // the lowest one
+            const float text[4] = {0.159f, 0.863f, 0.159f + name / kStageW, 0.886f};
+            check(pixels(plan, f, icon, true) == 0, "the icon is off the panel", pixels(plan, f, icon, true), 0);
+            check(pixels(plan, f, icon, false) == 0, "no piece takes the icon along", pixels(plan, f, icon, false), 0);
+            check(pixels(plan, f, words, true) + pixels(plan, f, words, false) == 0, "the button's words are hidden",
+                  pixels(plan, f, words, true) + pixels(plan, f, words, false), 0);
+            check(pixels(plan, f, slot, true) == 0 && pixels(plan, f, slot, false) > 0, "the lowest slot goes to the hand",
+                  pixels(plan, f, slot, true), 0);
+            check(pixels(plan, f, text, true) == 0, "the ammo's name goes with the ammo", pixels(plan, f, text, true), 0);
         }
     }
     { // choosing another weapon on the open wheel: only the ammo's name gets longer or shorter, no piece may change its place
@@ -992,7 +1031,9 @@ int main() {
         f.texW = 2736; // the headset the fault was seen in
         f.texH = 2836;
         vr::HudElementPlan first;
-        for (const float name : {90.0f, 0.0f, 130.0f, 180.0f, 230.0f, 276.0f}) {
+        // "00 Buck", none (the wrench), "Frag Grenade", "Heat-seeking RPG", "Machine Gun Rounds", "Antipersonnel Auto Rounds",
+        // "Armor-piercing Pistol Rounds", the longest English one, then the longest German, French and Italian ones
+        for (const float name : {77.0f, 0.0f, 136.0f, 176.0f, 209.0f, 261.0f, 278.0f, 319.0f, 354.0f, 368.0f}) {
             Live m;
             m.known = m.ammo = true;
             m.ammoW = name;
@@ -1025,7 +1066,52 @@ int main() {
                 for (int k = 0; k < 2; ++k)
                     check(plan.quad[i].rect[k] == first.quad[i].rect[k], "a piece's place in the picture with any weapon",
                           plan.quad[i].rect[k], first.quad[i].rect[k]);
+            // The chosen item's name goes with one piece, whole. "Pistol", "Machine Gun", "Chemical Thrower", "Research Camera",
+            // "Grenade Launcher" (the top of its G went with the health), "Hypnotize Big Daddy 2", the French camera
+            for (const float w : {0.080f, 0.217f, 0.288f, 0.289f, 0.301f, 0.360f, 0.466f}) {
+                const float text[4] = {0.4873f - w * 0.5f, 0.197f, 0.4873f + w * 0.5f + 0.004f, 0.236f};
+                int none = 0, twice = 0;
+                for (uint32_t y = uint32_t(text[1] * f.texH); y < uint32_t(text[3] * f.texH); y += 2)
+                    for (uint32_t x = uint32_t(text[0] * f.texW); x < uint32_t(text[2] * f.texW); x += 2) {
+                        int n = 0;
+                        for (int c = 0; c < plan.copies; ++c) {
+                            const vr::HudElementCopy& k = plan.copy[c];
+                            if (x < k.src[0] || x >= k.src[2] || y < k.src[1] || y >= k.src[3]) continue;
+                            const uint32_t sx = k.dstX + x - k.src[0], sy = k.dstY + y - k.src[1];
+                            bool carved = false;
+                            for (int q = 0; q < plan.postClears; ++q)
+                                carved |= sx >= plan.postClear[q][0] && sx < plan.postClear[q][2] && sy >= plan.postClear[q][1] &&
+                                          sy < plan.postClear[q][3];
+                            n += !carved;
+                        }
+                        none += n == 0;
+                        twice += n > 1;
+                    }
+                check(none == 0, "all of the chosen item's name goes to the hand", none, 0);
+                check(twice == 0, "no other piece takes a part of the name along", twice, 0);
+                check(pixels(plan, f, text, true) == 0, "nothing of the name stays on the panel", pixels(plan, f, text, true), 0);
+            }
         }
+    }
+    { // the prompt is off the screen while a wheel is up
+        const int movie = 0, next = 0;
+        bool visible = true;
+        ClipOffWheel clip;
+        auto step = [&](const void* m, bool wheelUp) {
+            const int to = clip.step(m, wheelUp, visible);
+            if (to >= 0) visible = to != 0;
+            return visible;
+        };
+        check(step(&movie, false), "no wheel: left as it is");
+        check(!step(&movie, true) && !step(&movie, true), "a wheel is up: hidden");
+        check(step(&movie, false), "the wheel is gone: back");
+        visible = false;
+        step(&movie, true);
+        check(!step(&movie, false), "hidden by the movie itself: stays hidden");
+        visible = true;
+        step(&movie, true); // a level loads with the wheel up, and its new movie hides the clip
+        check(!step(&next, false), "a new movie keeps its own state");
+        check(!step(&movie, false), "and the old one is forgotten");
     }
     printf("hud-elements: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;

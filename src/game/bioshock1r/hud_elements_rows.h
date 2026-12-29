@@ -134,6 +134,11 @@ inline constexpr float kNeedleParts[][4] = {
     {200.0f / 960, 122.0f / 720, 473.0f / 960, 205.0f / 720},
 };
 
+// The stick's icon in front of SELECT WEAPON is 0.345..0.385 x 0.750..0.803 and has no name in the movie to hide it by. It
+// starts above the end of the lowest slot (0.443..0.530, down to 0.752), so the ring and the button line part in columns.
+inline constexpr float kWheelParts[][4] = {{0.2870f, 0.2380f, 0.4000f, 0.7470f}, {0.4000f, 0.2380f, 0.6818f, 0.7630f}};
+inline constexpr float kWheelLabelParts[][4] = {{0.3350f, 0.7470f, 0.4000f, 0.8120f}, {0.4000f, 0.7660f, 0.6350f, 0.8120f}};
+
 inline constexpr Row kRows[] = {
     // The bars end where the movie's own clips do at their longest (healthBar 55..413,
     // bioAmmoBar 111..400 across every frame): x 0.325. The first headset run had them to
@@ -155,9 +160,9 @@ inline constexpr Row kRows[] = {
     // centred on that centre, so the hand is the wheel's middle; the name (0.198..0.233)
     // sits above it, the button line (0.775..0.803) below. Each owns its rectangle while the
     // wheel is up (the game is paused, nothing else shows there).
-    {"Wheel",     {0.2870f, 0.2380f, 0.6818f, 0.7630f}, -1, kWheelOpen},  // HandsIcons radials (the ring)
-    {"WheelName", {0.3000f, 0.1850f, 0.6688f, 0.2380f}, -1, kWheelOpen},  // the highlighted item's name
-    {"WheelLabel",{0.3350f, 0.7660f, 0.6350f, 0.8120f}, -1, kWheelOpen},  // SELECT WEAPON / SELECT PLASMID
+    {"Wheel",     {0.2870f, 0.2380f, 0.6818f, 0.7630f}, -1, kWheelOpen, kWheelParts, 2},  // HandsIcons radials (the ring)
+    {"WheelName", {0.2480f, 0.1850f, 0.7270f, 0.2380f}, -1, kWheelOpen},  // the highlighted item's name, the French camera the longest
+    {"WheelLabel",{0.3350f, 0.7470f, 0.6350f, 0.8120f}, -1, kWheelOpen, kWheelLabelParts, 2}, // SELECT WEAPON / SELECT PLASMID
     // The text fields are x 0.150..0.847, centred on kTextCentre; a full line fills them.
     {"Subtitles", {0.176f, 0.775f, 0.822f, 0.940f}, 3,  kSubtitles, nullptr, 0, nullptr, 0,
                   {0.146f, 0.783f, 0.852f, 0.945f}},                     // subtitleTextHolder, AreaNameMovie
@@ -222,6 +227,22 @@ struct Live {
     float subtitleW = 0.0f, hintW = 0.0f, ammoW = 0.0f, plasmidW = 0.0f; // movie pixels
 };
 
+// A clip kept off the screen while a wheel is up. The movie's own hiding stands, and a new movie starts with its own state.
+struct ClipOffWheel {
+    const void* movie = nullptr; // the one it is hidden in
+    // What to set the clip's _visible to now: 0 or 1, -1 to leave it.
+    int step(const void* m, bool wheelUp, bool visible) {
+        const bool hidden = movie == m && movie;
+        if (wheelUp) {
+            if (!visible) return -1;
+            movie = m;
+            return 0;
+        }
+        movie = nullptr;
+        return hidden && !visible ? 1 : -1;
+    }
+};
+
 // Row `i`'s cut box and whether it exists, from the movie. An edited rectangle (F10, hud-elements.ini) stands alone.
 inline void apply_live(const Live& m, int i, ElementCfg* e) {
     const Row& row = kRows[i];
@@ -240,11 +261,20 @@ inline void apply_live(const Live& m, int i, ElementCfg* e) {
         e->cut[3] = bottom;
     };
     switch (row.state) {
+        case kWheelOpen: // a long name starts inside the health group's margin, and the top of its first letter went with that
+            e->overGroups |= !strcmp(row.key, "WheelName");
+            break;
         case kWeaponInHand:
             e->active = m.ammo;
             e->lift = m.lift;
             e->liftForRoom = m.liftForArea;
             if (!edited && m.ammoW > 0.0f) e->cut[2] = std::fmax(0.303f, 0.159f + m.ammoW / kStageW) + kTextPad;
+            if (e->cut[2] > 0.335f && !edited) { // right of the rings only the name, under the wheel's button line
+                const float columns[2][4] = {{0.0f, 0.0f, 0.335f, 1.0f}, {0.335f, 0.812f - m.lift, 1.0f, 1.0f}};
+                e->nParts = 2;
+                for (int j = 0; j < 2; ++j)
+                    for (int k = 0; k < 4; ++k) e->parts[j][k] = columns[j][k];
+            }
             break;
         case kPlasmidInHand:
             e->active = !m.ammo;

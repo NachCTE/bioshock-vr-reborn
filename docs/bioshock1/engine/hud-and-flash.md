@@ -639,6 +639,12 @@ Otherwise the group's new rectangle covered rows that were not cleared, and Stea
 Each corner's group now has a place for every piece set to it, shown or not, and keeps its quad while it is empty.
 The place is sized by the longest ammo name, not by the one shown: sized by the shown name, choosing a weapon with a longer one moved the open wheel's discs in the picture, and in the headset they flickered and showed up in other places.
 In the simulator the strip then changed between 1472 and 1792 rows with the chosen weapon; it now stays at 1792 while the wheel is open.
+Every real ammo name keeps the layout, up to the longest Italian one (368 movie pixels).
+
+**The chosen item's name (2026-12-29).** With the grenade launcher chosen, a light speck stood below the right end of the health bar: the top of the name's first letter.
+The health and EVE group is copied with a margin that reaches 0.355 x 0.217 of the picture, a centred name wider than about 0.26 starts left of that, and an edge group keeps what it overlaps of the centre.
+The name's row now owns its pixels (`overGroups`).
+Its box is as wide as the longest name in the five Latin languages, the French camera's (0.466 of the picture); by the font's widths the old one, 0.369, cut even "Hypnotize Big Daddy 2".
 
 **The speaker's photo (2026-12-29).** The headset still showed a blink when a recording started.
 The photo of the radio and of a diary slides in from below the screen for about 0.2 s, and the piece's box ended at 0.950 of the height.
@@ -717,6 +723,12 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   `abilityScrollBar`, "SELECT WEAPON" / "SELECT PLASMID"), both at (-393,209) inside HandsIcons
   (root 19.2+160, -25.95, scale 1.75): the wheel's centre is stage (662, 340), open size about
   366 x 466. The pad opens it while a bumper is HELD (a tap only swaps the raised hand).
+  A machine's prompt (`centerBox.focusArea`, `ReRoll`) starts inside that rectangle, between the discs, so its start went to the hand with the wheel, enlarged.
+  No rectangle parts the two, so the prompt's clips are hidden in the movie while a wheel is up and for 300 ms after it closes (`ClipOffWheel`).
+  The goal's text (`centerBox.trainingTextHolder`) runs behind the lowest slot and is hidden the same way.
+  The button line's clip (icon and words) has no instance name in HUDPC.swf, so at the hand it is hidden by its box.
+  Its icon is 0.345-0.385 x 0.750-0.803 and starts above the end of the lowest slot (0.443-0.530, down to 0.752): the ring's box took the icon's top and a long ammo name's box its left part.
+  The ring, the button line and the ammo are therefore two columns each.
 - **The area name crosses the ammo, the plasmid and the radio.** `HUDMessage` with `MapHUDRegion` shows `AreaNameMovie`:
   the name at y .88-.90 on a dark backing 604 px wide, .165-.805 x .81-1.0 of the movie. No rectangle parts them, so the
   mod makes the room the movie makes for subtitles: while the area name is up, `rightBox.logHolder`, `ammoScrollBar` and
