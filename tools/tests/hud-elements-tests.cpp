@@ -879,6 +879,154 @@ int main() {
         check(cuts("new diary", true, true) == 0, "new diary", cuts("new diary", true, true), 0);
         check(cuts("dollars", false, false) > 0 && cuts("new diary", true, false) > 0, "the whole rectangle cuts them: the check can fail");
     }
+    { // an audio diary starts: a compositor may show the frame's quads over the picture of the frame before
+        const vr::HudElementFrame f = frame();
+        auto plan_for = [&](const Live& m, vr::HudElementPlan* plan) {
+            ElementCfg els[kPlanned];
+            for (int i = 0; i < kCount; ++i) {
+                const Row& r = kRows[i];
+                for (int k = 0; k < 4; ++k) els[i].rect[k] = r.rect[k];
+                els[i].priority = r.priority;
+                els[i].active = r.state != kNeedleMeter && r.state != kWheelOpen;
+                els[i].overGroups = r.state == kNeedleMeter;
+                els[i].held = !strcmp(r.key, "Prompt"); // set to the thing, and on the panel now
+                const bool held = els[i].held;
+                apply_live(m, i, &els[i]);
+                els[i].held = held;
+            }
+            for (int x = 0; x < kExtras; ++x) extra_row(m, x, &els[kCount + x]);
+            WorldPark park;
+            PlanStats st;
+            build_plan(els, kPlanned, hand, &park, f, vr::kMaxHudElementQuads, plan, &st, 0.08f, 0.09f);
+        };
+        Live idle;
+        idle.known = idle.ammo = true;
+        Live box = idle, both = idle, plays = idle, others = idle;
+        box.newDiary = both.newDiary = both.radio = plays.radio = true;
+        others.timer = others.escort = others.challengeTimer = true;
+        const struct { const char* name; const Live* was; const Live* now; } steps[] = {
+            {"the new diary box comes up", &idle, &box}, {"the diary starts under its box", &box, &both},
+            {"the box goes", &both, &plays},             {"the diary starts from the box", &box, &plays},
+            {"the diary starts", &idle, &plays},         {"the diary ends", &plays, &idle},
+            {"timers and the escort come up", &idle, &others}};
+        for (const auto& step : steps) {
+            static vr::HudElementPlan was, now;
+            plan_for(*step.was, &was);
+            plan_for(*step.now, &now);
+            char what[160];
+            snprintf(what, sizeof what, "%s: the picture keeps its height", step.name);
+            check(was.stripH == now.stripH, what, now.stripH, was.stripH);
+            snprintf(what, sizeof what, "%s: as many quads", step.name);
+            check(was.quads == now.quads, what, now.quads, was.quads);
+            // Where a quad's rectangle changed, the picture from before holds nothing, or the same pieces in the same places.
+            int strangers = 0;
+            for (int i = 0; i < now.quads; ++i) {
+                const uint32_t* q = now.quad[i].rect;
+                if (i < was.quads && !memcmp(q, was.quad[i].rect, sizeof was.quad[i].rect)) continue;
+                strangers += q[3] > f.texH + was.stripH; // rows that were not cleared
+                auto inside = [&](const vr::HudElementCopy& c) {
+                    return c.dstY >= f.texH && c.dstX < q[2] && q[0] < c.dstX + c.src[2] - c.src[0] && c.dstY < q[3] &&
+                           q[1] < c.dstY + c.src[3] - c.src[1];
+                };
+                for (int a = 0; a < was.copies; ++a)
+                    for (int b = 0; b < now.copies; ++b)
+                        strangers += inside(was.copy[a]) && inside(now.copy[b]) &&
+                                     (was.copy[a].dstX - was.copy[a].src[0] != now.copy[b].dstX - now.copy[b].src[0] ||
+                                      was.copy[a].dstY - was.copy[a].src[1] != now.copy[b].dstY - now.copy[b].src[1]);
+            }
+            snprintf(what, sizeof what, "%s: no old picture under a changed quad", step.name);
+            check(strangers == 0, what, strangers, 0);
+        }
+    }
+    { // the speaker's photo slides in from below the screen: all of it goes with the radio, none stays on the panel
+        const vr::HudElementFrame f = frame();
+        for (const bool subtitles : {false, true}) {
+            Live m;
+            m.known = m.ammo = m.radio = true;
+            m.subtitles = subtitles;
+            m.subtitleW = 660.0f; // the widest line
+            m.lift = subtitles ? 120.0f / kStageH : 0.0f;
+            ElementCfg els[kPlanned];
+            for (int i = 0; i < kCount; ++i) {
+                for (int k = 0; k < 4; ++k) els[i].rect[k] = kRows[i].rect[k];
+                els[i].priority = kRows[i].priority;
+                els[i].active = kRows[i].state != kNeedleMeter && kRows[i].state != kWheelOpen;
+                apply_live(m, i, &els[i]);
+            }
+            for (int x = 0; x < kExtras; ++x) extra_row(m, x, &els[kCount + x]);
+            WorldPark park;
+            PlanStats st;
+            static vr::HudElementPlan plan;
+            build_plan(els, kPlanned, hand, &park, f, vr::kMaxHudElementQuads, &plan, &st, 0.08f, 0.09f);
+            // Left on the panel, or shown a second time, of a box of the capture.
+            auto count = [&](const float box[4], bool onPanel) {
+                int n = 0;
+                for (uint32_t y = uint32_t(box[1] * f.texH); y < uint32_t(box[3] * f.texH); y += 2)
+                    for (uint32_t x = uint32_t(box[0] * f.texW); x < uint32_t(box[2] * f.texW); x += 2) {
+                        auto in = [](const uint32_t r[4], uint32_t px, uint32_t py) {
+                            return px >= r[0] && px < r[2] && py >= r[1] && py < r[3];
+                        };
+                        bool cleared = false, copied = false;
+                        for (int c = 0; c < plan.clears; ++c) cleared |= in(plan.clear[c], x, y);
+                        for (int c = 0; c < plan.copies; ++c) {
+                            const vr::HudElementCopy& k = plan.copy[c];
+                            if (!in(k.src, x, y)) continue;
+                            bool carved = false;
+                            for (int q = 0; q < plan.postClears; ++q)
+                                carved |= in(plan.postClear[q], k.dstX + x - k.src[0], k.dstY + y - k.src[1]);
+                            copied |= !carved;
+                        }
+                        n += onPanel ? !(cleared && copied) : cleared || copied;
+                    }
+                return n;
+            };
+            const float photo[4] = {subtitles ? 0.857f : 0.801f, 0.930f - m.lift, 1.0f, 1.0f}; // on its way in
+            check(count(photo, true) == 0, subtitles ? "the photo over a subtitle" : "the photo", count(photo, true), 0);
+            const float line[4] = {0.155f, 0.786f, 0.842f, 0.833f};
+            if (subtitles) check(count(line, false) == 0, "the subtitle stays whole", count(line, false), 0);
+        }
+    }
+    { // choosing another weapon on the open wheel: only the ammo's name gets longer or shorter, no piece may change its place
+        // in the picture (SteamVR shows the old picture at the new places for a frame: the wheel's discs stood elsewhere)
+        vr::HudElementFrame f = frame();
+        f.texW = 2736; // the headset the fault was seen in
+        f.texH = 2836;
+        vr::HudElementPlan first;
+        for (const float name : {90.0f, 0.0f, 130.0f, 180.0f, 230.0f, 276.0f}) {
+            Live m;
+            m.known = m.ammo = true;
+            m.ammoW = name;
+            ElementCfg els[kPlanned];
+            const float centre[3] = {0.2f, 1.3f, -0.35f}, q[4] = {0, 0, 0, 1};
+            for (int i = 0; i < kCount; ++i) {
+                const Row& r = kRows[i];
+                for (int k = 0; k < 4; ++k) els[i].rect[k] = r.rect[k];
+                els[i].priority = r.priority;
+                els[i].active = r.state == kAlways || r.state == kWeaponInHand || r.state == kWheelOpen;
+                els[i].nParts = r.nParts;
+                for (int j = 0; j < r.nParts; ++j)
+                    for (int k = 0; k < 4; ++k) els[i].parts[j][k] = r.parts[j][k];
+                const bool prompt = !strcmp(r.key, "Prompt");
+                if (prompt) els[i].anchor = kThing;
+                apply_live(m, i, &els[i]);
+                if (prompt || !strcmp(r.key, "Wheel") || !strcmp(r.key, "WheelName"))
+                    dial_pose(r.rect, r.rect, f.texW, f.texH, centre, q, 0.35f, 4.0f / 3.0f, &els[i]);
+                if (!strcmp(r.key, "WheelLabel")) els[i].anchor = kOff;
+            }
+            for (int x = 0; x < kExtras; ++x) extra_row(m, x, &els[kCount + x]);
+            WorldPark park;
+            PlanStats st;
+            static vr::HudElementPlan plan;
+            build_plan(els, kPlanned, hand, &park, f, vr::kMaxHudElementQuads, &plan, &st, 0.08f, 0.09f);
+            if (!first.quads) first = plan;
+            check(plan.quads == first.quads && plan.quads > 6, "as many pieces with any weapon", plan.quads, first.quads);
+            check(plan.stripH == first.stripH, "the strip's height with any weapon", plan.stripH, first.stripH);
+            for (int i = 0; i < plan.quads && i < first.quads; ++i)
+                for (int k = 0; k < 2; ++k)
+                    check(plan.quad[i].rect[k] == first.quad[i].rect[k], "a piece's place in the picture with any weapon",
+                          plan.quad[i].rect[k], first.quad[i].rect[k]);
+        }
+    }
     printf("hud-elements: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }
