@@ -1,6 +1,6 @@
-// gpu-test-sources: src/core/vr/openxr_runtime.cpp src/core/gfx/blit.cpp src/core/gfx/frame_pacing.cpp src/core/gfx/desktop_present.cpp
+// gpu-test-sources: src/core/vr/openxr_runtime.cpp src/core/gfx/blit.cpp src/core/gfx/frame_pacing.cpp src/core/gfx/desktop_present.cpp src/core/gfx/cube_snapshot.cpp src/core/gfx/room_codec.cpp src/core/gfx/anim_shots.cpp
 // gpu-test-defines: BVR_WITH_OPENXR
-// gpu-test-libs: build/third_party/OpenXR-SDK/src/loader/RelWithDebInfo/openxr_loader.lib build/third_party/RelWithDebInfo/imgui.lib advapi32.lib shell32.lib ole32.lib windowscodecs.lib
+// gpu-test-libs: build/third_party/OpenXR-SDK/src/loader/RelWithDebInfo/openxr_loader.lib build/third_party/RelWithDebInfo/imgui.lib advapi32.lib shell32.lib ole32.lib windowscodecs.lib gdi32.lib oleaut32.lib
 // gpu-test-needs: xrsim
 // The core OpenXR runtime's temporal seams against a REAL OpenXR runtime - the simulated
 // Quest 3 (bvr_xrsim32), with no game anywhere. The production openxr_runtime.cpp brings
@@ -23,6 +23,7 @@
 
 #include <openxr/openxr.h>
 #include "core/vr/openxr_input.h"
+#include "core/vr/controller_models.h"
 
 #include <wincodec.h>
 
@@ -51,11 +52,14 @@ const wchar_t* data_dir() { return stubs::dataDir.c_str(); }
 } // namespace bvr::log
 namespace bvr::overlay {
 bool visible() { return stubs::overlayOn; }
+bool hides_hud() { return false; }
 ID3D11Texture2D* layer_texture() {return stubs::overlayOn?stubs::overlayTexture:nullptr;}
 } // namespace bvr::overlay
 namespace bvr::hud {
 bool bar_draw_active() { return false; }
 bool bars_hidden() { return false; }
+bool all_in_frame() { return false; }
+bool screen_in_interval() { return false; }
 bool cine_subs_in_frame() { return false; }
 bool effects_in_frame() { return false; }
 bool enabled() { return false; }
@@ -95,7 +99,20 @@ void input_draw_debug_ui() {}
 bool input_get_hand_pose(int, bool, float*, float*) { return false; }
 void input_set_sim_hand(int, bool, bool, const float[3], const float[4]) {}
 void input_clear_sim_hands() {}
+void input_set_gaze_extension(bool) {}
+void input_set_gaze_wanted(bool) {}
+bool input_get_gaze_pose(float*, float*) { return false; }
+bool input_get_hand_pose_raw(int, bool, float*, float*) { return false; }
+void input_set_hand_offset(int, const float[3]) {}
 } // namespace bvr::vr
+namespace bvr::vr::controller_models {
+void set_instance(XrInstance) {}
+void set_session(XrSession) {}
+void on_changed() {}
+uint32_t draw(const Frame&, const XrCompositionLayerBaseHeader**, uint32_t) { return 0; }
+uint32_t draw_standing(const Frame&, const XrCompositionLayerBaseHeader**, uint32_t) { return 0; }
+void release() {}
+} // namespace bvr::vr::controller_models
 
 using namespace gt;
 namespace vr = bvr::vr;
@@ -150,7 +167,7 @@ int eye_source() {
     return s;
 }
 bool held_ready(int) { return true; }
-int held_rebuild(ID3D11DeviceContext* c, const vr::HeldFrame& h) {
+int held_rebuild(ID3D11DeviceContext* c, vr::HeldFrame& h) {
     ++g_seen.heldCalls;
     if (h.held != (h.fresh ^ 1)) ++g_seen.heldWrong;
     ID3D11Texture2D* s = solid_like(h.dst, h.held == 0 ? kHeldL : kHeldR);

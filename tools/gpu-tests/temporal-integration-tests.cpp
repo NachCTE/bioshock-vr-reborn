@@ -123,6 +123,7 @@ void on_draw(ID3D11DeviceContext*, unsigned) {}
 void on_boundary(ID3D11DeviceContext*) {}
 }
 namespace bvr::b1r::camera_render {
+bool dropped_draw() { return false; }
 void before_draw(ID3D11DeviceContext*, unsigned) {}
 void on_clear(ID3D11DepthStencilView*, unsigned) {}
 void after_draw(ID3D11DeviceContext*, unsigned) {}
