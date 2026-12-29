@@ -1775,3 +1775,20 @@ In Neptune's Bounty a stereo frame has about 1200 draws, so 2400 uploads of abou
 39 % of them repeat the upload before them in the same stage, or its beginning.
 `constant_reuse.cpp` returns the last buffer for those, so the draw skips the map and the bind.
 The buffer must still be the newest one of its class, which proves that nothing has overwritten it.
+
+## 2026-12-29 - Shadow maps once for both eyes
+
+The lamps' shadows are what makes the glass tunnels of Neptune's Bounty slow: about 3.4 of 10 ms of the main thread for both eyes.
+0x692AB0 collects them for a view: for every lamp and every caster it chooses a map size from the size on the screen, rounded up to 16, and packs the maps into one 1024x1024 atlas.
+When the atlas is full it draws what it has (`kShadowBatchRva`) and starts again, which gives up to 24 batches a view there.
+
+A batch has four steps: clear the atlas, draw the depth of every caster as the lamp sees it, make a 256x256 copy of the atlas, and project every shadow onto the picture.
+Only the last step depends on the eye.
+Its record of a shadow (0xD0 bytes, built by 0x690FE0) holds the lamp, the casters, the lamp's matrices, the rectangle in the atlas and the fade.
+The words at 0x18, 0x1C and from 0xBC on are never written, so they differ without a reason.
+
+`shadow_share.cpp` gives every batch of the first eye an atlas of its own.
+When a batch of the second eye has the same records, it runs with that atlas and without the first three steps.
+83 to 100 % of the second eye's batches do; the others contain a map whose size differs between the eyes, and are drawn as before.
+The engine finds the atlas through two texture objects (`kTargetsShadowAtlasOffset`, `kTargetsShadowSmallOffset`), so their views are exchanged for the length of the batch and put back.
+An atlas with its copy takes 4.25 MB of video memory, and they are made as batches need them.

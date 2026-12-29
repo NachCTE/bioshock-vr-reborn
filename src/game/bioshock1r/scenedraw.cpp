@@ -22,6 +22,7 @@
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/fg_sync.h"
 #include "game/bioshock1r/patterns.h"
+#include "game/bioshock1r/shadow_share.h"
 #include "game/bioshock1r/skin_share.h"
 #include "game/bioshock1r/texture_order_turn.h"
 #include "game/bioshock1r/vrstereo_plan.h"
@@ -836,6 +837,7 @@ void __fastcall BuildDetour(void* ecx, void* edx, void* a1, void* a2, void* a3,
     // in maybe_second_build the same way.
     if (depth == 0 && g_stereo.load(std::memory_order_relaxed))
         bvr::vr::sr_push_eye(-1);
+    if (depth == 0) shadow_share::begin_frame(g_stereo.load(std::memory_order_relaxed));
 
     LARGE_INTEGER t0, t1;
     QueryPerformanceCounter(&t0);
@@ -1483,6 +1485,7 @@ void handle_command(const char* args) {
                 ensure_watchdog();
                 skin_share::install();
                 constant_reuse::install();
+                shadow_share::install();
                 g_stereo.store(true, std::memory_order_relaxed);
                 BVR_LOG("[reentry] STEREO ON (%s render): every build doubled "
                         "L/R, submits tagged for per-present eye capture "

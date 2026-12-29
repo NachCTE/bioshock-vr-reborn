@@ -814,6 +814,28 @@ inline constexpr uint8_t kSkinVerticesPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4
 inline constexpr uint32_t kConstantUploadRva = 0x7B1020;
 inline constexpr uint8_t kConstantUploadPrologue[] = {0x55, 0x8B, 0xEC, 0x64, 0xA1, 0x00,
                                                       0x00, 0x00, 0x00, 0x6A, 0xFF, 0x68};
+// THE SHADOW MAPS (rendering-and-lenses.md "Shadow maps once for both eyes"). The batch, thiscall(scene; device,
+// {infos, count}, target rectangle), ret 0xC: begin (device slot 0x14), the depth of every info, end (slot 0x18), then
+// the projection of every info onto the picture (slot 0xE0). The depth function also draws the whole-light shadows.
+inline constexpr uint32_t kShadowBatchRva = 0x693520;
+inline constexpr uint8_t kShadowBatchPrologue[] = {0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68};
+inline constexpr uint32_t kShadowDepthRva = 0x6BA1C0;
+inline constexpr uint8_t kShadowDepthPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10,
+                                                   0x53, 0x8B, 0x5D, 0x08, 0x56, 0x89};
+inline constexpr uint32_t kShadowBeginRva = 0x76D530;
+inline constexpr uint8_t kShadowBeginPrologue[] = {0x55, 0x8B, 0xEC, 0x8B, 0x55, 0x08,
+                                                   0x56, 0x8B, 0xF1, 0xC7, 0x86, 0x48};
+inline constexpr uint32_t kShadowEndRva = 0x76D5E0;
+inline constexpr uint8_t kShadowEndPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8,
+                                                 0x81, 0xEC, 0xD4, 0x01, 0x00, 0x00};
+// device -> driver -> its render targets -> {atlas, its small copy}, and a target's views; it holds the first twice.
+inline constexpr uint32_t kDeviceDriverOffset = 0x26C;
+inline constexpr uint32_t kDriverTargetsOffset = 0xD4;
+inline constexpr uint32_t kTargetsShadowAtlasOffset = 0x30;
+inline constexpr uint32_t kTargetsShadowSmallOffset = 0x34;
+inline constexpr uint32_t kTargetSurfaceOffset = 0x4;
+inline constexpr uint32_t kTargetRtvOffset = 0x24;
+inline constexpr uint32_t kTargetSrvOffset = 0x28;
 
 // ---- s87: THE SKIN PALETTE (CPU skinning; Dishonored's palette route) --------------------
 // BS1 skins skeletal meshes ON THE CPU. The hands are ONE draw of 26178 indices (NEWPlayerHands
