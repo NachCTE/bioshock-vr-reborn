@@ -1022,6 +1022,26 @@ int main() {
                           plan.quad[i].rect[k], first.quad[i].rect[k]);
         }
     }
+    { // the prompt is off the screen while a wheel is up
+        const int movie = 0, next = 0;
+        bool visible = true;
+        ClipOffWheel clip;
+        auto step = [&](const void* m, bool wheelUp) {
+            const int to = clip.step(m, wheelUp, visible);
+            if (to >= 0) visible = to != 0;
+            return visible;
+        };
+        check(step(&movie, false), "no wheel: left as it is");
+        check(!step(&movie, true) && !step(&movie, true), "a wheel is up: hidden");
+        check(step(&movie, false), "the wheel is gone: back");
+        visible = false;
+        step(&movie, true);
+        check(!step(&movie, false), "hidden by the movie itself: stays hidden");
+        visible = true;
+        step(&movie, true); // a level loads with the wheel up, and its new movie hides the clip
+        check(!step(&next, false), "a new movie keeps its own state");
+        check(!step(&movie, false), "and the old one is forgotten");
+    }
     printf("hud-elements: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

@@ -773,6 +773,18 @@ void on_movie_advanced(void* movie) {
             sprintf_s(path, "_root.rightBox.chatBoxMovie.ChatMovie%d._currentframe", line);
             m.pickups = playing(path);
         }
+        // The prompt and the goal's text reach between the wheel's discs, and that part went to the hand with them, as large as
+        // they are. The game is paused then and the prompt cannot be used, so both hide until the wheel has faded.
+        static ULONGLONG s_wheelUntil = 0; // as the provider's close lease (250 ms), and a frame or two
+        const ULONGLONG now = GetTickCount64();
+        if (wheel_state::open_kind() >= 0) s_wheelUntil = now + 300;
+        static constexpr const char* kUnderWheel[] = {"_root.centerBox.focusArea._visible", "_root.centerBox.ReRoll._visible",
+                                                      "_root.centerBox.trainingTextHolder._visible"};
+        static hudel::ClipOffWheel s_clips[std::size(kUnderWheel)];
+        for (size_t i = 0; i < std::size(kUnderWheel); ++i) {
+            const int to = s_clips[i].step(iface, now < s_wheelUntil, visible(kUnderWheel[i]));
+            if (to >= 0) set(iface, kUnderWheel[i], to ? "true" : "false");
+        }
         m.radio = playing("_root.rightBox.logHolder._currentframe");
         m.escort = visible("_root.GathererHealth._visible");
         m.timer = playing("_root.flipTimer._currentframe");

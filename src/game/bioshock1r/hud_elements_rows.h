@@ -222,6 +222,22 @@ struct Live {
     float subtitleW = 0.0f, hintW = 0.0f, ammoW = 0.0f, plasmidW = 0.0f; // movie pixels
 };
 
+// A clip kept off the screen while a wheel is up. The movie's own hiding stands, and a new movie starts with its own state.
+struct ClipOffWheel {
+    const void* movie = nullptr; // the one it is hidden in
+    // What to set the clip's _visible to now: 0 or 1, -1 to leave it.
+    int step(const void* m, bool wheelUp, bool visible) {
+        const bool hidden = movie == m && movie;
+        if (wheelUp) {
+            if (!visible) return -1;
+            movie = m;
+            return 0;
+        }
+        movie = nullptr;
+        return hidden && !visible ? 1 : -1;
+    }
+};
+
 // Row `i`'s cut box and whether it exists, from the movie. An edited rectangle (F10, hud-elements.ini) stands alone.
 inline void apply_live(const Live& m, int i, ElementCfg* e) {
     const Row& row = kRows[i];

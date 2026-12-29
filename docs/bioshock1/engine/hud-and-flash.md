@@ -714,6 +714,9 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   `abilityScrollBar`, "SELECT WEAPON" / "SELECT PLASMID"), both at (-393,209) inside HandsIcons
   (root 19.2+160, -25.95, scale 1.75): the wheel's centre is stage (662, 340), open size about
   366 x 466. The pad opens it while a bumper is HELD (a tap only swaps the raised hand).
+  A machine's prompt (`centerBox.focusArea`, `ReRoll`) starts inside that rectangle, between the discs, so its start went to the hand with the wheel, enlarged.
+  No rectangle parts the two, so the prompt's clips are hidden in the movie while a wheel is up and for 300 ms after it closes (`ClipOffWheel`).
+  The goal's text (`centerBox.trainingTextHolder`) runs behind the lowest slot and is hidden the same way.
 - **The area name crosses the ammo, the plasmid and the radio.** `HUDMessage` with `MapHUDRegion` shows `AreaNameMovie`:
   the name at y .88-.90 on a dark backing 604 px wide, .165-.805 x .81-1.0 of the movie. No rectangle parts them, so the
   mod makes the room the movie makes for subtitles: while the area name is up, `rightBox.logHolder`, `ammoScrollBar` and
