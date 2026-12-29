@@ -632,6 +632,14 @@ one quad layer per piece sampling a sub-rectangle of the same image. No per-draw
 capture target, no readback; the plan is arithmetic over 13 rows. The cost is that two pieces
 whose rectangles overlap cannot be separated - the rectangles are chosen not to.
 
+**Fixed places in the strip (2026-12-29).** With the HUD spread out, the HUD blinked once when an audio diary started.
+The strip was packed from the pieces shown in that frame, so the diary moved its corner's group, moved it in the quad list as its "new diary" box went, and made the strip taller.
+A strip taller than any before it recreates the HUD's swapchain: in the simulator that happened 9 ms after the diary was started.
+Otherwise the group's new rectangle covered rows that were not cleared, and SteamVR can show a new rectangle before its new picture ("The use prompt beside the thing it names", `world-interaction.md`; not measured).
+Each corner's group now has a place for every piece set to it, shown or not, and keeps its quad while it is empty.
+The place is sized by the longest ammo name, not by the one shown: sized by the shown name, choosing a weapon with a longer one moved the open wheel's discs in the picture, and in the headset they flickered and showed up in other places.
+In the simulator the strip then changed between 1472 and 1792 rows with the chosen weapon; it now stays at 1792 while the wheel is open.
+
 **What each piece draws now (2026-12-27).** One rectangle per piece with a safety margin cut its
 neighbours: the radio, long hints and subtitles, the ADAM count, the Little Sister's health, a
 diary's title, the "new diary" box. The table (`hud_elements_rows.h`) now holds the drawn box of

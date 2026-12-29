@@ -68,6 +68,7 @@ struct ElementCfg {
     // What the piece draws, exactly, when that is known: what is copied and cleared. `rect` then only lays it out (a group's
     // size, so a panel on a hand keeps its scale). All zero = `rect`, and in a group a margin around it.
     float cut[4] = {};
+    float room[4] = {};      // `cut` at its longest: what a group's place in the strip is sized by, as a live name changes `cut`
     float lift = 0.0f;       // the game draws it this much higher now (of the height); `rect` and `cut` are its resting place
     bool liftForRoom = false; // the lift is the mod's own, to clear pixels for another piece: a group shows it where it rests
     bool text = false;       // shown now and stays on the panel, `cut` exact: a piece it runs into stays with it
@@ -386,11 +387,20 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
     int side[kMaxRows];
     uint32_t rest[kMaxRows] = {}; // rows a piece off the panel goes back down: the game's lift is for the panel
     uint32_t gbox[kGroups][4], gdst[kGroups][2] = {};
+    // An edge group's place in the strip: room for every row set to it, shown now or not, at its longest. Sized by the rows
+    // shown now, a starting audio diary moved the groups, made the strip taller and with it recreated the HUD's swapchain;
+    // sized by the ammo's name now, choosing a weapon moved the open wheel's discs in the picture.
+    uint32_t gfull[4][4];
     bool gUsed[kGroups] = {};
     for (auto& b : gbox) { b[0] = W; b[1] = H; b[2] = 0; b[3] = 0; }
+    for (auto& b : gfull) { b[0] = W; b[1] = H; b[2] = 0; b[3] = 0; }
+    auto join = [](uint32_t b[4], const uint32_t a[4]) {
+        for (int k = 0; k < 4; ++k)
+            if (k < 2 ? a[k] < b[k] : a[k] > b[k]) b[k] = a[k];
+    };
     const bool spread = spreadM > 0.0f || spreadYM > 0.0f;
     for (int i = 0; i < count; ++i) {
-        const int s = spread && valid[i] ? edge_side(els[i]) : 0;
+        const int s = spread ? edge_side(els[i]) : 0;
         const int low = (els[i].rect[1] + els[i].rect[3]) * 0.5f >= 0.5f ? 1 : 0;
         side[i] = s < 0 ? 1 + low : s > 0 ? 3 + low : 0;
         if (valid[i] && !els[i].posed && (els[i].anchor == kHandL || els[i].anchor == kHandR))
@@ -404,11 +414,24 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         // A row with its own cut box takes that and no more: the margin is where its neighbours lost an edge.
         const bool exact = els[i].cut[2] > els[i].cut[0];
         uint32_t home[4];
-        if (!pixel_rect(els[i], W, H, home)) for (int k = 0; k < 4; ++k) home[k] = px[i][k];
+        if (!pixel_rect(els[i], W, H, home)) {
+            if (!valid[i]) { side[i] = 0; continue; }
+            for (int k = 0; k < 4; ++k) home[k] = px[i][k];
+        }
         home[0] = home[0] > mx ? home[0] - mx : 0;
         home[1] = home[1] > my ? home[1] - my : 0;
         home[2] = home[2] + mx < W ? home[2] + mx : W;
         home[3] = home[3] + my < H ? home[3] + my : H;
+        if (side[i] <= 4) {
+            join(gfull[side[i] - 1], home);
+            for (const float* box : {els[i].cut, els[i].room}) {
+                ElementCfg rests;
+                uint32_t c[4];
+                for (int k = 0; k < 4; ++k) rests.rect[k] = box[k];
+                if (exact && pixel_rect(rests, W, H, c)) join(gfull[side[i] - 1], c);
+            }
+        }
+        if (!valid[i]) { side[i] = 0; continue; }
         if (exact) {
             const uint32_t up = static_cast<uint32_t>(els[i].lift * H + 0.5f);
             if (side[i] > 4 || els[i].liftForRoom) {
@@ -428,11 +451,8 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         // run past them (left on the panel in the 2026-12-14 headset run).
         for (int k = 0; k < 4; ++k) reg[i][0][k] = px[i][k];
         nReg[i] = 1;
-        uint32_t* b = gbox[side[i] - 1];
-        if (home[0] < b[0]) b[0] = home[0];
-        if (home[1] < b[1]) b[1] = home[1];
-        if (home[2] > b[2]) b[2] = home[2];
-        if (home[3] > b[3]) b[3] = home[3];
+        join(gbox[side[i] - 1], home);
+        if (side[i] <= 4) join(gfull[side[i] - 1], home); // raised for subtitles
     }
     for (int i = 0; i < count; ++i)
         if (valid[i] && !side[i] && is_moved(els[i])) rest[i] = static_cast<uint32_t>(els[i].lift * H + 0.5f);
@@ -486,6 +506,12 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         shelf(px[held][2] - px[held][0], px[held][3] - px[held][1], dst[held]);
         nQuads = 2;
     }
+    for (int g : {1, 3, 0, 2}) { // the tall ones side by side
+        if (gfull[g][2] <= gfull[g][0]) continue;
+        shelf(gfull[g][2] - gfull[g][0], gfull[g][3] - gfull[g][1], gdst[g]);
+        if (gbox[g][2] <= gbox[g][0]) for (int k = 0; k < 4; ++k) gbox[g][k] = gfull[g][k]; // none of its rows shown now
+        for (int k = 0; k < 2; ++k) gdst[g][k] += gbox[g][k] - gfull[g][k];
+    }
     for (int i = 0; i < count; ++i) {
         if (!valid[i]) continue;
         const ElementCfg& e = els[i];
@@ -505,7 +531,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         if (side[i]) {
             // Its group's block keeps the panel's layout, so overlapping pieces copy the same pixels.
             const int g = side[i] - 1;
-            if (!gUsed[g]) shelf(gbox[g][2] - gbox[g][0], gbox[g][3] - gbox[g][1], gdst[g]);
+            if (g >= 4 && !gUsed[g]) shelf(gbox[g][2] - gbox[g][0], gbox[g][3] - gbox[g][1], gdst[g]);
             gUsed[g] = true;
             dst[i][0] = gdst[g][0] + (px[i][0] - gbox[g][0]);
             dst[i][1] = gdst[g][1] + (px[i][1] + rest[i] - gbox[g][1]);
@@ -519,7 +545,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         moved[i] = true;
     }
     if (!out->clears && held < 0) return false;
-    if (nQuads) {
+    if (shelfH) {
         // Rounded up so small layout edits do not recreate the swapchain.
         const uint32_t need = kPad + shelfY + shelfH + kPad;
         out->stripH = (need + 63u) & ~63u;
@@ -669,8 +695,10 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
     win.heightM = winH;
 
     // The edge groups: laid out as on the panel, pushed out, turned to face the eye.
+    // One with nothing to show keeps its place in the list too, while the quads last: the ones after it do not change places.
+    int spare = maxQuads - 1 - nQuads;
     for (int g = 0; g < 4; ++g) {
-        if (!gUsed[g]) continue;
+        if (!gUsed[g] && (gfull[g][2] <= gfull[g][0] || spare-- <= 0)) continue;
         vr::HudElementQuad& q = out->quad[out->quads++];
         const uint32_t gw = gbox[g][2] - gbox[g][0], gh = gbox[g][3] - gbox[g][1];
         q.rect[0] = gdst[g][0]; q.rect[1] = gdst[g][1]; q.rect[2] = gdst[g][0] + gw; q.rect[3] = gdst[g][1] + gh;
@@ -686,7 +714,7 @@ inline bool build_plan(const ElementCfg* els, int count, const HandCfg& hand, Wo
         const float l = std::sqrt(toEye[0] * toEye[0] + toEye[1] * toEye[1] + toEye[2] * toEye[2]);
         for (float& v : toEye) v /= l;
         facing_quat(toEye, q.quat);
-        ++stats->moved;
+        if (gUsed[g]) ++stats->moved;
     }
     // The hand groups. Billboard: above the grip, facing the head. Watch: on the wrist, the
     // panel's width along the forearm, seen only from its own side.

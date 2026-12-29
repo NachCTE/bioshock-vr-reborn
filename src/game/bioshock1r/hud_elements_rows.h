@@ -227,7 +227,7 @@ inline void apply_live(const Live& m, int i, ElementCfg* e) {
     bool edited = false;
     for (int k = 0; k < 4; ++k) edited |= e->rect[k] != row.rect[k];
     if (!edited)
-        for (int k = 0; k < 4; ++k) e->cut[k] = row.cut[k];
+        for (int k = 0; k < 4; ++k) e->cut[k] = e->room[k] = row.cut[k];
     e->held = e->anchor == kThing; // also while it is on the panel
     if (!m.known) return;
     if (e->held && m.choice) e->anchor = kWindow; // stands on both sides of the view, so it stays there
