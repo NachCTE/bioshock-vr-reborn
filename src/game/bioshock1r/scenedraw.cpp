@@ -21,6 +21,7 @@
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/fg_sync.h"
 #include "game/bioshock1r/patterns.h"
+#include "game/bioshock1r/skin_share.h"
 #include "game/bioshock1r/vrstereo_plan.h"
 
 #include <windows.h>
@@ -1468,6 +1469,7 @@ void handle_command(const char* args) {
                     BVR_LOG("[reentry] drain-guard install FAILED - stereo "
                             "continues unguarded");
                 ensure_watchdog();
+                skin_share::install();
                 g_stereo.store(true, std::memory_order_relaxed);
                 BVR_LOG("[reentry] STEREO ON (%s render): every build doubled "
                         "L/R, submits tagged for per-present eye capture "
