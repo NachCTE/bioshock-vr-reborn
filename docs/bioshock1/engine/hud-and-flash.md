@@ -717,6 +717,9 @@ real clips. Measured on the merged movie, stage pixels (1280x720):
   A machine's prompt (`centerBox.focusArea`, `ReRoll`) starts inside that rectangle, between the discs, so its start went to the hand with the wheel, enlarged.
   No rectangle parts the two, so the prompt's clips are hidden in the movie while a wheel is up and for 300 ms after it closes (`ClipOffWheel`).
   The goal's text (`centerBox.trainingTextHolder`) runs behind the lowest slot and is hidden the same way.
+  The button line's clip (icon and words) has no instance name in HUDPC.swf, so at the hand it is hidden by its box.
+  Its icon is 0.345-0.385 x 0.750-0.803 and starts above the end of the lowest slot (0.443-0.530, down to 0.752): the ring's box took the icon's top and a long ammo name's box its left part.
+  The ring, the button line and the ammo are therefore two columns each.
 - **The area name crosses the ammo, the plasmid and the radio.** `HUDMessage` with `MapHUDRegion` shows `AreaNameMovie`:
   the name at y .88-.90 on a dark backing 604 px wide, .165-.805 x .81-1.0 of the movie. No rectangle parts them, so the
   mod makes the room the movie makes for subtitles: while the area name is up, `rightBox.logHolder`, `ammoScrollBar` and
