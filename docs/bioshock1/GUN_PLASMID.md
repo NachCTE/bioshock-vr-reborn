@@ -71,6 +71,10 @@ this rather than patching the engine.
     left. `m4_pose` mirrors their left arm onto the right in place of the game's free left arm, `palette.cpp` draws
     it there (`set_second_gun_right`, as for dual plasmids), and the palm ray leaves the right palm along the grip's
     -X (`hand_grip.h` `palm_ray`). The trigger router stays on for it: its loadout is by role.
+12. **A new plasmid puts the gun away (2026-12-29, #363).** `ShockPlayer.AddAvailableAbilityClass` makes the new plasmid the active one, so the game's hands leave the gun and idle in plasmid mode.
+    `second_hands::keep_gun` then calls `ShockPlayer.SwitchToWeapons`; the new plasmid stays in the other hand.
+    A save made in plasmid mode shows no gun first, so nothing is asked (`hand_loadout.h` `GunKeep`).
+    Simulator: `vrcheat plasmids` reproduces it, and the gun is back 0.3 s later.
 
 ## Open
 

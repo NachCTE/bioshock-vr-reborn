@@ -85,4 +85,8 @@ void capture_skins(const float* engine, int count);
 // The captured palette (47 row-vector 4x4s) when fresh, else null.
 const float* skins();
 
+// Game thread, once per frame: gun + plasmid keeps the gun out when the game switches to plasmids by itself
+// (hand_loadout.h GunKeep). `enabled` the F10 setting, `gameplay` no menu or cinematic.
+void keep_gun(void* mainHands, bool enabled, bool gameplay);
+
 } // namespace bvr::b1r::second_hands

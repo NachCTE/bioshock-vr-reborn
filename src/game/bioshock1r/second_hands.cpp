@@ -2,6 +2,7 @@
 
 #include "core/util/log.h"
 #include "game/bioshock1r/attach_census.h"
+#include "game/bioshock1r/hand_loadout.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/own_ability.h"
@@ -599,6 +600,29 @@ void set_trigger(bool down) { g_rightDown.store(down, std::memory_order_relaxed)
 int hand() { return g_hand; }
 bool gun() { return g_gun; }
 int role() { return g_gun ? 0 : g_hand; }
+
+void keep_gun(void* mainHands, bool enabled, bool gameplay) {
+    static loadout::GunKeep s_keep;
+    static void* s_hands = nullptr;
+    static bool s_in = false; // the equip call evaluates the hands, which runs the drive again
+    if (s_in || !mainHands || !script::ready()) return;
+    if (mainHands != s_hands) { // a level or a loaded save: no gun seen yet
+        s_hands = mainHands;
+        s_keep = {};
+    }
+    bool weaponMode = false;
+    if (!script::get_bool(mainHands, L"bIsInWeaponMode", &weaponMode)) return;
+    const wchar_t* st = hands_state::current_name(mainHands);
+    const bool idle = gameplay && st && (!wcscmp(st, L"AbilityIdling") || !wcscmp(st, L"AbilityGenericIdling"));
+    if (!s_keep.ask(enabled, weaponMode, idle, GetTickCount64())) return;
+    void* const pawn = prop_ptr(mainHands, L"PawnOwner");
+    uint8_t none[32] = {};
+    s_in = true;
+    const bool called = pawn && script::call(pawn, "SwitchToWeapons", none);
+    s_in = false;
+    BVR_LOG("[gunplasmid] the game switched to plasmids by itself - the gun asked back: %s",
+            called ? "asked" : "the call FAILED");
+}
 
 void tick(void* mainHands, bool wanted, int hand, bool gun) {
     // Re-entered from inside one of its own script calls (they evaluate the hands, which runs the drive): nothing.
