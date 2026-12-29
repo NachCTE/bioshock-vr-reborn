@@ -26,6 +26,8 @@ using FindObjectFn = void*(__cdecl*)(void* cls, void* outer, const wchar_t* name
 FindFieldFn g_findField = nullptr;
 FindObjectFn g_findObject = nullptr;
 std::map<std::pair<const void*, std::wstring>, int32_t> g_props; // (class, name) -> offset, -1 absent
+struct BoolAt { int32_t off = -1; uint32_t mask = 0; }; // mask 0: absent
+std::map<std::pair<const void*, std::wstring>, BoolAt> g_bools; // (class, name)
 std::atomic<uint32_t> g_calls{0}, g_failures{0};
 
 // Game thread only (every caller is), so plain maps.
@@ -148,27 +150,35 @@ void* class_defaults(void* cls) {
 
 // 2026-10-25: a bool property's dword and bit. UBoolProperty adds its BitMask after UProperty's own fields (the
 // Offset at +0x74, then the link and owner pointers): the first dword after the Offset with exactly one bit set.
+static BoolAt find_bool(void* cls, const wchar_t* name) {
+    void* prop = find_field_guarded(cls, name);
+    void* raw = nullptr;
+    if (!prop || !read_ptr(static_cast<uint8_t*>(prop) + patterns::kPropertyOffsetOffset, &raw)) return {};
+    const int32_t off = static_cast<int32_t>(reinterpret_cast<intptr_t>(raw));
+    if (off < 0 || off > 0x10000) return {};
+    for (uint32_t at = patterns::kPropertyOffsetOffset + 4; at <= 0xB0; at += 4) {
+        void* v = nullptr;
+        if (!read_ptr(static_cast<uint8_t*>(prop) + at, &v)) return {};
+        const uint32_t m = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(v));
+        if (m && !(m & (m - 1))) {
+            static int s_logged = 0;
+            if (s_logged++ < 8) BVR_LOG("[script] bool %S: offset +0x%X, its mask 0x%08X (at +0x%X of the property)", name, off, m, at);
+            return {off, m};
+        }
+    }
+    return {};
+}
+
+// Kept, because some callers ask every frame and the engine's lookup by name is slow (0.25 ms a frame for the second hands).
 static bool bool_location(void* obj, const wchar_t* name, int32_t* off, uint32_t* mask) {
     if (!g_findField || !obj || !name) return false;
     void* cls = nullptr;
     if (!read_ptr(static_cast<uint8_t*>(obj) + patterns::kUObjectClassOffset, &cls) || !cls) return false;
-    void* prop = find_field_guarded(cls, name);
-    void* raw = nullptr;
-    if (!prop || !read_ptr(static_cast<uint8_t*>(prop) + patterns::kPropertyOffsetOffset, &raw)) return false;
-    *off = static_cast<int32_t>(reinterpret_cast<intptr_t>(raw));
-    if (*off < 0 || *off > 0x10000) return false;
-    for (uint32_t at = patterns::kPropertyOffsetOffset + 4; at <= 0xB0; at += 4) {
-        void* v = nullptr;
-        if (!read_ptr(static_cast<uint8_t*>(prop) + at, &v)) return false;
-        const uint32_t m = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(v));
-        if (m && !(m & (m - 1))) {
-            static int s_logged = 0;
-            if (s_logged++ < 8) BVR_LOG("[script] bool %S: offset +0x%X, its mask 0x%08X (at +0x%X of the property)", name, *off, m, at);
-            *mask = m;
-            return true;
-        }
-    }
-    return false;
+    const auto [it, isNew] = g_bools.try_emplace({cls, name});
+    if (isNew) it->second = find_bool(cls, name);
+    *off = it->second.off;
+    *mask = it->second.mask;
+    return *mask != 0;
 }
 
 bool get_bool(void* obj, const wchar_t* name, bool* value) {
