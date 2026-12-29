@@ -1746,3 +1746,18 @@ In Stereo it ran once per eye, and the second result replaced the first after a 
 The eyes take turns by frame (`texture_order_turn.h`): each lens sees a band at its outer edge that the other one does not, and with a fixed eye the textures in the other band would only get the priority of hidden objects.
 A frame without a second build runs it in the first.
 Found by decompiling the function, its callees and the place that creates the event.
+
+## 2026-12-29 - The skinner's inner loop
+
+`VertexSkinTask` runs one loop over the rigid vertices and one over the skinned ones (`kSkinVerticesRva`).
+Both are written with SSE, but each vector is first stored to the stack as three floats and then read back as one.
+The processor cannot forward such stores to the read, so it waits for them, several times per vertex.
+The skinned loop also puts the position and the three basis vectors through all four bones and adds the results.
+
+`skin_kernel.h` replaces the function: it reads the vectors directly, blends the four bone matrices first and transforms once.
+The algebra is the same, so the result differs only by float rounding.
+The engine also sets the rounding to truncation for the loop; ours leaves it alone.
+
+The main thread waits for the workers in the dispatch, so the gain is its own.
+In Neptune's Bounty with 9 streams, the first eye's dispatch went from 0.58 ms to 0.20 ms (simulator, `skinshare status`).
+The function has two more callers (0x5962FD, 0x6768E2), which get the same replacement.

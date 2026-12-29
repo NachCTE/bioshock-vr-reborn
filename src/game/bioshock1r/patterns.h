@@ -801,6 +801,12 @@ inline constexpr uint32_t kDynPoolVertexArrayOffset = 0xFCC;
 inline constexpr uint32_t kDynPoolVertexUsedOffset = 0xFD8;
 inline constexpr uint32_t kDynPoolSecondArrayOffset = 0x101C;
 inline constexpr uint32_t kDynPoolSecondUsedOffset = 0x1028;
+// THE SKINNER'S INNER LOOP (rendering-and-lenses.md, section of that name). ecx = rigid vertices, edx = their count, on
+// the stack: skinned vertices, their count, palette, output; the CALLER cleans the stack. Callers: VertexSkinTask, on a
+// worker or inline (0x5FE442, 0x5FE555), and 0x5962FD, 0x6768E2.
+inline constexpr uint32_t kSkinVerticesRva = 0x5FDCD0;
+inline constexpr uint8_t kSkinVerticesPrologue[] = {0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF0, 0x81, 0xEC,
+                                                    0x38, 0x02, 0x00, 0x00, 0x0F, 0xAE, 0x5C, 0x24};
 
 // ---- s87: THE SKIN PALETTE (CPU skinning; Dishonored's palette route) --------------------
 // BS1 skins skeletal meshes ON THE CPU. The hands are ONE draw of 26178 indices (NEWPlayerHands
