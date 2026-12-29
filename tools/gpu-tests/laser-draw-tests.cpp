@@ -1,7 +1,7 @@
 // gpu-test-sources: src/game/bioshock1r/laser_draw.cpp
 // The in-image laser (game/bioshock1r/laser_draw): drawn into an eye image through the image's
 // own camera, its dots must land exactly where the fire ray projects - computed here from the
-// camera independently of the module - the reticle must be a ring at the reticle's distance,
+// camera independently of the module - the reticle must be a disc at the reticle's distance,
 // and the device state the game left must come back. Controls: an invalid segment, a ray
 // behind the camera and an image that cannot be rendered into draw nothing.
 #include "gpu_test_util.h"
@@ -71,6 +71,7 @@ int main() {
     float d[3] = {cam.fwd[0] + 0.05f * cam.right[0], cam.fwd[1] + 0.05f * cam.right[1], 0.04f};
     const float n = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     for (int i = 0; i < 3; ++i) s.dir[i] = d[i] / n;
+    s.beam = false; // the dot style: each dot is a point the test can project
     s.dots = 6; s.nearUu = 5; s.farUu = 500; s.reticleUu = 500;
     s.dotDeg = 4.0f; s.reticleDeg = 2.0f;
 
@@ -110,16 +111,20 @@ int main() {
     check(tested >= 4 && hits == tested, "every laser dot lands on the projected fire ray",
           "%d of %d dot centres red (weakest %.2f)", hits, tested, worst);
 
-    // The reticle: a ring at its distance - empty centre, red band.
+    // The reticle alone (white, on a dark rim): a disc of the set angular diameter at its distance.
+    ld::Segment dot = s;
+    dot.laser = false;
+    ID3D11Texture2D* alone = make_tex(W, H, DXGI_FORMAT_R8G8B8A8_TYPELESS,
+                                      D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, black.data(), W * 4);
+    ld::draw(ctx, alone, W, H, cam, dot);
+    const std::vector<float> ret = readback(alone);
+    rel(alone);
     double rx, ry;
     pixel_of(cam, s, s.reticleUu, &rx, &ry);
-    const float ringPx = std::tan(s.reticleDeg * 3.14159265f / 180.0f) / cam.tanH * W * 0.5f;
-    const float centre = red_at(out, rx, ry);
-    const float band = std::max({red_at(out, rx + 0.8 * ringPx, ry), red_at(out, rx - 0.8 * ringPx, ry),
-                                 red_at(out, rx, ry + 0.8 * ringPx), red_at(out, rx, ry - 0.8 * ringPx)});
-    // The last laser dot also sits at the reticle distance; the ring is the one to see there.
-    check(band > 0.3f, "the reticle ring sits at the reticle's point on the ray", "band %.2f at %.1f px, centre %.2f",
-          band, 0.8 * ringPx, centre);
+    const float radiusPx = std::tan(s.reticleDeg * 0.5f * 3.14159265f / 180.0f) / cam.tanH * W * 0.5f;
+    const float centre = red_at(ret, rx, ry), outside = red_at(ret, rx + radiusPx + 4, ry);
+    check(centre > 0.5f && outside == 0, "the reticle disc sits at the reticle's point on the ray",
+          "centre %.2f, %.2f past its %.1f px radius", centre, outside, radiusPx);
 
     // Away from the ray: untouched.
     float stray = 0;

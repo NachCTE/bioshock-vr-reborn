@@ -41,6 +41,7 @@ void write(const char* fmt, ...) {
     va_list a; va_start(a, fmt); vprintf(fmt, a); printf("\n"); va_end(a);
 }
 }
+namespace bvr::b1r::game_ini { void remember_render_size(uint32_t, uint32_t) {} }
 namespace bvr::d3d11_hook { void* game_window() { return nullptr; } }
 namespace bvr::hud { bool backbuffer_dims(unsigned* w, unsigned* h) { *w = width; *h = height; return true; } }
 namespace bvr::b1r::input_drive {
