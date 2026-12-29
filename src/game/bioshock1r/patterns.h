@@ -672,6 +672,11 @@ inline constexpr uint32_t kUpdateFocusViewReturnRva = 0x2C5AB2;
 // Code pointer (+0xC). Written: seven dwords of the controller from AimTarget on, and two of the input object.
 inline constexpr uint32_t kUpdateTargetsExecRva = 0x49EB80;
 inline constexpr uint32_t kUpdateTargetsViewReturnRva = 0x49EC86;
+// Two casts that ask eventPlayerCalcView for the view and aim by it: where each call returns to (the five bytes
+// before are the E8 call). Sonic Boom's cone (AirBlastAbility.UseAbility's native) and the player's target indicator
+// (Target Dummy's preview: traces from the view, moves TargetIndicator, writes LastTargetLocation).
+inline constexpr uint32_t kAirBlastViewReturnRva = 0x1C2504;
+inline constexpr uint32_t kTargetIndicatorViewReturnRva = 0x1D63A6;
 inline constexpr uint32_t kControllerAimTargetOffset = 0x8B4;    // AimTarget, ActionTarget, -, a point, a distance
 inline constexpr uint32_t kControllerActionTargetOffset = 0x8B8;
 inline constexpr uint32_t kInputLastTargetsOffset = 0x1D4;       // the two targets before this call

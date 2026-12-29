@@ -379,3 +379,15 @@ Unverified in the headset.
 - **Two hands on the gun (2026-12-21, #205).** While the left hand holds the gun (the two-handed grip, a manual reload), the second hands' left arm is not drawn: the game's left hand is the one on the gun (`g_gpLeftDrawn` false).
   What hangs on the second hands' left bones was still drawn, placed from the controller, so the plasmid's hand effects floated beside the gun.
   `rig2_effects_hide` hides them for as long as that lasts (vanilla shows no plasmid effect with a gun held) and shows again only the actors it hid, while they are still the same actors on the second hands.
+
+## 2026-12-29 (simulator) - Sonic Boom and Target Dummy aim by the view (#349)
+
+- **The seam.** Two casts that do not use `InitiateDamage` ask `eventPlayerCalcView` for the view and aim by it.
+  Sonic Boom (`AirBlastAbility.UseAbility`'s native) asks once per cast; the call returns to `+0x1C2504`.
+  The player's target indicator (`+0x1D6350`, called from the player's tick) asks every tick; the call returns to `+0x1D63A6`.
+  It traces from the view, moves `TargetIndicator` and writes `LastTargetLocation` and `TargetLocationIsValid`, which `DecoyHumanAbility` spawns from.
+- **The fix.** `aim::answer_cast_view` writes the plasmid hand's ray over the game's answer for those two return addresses.
+  Both sites are checked at start: the five bytes before the address are a call to `eventPlayerCalcView`.
+  Derivation: each distinct return address of `eventPlayerCalcView` logged while equipping Target Dummy and casting Sonic Boom in the simulator.
+- **Gun + plasmid.** The player's tick runs the indicator only while the game's hands have `ShouldDisplayTargetIndicator` set (`Hands.uc`).
+  With a gun in them it is clear, so the second hands' value is copied to the game's hands each tick, and cleared when the second hands go.

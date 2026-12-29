@@ -940,7 +940,7 @@ void __fastcall TkRayDetour(void* self, void* edx, float* outOrigin, float* outD
     const RayFn orig = reinterpret_cast<RayFn>(g_tkRay.original);
     const int hand = second_hands::is_right_ability(self) ? second_hands::role() : 0;
     g_tkHand.store(hand, std::memory_order_relaxed);
-    float o[3], d[3];
+    float o[3] = {}, d[3] = {};
     const bool ok = outOrigin && outDir && telekinesis_ray(hand, o, d);
     if (!ok) {
         orig(self, edx, outOrigin, outDir);
@@ -1991,6 +1991,35 @@ bool hand_ray(int hand, float origin[3], float dir[3]) {
 int telekinesis_hand() { return g_tkHand.load(std::memory_order_relaxed); }
 bool telekinesis_ray(int hand, float origin[3], float dir[3]) {
     return g_enabled.load(std::memory_order_relaxed) && (hand ? plasmid_ray_right(origin, dir) : hand_ray(0, origin, dir));
+}
+
+namespace {
+const void* g_castViewReturns[2] = {};
+}
+
+void init_cast_views(const void* eventPlayerCalcView) {
+    const auto* base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    const uint32_t rvas[2] = {patterns::kAirBlastViewReturnRva, patterns::kTargetIndicatorViewReturnRva};
+    for (int i = 0; i < 2; ++i) {
+        const uint8_t* back = base + rvas[i];
+        int32_t rel = 0;
+        memcpy(&rel, back - 4, sizeof rel);
+        g_castViewReturns[i] = back[-5] == 0xE8 && back + rel == eventPlayerCalcView ? back : nullptr;
+        BVR_LOG("[aim] cast view at +0x%X: %s", rvas[i], g_castViewReturns[i] ? "found" : "NOT there, stays the eyes'");
+    }
+}
+
+bool cast_view_asked(const void* returnAddress) {
+    return returnAddress == g_castViewReturns[0] || returnAddress == g_castViewReturns[1];
+}
+
+// ponytail: always the plasmid role's hand (0). With two plasmids held the right one aims these by the left too.
+void answer_cast_view(FVector* loc, FRotator* rot) {
+    float o[3], d[3];
+    const bool ok = telekinesis_ray(0, o, d);
+    if (!loc || !rot || !ok) return;
+    *loc = FVector{o[0], o[1], o[2]};
+    *rot = ue_dir_to_rot(d);
 }
 
 void init(const bvr::pattern_scan::ProcessImage& image, const patterns::Symbols& symbols) {
