@@ -41,7 +41,7 @@ enum class Scope { Global, Hand, Profile };
 enum class Condition {
     Always, Snap, Smooth, Swing, Reticle, Laser, BodyFollow, CustomFov,
     LegacyHands, LegacySolver, SolverChoice, HandPoseChoice, R3Free,
-    GameOwnsView, SkeletalWeapon, ComposedHands, HudPiece, Vignette
+    GameOwnsView, SkeletalWeapon, ComposedHands, HudPiece, Vignette, HandSteady
 };
 enum class Setting {
     TextSize, ViewLevel, Height,
@@ -128,6 +128,7 @@ enum class Setting {
     MenuOnlineOff, // the main menu without 2K's online services (menu_online.h), on by default
     MenuHands, // the game's hands or the controllers in a menu over the world (hud_elements.h)
     GazePickup, // the thing to use is the one the eyes are on (gaze_pickup.h), off by default
+    HandSteady, HandSteadyStrength, // controller poses steadied against tremor (core's set_hand_smoothing), off by default
     Count
 };
 struct Spec {

@@ -8,6 +8,7 @@
 #include "core/input/xinput_bridge.h"
 #include "core/util/crash.h"
 #include "core/util/log.h"
+#include "core/util/one_euro.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/igame_adapter.h"
 
@@ -37,6 +38,10 @@ std::atomic<bool> g_widgetHeld{false};            // widget_held()
 // The panel drag, present thread only: the aim ray's yaw and height at the last frame it was held.
 bool g_dragging = false;
 float g_dragYaw = 0.0f, g_dragUp = 0.0f;
+// The drag steadied against hand tremor: yaw (rad, unwrapped) and height (m) through one filter.
+OneEuroVec3 g_dragFilter;
+float g_dragRawYaw = 0.0f;
+LONGLONG g_dragTicks = 0;
 Canvas g_canvas;
 bool g_layerReady=false, g_drawReady=false;
 // Text size, independent of the window size (the two were reported wrong in
@@ -744,7 +749,19 @@ void drag_panel(bool held) {
     forward_of(&aim.qx,dir);
     const float flat=std::sqrt(dir[0]*dir[0]+dir[2]*dir[2]);
     if(flat<0.1f) return; // straight up or down: no yaw, no height
-    const float yaw=std::atan2(-dir[0],-dir[2]), up=depth*dir[1]/flat;
+    float yaw=std::atan2(-dir[0],-dir[2]), up=depth*dir[1]/flat;
+    // With hand stabilization on the pose arrives steady already; a second filter would only add delay.
+    if(bvr::vr::hand_smoothing()<0.0f) {
+        LARGE_INTEGER now,freq;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&freq);
+        const float dt=g_dragging ? static_cast<float>(now.QuadPart-g_dragTicks)/static_cast<float>(freq.QuadPart) : 0.0f;
+        g_dragTicks=now.QuadPart;
+        if(!g_dragging) g_dragFilter.reset();
+        else yaw=g_dragRawYaw+std::remainder(yaw-g_dragRawYaw,6.2831853f);
+        g_dragRawYaw=yaw;
+        float v[3]={yaw,up,0.0f};
+        g_dragFilter.apply(v,dt,{2.0f,30.0f});
+        yaw=v[0];up=v[1];
+    }
     if(g_dragging)
         bvr::vr::move_overlay_panel(std::remainder(yaw-g_dragYaw,6.2831853f),up-g_dragUp);
     g_dragging=true;g_dragYaw=yaw;g_dragUp=up;

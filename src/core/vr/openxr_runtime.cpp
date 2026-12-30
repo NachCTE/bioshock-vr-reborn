@@ -7413,6 +7413,8 @@ bool get_hand_pose(int hand, bool aimPose, HeadPose& out) {
 }
 
 void set_hand_offset(int hand, const float d3[3]) { input_set_hand_offset(hand, d3); }
+void set_hand_smoothing(float intensity) { input_set_hand_smoothing(intensity); }
+float hand_smoothing() { return input_hand_smoothing(); }
 
 void set_hand_screen(const HandScreen& s) {
     std::lock_guard<std::mutex> lk(g_hsMutex);
@@ -8474,6 +8476,8 @@ bool overlay_panel_cylinder(float*, float*, float*) { return false; }
 void move_overlay_panel(float, float) {}
 bool get_hand_pose(int, bool, HeadPose&) { return false; }
 void set_hand_offset(int, const float[3]) {}
+void set_hand_smoothing(float) {}
+float hand_smoothing() { return -1.0f; }
 void set_comfort_veil(float) {}
 void set_comfort_vignette(float) {}
 void set_hand_screen(const HandScreen&) {}

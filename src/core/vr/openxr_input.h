@@ -51,6 +51,8 @@ bool input_get_hand_pose(int hand, bool aimPose, float* pos3, float* quat4);
 // 2026-12-14: the same before a game's offset; and that offset, XR meters, for both of a slot's poses.
 bool input_get_hand_pose_raw(int hand, bool aimPose, float* pos3, float* quat4);
 void input_set_hand_offset(int hand, const float d3[3]);
+void input_set_hand_smoothing(float intensity);
+float input_hand_smoothing();
 
 // Where the eyes look, in the same space and at the same instant as the hands. Located only while a game wants it;
 // false while the eyes are not tracked.

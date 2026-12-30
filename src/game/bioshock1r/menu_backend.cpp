@@ -58,6 +58,7 @@ std::atomic<int> g_level{0};
 // render thread submits values, never pointers to engine objects.
 Preferences g_preferences;
 bool g_loaded=false;
+float g_steadyStrength=0.5f; // hand stabilization strength, kept while its toggle is off (game thread)
 std::mutex g_mutex;
 
 // Issue #212: the controller picture's debug sliders, kept in controller-preview.ini until their values become the defaults.
@@ -151,6 +152,8 @@ float raw_read(Setting id,int hand) {
         case S::ItemResize: return item_scale::enabled() ? 1.0f : 0.0f;
         case S::ItemSize: return item_scale::get();
         case S::GazePickup: return gaze_pickup::enabled() ? 1.0f : 0.0f;
+        case S::HandSteady: return vr::hand_smoothing() >= 0.0f ? 1.0f : 0.0f;
+        case S::HandSteadyStrength: return g_steadyStrength;
         case S::CamForward: case S::CamRight: case S::CamUp: case S::CamPitch: case S::CamYaw: case S::CamRoll:
         case S::CamSize: case S::CamScreenRight: case S::CamScreenUp: case S::CamScreenBack: case S::CamScreenSize: case S::CamAimPitch: case S::CamAimYaw: case S::CamAimRoll: case S::CamScreen: case S::CamScreenShape:
             return research_camera::tuning(static_cast<int>(id) - static_cast<int>(S::CamForward));
@@ -280,6 +283,11 @@ bool raw_write(Setting id,int hand,float value) {
         case S::ItemResize: item_scale::set_enabled(value!=0);break;
         case S::ItemSize: item_scale::set(value);break;
         case S::GazePickup: gaze_pickup::set_enabled(value!=0);break;
+        case S::HandSteady: vr::set_hand_smoothing(value!=0 ? g_steadyStrength : -1.0f);break;
+        case S::HandSteadyStrength:
+            g_steadyStrength=value;
+            if(vr::hand_smoothing()>=0.0f) vr::set_hand_smoothing(value);
+            break;
         case S::CamForward: case S::CamRight: case S::CamUp: case S::CamPitch: case S::CamYaw: case S::CamRoll:
         case S::CamSize: case S::CamScreenRight: case S::CamScreenUp: case S::CamScreenBack: case S::CamScreenSize: case S::CamAimPitch: case S::CamAimYaw: case S::CamAimRoll: case S::CamScreen: case S::CamScreenShape:
             research_camera::set_tuning(static_cast<int>(id) - static_cast<int>(S::CamForward), value);break;

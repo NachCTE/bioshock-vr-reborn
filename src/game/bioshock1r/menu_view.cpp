@@ -321,7 +321,7 @@ const std::vector<const char*>& cards_of(Tab tab) {
     static const std::vector<const char*> kCards[static_cast<int>(Tab::Count)]={
         {"Turning","Controller shortcuts","Buttons","Motion wrench","Grab and hand-over","Eye tracking"},
         {"Viewpoint","Movement","Camera motion","World scale","Cutscenes and special cameras"},
-        {"Hand and weapon size",kMoveHand,"Arms","Hands in the world","Research camera","Stored values (palm frame)",
+        {"Hand and weapon size",kMoveHand,"Arms","Steadiness","Hands in the world","Research camera","Stored values (palm frame)",
          "Hand position","Hand rotation","Grip pivot","Arm visibility and game animations"},
         {"Weapon and plasmid dial","Reload","Two-handed grip","Recoil and haptics","Dual plasmids","Gun + plasmid","Plasmid effect"},
         {"Aim style","Aim color","Reticle","Aim laser","Reticle visibility","Aim origin and alignment"},
