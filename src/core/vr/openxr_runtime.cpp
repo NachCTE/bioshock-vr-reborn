@@ -4778,6 +4778,7 @@ uint32_t build_laser_from(const LaserSnapshot& ls, XrCompositionLayerQuad* quads
 // The menu pointer (request_menu_pointer). Where the beam meets `screen` goes to the adapter, the beam itself to `quads`.
 std::atomic<int> g_menuPointerHand{1};
 std::atomic<uint64_t> g_menuPointerMs{0};
+std::atomic<bool> g_showControllers{false};
 std::atomic<uint64_t> g_menuPointerHit{0}; // u and v as two floats, 0 = missed
 std::mutex g_menuPointerRayMutex;
 MenuPointerRay g_menuPointerRay{};
@@ -6786,7 +6787,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
 
     // The menu pointer and the controllers it comes from, over the menu. One layer stays free for F10.
     {
-        const controller_models::Frame f{g_session, g_space, g_frameState.predictedDisplayTime, g_device, g_context, g_swapFormat,
+        controller_models::Frame f{g_session, g_space, g_frameState.predictedDisplayTime, g_device, g_context, g_swapFormat,
                                          g_recommendedEyeW.load(std::memory_order_relaxed)};
         // The adapter's standing model takes its layers from the pointer's dots. It is behind the menu, so it goes before it in
         // the list as well: SteamVR hides a quad that is behind one drawn earlier, also where that one is empty.
@@ -6814,10 +6815,12 @@ void on_present_end(IDXGISwapChain* swapchain) {
                 ++layerCount;
             }
         }
-        const uint32_t taken = layerCount - standing + 1 + kMaxLaserDots;
         MenuPointerRay drawnHand;
-        if (layerCount && taken < 16 && !f10_as_menu() && !menu_pointer_ray(&drawnHand) &&
-            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
+        const bool inMenu = !menu_pointer_ray(&drawnHand) &&
+                            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs;
+        const uint32_t taken = inMenu ? layerCount - standing + 1 + kMaxLaserDots : layerCount + 1;
+        if (layerCount && taken < 16 && !f10_as_menu() && (inMenu || controllers_shown())) {
+            if (!inMenu) f.opacity = 0.5f; // the hand stays visible through it
             layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
         }
         XrCompositionLayerQuad* quads = laserQuads;
@@ -6924,11 +6927,14 @@ void on_present_end(IDXGISwapChain* swapchain) {
             if (layerCount < 16) add_foreground_layer(frameProj, layers, &layerCount);
         }
         MenuPointerRay drawnHand;
-        if (layerCount + kMaxLaserDots < 16 && !menu_pointer_drawn_ray(&drawnHand) &&
-            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
-            const controller_models::Frame f{g_session, g_space, g_frameState.predictedDisplayTime, g_device, g_context,
+        const bool inHand = !menu_pointer_drawn_ray(&drawnHand) &&
+                            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs;
+        const uint32_t dotsKept = inHand ? kMaxLaserDots : 4; // beside the drawn hands the HUD's layers are there too
+        if (layerCount + dotsKept < 16 && (inHand || controllers_shown())) {
+            controller_models::Frame f{g_session, g_space, g_frameState.predictedDisplayTime, g_device, g_context,
                                              g_swapFormat, g_recommendedEyeW.load(std::memory_order_relaxed)};
-            layerCount += controller_models::draw(f, layers + layerCount, 16 - kMaxLaserDots - layerCount);
+            if (!inHand) f.opacity = 0.5f;
+            layerCount += controller_models::draw(f, layers + layerCount, 16 - dotsKept - layerCount);
         }
         const uint32_t dots =
             build_f10_pointer(laserQuads, (std::min)(kMaxLaserDots, 16 - static_cast<int>(layerCount)));
@@ -8260,6 +8266,9 @@ void request_menu_pointer(int hand, const MenuPointerRay* ray) {
     g_menuPointerMs.store(GetTickCount64(), std::memory_order_relaxed);
 }
 
+void show_controllers(bool on) { g_showControllers.store(on, std::memory_order_relaxed); }
+bool controllers_shown() { return g_showControllers.load(std::memory_order_relaxed); }
+
 void set_menu_button(bool shown) {
     g_mbShownMs.store(shown ? GetTickCount64() : 0, std::memory_order_relaxed);
 }
@@ -8591,6 +8600,8 @@ void set_pair_edge_log(bool) {}
 bool pair_edge_log() { return false; }
 int sr_last_pop_sign() { return 0; }
 void request_menu_pointer(int, const MenuPointerRay*) {}
+void show_controllers(bool) {}
+bool controllers_shown() { return false; }
 bool menu_pointer_hit(float*, float*) { return false; }
 void set_menu_button(bool) {}
 bool menu_button_hovered() { return false; }

@@ -68,7 +68,7 @@ enum class Setting {
     PinPosition, PinRotation, HideHeldArm, BoneProbes,
     HandsArmsSize, ShoulderBarForward, ShoulderBarRight, ShoulderBarUp, ShoulderWidth, WeaponFollowsHands,
     HandPitch, HandYaw, HandRoll, HandGripForward, HandGripRight, HandGripUp,
-    UpperArmLength, ForearmLength, ShowArms,
+    UpperArmLength, ForearmLength, ShowArms, ShowControllers,
     Upscaler, DlssQuality, DlssModel, DlssSharpen, StereoMethod, AfwTint, TemporalAudit,
     PlasmidFxAlong, PlasmidFxAcross, PlasmidFxOut, PlasmidBeamDown,
     AfwRebuild, AfwHandGain, AfwHandsMask, AfwHandFollow, AfwStillShade, HandDepthProbe,

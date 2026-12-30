@@ -91,7 +91,7 @@ default, beside `HandsArmsSize`.
 Session 86 made mode 4 the only drive (`HandMode` has one entry; the
 `LegacyHands`/`LegacySolver` controls never show) and added, all `ComposedHands`:
 per-hand `HandForward/Right/Up` (view frame), `HandPitch/Yaw/Roll`,
-`HandGripForward/Right/Up` (palm frame) under Hands - persisted since s87 as `HandPalmTrimForward/Right/Up`, so a grip saved for the wrist anchor (it put the palm 9.5 cm off the controller) is dropped rather than reloaded; `ShowArms` (Hands > Arms);
+`HandGripForward/Right/Up` (palm frame) under Hands - persisted since s87 as `HandPalmTrimForward/Right/Up`, so a grip saved for the wrist anchor (it put the palm 9.5 cm off the controller) is dropped rather than reloaded; `ShowArms` (Hands > Arms); `ShowControllers` (Hands > Move the hand);
 `UpperArmLength` and `ForearmLength` under IK. The shoulder keys became
 `ShouldersForward/Right/Up/Width`, measured from the eye, so saved
 `ShoulderBar*` values are ignored as unknown. Defaults are the Dishonored fit

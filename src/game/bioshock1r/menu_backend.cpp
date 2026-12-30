@@ -139,6 +139,7 @@ float raw_read(Setting id,int hand) {
         case S::UpperArmLength: case S::ForearmLength:
             bones::m4_segment_lengths(&a,&b);return id==S::UpperArmLength?a:b;
         case S::ShowArms: return bones::menu_read(S::ArmAppearance,hand)==1;
+        case S::ShowControllers: return bvr::vr::controllers_shown()?1.0f:0.0f;
         case S::PlasmidFxAlong: case S::PlasmidFxAcross: case S::PlasmidFxOut:
             bones::plasmid_fx_cm(&a,&b,&c);return id==S::PlasmidFxAlong?a:id==S::PlasmidFxAcross?b:c;
         case S::PlasmidBeamDown: return bones::plasmid_beam_down_deg();
@@ -268,6 +269,7 @@ bool raw_write(Setting id,int hand,float value) {
             bones::m4_segment_lengths(&a,&b);
             bones::set_m4_segment_lengths(id==S::UpperArmLength?value:a,id==S::ForearmLength?value:b);break;
         case S::ShowArms: bones::menu_write(S::ArmAppearance,hand,value!=0?1.0f:2.0f);break;
+        case S::ShowControllers: bvr::vr::show_controllers(value!=0);break;
         case S::PlasmidFxAlong: case S::PlasmidFxAcross: case S::PlasmidFxOut:
             bones::plasmid_fx_cm(&a,&b,&c);
             bones::set_plasmid_fx_cm(id==S::PlasmidFxAlong?value:a,id==S::PlasmidFxAcross?value:b,id==S::PlasmidFxOut?value:c);break;
