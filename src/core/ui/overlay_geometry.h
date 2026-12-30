@@ -77,4 +77,20 @@ inline bool cylinder_pixel(const float origin[3],const float direction[3],const 
     *px=(.5f+std::atan2(x,-z)/c.centralAngle)*w; *py=(.5f-y/height)*h;
     return std::isfinite(*px) && std::isfinite(*py);
 }
+// How far along a ray, in the panel's own frame, the F10 panel is: the beam's length. radius > 0 is the curved
+// panel around the origin, else a flat one in the z = 0 plane. 0 = the ray misses it.
+inline float panel_hit_distance(const float origin[3],const float direction[3],float radius,float width,float height) {
+    float t=0;
+    if(radius>0) {
+        const float a=direction[0]*direction[0]+direction[2]*direction[2];
+        const float b=2*(origin[0]*direction[0]+origin[2]*direction[2]);
+        const float disc=b*b-4*a*(origin[0]*origin[0]+origin[2]*origin[2]-radius*radius);
+        if(a<1e-8f || !(disc>=0)) return 0;
+        t=(-b+std::sqrt(disc))/(2*a);
+    } else if(direction[2]<-1e-5f) t=-origin[2]/direction[2];
+    if(!std::isfinite(t) || t<=0) return 0;
+    const float x=origin[0]+direction[0]*t, y=origin[1]+direction[1]*t, z=origin[2]+direction[2]*t;
+    const float across=radius>0 ? std::atan2(x,-z)*radius : x; // width is the arc on a curved panel
+    return std::fabs(across)<=width*.5f && std::fabs(y)<=height*.5f ? t : 0;
+}
 } // namespace bvr::overlay

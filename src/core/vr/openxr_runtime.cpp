@@ -4569,7 +4569,7 @@ uint32_t build_laser_from(const LaserSnapshot& ls, XrCompositionLayerQuad* quads
     // Nothing aiming-related while the F10 panel is up: the beam lands ON the
     // panel and fights the cursor for the same pixels. Suppression only - the
     // user's `laserOn` setting is untouched and comes straight back.
-    if (bvr::overlay::visible()) return 0;
+    if (!ls.menu && bvr::overlay::visible()) return 0;
     // ...nor while a scripted scene owns the view. You are not aiming during a
     // cutscene, and a beam tracking a hand you are not steering reads as the
     // mod fighting the scene. Same suppression contract: the setting is
@@ -4788,6 +4788,40 @@ bool menu_pointer_ray(MenuPointerRay* out) {
     std::lock_guard<std::mutex> lk(g_menuPointerRayMutex);
     *out = g_menuPointerRay;
     return g_menuPointerHasRay;
+}
+
+// An adapter with its own F10 panel size is worked like the game's menus: the beam, and the hands over it.
+bool f10_as_menu() { return bvr::overlay::visible() && bvr::overlay::panel_span_deg() > 0.0f; }
+
+// The beam on the F10 panel, built after the panel's layer so that it is on top of it.
+uint32_t build_f10_pointer(XrCompositionLayerQuad* quads, int budget) {
+    const int hand = g_menuPointerHand.load(std::memory_order_relaxed);
+    LaserSnapshot ls;
+    float q[4], pos[3], quat[4], width = 0, height = 0;
+    if (GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) >= kMenuPointerLeaseMs || !g_viewsValid ||
+        !input_get_hand_pose(hand, /*aimPose=*/true, ls.fixedStart, q) || !overlay_panel_pose(pos, quat, &width, &height))
+        return 0;
+    const float fwd[3] = {0.0f, 0.0f, -1.0f};
+    bvr::xrmath::quat_rotate(q[0], q[1], q[2], q[3], fwd, ls.fixedDir);
+    MenuPointerRay drawn;
+    if (menu_pointer_ray(&drawn)) {
+        memcpy(ls.fixedStart, drawn.start, sizeof ls.fixedStart);
+        memcpy(ls.fixedDir, drawn.dir, sizeof ls.fixedDir);
+    }
+    float radius = 0, angle = 0, aspect = 0;
+    if (!overlay_panel_cylinder(&radius, &angle, &aspect)) radius = 0;
+    const float from[3] = {ls.fixedStart[0] - pos[0], ls.fixedStart[1] - pos[1], ls.fixedStart[2] - pos[2]};
+    float origin[3], dir[3];
+    bvr::xrmath::quat_rotate(-quat[0], -quat[1], -quat[2], quat[3], from, origin);
+    bvr::xrmath::quat_rotate(-quat[0], -quat[1], -quat[2], quat[3], ls.fixedDir, dir);
+    const float t = bvr::overlay::panel_hit_distance(origin, dir, radius, width, height);
+    ls.farM = t > 0.0f ? t : kMenuPointerMissM;
+    ls.on = ls.menu = ls.fixed = true;
+    ls.hand = hand;
+    ls.dots = kMaxLaserDots;
+    ls.nearM = 0.08f;
+    ls.sizeDeg = 0.5f;
+    return build_laser_from(ls, quads, budget);
 }
 
 uint32_t build_menu_pointer(const XrCompositionLayerQuad* screen, XrCompositionLayerQuad* quads, int budget) {
@@ -5494,6 +5528,27 @@ ID3D11Texture2D* smoothed_hud(ID3D11Texture2D* hudTex, const D3D11_TEXTURE2D_DES
                              (std::clamp)(y, 1.0f, 8.0f)) ? g_hudSmooth : hudTex;
 }
 
+// The hands as a layer of their own over what was composed so far. Needs both eyes' masks.
+void add_foreground_layer(const XrCompositionLayerProjection* frameProj, const XrCompositionLayerBaseHeader** layers,
+                          uint32_t* layerCount) {
+    if (!g_fgWanted || g_fgInEyes || !frameProj || frameProj->viewCount != 2 || !g_eyeAlphaOk[0] || !g_eyeAlphaOk[1])
+        return;
+    g_foregroundProj = *frameProj;
+    for (int e = 0; e < 2; ++e) {
+        g_foregroundViews[e] = frameProj->views[e];
+        g_foregroundViews[e].subImage.swapchain = g_fgSwapchains[e];
+    }
+    g_foregroundProj.views = g_foregroundViews;
+    g_foregroundProj.layerFlags =
+        XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT | XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+    layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_foregroundProj);
+    static bool s_logged = false;
+    if (!s_logged) {
+        s_logged = true;
+        BVR_LOG("xr: the game's foreground over a world screen (a second projection layer, alpha-blended)");
+    }
+}
+
 // HUD elements (BS1 HUD overhaul): run a provider's plan on the HUD swapchain
 // image and append its quads. One acquire, one full copy (as the single quad
 // does), then one CopySubresourceRegion per moved piece and one ClearView for
@@ -5686,23 +5741,7 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
         if (!g_screensInEyes || !e.local) layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
     }
     // 2026-12-16: the game's foreground (its eye images' alpha) back over the quads.
-    if (g_fgWanted && !g_fgInEyes && frameProj && frameProj->viewCount == 2 && g_eyeAlphaOk[0] && g_eyeAlphaOk[1] &&
-        plan.quads < room) {
-        g_foregroundProj = *frameProj;
-        for (int e = 0; e < 2; ++e) {
-            g_foregroundViews[e] = frameProj->views[e];
-            g_foregroundViews[e].subImage.swapchain = g_fgSwapchains[e];
-        }
-        g_foregroundProj.views = g_foregroundViews;
-        g_foregroundProj.layerFlags =
-            XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT | XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
-        layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_foregroundProj);
-        static bool s_logged = false;
-        if (!s_logged) {
-            s_logged = true;
-            BVR_LOG("xr: the game's foreground over a world screen (a second projection layer, alpha-blended)");
-        }
-    }
+    if (plan.quads < room) add_foreground_layer(frameProj, layers, layerCount);
     static bool s_inEyes = false;
     if (g_screensInEyes && !s_inEyes) {
         s_inEyes = true;
@@ -6746,18 +6785,27 @@ void on_present_end(IDXGISwapChain* swapchain) {
             std::copy_n(model, standing, layers + hudAt);
             layerCount += standing;
         }
-        const uint32_t taken = layerCount - standing + 1 + kMaxLaserDots;
-        MenuPointerRay drawnHand;
-        if (layerCount && taken < 16 && !menu_pointer_ray(&drawnHand) &&
-            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
-            layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
-        }
-        // The pause menu's "VR settings" button, under the picture and under the beam (F10's layer stays free).
+        // The pause menu's "VR settings" button, under the picture, the hands, the
+        // controllers and the beam (F10's layer stays free).
         const bool buttonRoom = layerCount && layerCount + 2 <= 16 && !g_laserLayersSubmitted.load(std::memory_order_relaxed);
         if (build_menu_button(buttonRoom ? menuScreen : nullptr, &menuButtonQuad)) { // null: hover off, and the idle release
             if (g_eyeScreenCount && menuScreen->space == g_space) keep_eye_screen(menuButtonQuad, g_mbSrv, kMbW, kMbH * 2);
             if (!g_screensInEyes || !g_mbSrv)
-                layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&menuButtonQuad);
+            {
+                // Before the hands layer when the HUD plan already added it.
+                const auto* fg = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_foregroundProj);
+                auto** end = layers + layerCount;
+                auto** at = std::find(layers, end, fg);
+                std::copy_backward(at, end, end + 1);
+                *at = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&menuButtonQuad);
+                ++layerCount;
+            }
+        }
+        const uint32_t taken = layerCount - standing + 1 + kMaxLaserDots;
+        MenuPointerRay drawnHand;
+        if (layerCount && taken < 16 && !f10_as_menu() && !menu_pointer_ray(&drawnHand) &&
+            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
+            layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
         }
         XrCompositionLayerQuad* quads = laserQuads;
         const int budget = (std::min)(kMaxLaserDots, 16 - 1 - static_cast<int>(layerCount));
@@ -6847,6 +6895,31 @@ void on_present_end(IDXGISwapChain* swapchain) {
                 }
             }
         }
+    }
+
+    // An F10 that is worked like a menu: the game's hands (or the controllers) and the beam go over its panel.
+    // ponytail: SteamVR (g_fgInEyes) keeps the panel on top of the hands; the cylinder is not drawn into the eyes.
+    if (layerCount && f10_as_menu() && bvr::overlay::layer_texture()) {
+        const auto* frameProj =
+            layers[0] == reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj) ? &proj : nullptr;
+        if (frameProj && !g_fgInEyes) {
+            g_fgWanted = true; // the next eye images bring their mask
+            const auto* fg = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_foregroundProj);
+            layerCount = static_cast<uint32_t>(std::remove(layers, layers + layerCount, fg) - layers);
+            if (layerCount < 16) add_foreground_layer(frameProj, layers, &layerCount);
+        }
+        MenuPointerRay drawnHand;
+        if (layerCount + kMaxLaserDots < 16 && !menu_pointer_drawn_ray(&drawnHand) &&
+            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
+            const controller_models::Frame f{g_session, g_space, g_frameState.predictedDisplayTime, g_device, g_context,
+                                             g_swapFormat, g_recommendedEyeW.load(std::memory_order_relaxed)};
+            layerCount += controller_models::draw(f, layers + layerCount, 16 - kMaxLaserDots - layerCount);
+        }
+        const uint32_t dots =
+            build_f10_pointer(laserQuads, (std::min)(kMaxLaserDots, 16 - static_cast<int>(layerCount)));
+        if (dots && (laserImage || publish_laser_image()))
+            for (uint32_t i = 0; i < dots; ++i)
+                layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&laserQuads[i]);
     }
 
     // F10 closed: forget the panel's pose and give its swapchain back (rebuilt on the next open).
@@ -8156,6 +8229,10 @@ int current_eye_sign() {
     return g_aerEyeSign.load(std::memory_order_relaxed);
 }
 
+bool menu_pointer_drawn_ray(MenuPointerRay* out) {
+    return GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs && menu_pointer_ray(out);
+}
+
 void request_menu_pointer(int hand, const MenuPointerRay* ray) {
     {
         std::lock_guard<std::mutex> lk(g_menuPointerRayMutex);
@@ -8377,6 +8454,7 @@ void draw_debug_ui() {}
 bool get_head_pose(HeadPose&) { return false; }
 bool peek_head_pose(HeadPose&) { return false; }
 bool overlay_panel_pose(float*, float*, float*, float*) { return false; }
+bool menu_pointer_drawn_ray(MenuPointerRay*) { return false; }
 bool overlay_panel_cylinder(float*, float*, float*) { return false; }
 void move_overlay_panel(float, float) {}
 bool get_hand_pose(int, bool, HeadPose&) { return false; }

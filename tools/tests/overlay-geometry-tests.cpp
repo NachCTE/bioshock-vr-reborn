@@ -108,6 +108,13 @@ int main() {
     near(yaw, .2, 1e-5, "a full turn wraps");
     near(lift, .2, 1e-6, "a small height stays (control)");
 
+    const float eye[3] = {0, 0, 0}, ahead[3] = {0, 0, -1}, aside[3] = {1, 0, 0}, back[3] = {0, 0, 1};
+    near(panel_hit_distance(eye, ahead, 1.3f, 1.35f, .76f), 1.3, 1e-5, "beam ends on the curved panel");
+    check(panel_hit_distance(eye, aside, 1.3f, 1.35f, .76f) == 0, "a ray past the arc misses");
+    const float inFront[3] = {0, 0, 1};
+    near(panel_hit_distance(inFront, ahead, 0, 1.35f, .76f), 1, 1e-5, "beam ends on the flat panel");
+    check(panel_hit_distance(inFront, back, 0, 1.35f, .76f) == 0, "a ray away from the flat panel misses");
+
     const Fit fit = letterbox(1600, 900, 2750, 2850);
     near(fit.scale, 2750.0 / 1600, 1e-5, "letterbox scale");
     near(fit.x, 0, 1e-3, "letterbox x");

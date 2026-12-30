@@ -63,6 +63,13 @@ bool point(uint8_t* movie) {
         const bool point = menu_hands(hud_elements::menu_over_hands(), hud_elements::controllers_in_menus(), drawn, false).point;
         if (point) aim::pointing_ray_xr(hand, ray.start, ray.dir);
         bvr::vr::request_menu_pointer(hand, point ? &ray : nullptr);
+    } else if (bvr::overlay::visible()) {
+        // F10 is worked like a menu: the beam from the gun's hand, the hand F10 reads its trigger from.
+        bvr::vr::MenuPointerRay ray;
+        const bool point = palette::hands_drawn() && !hands::rig_hidden();
+        if (point) aim::pointing_ray_xr(1, ray.start, ray.dir);
+        g_hand.store(1, std::memory_order_relaxed);
+        bvr::vr::request_menu_pointer(1, point ? &ray : nullptr);
     }
     float u = 0.0f, v = 0.0f;
     unsigned w = 0, h = 0;

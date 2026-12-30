@@ -181,6 +181,7 @@ void InjectControllerPointer() {
     // anything (the queue always carries the real button state, so those writes
     // were overwritten every frame without fail).
     bvr::vr::HeadPose head{}, aim{};
+    bvr::vr::MenuPointerRay drawn;
     bool haveRay = false;
     float px = 0.0f, py = 0.0f;
     if (bvr::vr::peek_head_pose(head) && bvr::vr::get_hand_pose(1, true, aim)) {
@@ -215,7 +216,12 @@ void InjectControllerPointer() {
                 float depth=0;bvr::vr::get_hud_quad(&depth,nullptr,nullptr);
                 if(latched) {
                     // World-space panel: the ray in its own frame, its plane moved from z=0 to z=-1.
-                    const float rel[3]={aim.px-cp[0],aim.py-cp[1],aim.pz-cp[2]};
+                    // The beam that is drawn is the one that points: the game's hand when it gave a ray.
+                    float from[3]={aim.px,aim.py,aim.pz};
+                    if(panel_span_deg()>0 && bvr::vr::menu_pointer_drawn_ray(&drawn)) {
+                        memcpy(from,drawn.start,sizeof from);memcpy(dirWorld,drawn.dir,sizeof dirWorld);
+                    }
+                    const float rel[3]={from[0]-cp[0],from[1]-cp[1],from[2]-cp[2]};
                     float o[3],dl[3];
                     rotate_by_conj(cq,rel,o);rotate_by_conj(cq,dirWorld,dl);
                     CylinderGeometry cyl;
@@ -260,6 +266,8 @@ void InjectControllerPointer() {
     const uint64_t nowMs = GetTickCount64();
     if (haveRay) s_lastRayMs = nowMs;
     g_controllerPointing = s_lastRayMs != 0 && nowMs - s_lastRayMs < 500;
+    // The beam is the pointer then; the arrow stays for a real mouse.
+    if(panel_span_deg()>0) io.MouseDrawCursor = !g_controllerPointing;
 
     bvr::input::Gamepad pad{};
     bool active = false;
