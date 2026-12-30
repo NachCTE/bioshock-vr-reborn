@@ -1,5 +1,15 @@
 # BS1 F10 settings menu
 
+## Layout since 2026-12-30
+
+The sections below describe the first version of this menu and are kept as history.
+The panel is now a wide 1600x900 canvas spanning 55 degrees, on the same world-locked cylinder (flat quad when the runtime has no cylinder layer).
+A sidebar holds the categories: Controls, Comfort, Hands, Weapons & Plasmids, Aim, HUD & Menus, Graphics, System, and Debug at the Debug level only.
+Each category shows its settings as cards in two columns.
+The "Drag to move" strip in the top bar moves the panel while the trigger is held; the position lasts until the game closes.
+Setting keys, values and `menu-settings.ini` did not change.
+The design is in `docs/decisions/2026-12-30-bs1-f10-menu-redesign.md`.
+
 Implementation and offline verification, 2026-10-08. The separate hand-compatible
 build was subsequently authorized and installed. No game launch or headset
 acceptance is claimed.
