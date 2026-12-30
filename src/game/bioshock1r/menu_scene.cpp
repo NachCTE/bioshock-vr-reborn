@@ -32,6 +32,7 @@ constexpr uint32_t kScreenHideMs = 500; // longer than the level's longest first
 constexpr int kListFrames = 3; // the menu's first frame is empty, and its second has no CONTINUE yet
 constexpr uint64_t kCullAfterMs = 1500; // what the world drew in this long after the menu came up is the scene's frame
 constexpr int kMaxCulled = 8192;
+constexpr int kAheadUnits = 3640; // 20 degrees: the view counts as looking at the scene
 constexpr int kMinDrawn = 8; // fewer drawn actors than this: the renderer did not stamp them, and nothing is hidden
 
 enum class State { Idle, Loading, Active, Failed };
@@ -204,7 +205,8 @@ std::wstring cull_path() { return std::wstring(bvr::log::data_dir()) + L"\\" + k
 // The file's first line names the camera it was made for: another camera has another frame.
 std::string cull_header() {
     char line[96];
-    sprintf_s(line, "cam %.0f %.0f %.0f %d %d", g_camLoc.x, g_camLoc.y, g_camLoc.z, g_camRot.pitch, g_camRot.yaw);
+    // v2: a file from before the pass waited for the view can hide parts of the scene for good (#350).
+    sprintf_s(line, "v2 cam %.0f %.0f %.0f %d %d", g_camLoc.x, g_camLoc.y, g_camLoc.z, g_camRot.pitch, g_camRot.yaw);
     return line;
 }
 
@@ -247,7 +249,7 @@ void hide_saved(void* pawn, void* pc) {
     }
     fclose(f);
     if (!camera) {
-        BVR_LOG("[menuscene] cull: %ls is for another camera - the frame is looked for again", kCullFile);
+        BVR_LOG("[menuscene] cull: %ls is for another camera or an older version - the frame is looked for again", kCullFile);
         return;
     }
     void** actors = nullptr;
@@ -383,7 +385,7 @@ void override_camera(FVector* loc, FRotator* rot) {
     *rot = g_camRot;
 }
 
-void on_calcview(void* pc, void* viewActor) {
+void on_calcview(void* pc, void* viewActor, const FRotator* view) {
     if (!pc || !viewActor || !script::ready() || !script::properties_ready(pc)) return;
     const wchar_t* map = screens::map_name();
     const bool entry = !wcscmp(map, L"Entry");
@@ -462,6 +464,12 @@ void on_calcview(void* pc, void* viewActor) {
                 unhide_culled();
                 if (g_menuUp) arm_cull(now);
             }
+            // Only a view on the scene says what is in its frame: a headset not yet worn, or a head turned away, would
+            // have the scene itself hidden, and saved so. The pass's time starts again until the view is back.
+            const auto off = [](int32_t a, int32_t b) { return abs(static_cast<int16_t>(a - b)); }; // 65536 a turn
+            if (g_cullPending && view &&
+                (off(view->yaw, g_camRot.yaw) > kAheadUnits || off(view->pitch, g_camRot.pitch) > kAheadUnits))
+                arm_cull(now);
             if (g_menuUp && g_cullPending && GetTickCount64() >= g_cullAtMs) {
                 g_cullPending = false;
                 cull_unseen(viewActor, pc, g_cullSince);
