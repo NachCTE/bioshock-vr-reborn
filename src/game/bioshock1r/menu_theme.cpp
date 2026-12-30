@@ -545,7 +545,8 @@ bool nav(const char* label,bool selected,float maxHeight){
 bool card_begin(const char* title,bool startOpen){
     ImGui::PushStyleColor(ImGuiCol_ChildBg,kCard);
     // AlwaysAutoResize: a card scrolled out of view still measures itself and submits its rows.
-    ImGui::BeginChild(title,ImVec2(0,0),ImGuiChildFlags_Borders|ImGuiChildFlags_AutoResizeY|ImGuiChildFlags_AlwaysAutoResize);
+    ImGui::BeginChild(title,ImVec2(0,0),ImGuiChildFlags_Borders|ImGuiChildFlags_AutoResizeY|ImGuiChildFlags_AlwaysAutoResize,
+        ImGuiWindowFlags_NoScrollWithMouse); // the wheel over a card scrolls the page
     ImGui::PopStyleColor();
     const bool open=Heading(title,startOpen);
     if(!open && !startOpen) {

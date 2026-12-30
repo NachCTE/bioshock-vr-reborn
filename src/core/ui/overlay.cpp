@@ -333,11 +333,20 @@ void InjectControllerPointer() {
     s_stepAcc = 0.0f;
     g_tweakWant = false;
 
+    static float s_wheel = 0.0f; // notches not yet sent
+    if (!yLane) s_wheel = 0.0f;
     if (yLane) {
         // Per second - the present rate swings with the scene, and a per-frame
         // step made scroll speed a function of framerate.
         const float dt = io.DeltaTime > 0.0f ? io.DeltaTime : 1.0f / 120.0f;
-        io.AddMouseWheelEvent(0.0f, ry * 2.5f * dt);
+        // In pieces of a twentieth of a notch: ImGui cuts each frame's scroll to whole pixels, so a smaller piece a
+        // frame scrolled a half-pushed stick not at all. A panel with its own size is long, and scrolls faster.
+        s_wheel += ry * (panel_span_deg() > 0 ? 6.0f : 2.5f) * dt;
+        const float send = std::trunc(s_wheel * 20.0f) / 20.0f;
+        if (send != 0.0f) {
+            io.AddMouseWheelEvent(0.0f, send);
+            s_wheel -= send;
+        }
     }
     // ~50% of travel, well past any resting noise. The published XR pad still
     // carries the real trigger - the game-facing suppression happens downstream
