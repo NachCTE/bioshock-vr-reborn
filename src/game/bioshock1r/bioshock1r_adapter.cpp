@@ -169,6 +169,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     bvr::input::set_turn_gain_supported(true);      // input_drive writes the gain to the player's input object
     bvr::input::set_flick_press_threshold(0.5f);    // was 0.65 with no dominance test
     bvr::overlay::set_separate_layer(true);         // F10 stays native; eye processors never see it
+    bvr::overlay::set_panel_layout(1600, 900, 55.0f); // F10 on a 16:9 canvas, 55 degrees across
     bvr::overlay::set_pad_drive(true);              // ray as cursor, RT as click
 
     // Looking down at water its half-size reflection takes more draws than the view (Welcome: 434 against 406).
@@ -258,23 +259,23 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
         BVR_LOG("[b1r] ini: SwapSticks %d (a saved vrpreset.ini loads LATER and overrides it)",
                 bvr::input::stick_swap() ? 1 : 0);
     }
-    screens::set_ui_aspect(screens::ui_aspect()); // the HUD panel and flat screen 4:3 (F10 Display)
+    screens::set_ui_aspect(screens::ui_aspect()); // the HUD panel and flat screen 4:3 (F10 HUD & Menus)
     hud_elements::init();     // the HUD's pieces on their own anchors; all on the panel until moved
     wheel_state::install(image); // the HUD movie's own calls: which wheel is up, how many slots
     research_camera::init(image); // 2026-12-15: the research camera in the hand (its photo's view)
     camera_render::init(image);   // 2026-12-16: the research camera drawn by the mod
     menu_pointer::install(image); // the controllers as the menus' mouse
     menu_scene::install(image);  // the level keeps running behind the main menu
-    menu_online::install(image); // the main menu without 2K's services (F10 Display > Main menu)
+    menu_online::install(image); // the main menu without 2K's services (F10 System > Main menu)
     mem_probe::start();          // issue #79: address-space peak per map, logged as [memprobe]
-    menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD > Menus)
+    menu_blur::install(image);   // the blur the paused game draws behind menus and wheels (F10 HUD & Menus > Menus)
     lens_effects::install(image); // scenes that open the camera's angle of view keep the headset's
     swf_purge::install(image);   // the double delete that ends the game while a save loads
     // The blur (behind F10 too) belongs over the view: on the HUD panel it is a box that fills the pieces' cut-outs.
     bvr::hud::set_depth_of_field(bvr::hud::DepthOfField::View);
-    dial_input::init();       // pick from those wheels with the hand (F10 > Controls; on by default)
+    dial_input::init();       // pick from those wheels with the hand (F10 > Weapons & Plasmids; on by default)
     // 2026-12-12 (the headset: menus cut to a see-through circle were hard to read): BS1's flat screen is solid with
-    // rounded corners, the room around it; F10 Display can bring the circle and the dark keying back.
+    // rounded corners, the room around it; F10 HUD & Menus can bring the circle and the dark keying back.
     bvr::cube_snapshot::set_screen_circle(0.0f);
     bvr::cube_snapshot::set_screen_key_dark(false);
     bvr::cube_snapshot::set_screen_corner(0.04f);
@@ -293,6 +294,7 @@ void Bioshock1RAdapter::drawDebugUi() {
 }
 
 void Bioshock1RAdapter::initSettingsUi(ID3D11Device* device) {
+    menu::theme::set_flat(true);
     menu::theme::initialize(device);
     menu::set_device(device); // issue #79: the Controls tab's controller preview
 }

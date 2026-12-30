@@ -39,7 +39,7 @@ Open work is in the GitHub Project (`docs/ROADMAP.md` links it).
 
 ## Current controls and setup
 
-1. In **F10 > Display > Rendering method: Stereo or AFW**, choose the stereo method:
+1. In **F10 > Graphics > Rendering method: Stereo or AFW**, choose the stereo method:
    **Both eyes every frame** is sequential stereo; **Alternate eye (AER)** renders
    the two eyes as a pair; **Alternate frame warp (AFW)** presents every game frame
    and reconstructs the eye that was not freshly rendered.

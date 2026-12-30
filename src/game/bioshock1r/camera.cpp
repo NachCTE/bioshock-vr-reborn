@@ -882,7 +882,7 @@ void apply_command(const char* cmd, const char* args) {
     } else if (strcmp(cmd, "vrvignette") == 0) {
         comfort_vignette::handle_command(args);
     } else if (strcmp(cmd, "vrcheat") == 0) {
-        // 2026-10-25, for the harness: `vrcheat plasmids` | `vrcheat eve on|off` - F10 > Cheats.
+        // 2026-10-25, for the harness: `vrcheat plasmids` | `vrcheat eve on|off` - F10 > System > Cheats.
         if (strncmp(args, "plasmids", 8) == 0) cheats::request_all_plasmids();
         else if (strncmp(args, "weapons", 7) == 0) cheats::request_all_weapons(false);
         else if (strncmp(args, "plasmid ", 8) == 0) cheats::request_equip_plasmid(args + 8);
@@ -2752,7 +2752,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // exactly what the first cut did.
     }
     scripted::publish_panel_state(panelUp, panelUp && sceneOwnsPanel);
-    // A UI pause whose Menus row (F10 > HUD) is not the flat screen RIDES the
+    // A UI pause whose Menus row (F10 > HUD & Menus) is not the flat screen RIDES the
     // HUD instead: no ui pause, so the projection stays up and the menu, which
     // gameswf draws into the HUD capture over the live world, goes where that
     // row says. Off (the default) is exactly the line before this change.
@@ -2777,7 +2777,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // The fade covers the whole view in both eyes, one layer over the scene, not the HUD's pieces (#71).
     hud_elements::set_full_view(leavingScene);
     hud_elements::set_view_fade(screens::view_fading());
-    // The paused game's blurred backdrop (F10 HUD > Menus): skipped while a menu
+    // The paused game's blurred backdrop (F10 HUD & Menus > Menus): skipped while a menu
     // the player opened or a weapon/plasmid wheel is up, so the world shows behind.
     menu_blur::set_suppressed(hud_elements::hide_backdrop() && (uiPause || wheel_state::open_kind() >= 0));
     hud_elements::keep_needles_off_wheel(self, wheel_state::open_kind() >= 0);
@@ -2787,7 +2787,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // can never disagree. A menu hides ours alone: the game draws no reticle
     // there, and its setting is not to change under a save.
     // The rescue of a Little Sister runs on the player's own camera, so no scene owns the view: the hands' state tells it.
-    const bool noAids = screens::view_covered() ||
+    // With F10 up too: its beam is the pointer, and the aim laser drawn into the eye image would stay on screen.
+    const bool noAids = bvr::overlay::visible() || screens::view_covered() ||
                         aids_hidden(aim_suppressed(), screens::player_out_of_play(), hud_elements::menu_over_hands(),
                                     hands_state::current(hands::hands_actor()) == hands_state::State::Scripted,
                                     research_camera::in_hand());

@@ -43,8 +43,8 @@ std::atomic<float> g_rect[kCount][4];
 std::atomic<float> g_offX[kCount], g_offY[kCount], g_scale[kCount];
 std::atomic<int> g_piece{0};
 std::atomic<float> g_handWidth{0.22f};
-std::atomic<float> g_handPlace[2][6] = {}; // per hand: x y z metres, pitch yaw roll degrees (F10 HUD on the hands)
-std::atomic<float> g_spread{0.0f}, g_spreadY{0.0f}; // metres, F10 HUD > Spread to the edges / up and down
+std::atomic<float> g_handPlace[2][6] = {}; // per hand: x y z metres, pitch yaw roll degrees (F10 HUD & Menus > HUD on the hands)
+std::atomic<float> g_spread{0.0f}, g_spreadY{0.0f}; // metres, F10 HUD & Menus > Spread to the edges / up and down
 std::atomic<int> g_handFace{0};
 std::atomic<bool> g_handFollowHand{false};
 std::atomic<bool> g_repark{false}, g_dumpRequest{false};
@@ -445,7 +445,7 @@ bool provide(const vr::HudElementFrame& f, int maxQuads, vr::HudElementPlan* out
     bool active = false;
     hudel::PlanStats st;
     if (photoCard || riding) {
-        // In the world, as the flat screen's corners are rounded (F10 Display > Screen corner rounding).
+        // In the world, as the flat screen's corners are rounded (F10 HUD & Menus > Screen corner rounding).
         // The main menu over its live scene stands in it. Its list is a small part of the picture: larger, and just below
         // the horizon. Its pages fill the picture and keep the panel's size.
         const bool scene = riding && menu_scene::active();
@@ -661,7 +661,7 @@ const char* anchor_name(int a) {
 void init() {
     load_rects();
     vr::set_hud_elements_provider(&provide);
-    BVR_LOG("[hudel] %d HUD pieces registered; every one starts on the HUD panel (F10 > HUD > HUD pieces)",
+    BVR_LOG("[hudel] %d HUD pieces registered; every one starts on the HUD panel (F10 > HUD & Menus > HUD pieces)",
             kCount);
 }
 

@@ -14,19 +14,11 @@ struct Hit {
 struct ViewState {
     float pixelPercent = 0;
     Tab tab = Tab::Controls;
-    Tab renderedTab = Tab::Controls;
-    bool tabsInitialized = false;
     int hand = 1;
-    // Actual eye-space geometry, retained across resolution changes. Moving or
-    // resizing the panel changes these values through ImGui, not saved pixels.
-    ImVec2 lastDisplay{}, lastPosition{}, lastSize{};
-    float fontPixels = 0;
+    float fontPixels = 0; // the body font of the last frame (the preview checks it tracks the canvas)
 };
 struct ViewOptions {
-    // The harness supplies a fixed viewport. Zero uses the live eye target.
-    ImVec2 captureSize{};
-    float captureScale = 1;
-    bool expandSections = false;
+    bool expandSections = false; // the preview: long cards start open too
     std::vector<Hit>* hits = nullptr;
     bool* layoutValid = nullptr;
 };

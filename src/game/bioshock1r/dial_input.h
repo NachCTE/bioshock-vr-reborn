@@ -25,6 +25,6 @@ struct Visual {
 bool visual(Visual* out);
 float menu_read(menu::Setting id);    // NaN = not this module's setting
 bool menu_write(menu::Setting id, float value);
-void draw_panel();                    // F10 Controls tab: the mirrored wheels, live state
+void draw_panel();                    // F10 Weapons & Plasmids tab: the mirrored wheels, live state
 
 } // namespace bvr::b1r::dial_input

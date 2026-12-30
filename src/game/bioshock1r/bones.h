@@ -406,7 +406,7 @@ void set_beam_aim(int mode); // s91: 0 off, 1 on, 2 flip the axes' composition
 // s91: the cast effect's place on the palm, cm: toward the fingers, across the palm, out of the palm.
 void plasmid_fx_cm(float* along, float* across, float* out);
 void set_plasmid_fx_cm(float along, float across, float out);
-// 2026-10-25: F10 Hands > Plasmid effect > "Bolt aim down" (degrees, + down): the beam effect's aim against the hand's.
+// 2026-10-25: F10 Weapons & Plasmids > Plasmid effect > "Bolt aim down" (degrees, + down): the beam effect's aim against the hand's.
 float plasmid_beam_down_deg();
 // 2026-10-25: a player plasmid cast (aim.cpp): the bolt probe logs the cast effect against the palm for 1.5 s.
 void note_bolt_cast(int hand);

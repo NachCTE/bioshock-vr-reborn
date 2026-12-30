@@ -21,6 +21,13 @@ bool hides_hud();
 void keep_hud();
 void draw_mirror();
 
+// Additive, adapter opt-in, separate layer only: a canvas of this size in place of the headset's eye
+// size, and a panel spanning spanDeg across in place of one as wide as the view. Zeros (default) keep both.
+void set_panel_layout(unsigned canvasW, unsigned canvasH, float spanDeg);
+float panel_span_deg();
+// Present thread, called by the panel each frame: while held, the aim ray moves the panel.
+void drag_panel(bool held);
+
 // Session 22: programmatic visibility (any thread; applied on the next
 // present). The `vroverlay on|off` seam command - the harness cannot press
 // F10, and it doubles as the user's recovery if a keyboard state wedges.
@@ -40,5 +47,7 @@ void set_pad_drive(bool on);
 // Reads the applied state, not the pending request, so a toggle issued twice
 // inside one present does not cancel itself out.
 bool visible();
+// True while a panel widget is held (a slider drag, the title bar). Any thread.
+bool widget_held();
 
 } // namespace bvr::overlay

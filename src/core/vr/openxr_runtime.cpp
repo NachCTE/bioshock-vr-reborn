@@ -296,6 +296,16 @@ bool g_cylinderExtEnabled=false;
 bool g_gazeExtEnabled=false; // XR_EXT_eye_gaze_interaction
 bool g_overlayCurved=false;
 float g_overlayCyl[3]{}; // radius, central angle, aspect ratio
+// The latch's head, so a drag (move_overlay_panel, on Present) can place the panel again, and the
+// dragged offset that later openings keep. All under g_overlayPoseMutex.
+float g_overlayHead[3]{},g_overlayHeadYaw=0,g_overlayOffsetYaw=0,g_overlayOffsetUp=0,g_overlayDepth=0;
+// Call with g_overlayPoseMutex held.
+void place_overlay_panel() {
+    const auto p=bvr::overlay::panel_placement(g_overlayHead,g_overlayHeadYaw,g_overlayOffsetYaw,
+                                               g_overlayOffsetUp,g_overlayDepth,g_overlayCurved);
+    g_overlayPos[0]=p.x;g_overlayPos[1]=p.y;g_overlayPos[2]=p.z;
+    g_overlayQuat[0]=0;g_overlayQuat[1]=sinf(p.yaw*.5f);g_overlayQuat[2]=0;g_overlayQuat[3]=cosf(p.yaw*.5f);
+}
 uint32_t g_overlayW=0,g_overlayH=0;
 int64_t g_swapFormat = 0; // the format create_swapchains picked (lazy HUD create)
 std::atomic<float> g_hudDistM{1.30f};
@@ -387,6 +397,7 @@ bool g_screensInEyes = false;  // this submit's layers leave them out
 bool g_modelBehindScreen = false; // the last submit had the standing model: its quads would cover a screen in the image
 struct OwnTexture { ID3D11Texture2D* tex; ID3D11ShaderResourceView* srv; };
 OwnTexture g_eyeScreenHud{}, g_eyeHands[2] = {}; // the HUD image's copy; each eye's image with the hands' mask in alpha
+OwnTexture g_eyeScreenPanel{}; // the F10 panel's copy, for the eye images
 struct ImageView { ID3D11Texture2D* tex; ID3D11RenderTargetView* rtv; };
 std::vector<ImageView> g_eyeImageRtvs;
 XrSwapchain g_fgSwapchains[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
@@ -2816,6 +2827,7 @@ void destroy_eye_screens() {
     for (auto& v : g_eyeImageRtvs) v.rtv->Release();
     g_eyeImageRtvs.clear();
     drop(g_eyeScreenHud);
+    drop(g_eyeScreenPanel);
     for (OwnTexture& t : g_eyeHands) drop(t);
     g_eyeScreenCount = 0;
     g_eyeScreenDrawn[0] = g_eyeScreenDrawn[1] = false;
@@ -4559,7 +4571,7 @@ uint32_t build_laser_from(const LaserSnapshot& ls, XrCompositionLayerQuad* quads
     // Nothing aiming-related while the F10 panel is up: the beam lands ON the
     // panel and fights the cursor for the same pixels. Suppression only - the
     // user's `laserOn` setting is untouched and comes straight back.
-    if (bvr::overlay::visible()) return 0;
+    if (!ls.menu && bvr::overlay::visible()) return 0;
     // ...nor while a scripted scene owns the view. You are not aiming during a
     // cutscene, and a beam tracking a hand you are not steering reads as the
     // mod fighting the scene. Same suppression contract: the setting is
@@ -4778,6 +4790,51 @@ bool menu_pointer_ray(MenuPointerRay* out) {
     std::lock_guard<std::mutex> lk(g_menuPointerRayMutex);
     *out = g_menuPointerRay;
     return g_menuPointerHasRay;
+}
+
+// An adapter with its own F10 panel size is worked like the game's menus: the beam, and the hands over it.
+bool f10_as_menu() { return bvr::overlay::visible() && bvr::overlay::panel_span_deg() > 0.0f; }
+
+// SteamVR draws a quad over every projection layer, so the hands cannot go over an F10 panel that is a layer: the panel
+// goes into the eye images instead, under the hands, as the menus do. True = the images have it, leave the layer out.
+bool keep_f10_in_eyes(const XrCompositionLayerQuad& panel, ID3D11Texture2D* tex, uint32_t w, uint32_t h) {
+    if (!g_fgInEyes || !f10_as_menu() || g_modelBehindScreen || panel.space != g_space || !ensure_own(g_eyeScreenPanel, w, h))
+        return false;
+    g_context->CopyResource(g_eyeScreenPanel.tex, tex);
+    g_fgWanted = true; // the next eye images bring their hands' mask
+    keep_eye_screen(panel, g_eyeScreenPanel.srv, static_cast<float>(w), static_cast<float>(h));
+    return g_eyeScreenDrawn[0] && g_eyeScreenDrawn[1];
+}
+
+// The beam on the F10 panel, built after the panel's layer so that it is on top of it.
+uint32_t build_f10_pointer(XrCompositionLayerQuad* quads, int budget) {
+    const int hand = g_menuPointerHand.load(std::memory_order_relaxed);
+    LaserSnapshot ls;
+    float q[4], pos[3], quat[4], width = 0, height = 0;
+    if (GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) >= kMenuPointerLeaseMs || !g_viewsValid ||
+        !input_get_hand_pose(hand, /*aimPose=*/true, ls.fixedStart, q) || !overlay_panel_pose(pos, quat, &width, &height))
+        return 0;
+    const float fwd[3] = {0.0f, 0.0f, -1.0f};
+    bvr::xrmath::quat_rotate(q[0], q[1], q[2], q[3], fwd, ls.fixedDir);
+    MenuPointerRay drawn;
+    if (menu_pointer_ray(&drawn)) {
+        memcpy(ls.fixedStart, drawn.start, sizeof ls.fixedStart);
+        memcpy(ls.fixedDir, drawn.dir, sizeof ls.fixedDir);
+    }
+    float radius = 0, angle = 0, aspect = 0;
+    if (!overlay_panel_cylinder(&radius, &angle, &aspect)) radius = 0;
+    const float from[3] = {ls.fixedStart[0] - pos[0], ls.fixedStart[1] - pos[1], ls.fixedStart[2] - pos[2]};
+    float origin[3], dir[3];
+    bvr::xrmath::quat_rotate(-quat[0], -quat[1], -quat[2], quat[3], from, origin);
+    bvr::xrmath::quat_rotate(-quat[0], -quat[1], -quat[2], quat[3], ls.fixedDir, dir);
+    const float t = bvr::overlay::panel_hit_distance(origin, dir, radius, width, height);
+    ls.farM = t > 0.0f ? t : kMenuPointerMissM;
+    ls.on = ls.menu = ls.fixed = true;
+    ls.hand = hand;
+    ls.dots = kMaxLaserDots;
+    ls.nearM = 0.08f;
+    ls.sizeDeg = 0.5f;
+    return build_laser_from(ls, quads, budget);
 }
 
 uint32_t build_menu_pointer(const XrCompositionLayerQuad* screen, XrCompositionLayerQuad* quads, int budget) {
@@ -5484,6 +5541,27 @@ ID3D11Texture2D* smoothed_hud(ID3D11Texture2D* hudTex, const D3D11_TEXTURE2D_DES
                              (std::clamp)(y, 1.0f, 8.0f)) ? g_hudSmooth : hudTex;
 }
 
+// The hands as a layer of their own over what was composed so far. Needs both eyes' masks.
+void add_foreground_layer(const XrCompositionLayerProjection* frameProj, const XrCompositionLayerBaseHeader** layers,
+                          uint32_t* layerCount) {
+    if (!g_fgWanted || g_fgInEyes || !frameProj || frameProj->viewCount != 2 || !g_eyeAlphaOk[0] || !g_eyeAlphaOk[1])
+        return;
+    g_foregroundProj = *frameProj;
+    for (int e = 0; e < 2; ++e) {
+        g_foregroundViews[e] = frameProj->views[e];
+        g_foregroundViews[e].subImage.swapchain = g_fgSwapchains[e];
+    }
+    g_foregroundProj.views = g_foregroundViews;
+    g_foregroundProj.layerFlags =
+        XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT | XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+    layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_foregroundProj);
+    static bool s_logged = false;
+    if (!s_logged) {
+        s_logged = true;
+        BVR_LOG("xr: the game's foreground over a world screen (a second projection layer, alpha-blended)");
+    }
+}
+
 // HUD elements (BS1 HUD overhaul): run a provider's plan on the HUD swapchain
 // image and append its quads. One acquire, one full copy (as the single quad
 // does), then one CopySubresourceRegion per moved piece and one ClearView for
@@ -5676,23 +5754,7 @@ bool submit_hud_elements(HudElementsProviderFn provider, ID3D11Texture2D* hudTex
         if (!g_screensInEyes || !e.local) layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&q);
     }
     // 2026-12-16: the game's foreground (its eye images' alpha) back over the quads.
-    if (g_fgWanted && !g_fgInEyes && frameProj && frameProj->viewCount == 2 && g_eyeAlphaOk[0] && g_eyeAlphaOk[1] &&
-        plan.quads < room) {
-        g_foregroundProj = *frameProj;
-        for (int e = 0; e < 2; ++e) {
-            g_foregroundViews[e] = frameProj->views[e];
-            g_foregroundViews[e].subImage.swapchain = g_fgSwapchains[e];
-        }
-        g_foregroundProj.views = g_foregroundViews;
-        g_foregroundProj.layerFlags =
-            XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT | XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
-        layers[(*layerCount)++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_foregroundProj);
-        static bool s_logged = false;
-        if (!s_logged) {
-            s_logged = true;
-            BVR_LOG("xr: the game's foreground over a world screen (a second projection layer, alpha-blended)");
-        }
-    }
+    if (plan.quads < room) add_foreground_layer(frameProj, layers, layerCount);
     static bool s_inEyes = false;
     if (g_screensInEyes && !s_inEyes) {
         s_inEyes = true;
@@ -6736,18 +6798,27 @@ void on_present_end(IDXGISwapChain* swapchain) {
             std::copy_n(model, standing, layers + hudAt);
             layerCount += standing;
         }
-        const uint32_t taken = layerCount - standing + 1 + kMaxLaserDots;
-        MenuPointerRay drawnHand;
-        if (layerCount && taken < 16 && !menu_pointer_ray(&drawnHand) &&
-            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
-            layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
-        }
-        // The pause menu's "VR settings" button, under the picture and under the beam (F10's layer stays free).
+        // The pause menu's "VR settings" button, under the picture, the hands, the
+        // controllers and the beam (F10's layer stays free).
         const bool buttonRoom = layerCount && layerCount + 2 <= 16 && !g_laserLayersSubmitted.load(std::memory_order_relaxed);
         if (build_menu_button(buttonRoom ? menuScreen : nullptr, &menuButtonQuad)) { // null: hover off, and the idle release
             if (g_eyeScreenCount && menuScreen->space == g_space) keep_eye_screen(menuButtonQuad, g_mbSrv, kMbW, kMbH * 2);
             if (!g_screensInEyes || !g_mbSrv)
-                layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&menuButtonQuad);
+            {
+                // Before the hands layer when the HUD plan already added it.
+                const auto* fg = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_foregroundProj);
+                auto** end = layers + layerCount;
+                auto** at = std::find(layers, end, fg);
+                std::copy_backward(at, end, end + 1);
+                *at = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&menuButtonQuad);
+                ++layerCount;
+            }
+        }
+        const uint32_t taken = layerCount - standing + 1 + kMaxLaserDots;
+        MenuPointerRay drawnHand;
+        if (layerCount && taken < 16 && !f10_as_menu() && !menu_pointer_ray(&drawnHand) &&
+            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
+            layerCount += controller_models::draw(f, layers + layerCount, 16 - taken);
         }
         XrCompositionLayerQuad* quads = laserQuads;
         const int budget = (std::min)(kMaxLaserDots, 16 - 1 - static_cast<int>(layerCount));
@@ -6768,7 +6839,10 @@ void on_present_end(IDXGISwapChain* swapchain) {
             if(headset_half_fov_deg(&halfH,&halfV)) {
                 tanH=tanf(halfH/57.29578f);tanV=tanf(halfV/57.29578f);
             }
-            const auto geometry=bvr::overlay::quad_geometry(g_hudDistM.load(),tanH,tanV);
+            const float span=bvr::overlay::panel_span_deg(); // 0: as wide as the view
+            const auto geometry=span>0 && td.Height
+                ? bvr::overlay::panel_geometry(g_hudDistM.load(),span,static_cast<float>(td.Width)/static_cast<float>(td.Height))
+                : bvr::overlay::quad_geometry(g_hudDistM.load(),tanH,tanV);
             if(geometry.depth>0) {
                 // Latch once per opening: in front of the head, upright, facing it. Stays put until F10 closes.
                 if(!g_overlayPoseLatched) {
@@ -6779,15 +6853,15 @@ void on_present_end(IDXGISwapChain* swapchain) {
                         const float yaw=(f[0]*f[0]+f[2]*f[2]>0.01f)?atan2f(-f[0],-f[2]):0.0f;
                         std::lock_guard<std::mutex> lk(g_overlayPoseMutex);
                         // Curved: the cylinder's centre is the head, its wall at the panel's depth.
-                        g_overlayCurved=g_cylinderExtEnabled && td.Height>0;
-                        const float ahead=g_overlayCurved?0.0f:geometry.depth;
-                        g_overlayPos[0]=hp.px-sinf(yaw)*ahead;
-                        g_overlayPos[1]=hp.py;
-                        g_overlayPos[2]=hp.pz-cosf(yaw)*ahead;
+                        // Flat where it is drawn into the eye images (keep_f10_in_eyes): only quads go there.
+                        g_overlayCurved=g_cylinderExtEnabled && td.Height>0 && !(g_fgInEyes && span>0);
+                        g_overlayHead[0]=hp.px;g_overlayHead[1]=hp.py;g_overlayHead[2]=hp.pz;
+                        g_overlayHeadYaw=yaw;g_overlayDepth=geometry.depth;
+                        bvr::overlay::reopen_offset(geometry.depth,g_overlayOffsetYaw,g_overlayOffsetUp);
+                        place_overlay_panel();
                         g_overlayCyl[0]=geometry.depth;
                         g_overlayCyl[1]=bvr::overlay::cylinder_central_angle(geometry.width,geometry.depth);
                         g_overlayCyl[2]=td.Height ? static_cast<float>(td.Width)/static_cast<float>(td.Height) : 1.0f;
-                        g_overlayQuat[0]=0;g_overlayQuat[1]=sinf(yaw*.5f);g_overlayQuat[2]=0;g_overlayQuat[3]=cosf(yaw*.5f);
                         g_overlaySize[0]=geometry.width;g_overlaySize[1]=geometry.height;
                         g_overlayPoseLatched=true;
                     }
@@ -6809,6 +6883,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                             overlayQuad.subImage.swapchain=g_overlaySwapchain;
                             overlayQuad.subImage.imageRect={{0,0},{static_cast<int32_t>(td.Width),static_cast<int32_t>(td.Height)}};
                             if(g_overlayPoseLatched) {
+                                std::lock_guard<std::mutex> lk(g_overlayPoseMutex); // a drag writes these
                                 overlayQuad.pose.orientation={g_overlayQuat[0],g_overlayQuat[1],g_overlayQuat[2],g_overlayQuat[3]};
                                 overlayQuad.pose.position={g_overlayPos[0],g_overlayPos[1],g_overlayPos[2]};
                                 overlayQuad.size={g_overlaySize[0],g_overlaySize[1]};
@@ -6827,13 +6902,39 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                 overlayCyl.centralAngle=g_overlayCyl[1];
                                 overlayCyl.aspectRatio=g_overlayCyl[2];
                                 layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&overlayCyl);
-                            } else
+                            } else if(layers[0]!=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj) ||
+                                      !keep_f10_in_eyes(overlayQuad,tex,td.Width,td.Height))
                                 layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&overlayQuad);
                         }
                     }
                 }
             }
         }
+    }
+
+    // An F10 that is worked like a menu: the game's hands (or the controllers) and the beam go over its panel.
+    // SteamVR (g_fgInEyes) has its hands already: keep_f10_in_eyes drew the panel under them.
+    if (layerCount && f10_as_menu() && bvr::overlay::layer_texture()) {
+        const auto* frameProj =
+            layers[0] == reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj) ? &proj : nullptr;
+        if (frameProj && !g_fgInEyes) {
+            g_fgWanted = true; // the next eye images bring their mask
+            const auto* fg = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&g_foregroundProj);
+            layerCount = static_cast<uint32_t>(std::remove(layers, layers + layerCount, fg) - layers);
+            if (layerCount < 16) add_foreground_layer(frameProj, layers, &layerCount);
+        }
+        MenuPointerRay drawnHand;
+        if (layerCount + kMaxLaserDots < 16 && !menu_pointer_drawn_ray(&drawnHand) &&
+            GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs) {
+            const controller_models::Frame f{g_session, g_space, g_frameState.predictedDisplayTime, g_device, g_context,
+                                             g_swapFormat, g_recommendedEyeW.load(std::memory_order_relaxed)};
+            layerCount += controller_models::draw(f, layers + layerCount, 16 - kMaxLaserDots - layerCount);
+        }
+        const uint32_t dots =
+            build_f10_pointer(laserQuads, (std::min)(kMaxLaserDots, 16 - static_cast<int>(layerCount)));
+        if (dots && (laserImage || publish_laser_image()))
+            for (uint32_t i = 0; i < dots; ++i)
+                layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&laserQuads[i]);
     }
 
     // F10 closed: forget the panel's pose and give its swapchain back (rebuilt on the next open).
@@ -7262,6 +7363,14 @@ bool get_head_pose(HeadPose& out) {
     g_consumedHeadQuat[3].store(out.qw, std::memory_order_relaxed);
     g_consumedHeadCount.fetch_add(1, std::memory_order_relaxed);
     return true;
+}
+
+void move_overlay_panel(float dYawRad, float dUpM) {
+    std::lock_guard<std::mutex> lk(g_overlayPoseMutex);
+    if (!g_overlayPoseLatched) return;
+    g_overlayOffsetYaw += dYawRad;
+    g_overlayOffsetUp = std::clamp(g_overlayOffsetUp + dUpM, -1.0f, 1.0f);
+    place_overlay_panel();
 }
 
 bool overlay_panel_pose(float pos[3], float quat[4], float* width, float* height) {
@@ -8135,6 +8244,10 @@ int current_eye_sign() {
     return g_aerEyeSign.load(std::memory_order_relaxed);
 }
 
+bool menu_pointer_drawn_ray(MenuPointerRay* out) {
+    return GetTickCount64() - g_menuPointerMs.load(std::memory_order_relaxed) < kMenuPointerLeaseMs && menu_pointer_ray(out);
+}
+
 void request_menu_pointer(int hand, const MenuPointerRay* ray) {
     {
         std::lock_guard<std::mutex> lk(g_menuPointerRayMutex);
@@ -8356,7 +8469,9 @@ void draw_debug_ui() {}
 bool get_head_pose(HeadPose&) { return false; }
 bool peek_head_pose(HeadPose&) { return false; }
 bool overlay_panel_pose(float*, float*, float*, float*) { return false; }
+bool menu_pointer_drawn_ray(MenuPointerRay*) { return false; }
 bool overlay_panel_cylinder(float*, float*, float*) { return false; }
+void move_overlay_panel(float, float) {}
 bool get_hand_pose(int, bool, HeadPose&) { return false; }
 void set_hand_offset(int, const float[3]) {}
 void set_comfort_veil(float) {}

@@ -9,7 +9,7 @@
 // player, out of the frame) is hidden until the scene ends. Those actors are saved by name for this camera
 // (menu-scene-hidden.txt in the data dir) and hidden at once, before the first frame, from the next scene on.
 //
-// Off by default (F10 Display > Main menu, or `vrmenuscene on|off`; menu-settings.ini): while off, the menu is the
+// Off by default (F10 System > Main menu, or `vrmenuscene on|off`; menu-settings.ini): while off, the menu is the
 // stock one and nothing here acts. The level stays in memory under the menu, and the next load then holds two maps.
 //
 // Game thread (the CalcView hook), but for active() and enabled().

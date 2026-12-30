@@ -1612,7 +1612,7 @@ void on_calcview(const FrameContext& ctx) {
 
         bones::eval_probe_tick(rig); // s82 P1, a no-op unless `vrbones evalprobe on`
         if (rig) {
-            // The controllers stand in for the hands in a menu (F10 HUD > Menus). F10 itself brings no controllers.
+            // The controllers stand in for the hands in a menu (F10 HUD & Menus > Menus). F10 itself brings no controllers.
             const bool controllers = menu_hands(hud_elements::menu_over_hands(), hud_elements::controllers_in_menus(), true,
                                                 bvr::overlay::visible()).hide && !room_capture::active();
             static bool s_controllers = false;

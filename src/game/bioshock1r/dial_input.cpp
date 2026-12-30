@@ -62,7 +62,7 @@ const char* slot_name(int s) {
     return s >= 0 && s < 8 ? k[s] : "none";
 }
 
-// Grip + trigger opens a wheel (F10 Controls > Open with grip + trigger, off by default), so
+// Grip + trigger opens a wheel (F10 Weapons & Plasmids > Open with grip + trigger, off by default), so
 // the grip alone is free. The grip reaches the game as its bumper (GripL/GripR = LB/RB);
 // while a grip is held its trigger is consumed (no shot), the bumper is withheld until
 // the trigger is pulled, and then held until the grip lets go - the release still
@@ -427,7 +427,7 @@ void init() {
     // 2026-10-20: a virtual XInput pad reporting RB held (0x0200 from the first packet) kept the weapon
     // grip down all session - the right grip "did nothing". BS1 takes its buttons from the VR controllers.
     bvr::input::set_ignore_real_buttons_in_vr(true);
-    BVR_LOG("[dial] hand dial ready (F10 > Controls > Weapon and plasmid dial; %s)",
+    BVR_LOG("[dial] hand dial ready (F10 > Weapons & Plasmids > Weapon and plasmid dial; %s)",
             g_enabled.load() ? "on" : "off until enabled");
 }
 
