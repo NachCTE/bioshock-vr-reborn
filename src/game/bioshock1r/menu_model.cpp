@@ -110,7 +110,7 @@ constexpr Spec kSpecs[] = {
     {S::AimRuntimePose,"AimRuntimePose",T::Diagnostics,"Aim implementation",L::Debug,"Use runtime aim pose",K::Toggle,0,1},
     {S::AimHandOrigin,"AimHandOrigin",T::Diagnostics,"Aim implementation",L::Debug,"Ray starts at hand",K::Toggle,0,1},
     {S::LockOnDisabled,"LockOnDisabled",T::Diagnostics,"Aim implementation",L::Debug,"Disable gamepad lock-on",K::Toggle,0,1,nullptr,nullptr,P::Global,C::Always,"To re-enable lock-on, save Debug defaults and restart. The original radius is not restored live."},
-    {S::EyeSeparation,"EyeSeparation",T::Diagnostics,"Projection calibration",L::Debug,"Rendered eye separation",K::Slider,45,80,"%.1f mm",nullptr,P::Global,C::Always,"Changes rendered eye offsets, not the physical headset IPD."},
+    {S::EyeSeparation,"EyeSeparation",T::Diagnostics,"Projection calibration",L::Debug,"Rendered eye separation",K::Slider,45,80,"%.1f mm",nullptr,P::Global,C::Always,"The game takes the eye distance from your headset. This value is used only when the headset gives none."},
     {S::InputEnabled,"InputEnabled",T::Runtime,"Runtime switches",L::Debug,"VR controller input",K::Toggle,0,1},
     {S::CameraEnabled,"CameraEnabled",T::Runtime,"Runtime switches",L::Debug,"VR camera",K::Toggle,0,1},
     {S::WalkProbe,"WalkProbe",T::Diagnostics,"Movement diagnostics",L::Debug,"Log walk direction",K::Toggle,0,1},

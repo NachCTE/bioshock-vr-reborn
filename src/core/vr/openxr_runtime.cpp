@@ -5,6 +5,7 @@
 // quad layer containing a copy of the game backbuffer.
 
 #include "core/vr/openxr_runtime.h"
+#include "core/vr/eye_separation.h"
 #include "core/vr/eye_step.h"
 #include "core/vr/keep_picture.h"
 #include "core/vr/pair_drop.h"
@@ -441,6 +442,7 @@ std::atomic<float> g_hfovDeg{0.0f};      // circumscribed symmetric hfov, read c
 // locate). Exposed so an adapter can say, on screen, how much of the eye its
 // render is actually filling - which is the whole diagnosis of "black bars".
 std::atomic<float> g_headsetHalfH{0.0f}, g_headsetHalfV{0.0f};
+std::atomic<float> g_headsetEyeSepMm{0.0f};
 // Session 41: the runtime's recommended per-eye render size, from
 // xrEnumerateViewConfigurationViews at bring-up (0 until then). Purely
 // informational - nothing in core reads these; swapchain sizing stays
@@ -4345,6 +4347,19 @@ void on_present_begin(IDXGISwapChain* swapchain) {
         XR_SUCCEEDED(xrLocateViews(g_session, &vli, &vs, 2, &viewCount, g_views)) &&
         viewCount == 2 && (vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT);
     phase_record(kPhLocate, tPhase);
+    if (g_viewsValid && (vs.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT)) {
+        const XrPosef &l = g_views[0].pose, &r = g_views[1].pose;
+        const float mm = eye_separation_mm({l.position.x, l.position.y, l.position.z},
+                                           {r.position.x, r.position.y, r.position.z});
+        // Tracking noise must not move it, a turn of the headset's dial must.
+        if (mm > 0.0f && fabsf(mm - g_headsetEyeSepMm.load(std::memory_order_relaxed)) > 0.1f) {
+            g_headsetEyeSepMm.store(mm, std::memory_order_relaxed);
+            const float dot = l.orientation.x * r.orientation.x + l.orientation.y * r.orientation.y +
+                              l.orientation.z * r.orientation.z + l.orientation.w * r.orientation.w;
+            BVR_LOG("xr: headset eyes %.1f mm apart, turned %.2f deg to each other", mm,
+                    2.0f * acosf(fminf(1.0f, fabsf(dot))) * 57.29578f);
+        }
+    }
     // Issue #190: the head in LOCAL (mid-eye), once per arm.
     if (g_viewsValid && g_logLocalHead.exchange(false, std::memory_order_relaxed)) {
         const XrQuaternionf& q = g_views[0].pose.orientation;
@@ -7704,6 +7719,10 @@ bool headset_half_fov_deg(float* halfH, float* halfV) {
     return h > 0.0f && v > 0.0f;
 }
 
+float headset_eye_separation_mm() {
+    return g_headsetEyeSepMm.load(std::memory_order_relaxed);
+}
+
 bool recommended_eye_size(uint32_t* w, uint32_t* h) {
     const uint32_t rw = g_recommendedEyeW.load(std::memory_order_relaxed);
     const uint32_t rh = g_recommendedEyeH.load(std::memory_order_relaxed);
@@ -8404,6 +8423,7 @@ void set_draw_stage(const char*) {}
 uint32_t watchdog_fires() { return 0; }
 void handle_mirror_command(const char*) {}
 float suggested_hfov_deg() { return 0.0f; }
+float headset_eye_separation_mm() { return 0.0f; }
 bool headset_half_fov_deg(float* halfH, float* halfV) {
     if (halfH) *halfH = 0.0f;
     if (halfV) *halfV = 0.0f;

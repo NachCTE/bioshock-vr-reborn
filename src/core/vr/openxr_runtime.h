@@ -332,6 +332,9 @@ float suggested_hfov_deg();
 // sees, not any kind of letterbox.
 bool headset_half_fov_deg(float* halfHDeg, float* halfVDeg);
 
+// The distance between the headset's eyes in mm, followed live. 0 until the first xrLocateViews.
+float headset_eye_separation_mm();
+
 // Session 41: the runtime's recommended per-eye render size, from
 // xrEnumerateViewConfigurationViews at bring-up. False (and 0/0) until a
 // session has been brought up. Purely informational: core's eye swapchains

@@ -43,7 +43,7 @@ float head_up_uu();
 // False when the stash is older than 200 ms or has never been driven.
 bool driven_eye_cam(int eye, float loc[3], int32_t rot[3]);
 
-// Half the eye separation in uu (the IPD slider over the world scale): the distance
+// Half the eye separation in uu (the headset's eye distance over the world scale): the distance
 // apply_eye_offset moves each eye along the camera's right axis. The alternate frame
 // warp moves the fresh eye's camera across by twice this to place the held eye.
 float eye_half_separation_uu();
