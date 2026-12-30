@@ -372,7 +372,7 @@ std::atomic<bool> g_dotDynamic{true};
 // 2026-10-25: every plasmid shares ONE aim profile ("Plasmid"), so they share one reticle position. F10 Aim.
 std::atomic<bool> g_sharedPlasmidAim{true};
 // 2026-10-25: dual-wielded plasmids - the plasmid in hand cast from either hand, each hand's trigger its own cast,
-// the right hand aimed with the plasmid aim mirrored. F10 Controls > Dual plasmids. Off by default.
+// the right hand aimed with the plasmid aim mirrored. F10 Weapons & Plasmids > Dual plasmids. Off by default.
 std::atomic<bool> g_dualCast{false};
 std::atomic<uint32_t> g_castsL{0}, g_castsR{0};
 // What each hand holds (hand_loadout.h: today's rules, the slots the mix-and-match wheels will fill) and the
@@ -386,11 +386,11 @@ bool g_forceRight = false; // == (g_castHand == 1), for the fire seam and the ra
 // A plasmid is in hand and the plasmids are dual-wielded.
 bool dual_casting() { return g_dualCast.load(std::memory_order_relaxed) && hands::active_hand() == 0; }
 // 2026-12-11: gun + plasmid - with a weapon in hand the left hand keeps the player's plasmid on its own hands actor
-// (second_hands.h) and the left trigger casts it, so the game never puts the gun away. F10 Controls. Off by default.
+// (second_hands.h) and the left trigger casts it, so the game never puts the gun away. F10 Weapons & Plasmids. Off by default.
 std::atomic<bool> g_gunPlasmid{false};
 std::atomic<bool> g_weaponInHand{false}; // the loadout's (game thread, per frame)
 // 2026-12-11: with a gun + plasmid the left hand casts from its PALM, outward (the headset: aimed like a pistol it
-// read as off). OpenXR's grip pose: +X is out of the left palm (hand_grip.h). F10 Controls > Gun + plasmid. The tilt
+// read as off). OpenXR's grip pose: +X is out of the left palm (hand_grip.h). F10 Weapons & Plasmids > Gun + plasmid. The tilt
 // is a calibration knob: a real controller sits in the hand at its own angle.
 std::atomic<bool> g_palmAim{true};
 std::atomic<float> g_palmAimTiltDeg{0.0f}; // about the hand's own forward axis: + turns the palm ray up

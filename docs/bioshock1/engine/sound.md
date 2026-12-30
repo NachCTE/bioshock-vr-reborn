@@ -153,3 +153,26 @@ the pistol reloading would list its events). `manual_reload::play_action` is the
 engine; `tommy_sound`, `stroke_sound`'s phase numbers and the dry fire's own call are gone. No behaviour
 change intended.
 
+## 2026-12-30 - Which Windows output the game plays on
+
+The game has two sounds to place, and both start on Windows' default output:
+
+- FMOD Ex 4.44.53 plays the game's sound. The init function (RVA 0x7B9D10) reads the current driver and its guid,
+  then calls `System::init`; the output it gets is WASAPI. `System::setDriver` on a running system moves it to
+  another output in about 30 ms, also when the two outputs differ in sample rate or the system was set to 7.1.
+- Bink plays the films' sound through a DirectSound device that the game opens itself with `DirectSoundCreate8`
+  and no device guid (RVA 0x616BD0), once, 1 to 2 s before the first Present.
+
+FMOD's driver guids and DirectSound's device guids are both the guid part of the Windows endpoint id.
+RVA 0x7B9820 is the game's FMOD device-list callback: when an output goes away it selects driver 0, otherwise it
+looks its first output up by guid and selects that again. `audio_output.cpp` therefore replaces the argument of every
+`setDriver` and does not only call it once.
+
+The headset's output comes from the runtime (`core/vr/headset_audio.cpp`). VDXR and Meta have
+`XR_OCULUS_audio_device_guid`. SteamVR 2.19.7 does not offer it; there it is OpenVR's
+`Prop_Audio_DefaultPlaybackDeviceId_String` on the HMD, or the output picked by hand in SteamVR's audio settings.
+On the Steam Frame that is "Steam Streaming Speakers". The OpenVR connection is closed before the OpenXR instance is
+made, because both live in the same vrclient.dll.
+
+Found with the import table and the decompiled callers; the driver change and the guids were measured with a small
+program that opens fmodex.dll and DirectSound without playing anything.

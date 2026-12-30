@@ -60,6 +60,9 @@ bool peek_head_pose(HeadPose& out);
 bool overlay_panel_pose(float pos[3], float quat[4], float* width, float* height);
 // True while that panel is curved (a cylinder layer); its pose is then the cylinder's centre.
 bool overlay_panel_cylinder(float* radius, float* centralAngle, float* aspectRatio);
+// Turns the open panel around the head and raises it. The offset is kept for the session and applied
+// to later openings; the vertical part stays within 1 m. Nothing when the panel is closed.
+void move_overlay_panel(float dYawRad, float dUpM);
 
 // --- M6: controller poses for decoupled aim ---------------------------------
 // Latest predicted GRIP pose of a hand (0 = left, 1 = right), located at the
@@ -74,6 +77,10 @@ bool get_hand_pose(int hand, bool aimPose, HeadPose& out);
 // (BS1: hands stopped at walls); null clears it. get_hand_pose_raw is the controller before that move.
 void set_hand_offset(int hand, const float d3[3]);
 bool get_hand_pose_raw(int hand, bool aimPose, HeadPose& out);
+// 2026-12-30 (additive, off unless a game calls it): steadies both controllers' poses against hand tremor, for every
+// consumer above, raw included (raw is only before the wall offset). `intensity` 0..1; negative turns it off.
+void set_hand_smoothing(float intensity);
+float hand_smoothing(); // as set; negative = off
 // 2026-12-27 (additive, off unless a game asks): where the player's eyes look, on a headset that tracks them and
 // shares it (XR_EXT_eye_gaze_interaction). The pose looks along its -Z. False while the eyes are not tracked.
 void set_gaze_wanted(bool on);
@@ -331,6 +338,9 @@ float suggested_hfov_deg();
 // leaves the vertical short, and that shortfall IS the black bands the user
 // sees, not any kind of letterbox.
 bool headset_half_fov_deg(float* halfHDeg, float* halfVDeg);
+
+// The distance between the headset's eyes in mm, followed live. 0 until the first xrLocateViews.
+float headset_eye_separation_mm();
 
 // Session 41: the runtime's recommended per-eye render size, from
 // xrEnumerateViewConfigurationViews at bring-up. False (and 0/0) until a
@@ -721,6 +731,8 @@ struct MenuPointerRay {
     float start[3] = {}, dir[3] = {0.0f, 0.0f, -1.0f}; // LOCAL space, metres; dir a unit vector
 };
 void request_menu_pointer(int hand, const MenuPointerRay* ray = nullptr);
+// The drawn hand's ray while a request with one is live. False = the controller points.
+bool menu_pointer_drawn_ray(MenuPointerRay* out);
 // Where the beam met the picture at the last submitted frame: 0..1 from its top left corner. False = it missed.
 bool menu_pointer_hit(float* u, float* v);
 

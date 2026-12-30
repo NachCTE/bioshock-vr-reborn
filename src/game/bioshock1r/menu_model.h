@@ -17,7 +17,7 @@
     X(Prompt, "Use and hack prompts", "Pick up, use, hack, search and the container list, right of the crosshair.") \
     X(Ammo, "Ammo", "The ammo holder, shown while a weapon is in your hand. Bottom left.")         \
     X(Plasmid, "Plasmid", "The plasmid gear and name, shown while a plasmid is in your hand. The game draws it where the ammo goes.") \
-    X(Wheel, "Weapon and plasmid wheel", "The selection wheel's ring while it is open. With Pick with your hand on (Controls tab) it opens at the hand instead.") \
+    X(Wheel, "Weapon and plasmid wheel", "The selection wheel's ring while it is open. With Pick with your hand on (Weapons & Plasmids tab) it opens at the hand instead.") \
     X(WheelName, "Wheel item name", "The highlighted item's name above the wheel. At the hand dial it stays above the ring.") \
     X(WheelLabel, "Wheel button line", "SELECT WEAPON / SELECT PLASMID under the wheel. Hidden at the hand dial.") \
     X(Subtitles, "Subtitles", "Dialogue subtitles and the area name, bottom centre.")              \
@@ -33,14 +33,15 @@
 #define BVR_HUD_ENUM_PLACE(n, label, help) HudX##n, HudY##n, HudScale##n,
 
 namespace bvr::b1r::menu {
-enum class Tab { Hands, IK, Aim, Controls, Comfort, HUD, Display, Cheats, Runtime, Diagnostics };
+// The sidebar's order. Debug stays last: the view hides it below the Debug level.
+enum class Tab { Controls, Comfort, Hands, Weapons, Aim, HudMenus, Graphics, System, Debug, Count };
 enum class Level { Basic, Advanced, Debug };
 enum class Kind { Toggle, Slider, Choice };
 enum class Scope { Global, Hand, Profile };
 enum class Condition {
     Always, Snap, Smooth, Swing, Reticle, Laser, BodyFollow, CustomFov,
     LegacyHands, LegacySolver, SolverChoice, HandPoseChoice, R3Free,
-    GameOwnsView, SkeletalWeapon, ComposedHands, HudPiece, Vignette
+    GameOwnsView, SkeletalWeapon, ComposedHands, HudPiece, Vignette, HandSteady
 };
 enum class Setting {
     TextSize, ViewLevel, Height,
@@ -127,6 +128,7 @@ enum class Setting {
     MenuOnlineOff, // the main menu without 2K's online services (menu_online.h), on by default
     MenuHands, // the game's hands or the controllers in a menu over the world (hud_elements.h)
     GazePickup, // the thing to use is the one the eyes are on (gaze_pickup.h), off by default
+    HandSteady, HandSteadyStrength, // controller poses steadied against tremor (core's set_hand_smoothing), off by default
     Count
 };
 struct Spec {
@@ -150,10 +152,11 @@ struct Context {
     bool solverV2 = false;
     bool hasSolverChoice = false;
     bool tracking = false;
+    bool headsetEyes = false; // the headset gives the eye distance, so the slider only shows it
     bool cameraHook = false;
     bool engineReady = false;
     int profileHand = -1;
-    int hudPiece = 0; // the piece F10 > HUD > Adjust a piece shows the placement rows of
+    int hudPiece = 0; // the piece F10 > HUD & Menus > Adjust a piece shows the placement rows of
     std::string profile;
     std::string notice;
     bool hasBackup = false; // a settings backup exists
@@ -195,6 +198,7 @@ struct Backend {
     virtual ResolutionState resolution() const { return {}; }
     virtual void temporal_status() {}
     virtual void page_shown(Tab) {} // every frame, the page being drawn
+    virtual void drag_panel(bool /*held*/) {} // every frame: while the header is held, the panel follows the ray
 };
 const Spec* specs(std::size_t& count);
 const Spec& spec(Setting id);

@@ -1,5 +1,5 @@
 #pragma once
-// F10 > Cheats (2026-10-20): every weapon, for testing them in VR before the story hands them over.
+// F10 > System > Cheats (2026-10-20): every weapon, for testing them in VR before the story hands them over.
 //
 // The game's own developer functions do the work, by name (script_call.h), exactly as its
 // ShockCheatManager.GiveAll does: ShockPlayer.UnlockInventorySlots, ShockPawn.GiveWeapon for each
@@ -37,7 +37,7 @@ bool infinite_eve();
 // Game thread, once per frame: the hands actor.
 void tick_hands(void* handsActor);
 
-// F10 > Cheats.
+// F10 > System > Cheats.
 void draw_panel();
 
 } // namespace bvr::b1r::cheats

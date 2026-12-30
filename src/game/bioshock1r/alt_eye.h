@@ -91,7 +91,7 @@ void handle_command(const char* verb, const char* args);
 float menu_read(menu::Setting id);
 bool menu_write(menu::Setting id, float value);
 
-// Status lines for the F10 Display tab (render thread, inside the menu's ImGui frame).
+// Status lines for the F10 Graphics tab (render thread, inside the menu's ImGui frame).
 void draw_status();
 
 // Counters (game thread writes; read for status and the integration test).

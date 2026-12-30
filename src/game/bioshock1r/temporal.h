@@ -18,7 +18,7 @@
 //      of leaving it to the compositor's rotation-only reprojection.
 //
 // Everything is OFF by default: with Upscaler Off and AFW off the module registers no
-// seam and BS1 renders exactly as before. Live switches: F10 Display > "Anti-aliasing
+// seam and BS1 renders exactly as before. Live switches: F10 Graphics > "Anti-aliasing
 // and upscaling" and "Stereo rendering" (alt_eye.h); seam words `dlss ...` and `afw ...`.
 
 #include "game/bioshock1r/menu_model.h"
@@ -52,10 +52,10 @@ void set_near_plane(float uu); // the game's near plane, as the depth readers mu
 // `afw tint on|off|stale on|off|grid <n>|status` (`afw on|off` is alt_eye's)
 void handle_command(const char* verb, const char* args);
 
-// Status lines for the F10 Display tab (render thread, inside the menu's ImGui frame).
+// Status lines for the F10 Graphics tab (render thread, inside the menu's ImGui frame).
 void draw_status();
 
-// The AFW capture (Dishonored's `afw dump`, F10 Diagnostics): `presents` consecutive rebuilds
+// The AFW capture (Dishonored's `afw dump`, F10 Debug): `presents` consecutive rebuilds
 // (1..32), starting delayMs from now, written to <data_dir>\dumps\afw-<stamp>\ - per rebuilt
 // present both sources' colour, depth and hands mask, the rebuilt image, and a text header
 // with both cameras, the target, every lever and the sizes. tools\afw-replay.ps1 reads it

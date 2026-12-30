@@ -10,7 +10,7 @@ namespace bvr::b1r::menu_blur {
 
 bool install(const bvr::pattern_scan::ProcessImage& image);
 // camera.cpp, every CalcView: true while a menu the player opened or a wheel is up and
-// F10 HUD > Menus > Hide the blurred backdrop is on. Logs each close with the runs it skipped.
+// F10 HUD & Menus > Menus > Hide the blurred backdrop is on. Logs each close with the runs it skipped.
 void set_suppressed(bool on);
 
 } // namespace bvr::b1r::menu_blur

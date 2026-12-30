@@ -133,8 +133,8 @@ keep (not checked).
   `(AER eye L/R)` tag flickering per frame. Acceptance: wrench/railings/doorframes show REAL
   parallax (close one eye at a time: the two views differ). Half-refresh judder per eye is
   EXPECTED - this rung proves geometry, not comfort. If depth feels inside-out, toggle "Swap
-  eyes (inverted-depth test)" and report which way felt right. Then calibrate: IPD slider
-  (55-75 mm) until scale feels natural at arm's length, World scale until room-scale head
+  eyes (inverted-depth test)" and report which way felt right. The eye distance comes from the
+  headset (log line `xr: headset eyes`). Then calibrate: World scale until room-scale head
   movement matches the world (the "head offset" UU readout now shows the applied number live).
 - **M4 (full)**: close-range parallax on the wrench; 30 min without visual corruption; fps ≥ 72
   at default renderScale.

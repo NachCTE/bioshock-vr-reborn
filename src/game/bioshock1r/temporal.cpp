@@ -1734,7 +1734,7 @@ void set_near_plane(float uu) { g_nearUu.store(uu); }
 void init() {
     bvr::frame_inspector::request_state_changes();
     update_seams();
-    BVR_LOG("[temporal] DLSS/DLAA and alternate frame warp available (both off; F10 Display, `dlss`, `afw`)");
+    BVR_LOG("[temporal] DLSS/DLAA and alternate frame warp available (both off; F10 Graphics, `dlss`, `afw`)");
 }
 
 void tick_resolution() {

@@ -58,6 +58,7 @@ std::atomic<int> g_level{0};
 // render thread submits values, never pointers to engine objects.
 Preferences g_preferences;
 bool g_loaded=false;
+float g_steadyStrength=0.5f; // hand stabilization strength, kept while its toggle is off (game thread)
 std::mutex g_mutex;
 
 // Issue #212: the controller picture's debug sliders, kept in controller-preview.ini until their values become the defaults.
@@ -151,6 +152,8 @@ float raw_read(Setting id,int hand) {
         case S::ItemResize: return item_scale::enabled() ? 1.0f : 0.0f;
         case S::ItemSize: return item_scale::get();
         case S::GazePickup: return gaze_pickup::enabled() ? 1.0f : 0.0f;
+        case S::HandSteady: return vr::hand_smoothing() >= 0.0f ? 1.0f : 0.0f;
+        case S::HandSteadyStrength: return g_steadyStrength;
         case S::CamForward: case S::CamRight: case S::CamUp: case S::CamPitch: case S::CamYaw: case S::CamRoll:
         case S::CamSize: case S::CamScreenRight: case S::CamScreenUp: case S::CamScreenBack: case S::CamScreenSize: case S::CamAimPitch: case S::CamAimYaw: case S::CamAimRoll: case S::CamScreen: case S::CamScreenShape:
             return research_camera::tuning(static_cast<int>(id) - static_cast<int>(S::CamForward));
@@ -280,6 +283,11 @@ bool raw_write(Setting id,int hand,float value) {
         case S::ItemResize: item_scale::set_enabled(value!=0);break;
         case S::ItemSize: item_scale::set(value);break;
         case S::GazePickup: gaze_pickup::set_enabled(value!=0);break;
+        case S::HandSteady: vr::set_hand_smoothing(value!=0 ? g_steadyStrength : -1.0f);break;
+        case S::HandSteadyStrength:
+            g_steadyStrength=value;
+            if(vr::hand_smoothing()>=0.0f) vr::set_hand_smoothing(value);
+            break;
         case S::CamForward: case S::CamRight: case S::CamUp: case S::CamPitch: case S::CamYaw: case S::CamRoll:
         case S::CamSize: case S::CamScreenRight: case S::CamScreenUp: case S::CamScreenBack: case S::CamScreenSize: case S::CamAimPitch: case S::CamAimYaw: case S::CamAimRoll: case S::CamScreen: case S::CamScreenShape:
             research_camera::set_tuning(static_cast<int>(id) - static_cast<int>(S::CamForward), value);break;
@@ -428,6 +436,8 @@ public:
         // A paused game may not drain the game-thread queue this frame. Keep
         // showing the pending edit, including on release, so the old module
         // value cannot overwrite the final slider sample before it is saved.
+        // Here and not in raw_read: saving the debug defaults must keep the player's own fallback value.
+        if(const float mm=vr::headset_eye_separation_mm();id==S::EyeSeparation && mm>0) return mm;
         std::lock_guard<std::mutex> lock(g_mutex);
         const auto scope=spec(id).scope;
         for(auto i=g_edits.rbegin();i!=g_edits.rend();++i)
@@ -459,6 +469,7 @@ public:
         c.cameraHook=camera::hook_live();c.engineReady=c.cameraHook;
         c.hudPiece=static_cast<int>(hud_elements::menu_read(S::HudPiece));
         vr::HeadPose pose{};c.tracking=vr::peek_head_pose(pose);
+        c.headsetEyes=vr::headset_eye_separation_mm()>0;
         std::lock_guard<std::mutex> lock(g_mutex);
         c.profile=g_profile;c.profileHand=g_profileHand;c.notice=g_notice;
         c.hasBackup=g_hasBackup.load();
@@ -485,8 +496,9 @@ public:
         r.busy=resize::busy();r.status=resize::status();return r;
     }
     void temporal_status() override {temporal::draw_status();}
+    void drag_panel(bool held) override {overlay::drag_panel(held);}
     void page_shown(Tab tab) override {
-        if(tab==Tab::HUD) overlay::keep_hud();
+        if(tab==Tab::HudMenus) overlay::keep_hud();
         if(tab!=Tab::Controls) vr::controller_models::preview_release_if_idle(0); // not drawn this frame: free it now
     }
     // One slider at a time, above the picture: the page has no room for all of them with the picture still in view.
@@ -532,27 +544,26 @@ public:
         return true;
     }
     void diagnostics(Tab tab) override {
-        if(tab==Tab::HUD) hud_elements::draw_panel();
-        if(tab==Tab::Controls) dial_input::draw_panel();
-        if(tab==Tab::Cheats) cheats::draw_panel();
-        if(tab==Tab::Runtime && theme::section("Runtime status")) {
+        if(tab==Tab::System) cheats::draw_panel();
+        if(tab!=Tab::Debug) return;
+        if(theme::section("Runtime status")) {
             ImGui::Text("%.1f fps  /  %.2f ms",ImGui::GetIO().Framerate,1000.f/std::max(ImGui::GetIO().Framerate,1.f));
             ImGui::Text("OpenXR session: %s",vr::session_live()?"active":"unavailable");
             ImGui::Text("Camera hook: %s",camera::hook_live()?"ready":"unavailable");
             theme::note("F10 settings are written to menu-settings.ini in the mod's data folder.");
         }
-        if(tab==Tab::Diagnostics && theme::section("Frame capture")) {
+        if(theme::section("Frame capture")) {
             if(theme::button("Capture frame")) frame_inspector::arm(1);
             ImGui::SameLine();if(theme::button("Capture with buffers")) frame_inspector::arm(2);
             theme::note("Captures are written beside the mod log.");
         }
-        if(tab==Tab::Diagnostics && theme::section("AFW capture")) {
+        if(theme::section("AFW capture")) {
             ImGui::Text("%s",temporal::dump_status());
             if(theme::button("Capture 6 presents in 5 s")) temporal::request_dump(6,5000);
             ImGui::SameLine();if(theme::button("Capture 24")) temporal::request_dump(24,5000);
             theme::note("Needs Stereo method: alternate frame warp. The panel is a separate layer and is excluded from captures. Writes both eyes' images, depth, hands masks and the rebuilt eye for each present to the mod's data folder (dumps\\afw-...); tools\\afw-replay.ps1 turns it into pictures and re-runs the rebuild offline. Each captured frame stalls for its readback.");
         }
-        if(tab==Tab::Diagnostics && theme::section("D3D11 debug layer (crash diagnosis)")) {
+        if(theme::section("D3D11 debug layer (crash diagnosis)")) {
             const int armed=d3d11_debug::armed_for_next_launch();
             ImGui::Text("This run: %s",d3d11_debug::status());
             ImGui::Text("Next launch: %s",armed==2?"armed, log + break on errors":armed==1?"armed, log":"off");
@@ -561,7 +572,7 @@ public:
             ImGui::SameLine();if(theme::button("Disarm")) d3d11_debug::arm(0);
             theme::note("For one diagnostic run after a driver crash: restart the game with it armed, play the way that crashed, then send the log. Every invalid D3D11 call is named in the log before the driver sees it; 'break' also turns an error into a crash dump at the call. Frame rates drop while it is on.");
         }
-        if((tab==Tab::Runtime||tab==Tab::Diagnostics) && theme::section("Settings storage")) {
+        if(theme::section("Settings storage")) {
             if(theme::button("Retry saving")) action(Action::RetrySave);
             theme::note("Player preferences override legacy ini values. Hand alignment is saved for the equipped profile. Debug choices are not autosaved.");
         }

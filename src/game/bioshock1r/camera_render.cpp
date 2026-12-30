@@ -6,6 +6,7 @@
 #include "hud_elements.h"
 #include "core/hooks/d3d11_hook.h"
 #include "core/gfx/frame_inspector.h"
+#include "core/ui/overlay.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 
@@ -90,6 +91,8 @@ bool g_eyeArmed = false, g_sawEyeClear = false;
 // depth surface. Wanted for the camera screen's picture eye and, while a screen is in the world, every eye: the
 // eye image's alpha takes it so the hands draw over that screen (eye_alpha).
 bool g_maskPending = false, g_maskFresh = false;
+// The fresh eye image needs the hands' mask: a game screen or the F10 panel goes under them.
+bool screen_under_hands() { return bvr::overlay::visible() || hud_elements::world_screen_up(); }
 void* g_eyeDepthRes = nullptr; // compared only, never dereferenced
 uint32_t g_eyeClearSeq = 0;
 bool g_wantAside = false, g_aside = false, g_sceneClean = false; // this eye: to set aside, set aside, copied without it
@@ -989,7 +992,7 @@ void on_clear(ID3D11DepthStencilView* dsv, unsigned flags) {
     g_aside = g_sceneClean = false;
     rel(g_baseRtv);
     rel(g_baseDsv);
-    g_maskPending = g_wantAside || hud_elements::world_screen_up();
+    g_maskPending = g_wantAside || screen_under_hands();
 }
 
 void after_draw(ID3D11DeviceContext* ctx, unsigned indexCount) {
@@ -1043,7 +1046,7 @@ ID3D11RenderTargetView* image_rtv(ID3D11Device* dev, ID3D11Texture2D* tex, int f
 // The eye image's alpha from the foreground mask of the eye just rendered (core calls this right after the image
 // is captured, the eye's own pass having just ended). Only while a screen is in the world.
 bool eye_alpha(ID3D11DeviceContext* ctx, ID3D11Texture2D* image, int format, uint32_t w, uint32_t h) {
-    if (!ctx || !image || !w || !h || !hud_elements::world_screen_up() || !g_maskFresh || !g_depthSrv) return false;
+    if (!ctx || !image || !w || !h || !screen_under_hands() || !g_maskFresh || !g_depthSrv) return false;
     g_maskFresh = false;
     ID3D11Device* dev = nullptr;
     ctx->GetDevice(&dev);

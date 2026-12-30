@@ -74,6 +74,54 @@ int main() {
     check(quad_pixel(o, fwd, QuadGeometry{1, 2, 1}, W, H, &px, &py), "quad centre hit");
     near(px, 500, 1e-3, "quad centre px");
 
+    // Panel size from a span, not the FOV. Each block has its negative control.
+    const QuadGeometry g = panel_geometry(1.3f / .98f, 55, 16.f / 9);
+    const float width = 2 * 1.3f * std::tan(27.5f * 3.14159265f / 180);
+    near(g.depth, 1.3, 1e-5, "span panel depth");
+    near(g.width, width, 1e-5, "span panel width");
+    near(g.height, width * 9 / 16, 1e-5, "span panel height");
+    const QuadGeometry none = panel_geometry(1.3f, 0, 16.f / 9);
+    check(none.depth == 0 && none.width == 0 && none.height == 0, "span 0 is empty");
+
+    const float head[3] = {1, 2, 3};
+    const PanelPlacement curved = panel_placement(head, .3f, .2f, .25f, 1.3f, true);
+    near(curved.x, 1, 1e-6, "curved centre x");
+    near(curved.y, 2.25, 1e-6, "curved centre y takes the up offset");
+    near(curved.z, 3, 1e-6, "curved centre z");
+    near(curved.yaw, .5, 1e-6, "curved yaw");
+    const PanelPlacement flat = panel_placement(head, .3f, .2f, .25f, 1.3f, false);
+    near(flat.x, 1 - std::sin(.5f) * 1.3f, 1e-5, "flat centre x");
+    near(flat.y, 2.25, 1e-6, "flat centre y");
+    near(flat.z, 3 - std::cos(.5f) * 1.3f, 1e-5, "flat centre z");
+    check(std::fabs(flat.z - curved.z) > 1, "flat is not at the head (control)");
+
+    float yaw = 1.6f, lift = .9f;
+    reopen_offset(1.0f, yaw, lift);
+    near(yaw, .698132, 1e-5, "reopen limits the turn");
+    near(lift, .57735, 1e-5, "reopen limits the height");
+    yaw = -1.6f; lift = -.9f;
+    reopen_offset(1.0f, yaw, lift);
+    near(yaw, -.698132, 1e-5, "reopen limits the turn, other side");
+    near(lift, -.57735, 1e-5, "reopen limits the height, below");
+    yaw = 6.4831853f; lift = .2f;
+    reopen_offset(1.0f, yaw, lift);
+    near(yaw, .2, 1e-5, "a full turn wraps");
+    near(lift, .2, 1e-6, "a small height stays (control)");
+
+    const float eye[3] = {0, 0, 0}, ahead[3] = {0, 0, -1}, aside[3] = {1, 0, 0}, back[3] = {0, 0, 1};
+    near(panel_hit_distance(eye, ahead, 1.3f, 1.35f, .76f), 1.3, 1e-5, "beam ends on the curved panel");
+    check(panel_hit_distance(eye, aside, 1.3f, 1.35f, .76f) == 0, "a ray past the arc misses");
+    const float inFront[3] = {0, 0, 1};
+    near(panel_hit_distance(inFront, ahead, 0, 1.35f, .76f), 1, 1e-5, "beam ends on the flat panel");
+    check(panel_hit_distance(inFront, back, 0, 1.35f, .76f) == 0, "a ray away from the flat panel misses");
+
+    const Fit fit = letterbox(1600, 900, 2750, 2850);
+    near(fit.scale, 2750.0 / 1600, 1e-5, "letterbox scale");
+    near(fit.x, 0, 1e-3, "letterbox x");
+    near(fit.y, (2850 - 900 * 2750.0 / 1600) / 2, 1e-2, "letterbox y");
+    check(fit.y > 1, "letterbox is not stretched (control)");
+    check(letterbox(0, 900, 2750, 2850).scale == 0, "letterbox of an empty canvas");
+
     printf("overlay-geometry: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

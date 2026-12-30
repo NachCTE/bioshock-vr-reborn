@@ -104,11 +104,11 @@ bool hook_live();
 // aim is off, outside gameplay, or the ray is stale. hand 0 = left (plasmid), 1 = right.
 bool hand_ray(int hand, float origin[3], float dir[3]);
 
-// 2026-10-25: dual-wielded plasmids (F10 Controls > Dual plasmids). True while they are on and a plasmid is in
+// 2026-10-25: dual-wielded plasmids (F10 Weapons & Plasmids > Dual plasmids). True while they are on and a plasmid is in
 // hand; the right hand's plasmid ray (the plasmid aim mirrored) while it is; and the pad step that makes the right
 // trigger cast (dial_input override_sticks, the XInput thread).
 bool dual_plasmids();
-// 2026-12-11: gun + plasmid (F10 Controls > Gun + plasmid) is on and a weapon is in hand: the left hand's plasmid
+// 2026-12-11: gun + plasmid (F10 Weapons & Plasmids > Gun + plasmid) is on and a weapon is in hand: the left hand's plasmid
 // runs on the second hands (second_hands.h), cast by the left trigger, and the game keeps the gun out.
 bool gun_plasmid();
 // The F10 setting alone, whatever is in hand.

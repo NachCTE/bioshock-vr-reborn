@@ -200,7 +200,7 @@ bool hide_rig() { return g_active.load(std::memory_order_relaxed); }
 void start() {
     if (g_active.load(std::memory_order_relaxed)) return;
     if (!bvr::vr::room_snapshot()) {
-        BVR_LOG("[room] capture refused: the room snapshot is off (F10 Display, or vrsnap on)");
+        BVR_LOG("[room] capture refused: the room snapshot is off (F10 HUD & Menus, or vrsnap on)");
         return;
     }
     // 2026-10-23: only in gameplay. The F10 preferences save every toggle, this one included, and restoring a saved

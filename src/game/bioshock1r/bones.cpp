@@ -7088,7 +7088,7 @@ bool lever_handle_component(float out[3]) {
 }
 Qts g_evMirror[kMaxBones];
 Qts g_rig2Pose[kMaxBones]; // 2026-10-25: the second hands' evaluated pose this frame (second_hands.h)
-// 2026-10-25: the free right hand's pose before a one-hand cast, held through it (m4_pose). F10 Controls > Dual
+// 2026-10-25: the free right hand's pose before a one-hand cast, held through it (m4_pose). F10 Weapons & Plasmids > Dual
 // plasmids > "Only the casting hand animates".
 Qts g_rightHeld[kMaxBones];
 bool g_rightHeldValid = false;
@@ -7845,7 +7845,7 @@ std::atomic<bool> g_sockFollow{true}, g_sockFollowAxes{false};
 // orientation); `vrhands attach` prints the same gap for an effect on the hand bone to confirm it
 // is one vector for every bone.
 constexpr float kAttachOriginInHeadFrame[3] = {15.0f, -30.0f, 30.0f};
-// The cast effect's place on the palm, cm in the hand's frame (F10 Hands > Plasmid effect): the
+// The cast effect's place on the palm, cm in the hand's frame (F10 Weapons & Plasmids > Plasmid effect): the
 // tester's headset tune of 2026-10-10 ("I think I tuned it to the exact right spot").
 std::atomic<float> g_plasmidFxCm[3] = {0.7f, 0.0f, -3.8f};
 // ---- s91: THE EFFECTS, PER ACTOR (Dishonored fx_follow, 1:1) ----------------------------------
@@ -7861,7 +7861,7 @@ std::atomic<float> g_plasmidFxCm[3] = {0.7f, 0.0f, -3.8f};
 constexpr uint32_t kActorAttachRelativeOffset = 0x230;
 std::atomic<bool> g_beamAim{true}, g_beamFlip{false}; // `vrhands beamaim on|off|flip`
 // 2026-10-25 (the owner: with the beam along the aim, both hands' Electro Bolt effect runs above the reticle by about
-// the same angle): F10 Hands > Plasmid effect > "Bolt aim down" turns the ray the beam's axes are aimed along down by
+// the same angle): F10 Weapons & Plasmids > Plasmid effect > "Bolt aim down" turns the ray the beam's axes are aimed along down by
 // this many degrees (about the ray's horizontal sideways axis) before beam_axes - the effect only, never the damage.
 std::atomic<float> g_beamDownDeg{0.0f};
 struct FxActor {
@@ -10144,7 +10144,7 @@ void m4_compose(bool late) {
                 bvr::vr::HeadPose tracked{};
                 if (bvr::vr::get_hand_pose(0, false, tracked) || bvr::vr::get_hand_pose(1, false, tracked))
                     manual_reload::tick(mf);
-                cheats::tick(twoGun); // F10 > Cheats: a queued request runs here, on the game thread
+                cheats::tick(twoGun); // F10 > System > Cheats: a queued request runs here, on the game thread
             } else if (h != gunHand && !late && mrGun) {
                 // The free hand is placed: a part it carries moves with it (manual_reload.h carry).
                 manual_reload::HandPlacement hp = mrPlace;
@@ -10803,7 +10803,7 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         g_gpRightDrawn = gpR && rig2Up && !two_hand::held() && !manual_reload::active() &&
                          !manual_reload::hand_closed_on_part() && !manual_reload::dragging();
         palette::set_second_gun_right(g_gpRightDrawn);
-        cheats::tick_hands(handsActor); // F10 > Cheats: plasmids, infinite EVE
+        cheats::tick_hands(handsActor); // F10 > System > Cheats: plasmids, infinite EVE
     }
     const uint64_t now = GetTickCount64();
     g_m4.ms = now;

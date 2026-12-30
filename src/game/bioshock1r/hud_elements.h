@@ -21,7 +21,7 @@ inline constexpr float kUiAspect = 4.0f / 3.0f;
 void init();                   // registers the provider, reads hud-elements.ini
 float menu_read(menu::Setting id, int hand = 0);   // NaN = not this module's setting
 bool menu_write(menu::Setting id, int hand, float value);
-void draw_panel();             // F10 HUD tab: rectangles, dump, park (render thread)
+void draw_panel();             // F10 HUD & Menus tab: rectangles, dump, park (render thread)
 
 // Game-thread state the pieces follow.
 void set_plasmid_in_hand(bool plasmid);   // aim.cpp, on every held-item change
@@ -42,7 +42,7 @@ void set_full_view(bool on);               // the menu's fade: the whole capture
 void set_view_fade(bool on);               // a fade during play: it alone over the whole view, without the HUD
 bool world_screen_up();                   // a menu or the grading card is a screen in the world now             // 2026-12-16: the research photo's grading card, shown in the world
 bool menu_over_hands();                   // a menu rides the HUD now, over the live world and the game's hands
-bool controllers_in_menus();              // F10 HUD > Menus > Hands or controllers: the controllers, not the hands
-bool hide_backdrop();                     // F10 HUD > Menus > Hide the blurred backdrop
+bool controllers_in_menus();              // F10 HUD & Menus > Menus > Hands or controllers: the controllers, not the hands
+bool hide_backdrop();                     // F10 HUD & Menus > Menus > Hide the blurred backdrop
 
 } // namespace bvr::b1r::hud_elements

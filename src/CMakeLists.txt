@@ -62,6 +62,9 @@ add_library(bioshockvr SHARED
     core/ui/overlay.h
     core/vr/apilayer_guard.cpp
     core/vr/apilayer_guard.h
+    core/vr/audio_endpoint.h
+    core/vr/headset_audio.cpp
+    core/vr/headset_audio.h
     core/vr/controller_models.cpp
     core/vr/controller_models.h
     core/vr/builtin_controller.cpp
@@ -150,6 +153,8 @@ add_library(bioshockvr SHARED
     game/bioshock1r/menu_version.h
     game/bioshock1r/camera_render.cpp
     game/bioshock1r/camera_model.cpp
+    game/bioshock1r/audio_output.cpp
+    game/bioshock1r/audio_output.h
     game/bioshock1r/sound_engine.cpp
     game/bioshock1r/sound_engine.h
     game/bioshock1r/manual_reload.h
@@ -186,6 +191,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/patterns.h
     game/bioshock1r/recorder.cpp
     game/bioshock1r/step_smooth.h
+    game/bioshock1r/stereo_rearm.h
     game/bioshock1r/pause_hold.h
     game/bioshock1r/recenter_plan.h
     game/bioshock1r/recorder.h
@@ -371,6 +377,8 @@ foreach(entry vsmesh psmesh vsfull pscompose)
 endforeach()
 
 target_include_directories(bioshockvr PRIVATE . "${CMAKE_BINARY_DIR}/generated")
+# openvr_api.dll is loaded at run time (core/vr/headset_audio.cpp): only its header is needed.
+target_include_directories(bioshockvr SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/openvr_headers")
 
 # Most of the compile time went into reading these headers again for every file. A file still
 # includes what it uses; this only makes those includes cheap.

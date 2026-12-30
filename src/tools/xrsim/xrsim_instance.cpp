@@ -258,6 +258,26 @@ static bool cylinder_offered() {
     return c;
 }
 
+// BVR_XRSIM_AUDIO=<endpoint id>: name that Windows output as the headset's, the way VDXR does
+// (XR_OCULUS_audio_device_guid). Without it the extension is not offered and the game keeps the default output.
+static const wchar_t* audio_output() {
+    static const std::wstring id = [] {
+        wchar_t v[XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS] = L"";
+        const DWORD n = GetEnvironmentVariableW(L"BVR_XRSIM_AUDIO", v, XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS);
+        return std::wstring(n < XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS ? v : L"");
+    }();
+    return id.c_str();
+}
+
+static bool audio_offered() { return !steamvr_profile() && audio_output()[0]; }
+
+static XrResult XRAPI_CALL xrsim_GetAudioOutputDeviceGuidOculus(XrInstance instance, wchar_t* buffer) noexcept {
+    if (!valid_instance(instance)) return XR_ERROR_HANDLE_INVALID;
+    if (!buffer) return XR_ERROR_VALIDATION_FAILURE;
+    wcscpy_s(buffer, XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS, audio_output());
+    return XR_SUCCESS;
+}
+
 // BVR_XRSIM_HZ sets the frame rate a run starts at, and the one `reset` returns to.
 double start_hz() {
     char v[16] = "";
@@ -289,12 +309,13 @@ static XrResult impl_EnumerateInstanceExtensionProperties(const char* layerName,
     // would be a lie a test tool has no business telling.
     // As the SteamVR shim (issue #184): D3D11 alone, the one extension
     // ovrshim_main.cpp offers, so the mod takes its no-cube, no-model paths.
-    const char* kExts[8] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    const char* kExts[9] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
     uint32_t total = 1;
     if (cube_offered()) kExts[total++] = XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME;
     if (cylinder_offered()) kExts[total++] = XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME;
     if (!steamvr_profile() && frame_offered()) kExts[total++] = kFrameExtension;
     if (!steamvr_profile() && gaze_offered()) kExts[total++] = XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME;
+    if (audio_offered()) kExts[total++] = XR_OCULUS_AUDIO_DEVICE_GUID_EXTENSION_NAME;
     if (!steamvr_profile() && models_offered())
         for (const char* e : kModelExtensions) kExts[total++] = e;
 
@@ -345,6 +366,9 @@ static XrResult impl_CreateInstance(const XrInstanceCreateInfo* info,
         else if (!steamvr_profile() && gaze_offered() &&
                  strcmp(info->enabledExtensionNames[i], XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME) == 0)
             gaze = true;
+        else if (audio_offered() &&
+                 strcmp(info->enabledExtensionNames[i], XR_OCULUS_AUDIO_DEVICE_GUID_EXTENSION_NAME) == 0)
+            continue;
         else if (!steamvr_profile() && models_offered() && std::any_of(std::begin(kModelExtensions), std::end(kModelExtensions), [&](const char* e) {
                      return strcmp(info->enabledExtensionNames[i], e) == 0;
                  }))
@@ -796,6 +820,10 @@ XRAPI_ATTR XrResult XRAPI_CALL xrsim_GetInstanceProcAddr(XrInstance instance, co
     if (strcmp(name, "xrInitializeLoaderKHR") == 0) return XR_ERROR_FUNCTION_UNSUPPORTED;
 
     if (models_offered() && (*function = model_proc(name)) != nullptr) return XR_SUCCESS;
+
+    if (audio_offered()) {
+        XRSIM_BIND("xrGetAudioOutputDeviceGuidOculus", xrsim_GetAudioOutputDeviceGuidOculus)
+    }
 
     XRSIM_BIND("xrGetInstanceProcAddr", xrsim_GetInstanceProcAddr)
     XRSIM_BIND("xrEnumerateApiLayerProperties", xrsim_EnumerateApiLayerProperties)
