@@ -5,6 +5,7 @@
 #include "two_hand.h"
 #include "manual_reload.h"
 #include "second_hands.h"
+#include "hypo_hold.h"
 #include "hud_elements.h"
 #include "menu_pointer.h"
 #include "menu_scene.h"
@@ -257,6 +258,19 @@ bool grab(bvr::input::PadOverride* pad) {
     return changed;
 }
 
+// The reload button held with a gun out injects an EVE hypo (hypo_hold.h). Not while the free hand is on the gun (held
+// two-handed, or a manual reload under way), as for its trigger.
+bool hypo_button(bvr::input::PadOverride* pad) {
+    constexpr uint16_t kX = 0x4000; // XINPUT_GAMEPAD_X: Hack | Reload | InjectBioAmmo
+    static HypoHold s_hold;
+    const bool ready = second_hands::hypo_ready() && !two_hand::held() && !manual_reload::active();
+    const HypoHold::Out o = s_hold.step((pad->buttons & kX) != 0, ready, GetTickCount64());
+    if (o.inject) second_hands::inject_hypo();
+    if (o.x == ((pad->buttons & kX) != 0)) return false;
+    pad->buttons ^= kX;
+    return true;
+}
+
 bool override_sticks(bvr::input::PadOverride* pad) {
     // A controller with bumpers of its own: everything the hands do with the gun reads the grips,
     // everything after that (the wheels) the bumpers.
@@ -282,7 +296,9 @@ bool override_sticks(bvr::input::PadOverride* pad) {
             s_was[r] = down;
         }
     }
-    bool changed = grab(pad);
+    // Before the grab: the manual reload in it takes the reload button too.
+    bool changed = hypo_button(pad);
+    changed = grab(pad) || changed;
     if (apart) {
         pad->buttons = static_cast<uint16_t>((pad->buttons & ~kBoth) | bumpers);
         changed = true;

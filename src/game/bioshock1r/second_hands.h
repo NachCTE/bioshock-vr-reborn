@@ -70,6 +70,11 @@ void note_stray(void* owner);
 void set_right_plasmid(int family);
 int right_plasmid();
 
+// With a gun out: an EVE hypo could be injected now (one owned, the bar not full, the hands idle, no hackable machine in
+// view), and the ask for it (hypo_hold.h). The XInput thread.
+bool hypo_ready();
+void inject_hypo();
+
 // The trigger of the hand they serve, as the player holds it (the XInput thread).
 void set_trigger(bool down);
 
@@ -88,5 +93,8 @@ const float* skins();
 // Game thread, once per frame: gun + plasmid keeps the gun out when the game switches to plasmids by itself
 // (hand_loadout.h GunKeep). `enabled` the F10 setting, `gameplay` no menu or cinematic.
 void keep_gun(void* mainHands, bool enabled, bool gameplay);
+// Game thread, once per frame, without gun + plasmid: the EVE hypo asked for, by the game's own hands (hypo_hold.h
+// HypoSwap).
+void hypo_by_game(void* mainHands, bool gameplay);
 
 } // namespace bvr::b1r::second_hands

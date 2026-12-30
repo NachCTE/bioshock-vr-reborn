@@ -5,6 +5,7 @@
 #include "game/bioshock1r/hand_loadout.h"
 #include "game/bioshock1r/hands.h"
 #include "game/bioshock1r/hands_state.h"
+#include "game/bioshock1r/hypo_hold.h"
 #include "game/bioshock1r/own_ability.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/bioshock1r/script_call.h"
@@ -58,6 +59,12 @@ bool g_wasFiring[2] = {false, false};
 uint64_t g_pullMs = 0;
 bool g_pullFired = true;
 constexpr uint64_t kNoCastMs = 450; // a pull with no cast state by then found no EVE for it
+// The reload button held for an EVE hypo: when one could last be injected (tick), and the ask for it (inject_hypo).
+std::atomic<uint64_t> g_hypoReadyMs{0};
+std::atomic<uint64_t> g_hypoAskMs{0};
+uint64_t g_hypoCheckMs = 0;
+constexpr uint64_t kHypoCheckMs = 100;
+constexpr uint64_t kHypoFreshMs = 250; // the tick stops with a menu, a wheel or no gun: neither outlives it
 uint64_t g_spawnFailMs = 0;
 uint32_t g_casts = 0, g_releases = 0, g_equips = 0;
 
@@ -598,6 +605,9 @@ void note_stray(void* owner) {
         g_stray.store(owner, std::memory_order_relaxed);
 }
 
+bool hypo_ready() { return GetTickCount64() - g_hypoReadyMs.load(std::memory_order_relaxed) < kHypoFreshMs; }
+void inject_hypo() { g_hypoAskMs.store(GetTickCount64(), std::memory_order_relaxed); }
+
 void set_trigger(bool down) { g_rightDown.store(down, std::memory_order_relaxed); }
 
 int hand() { return g_hand; }
@@ -625,6 +635,69 @@ void keep_gun(void* mainHands, bool enabled, bool gameplay) {
     s_in = false;
     BVR_LOG("[gunplasmid] the game switched to plasmids by itself - the gun asked back: %s",
             called ? "asked" : "the call FAILED");
+}
+
+static bool ability_idle(void* hands) {
+    const wchar_t* st = hands_state::current_name(hands);
+    return st && (!wcsncmp(st, L"AbilityIdling", 13) || !wcscmp(st, L"AbilityGenericIdling"));
+}
+
+// Whether the game would take an EVE hypo now.
+static bool hypo_usable(void* pawn) {
+    if (prop_ptr(prop_ptr(pawn, L"Controller"), L"CurrentHackFocus")) return false; // X hacks it
+    struct {
+        float ret;
+        int32_t pad[7];
+    } eve{}, most{};
+    if (!script::call(pawn, "GetBioAmmo", &eve) || !script::call(pawn, "GetMaxBioAmmo", &most) ||
+        eve.ret >= most.ret - 0.01f)
+        return false;
+    struct {
+        void* cls;
+        int32_t ret;
+        int32_t pad[6];
+    } hypos{script::find_any(L"BioAmmoHypo"), 0, {}};
+    return hypos.cls && script::call(pawn, "GetNumberOfItems", &hypos) && hypos.ret > 0;
+}
+
+void hypo_by_game(void* mainHands, bool gameplay) {
+    static HypoSwap s_swap;
+    static void* s_hands = nullptr;
+    static bool s_in = false; // its script calls evaluate the hands, which runs the drive again
+    if (s_in || !mainHands || !gameplay || !script::ready()) return;
+    if (mainHands != s_hands) {
+        s_hands = mainHands;
+        s_swap = {};
+    }
+    void* const pawn = prop_ptr(mainHands, L"PawnOwner");
+    if (!pawn) return;
+    const uint64_t now = GetTickCount64();
+    s_in = true;
+    if (now - g_hypoCheckMs >= kHypoCheckMs) {
+        g_hypoCheckMs = now;
+        const wchar_t* st = hands_state::current_name(mainHands);
+        const bool ready = st && !wcscmp(st, L"WeaponIdling") && prop_ptr(pawn, L"LastAbility") && hypo_usable(pawn);
+        g_hypoReadyMs.store(ready ? now : 0, std::memory_order_relaxed);
+    }
+    const uint64_t ask = g_hypoAskMs.exchange(0, std::memory_order_relaxed);
+    const HypoSwap::Act act =
+        s_swap.step(ask && GetTickCount64() - ask < kHypoFreshMs, ability_idle(mainHands), now);
+    if (act != HypoSwap::Act::None) {
+        struct {
+            int32_t name[2];
+            uint32_t ret;
+            int32_t pad[5];
+        } u{};
+        const char* fn = act == HypoSwap::Act::Plasmids ? "SwitchToPlasmids" : "SwitchToWeapons";
+        if (act == HypoSwap::Act::Use) {
+            fn = "UseHypoByClassName";
+            u.name[0] = script::name_index("BioAmmoHypo");
+        }
+        const bool called = u.name[0] >= 0 && script::call(pawn, fn, &u);
+        BVR_LOG("[hands2] the reload button was held - EVE hypo by the game's hands: %s %s", fn,
+                called ? "called" : "FAILED");
+    }
+    s_in = false;
 }
 
 void tick(void* mainHands, bool wanted, int hand, bool gun) {
@@ -963,9 +1036,16 @@ void tick(void* mainHands, bool wanted, int hand, bool gun) {
     // (InjectingEve: the Eve_ArmJab clip), and its end calls ShockPlayer.OnCompletedInjectingEve ->
     // CurrentHypo.FinishedUsing, which fills the EVE and spends the hypo. CurrentHypo is cleared first, so it is set
     // only when the game accepted the use now (a hypo owned, the bar not full) - a stale one would give free EVE.
-    // Asked by a left-trigger pull that started no cast (no EVE for it).
-    if (gun && !g_pullFired && now - g_pullMs >= kNoCastMs) {
-        g_pullFired = true;
+    // Asked by a left-trigger pull that started no cast (no EVE for it), or by the reload button held (hypo_hold.h).
+    if (gun && now - g_hypoCheckMs >= kHypoCheckMs) {
+        g_hypoCheckMs = now;
+        g_hypoReadyMs.store(ability_idle(rig) && hypo_usable(pawn) ? now : 0, std::memory_order_relaxed);
+    }
+    const uint64_t ask = g_hypoAskMs.exchange(0, std::memory_order_relaxed);
+    const bool held = ask && GetTickCount64() - ask < kHypoFreshMs;
+    const bool noCast = !g_pullFired && now - g_pullMs >= kNoCastMs;
+    if (gun && (noCast || held)) {
+        if (noCast) g_pullFired = true;
         set_prop_ptr(pawn, L"CurrentHypo", nullptr);
         struct {
             int32_t name[2];
@@ -977,7 +1057,8 @@ void tick(void* mainHands, bool wanted, int hand, bool gun) {
         uint8_t none[32] = {};
         const bool injecting = hypo && script::call(rig, "UseBioAmmoHypo", none);
         const wchar_t* st = hands_state::current_name(rig);
-        BVR_LOG("[gunplasmid] the left trigger found no EVE for a cast - EVE hypo: %s (hypo %p, plasmid hand now %S)",
+        BVR_LOG("[gunplasmid] %s - EVE hypo: %s (hypo %p, plasmid hand now %S)",
+                held ? "the reload button was held" : "the left trigger found no EVE for a cast",
                 !used ? "the game's use call FAILED" : !hypo ? "the game did not take it (no hypo, or the bar is full)"
                 : injecting ? "the plasmid hand injects it" : "the injection call FAILED",
                 hypo, st ? st : L"?");

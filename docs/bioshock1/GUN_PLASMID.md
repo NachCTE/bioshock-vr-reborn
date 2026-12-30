@@ -87,6 +87,11 @@ this rather than patching the engine.
      and its end runs `OnCompletedInjectingEve` -> `CurrentHypo.FinishedUsing`.
 
   The simulator went from EVE 0 to 35. The jab drops the gun as plasmid changes do, and point 9 re-equips it.
+
+  The reload button held for 0.5 s asks for the same steps, with EVE left in the bar too (`hypo_hold.h` `HypoHold`,
+  simulator, 2026-12-30). The game reloads on the press, so the press is kept back only while a hypo could be used.
+  Without gun + plasmid the game's own hands inject (`HypoSwap`): `SwitchToPlasmids`, `UseHypoByClassName` once they
+  idle, `SwitchToWeapons` once the injection is over.
 - **Headset checks:**
   - the cast animation on the plasmid hand;
   - the gun staying in the hand over several plasmid changes;
