@@ -13,6 +13,7 @@
 #include "core/vr/openxr_runtime.h"
 #include "core/vr/controller_models.h"
 #include "game/bioshock1r/aim.h"
+#include "game/bioshock1r/audio_output.h"
 #include "game/bioshock1r/body.h"
 #include "game/bioshock1r/bones.h"
 #include "game/bioshock1r/camera.h"
@@ -75,6 +76,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     hands::init(image);        // M7 viewmodel; the actor is located lazily
     bones::init(image);        // M7-v2 skeleton drive; located lazily off the actor
     body::init(image);         // M7.5 body yaw transfer; default off, probe-gated
+    audio_output::install();   // the game's sound on the headset's own output
     native_audit::init(image); // bounded read-only draw diagnostic, installed INI opt-in
     native_proof::init(image); // opt-in same-eye scratch replay; never writes game targets
     native_repair::init(image); // private native foreground + HDR post, installed opt-in
