@@ -97,6 +97,9 @@ A shot lists that layer with `"type": "cylinder"`, its `radiusM`, `centralAngleD
 The compositor draws it as a 32-column strip, so the eye capture shows the curve.
 `xrsim-launch.ps1 -NoCylinder` (`BVR_XRSIM_CYLINDER=0`) withholds the extension, and the panel must then come back as a flat `quad`.
 
+`BVR_XRSIM_AUDIO=<endpoint id>` in the environment makes the sim name that Windows output as the headset's (`XR_OCULUS_audio_device_guid`, as VDXR does).
+The mod must then log `[audio] FMOD plays on driver ...` with that output's name; without the variable a sim run keeps Windows' default output.
+
 It exists because BioShock is 32-bit and essentially nothing ships a 32-bit
 OpenXR runtime - not Meta XR Simulator (x64, for Unity/Unreal editors), not
 OpenXR-Simulator (x64), not `ox` (no D3D11). An OpenXR API layer cannot fill the

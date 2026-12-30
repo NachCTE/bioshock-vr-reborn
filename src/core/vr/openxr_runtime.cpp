@@ -35,6 +35,7 @@
 #include <openxr/openxr_platform.h>
 
 #include "core/vr/controller_models.h"
+#include "core/vr/headset_audio.h"
 #include "core/vr/eye_quad.h"
 #include "core/vr/local_moves.h"
 #include "core/vr/openxr_input.h"
@@ -294,6 +295,7 @@ float g_overlayPos[3]{},g_overlayQuat[4]{0,0,0,1},g_overlaySize[2]{};
 // XR_KHR_composition_layer_cylinder; g_overlayPos is then the head (the cylinder's centre).
 bool g_cylinderExtEnabled=false;
 bool g_gazeExtEnabled=false; // XR_EXT_eye_gaze_interaction
+bool g_audioExtEnabled=false; // XR_OCULUS_audio_device_guid
 bool g_overlayCurved=false;
 float g_overlayCyl[3]{}; // radius, central angle, aspect ratio
 // The latch's head, so a drag (move_overlay_panel, on Present) can place the panel again, and the
@@ -3484,6 +3486,18 @@ bool create_swapchains(IDXGISwapChain* swapchain) {
     return true;
 }
 
+// Where the runtime can name the headset's Windows output itself (Virtual Desktop, Meta). Some do so only once there
+// is a session, so it is asked twice; the first answer is kept.
+void offer_audio_output() {
+    PFN_xrGetAudioOutputDeviceGuidOculus fn = nullptr;
+    wchar_t id[XR_MAX_AUDIO_DEVICE_STR_SIZE_OCULUS] = {};
+    if (g_audioExtEnabled &&
+        XR_SUCCEEDED(xrGetInstanceProcAddr(g_instance, "xrGetAudioOutputDeviceGuidOculus",
+                                           reinterpret_cast<PFN_xrVoidFunction*>(&fn))) &&
+        fn && XR_SUCCEEDED(fn(g_instance, id)))
+        headset_audio::offer(id, g_runtimeName);
+}
+
 // One bring-up attempt: system -> requirements -> session on the game device
 // -> LOCAL space. Any failure logs, tears down, and arms the retry cooldown.
 void try_bring_up(IDXGISwapChain* swapchain) {
@@ -3604,6 +3618,7 @@ void try_bring_up(IDXGISwapChain* swapchain) {
     // costs controller input, never the display).
     input_on_session_created(g_session, g_space);
 
+    offer_audio_output();
     BVR_LOG("xr: session created on the game device - waiting for READY");
 }
 
@@ -3810,6 +3825,18 @@ bool process_is_elevated() {
     return ok && elev.TokenIsElevated != 0;
 }
 
+// Which runtime the loader will take: XR_RUNTIME_JSON goes before the registry (the simulator sets it, and must not
+// reach the player's SteamVR).
+bool native_runtime_is_steamvr() {
+    wchar_t path[MAX_PATH] = {};
+    if (!GetEnvironmentVariableW(L"XR_RUNTIME_JSON", path, MAX_PATH)) {
+        DWORD len = sizeof(path);
+        RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Khronos\\OpenXR\\1", L"ActiveRuntime", RRF_RT_REG_SZ, nullptr,
+                     path, &len);
+    }
+    return wcsstr(path, L"steamxr") != nullptr;
+}
+
 // Logging-only heuristic: what does the 32-bit ActiveRuntime key claim? From
 // this 32-bit process a plain HKLM open lands on the WOW6432Node view. NEVER
 // short-circuits - the authoritative test stays "did xrCreateInstance
@@ -3866,11 +3893,13 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
     const char* kFrameExt = "XR_VALVE_frame_controller_interaction";
     bool hasFrame = false;
     bool hasGaze = false; // where the eyes look (get_gaze_pose)
+    bool hasAudio = false; // which Windows output is the headset's
     size_t modelExts = 0; // the controllers' models for the menus: all three or none
     for (const auto& e : exts) {
         for (const char* m : controller_models::kExtensions) modelExts += strcmp(e.extensionName, m) == 0;
         if (strcmp(e.extensionName, kFrameExt) == 0) hasFrame = true;
         if (strcmp(e.extensionName, XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME) == 0) hasGaze = true;
+        if (strcmp(e.extensionName, XR_OCULUS_AUDIO_DEVICE_GUID_EXTENSION_NAME) == 0) hasAudio = true;
         if (strcmp(e.extensionName, XR_KHR_D3D11_ENABLE_EXTENSION_NAME) == 0) hasD3D11 = true;
         if (strcmp(e.extensionName, XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME) == 0) hasCube = true;
         if (strcmp(e.extensionName, XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME) == 0) hasCylinder = true;
@@ -3882,12 +3911,13 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
 
     // The cube layer (the room snapshot) is optional: enabled when offered, and
     // the feature simply stays off on a runtime without it.
-    const char* enabled[5 + std::size(controller_models::kExtensions)] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
+    const char* enabled[6 + std::size(controller_models::kExtensions)] = {XR_KHR_D3D11_ENABLE_EXTENSION_NAME};
     uint32_t enabledCount = 1;
     if (hasCube) enabled[enabledCount++] = XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME;
     if (hasCylinder) enabled[enabledCount++] = XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME;
     if (hasFrame) enabled[enabledCount++] = kFrameExt;
     if (hasGaze) enabled[enabledCount++] = XR_EXT_EYE_GAZE_INTERACTION_EXTENSION_NAME;
+    if (hasAudio) enabled[enabledCount++] = XR_OCULUS_AUDIO_DEVICE_GUID_EXTENSION_NAME;
     const bool hasModels = modelExts == std::size(controller_models::kExtensions);
     if (hasModels)
         for (const char* m : controller_models::kExtensions) enabled[enabledCount++] = m;
@@ -3902,6 +3932,7 @@ XrResult try_create_instance(const char* label, bool quietExplainer) {
     g_cubeExtEnabled = XR_SUCCEEDED(r) && hasCube;
     g_cylinderExtEnabled = XR_SUCCEEDED(r) && hasCylinder;
     g_gazeExtEnabled = XR_SUCCEEDED(r) && hasGaze;
+    g_audioExtEnabled = XR_SUCCEEDED(r) && hasAudio;
     input_set_gaze_extension(g_gazeExtEnabled);
     if (XR_SUCCEEDED(r))
         BVR_LOG("xr: [%s] F10 panel: %s", label, hasCylinder ? "curved (cylinder layer)" : "flat (no cylinder layer)");
@@ -3948,8 +3979,10 @@ void init_instance() {
     const bool mayFallBack = shimPresent && _stricmp(mode, "native") != 0;
 
     XrResult r = XR_ERROR_RUNTIME_UNAVAILABLE;
+    std::wstring steamvrOutput;
     if (wantNative) {
         if (_stricmp(mode, "auto") == 0) log_active_runtime_expectation();
+        if (native_runtime_is_steamvr()) steamvrOutput = headset_audio::ask_steamvr();
         r = try_create_instance("native", /*quietExplainer=*/mayFallBack);
     }
 
@@ -3972,6 +4005,7 @@ void init_instance() {
                             sizeof(manifestUtf8), nullptr, nullptr);
         BVR_LOG("xr: shim manifest: %s", manifestUtf8);
         SetEnvironmentVariableW(L"XR_RUNTIME_JSON", manifest);
+        if (steamvrOutput.empty()) steamvrOutput = headset_audio::ask_steamvr();
         r = try_create_instance("steamvr shim", /*quietExplainer=*/true);
         if (XR_FAILED(r))
             BVR_LOG("xr: SteamVR shim also failed (%s) - VR disabled, game runs "
@@ -3994,6 +4028,8 @@ void init_instance() {
     BVR_LOG("xr: instance created on runtime '%s' %u.%u.%u", ip.runtimeName,
             XR_VERSION_MAJOR(ip.runtimeVersion), XR_VERSION_MINOR(ip.runtimeVersion),
             XR_VERSION_PATCH(ip.runtimeVersion));
+    headset_audio::offer(steamvrOutput.c_str(), "SteamVR");
+    offer_audio_output();
 
     input_create(g_instance); // M5: action set + touch bindings (fail-soft)
 }
