@@ -7,3 +7,9 @@
 306 RCDATA "@PROJECT_SOURCE_DIR@/assets/ui/f10/rapture-water.dds"
 310 RCDATA "@PROJECT_SOURCE_DIR@/assets/ui/icons/buttons-stylized.png"
 311 RCDATA "@PROJECT_SOURCE_DIR@/assets/ui/controls/controls-screen.jpg"
+// The release calibration F10 "Restore defaults" writes (menu_backend.cpp lists the ids).
+501 RCDATA "@PROJECT_SOURCE_DIR@/release/preset-bs1/menu-settings.ini"
+502 RCDATA "@PROJECT_SOURCE_DIR@/release/preset-bs1/vrpreset.ini"
+503 RCDATA "@PROJECT_SOURCE_DIR@/release/preset-bs1/hands.ini"
+504 RCDATA "@PROJECT_SOURCE_DIR@/release/preset-bs1/weapons.ini"
+505 RCDATA "@PROJECT_SOURCE_DIR@/release/preset-bs1/BioshockVR.ini"

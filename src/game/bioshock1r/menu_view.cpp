@@ -400,6 +400,33 @@ void draw(Backend& backend,ViewState& state,const ViewOptions& options) {
             record("Close");
             ImGui::EndTable();
         }
+        // Settings backup: above the tabs, so no page can hide it. A restore applies at the next launch.
+        if(ImGui::BeginTable("backup",3,ImGuiTableFlags_SizingStretchSame)) {
+            struct Choice { const char* label; const char* ask; Action action; bool enabled; };
+            const Choice choices[]={
+                {"Restore defaults","Replace ALL settings and calibration with the defaults?\nApplies when the game next starts.",
+                    Action::RestoreDefaults,true},
+                {"Create backup",context.hasBackup?"Replace the previous backup with the current settings?":
+                    "Save a copy of the current settings?",Action::BackupSettings,true},
+                {"Restore backup","Replace the settings with the backup?\nApplies when the game next starts.",
+                    Action::RestoreBackup,context.hasBackup}};
+            for(const auto& c:choices) {
+                ImGui::TableNextColumn();
+                ImGui::PushID(c.label);
+                ImGui::BeginDisabled(!c.enabled);
+                if(theme::button(c.label,ImVec2(-1,0))) ImGui::OpenPopup("confirm");
+                record(c.label);
+                ImGui::EndDisabled();
+                if(ImGui::BeginPopupModal("confirm",nullptr,ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoTitleBar)) {
+                    ImGui::TextUnformatted(c.ask);
+                    if(theme::button("Yes")) {backend.action(c.action);ImGui::CloseCurrentPopup();}
+                    ImGui::SameLine();if(theme::button("Cancel")) ImGui::CloseCurrentPopup();
+                    ImGui::EndPopup();
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
         const int tabCount=level==Level::Debug?10:8;
         // A native single-line tab strip. Narrow windows scroll horizontally;
         // navigation never turns into a second row of action buttons.

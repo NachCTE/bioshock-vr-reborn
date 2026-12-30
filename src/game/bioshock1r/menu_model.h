@@ -156,8 +156,10 @@ struct Context {
     int hudPiece = 0; // the piece F10 > HUD > Adjust a piece shows the placement rows of
     std::string profile;
     std::string notice;
+    bool hasBackup = false; // a settings backup exists
 };
-enum class Action { Recenter, RecenterScreen, SaveDebugDefaults, RetrySave, ResetMenuOverrides, Close };
+enum class Action { Recenter, RecenterScreen, SaveDebugDefaults, RetrySave, ResetMenuOverrides, Close,
+    BackupSettings, RestoreDefaults, RestoreBackup };
 struct ResolutionState {
     uint32_t referenceW = 0, referenceH = 0;
     uint32_t renderW = 0, renderH = 0, outputW = 0, outputH = 0;
