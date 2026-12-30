@@ -427,7 +427,7 @@ void init() {
     // 2026-10-20: a virtual XInput pad reporting RB held (0x0200 from the first packet) kept the weapon
     // grip down all session - the right grip "did nothing". BS1 takes its buttons from the VR controllers.
     bvr::input::set_ignore_real_buttons_in_vr(true);
-    BVR_LOG("[dial] hand dial ready (F10 > Controls > Weapon and plasmid dial; %s)",
+    BVR_LOG("[dial] hand dial ready (F10 > Weapons & Plasmids > Weapon and plasmid dial; %s)",
             g_enabled.load() ? "on" : "off until enabled");
 }
 

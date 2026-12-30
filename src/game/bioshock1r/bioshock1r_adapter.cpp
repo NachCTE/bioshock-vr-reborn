@@ -169,6 +169,7 @@ bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
     bvr::input::set_turn_gain_supported(true);      // input_drive writes the gain to the player's input object
     bvr::input::set_flick_press_threshold(0.5f);    // was 0.65 with no dominance test
     bvr::overlay::set_separate_layer(true);         // F10 stays native; eye processors never see it
+    bvr::overlay::set_panel_layout(1600, 900, 55.0f); // F10 on a 16:9 canvas, 55 degrees across
     bvr::overlay::set_pad_drive(true);              // ray as cursor, RT as click
 
     // Looking down at water its half-size reflection takes more draws than the view (Welcome: 434 against 406).
@@ -293,6 +294,7 @@ void Bioshock1RAdapter::drawDebugUi() {
 }
 
 void Bioshock1RAdapter::initSettingsUi(ID3D11Device* device) {
+    menu::theme::set_flat(true);
     menu::theme::initialize(device);
     menu::set_device(device); // issue #79: the Controls tab's controller preview
 }

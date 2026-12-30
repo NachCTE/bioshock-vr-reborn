@@ -661,7 +661,7 @@ const char* anchor_name(int a) {
 void init() {
     load_rects();
     vr::set_hud_elements_provider(&provide);
-    BVR_LOG("[hudel] %d HUD pieces registered; every one starts on the HUD panel (F10 > HUD > HUD pieces)",
+    BVR_LOG("[hudel] %d HUD pieces registered; every one starts on the HUD panel (F10 > HUD & Menus > HUD pieces)",
             kCount);
 }
 
