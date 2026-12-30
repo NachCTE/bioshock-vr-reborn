@@ -1,6 +1,7 @@
 #include "menu_backend.h"
 #include "hand_contact.h"
 #include "menu_bindings.h"
+#include "config_files.h"
 #include "menu_preferences.h"
 #include "display_modes.h"
 #include "menu_theme.h"
@@ -371,6 +372,36 @@ bool raw_write(Setting id,int hand,float value) {
     return true;
 }
 void notice(const char* text) {std::lock_guard<std::mutex> lock(g_mutex);g_notice=text;}
+std::atomic<bool> g_hasBackup{false};
+// The release calibration, linked into the DLL (menu_resources.rc.in). Empty if one is missing.
+std::vector<config_files::File> default_files() {
+    static const struct { int id; const char* name; } kDefaults[]={{501,"menu-settings.ini"},{502,"vrpreset.ini"},
+        {503,"hands.ini"},{504,"weapons.ini"},{505,"BioshockVR.ini"}};
+    std::vector<config_files::File> files;
+    HMODULE self=nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        reinterpret_cast<const wchar_t*>(&g_hasBackup),&self);
+    for(const auto& d:kDefaults) {
+        HRSRC resource=FindResourceW(self,MAKEINTRESOURCEW(d.id),reinterpret_cast<const wchar_t*>(RT_RCDATA));
+        HGLOBAL loaded=resource?LoadResource(self,resource):nullptr;
+        const char* bytes=loaded?static_cast<const char*>(LockResource(loaded)):nullptr;
+        if(!bytes) return {};
+        files.push_back({d.name,std::string(bytes,SizeofResource(self,resource))});
+    }
+    return files;
+}
+// Runs on the panel's thread: files only, no game state.
+const char* settings_action(Action action) {
+    const std::filesystem::path data=log::data_dir();
+    if(action==Action::BackupSettings) {
+        if(!config_files::backup(data)) return "Backup failed. Check folder permissions.";
+        g_hasBackup.store(true);return "Backup saved.";
+    }
+    const auto what=action==Action::RestoreDefaults?config_files::Pending::Defaults:config_files::Pending::Restore;
+    if(!config_files::schedule(data,what)) return "Could not schedule the restore.";
+    return what==config_files::Pending::Defaults?"Restart the game to load the default settings.":
+        "Restart the game to load your backup.";
+}
 std::wstring preference_path() {return std::wstring(log::data_dir())+L"\\menu-settings.ini";}
 bool save_preferences() {
     const auto path=preference_path(),temporary=path+L".tmp",backup=path+L".bak";
@@ -430,9 +461,15 @@ public:
         vr::HeadPose pose{};c.tracking=vr::peek_head_pose(pose);
         std::lock_guard<std::mutex> lock(g_mutex);
         c.profile=g_profile;c.profileHand=g_profileHand;c.notice=g_notice;
+        c.hasBackup=g_hasBackup.load();
         return c;
     }
-    void action(Action action) override {std::lock_guard<std::mutex> lock(g_mutex);g_actions.push_back(action);}
+    void action(Action action) override {
+        if(action==Action::BackupSettings || action==Action::RestoreDefaults || action==Action::RestoreBackup) {
+            notice(settings_action(action));return;
+        }
+        std::lock_guard<std::mutex> lock(g_mutex);g_actions.push_back(action);
+    }
     void hand_step(int hand,bool rot,int axis,float amount) override {
         if(hand<0||hand>1) return;
         hands::queue_hand_step(hand,rot,axis,amount);
@@ -552,6 +589,19 @@ void reapply_preferences() {
     std::string profile;int hand;
     {std::lock_guard<std::mutex> lock(g_mutex);profile=g_profile;hand=g_profileHand;}
     if(!profile.empty()) profile_changed(profile.c_str(),hand);
+}
+void apply_pending_settings() {
+    const std::filesystem::path data=log::data_dir();
+    if(config_files::pending(data)!=config_files::Pending::None) {
+        SYSTEMTIME t;GetLocalTime(&t);
+        char stamp[32];
+        snprintf(stamp,sizeof stamp,"%04u%02u%02u-%02u%02u%02u",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
+        const auto done=config_files::apply_pending(data,default_files(),stamp);
+        if(done==config_files::Pending::None) BVR_LOG("[b1r] scheduled settings restore FAILED; it retries next launch");
+        else BVR_LOG("[b1r] settings restored from %s; the previous files are in settings-backups/before-%s",
+            done==config_files::Pending::Defaults?"the defaults":"the backup",stamp);
+    }
+    g_hasBackup.store(config_files::has_backup(data));
 }
 void load_preferences() {
     if(g_loaded) {reapply_preferences();return;}

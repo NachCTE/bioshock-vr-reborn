@@ -62,7 +62,9 @@ uint32_t Bioshock1RAdapter::capabilities() const {
 }
 
 bool Bioshock1RAdapter::init(const bvr::pattern_scan::ProcessImage& image) {
-    // First, so it races the engine's own read of Bioshock.ini as little as it can.
+    // A restore chosen in F10 lands before anything reads a setting.
+    menu::apply_pending_settings();
+    // Next, so it races the engine's own read of Bioshock.ini as little as it can.
     game_ini::startup_fix();
     patterns::Symbols symbols{};
     if (!patterns::resolve(image, symbols)) return false; // resolve() logged why
