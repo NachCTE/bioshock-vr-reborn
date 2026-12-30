@@ -63,6 +63,7 @@ The first open lands on Controls and later opens return to the last category, as
 - The panel spans 55 degrees across at the HUD's depth, as a cylinder centred on the head, with the flat quad as the fallback.
 - Holding the trigger on the header moves the panel: the ray's yaw turns it around the player and its height follows the ray.
 - The pose is still latched at each open, in front of the player, plus the offset left by the last drag (kept for the session, not saved).
+At a later open that offset is limited to 40 degrees of turn and 30 of height, so the panel cannot open out of view.
 - The panel is opaque, so it can cover the hands, the gun or the HUD while they are being tuned; the player drags it aside once.
 - Body text is about 1 degree tall and rows at least 2 degrees, at Text size 100%.
 - The desktop mirror shows the canvas letterboxed, and the real mouse maps into the same rectangle.

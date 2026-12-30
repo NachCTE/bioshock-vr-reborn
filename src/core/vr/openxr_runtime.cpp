@@ -6795,6 +6795,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                         g_overlayCurved=g_cylinderExtEnabled && td.Height>0;
                         g_overlayHead[0]=hp.px;g_overlayHead[1]=hp.py;g_overlayHead[2]=hp.pz;
                         g_overlayHeadYaw=yaw;g_overlayDepth=geometry.depth;
+                        bvr::overlay::reopen_offset(geometry.depth,g_overlayOffsetYaw,g_overlayOffsetUp);
                         place_overlay_panel();
                         g_overlayCyl[0]=geometry.depth;
                         g_overlayCyl[1]=bvr::overlay::cylinder_central_angle(geometry.width,geometry.depth);

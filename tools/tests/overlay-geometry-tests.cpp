@@ -95,6 +95,19 @@ int main() {
     near(flat.z, 3 - std::cos(.5f) * 1.3f, 1e-5, "flat centre z");
     check(std::fabs(flat.z - curved.z) > 1, "flat is not at the head (control)");
 
+    float yaw = 1.6f, lift = .9f;
+    reopen_offset(1.0f, yaw, lift);
+    near(yaw, .698132, 1e-5, "reopen limits the turn");
+    near(lift, .57735, 1e-5, "reopen limits the height");
+    yaw = -1.6f; lift = -.9f;
+    reopen_offset(1.0f, yaw, lift);
+    near(yaw, -.698132, 1e-5, "reopen limits the turn, other side");
+    near(lift, -.57735, 1e-5, "reopen limits the height, below");
+    yaw = 6.4831853f; lift = .2f;
+    reopen_offset(1.0f, yaw, lift);
+    near(yaw, .2, 1e-5, "a full turn wraps");
+    near(lift, .2, 1e-6, "a small height stays (control)");
+
     const Fit fit = letterbox(1600, 900, 2750, 2850);
     near(fit.scale, 2750.0 / 1600, 1e-5, "letterbox scale");
     near(fit.x, 0, 1e-3, "letterbox x");

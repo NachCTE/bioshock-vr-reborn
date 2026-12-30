@@ -26,6 +26,15 @@ inline PanelPlacement panel_placement(const float head[3],float headYaw,float of
     const float yaw=headYaw+offsetYaw, ahead=curved?0.0f:depth;
     return {head[0]-std::sin(yaw)*ahead,head[1]+offsetUp,head[2]-std::cos(yaw)*ahead,yaw};
 }
+// What a later opening keeps of the dragged offset. The yaw is relative to where the head looks at that
+// moment, so without a limit a panel can open out of view while it holds the sticks and face buttons.
+// 40 degrees of turn and 30 of height keep part of a 55 degree panel in front of the player.
+inline void reopen_offset(float depth,float& offsetYaw,float& offsetUp) {
+    const float maxYaw=.698132f, maxUp=depth*.57735f;
+    offsetYaw=std::remainder(offsetYaw,6.2831853f);
+    offsetYaw=offsetYaw>maxYaw?maxYaw:offsetYaw<-maxYaw?-maxYaw:offsetYaw;
+    offsetUp=offsetUp>maxUp?maxUp:offsetUp<-maxUp?-maxUp:offsetUp;
+}
 // The canvas fitted whole and centred in a target of another shape.
 struct Fit { float scale,x,y; };
 inline Fit letterbox(float canvasW,float canvasH,float targetW,float targetH) {
