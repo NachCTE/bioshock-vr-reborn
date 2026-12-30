@@ -5,6 +5,7 @@
 #include "core/input/swing.h"
 #include "core/input/xinput_bridge.h"
 #include "core/ui/overlay.h"
+#include "core/util/one_euro.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 
@@ -765,6 +766,34 @@ bool read_bool(XrSession session, XrAction action) {
     return st.currentState == XR_TRUE;
 }
 
+// Hand stabilization (input_set_hand_smoothing): one filter per controller space, sync thread only.
+constexpr float kPosBeta = 30.0f, kRotBeta = 4.0f; // Hz per m/s and per rad/s; needs a headset pass
+std::atomic<float> g_smoothing{-1.0f};             // the intensity 0..1; negative = off
+struct HandFilter {
+    bvr::OneEuroVec3 pos;
+    bvr::OneEuroQuat rot;
+    XrTime last = 0;
+};
+HandFilter g_gripFilter[2], g_aimFilter[2];
+
+void smooth_hand(HandSlot& slot, HandFilter& f, XrTime when) {
+    const float intensity = g_smoothing.load(std::memory_order_relaxed);
+    const float dt = static_cast<float>(when - f.last) * 1e-9f;
+    // Off, lost tracking, or a gap (a stall, a hidden session): start again from the raw pose.
+    if (intensity < 0.0f || !slot.valid.load(std::memory_order_relaxed) || dt < 0.0f || dt > 0.1f) {
+        f.pos.reset();
+        f.rot.reset();
+    }
+    f.last = when;
+    if (intensity < 0.0f || !slot.valid.load(std::memory_order_relaxed)) return;
+    const float cutoff = bvr::one_euro_cutoff(intensity);
+    float p[3] = {slot.px, slot.py, slot.pz}, q[4] = {slot.qx, slot.qy, slot.qz, slot.qw};
+    f.pos.apply(p, dt, {cutoff, kPosBeta});
+    f.rot.apply(q, dt, {cutoff, kRotBeta});
+    slot.px = p[0]; slot.py = p[1]; slot.pz = p[2];
+    slot.qx = q[0]; slot.qy = q[1]; slot.qz = q[2]; slot.qw = q[3];
+}
+
 // Locate one grip space against the app space at the frame's predicted display
 // time - the same instant the head pose is located, so hand and head belong to
 // the same moment and the aim ray cannot lag the camera.
@@ -1306,6 +1335,10 @@ void input_sync(XrSession session, XrTime predictedDisplayTime) {
     locate_hand(session, g_poseR, g_gripSpaceR, predictedDisplayTime, g_hands[slotR]);
     locate_hand(session, g_aimL, g_aimSpaceL, predictedDisplayTime, g_aims[slotL]);
     locate_hand(session, g_aimR, g_aimSpaceR, predictedDisplayTime, g_aims[slotR]);
+    for (int i = 0; i < 2; ++i) {
+        smooth_hand(g_hands[i], g_gripFilter[i], predictedDisplayTime);
+        smooth_hand(g_aims[i], g_aimFilter[i], predictedDisplayTime);
+    }
     if (g_gazeWanted.load(std::memory_order_relaxed))
         locate_hand(session, g_gazePose, g_gazeSpace, predictedDisplayTime, g_gaze);
     else
@@ -1763,6 +1796,9 @@ void input_set_hand_offset(int hand, const float d3[3]) {
     if (hand < 0 || hand > 1) return;
     for (int i = 0; i < 3; ++i) g_handOff[hand][i].store(d3 ? d3[i] : 0.0f, std::memory_order_relaxed);
 }
+
+void input_set_hand_smoothing(float intensity) { g_smoothing.store(intensity, std::memory_order_relaxed); }
+float input_hand_smoothing() { return g_smoothing.load(std::memory_order_relaxed); }
 
 bool input_get_hand_pose(int hand, bool aimPose, float* pos3, float* quat4) {
     if (!input_get_hand_pose_raw(hand, aimPose, pos3, quat4)) return false;

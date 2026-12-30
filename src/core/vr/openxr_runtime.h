@@ -77,6 +77,10 @@ bool get_hand_pose(int hand, bool aimPose, HeadPose& out);
 // (BS1: hands stopped at walls); null clears it. get_hand_pose_raw is the controller before that move.
 void set_hand_offset(int hand, const float d3[3]);
 bool get_hand_pose_raw(int hand, bool aimPose, HeadPose& out);
+// 2026-12-30 (additive, off unless a game calls it): steadies both controllers' poses against hand tremor, for every
+// consumer above, raw included (raw is only before the wall offset). `intensity` 0..1; negative turns it off.
+void set_hand_smoothing(float intensity);
+float hand_smoothing(); // as set; negative = off
 // 2026-12-27 (additive, off unless a game asks): where the player's eyes look, on a headset that tracks them and
 // shares it (XR_EXT_eye_gaze_interaction). The pose looks along its -Z. False while the eyes are not tracked.
 void set_gaze_wanted(bool on);
