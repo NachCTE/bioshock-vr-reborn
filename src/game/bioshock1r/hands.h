@@ -19,6 +19,7 @@
 // placement untouched.
 
 #include "core/hooks/pattern_scan.h"
+#include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/frame_context.h"
 
 namespace bvr::b1r::hands {
@@ -207,6 +208,8 @@ void draw_debug_ui();
 
 // True while the viewmodel is being driven.
 bool active();
+// The controller's grip as the drawn hands take it: a Steam Frame's is turned to a Touch controller's (grip_tilt.h).
+bool grip_pose(int hand, bvr::vr::HeadPose& hp);
 
 // True while the hands are hidden outright (a scripted scene, the controllers in a menu). Game thread.
 bool rig_hidden();
