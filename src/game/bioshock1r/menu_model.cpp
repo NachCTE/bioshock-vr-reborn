@@ -345,6 +345,7 @@ const char* disabled_reason(const Spec& s, const Backend& b, int hand) {
         case Condition::SkeletalWeapon: if(c.profile.empty() || c.profileHand != 1 || c.profile=="Wrench") return "Equip a skeletal weapon to adjust its size."; break;
         default: break;
     }
+    if(s.id==S::EyeSeparation && c.headsetEyes) return "Taken from your headset. Turn its own dial to change it.";
     if(s.id==S::SceneTurnRate && !b.read(S::SceneTurning,0)) return "Enable turning during cutscenes to adjust this.";
     if((s.id==S::FreeArmAppearance || s.id==S::HideHeldArm) && b.read(S::ArmAppearance,0)==2) return "Arm behavior is set to hide both arms.";
     if((s.id==S::HudDistance || s.id==S::HudWidth || s.id==S::HudHeight) && !b.read(S::HudPanel,0)) return "Enable the HUD panel to adjust its placement.";

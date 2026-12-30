@@ -31,6 +31,7 @@
 #include "game/bioshock1r/screens.h"
 #include "game/bioshock1r/screens_plan.h"
 #include "game/bioshock1r/script_call.h"
+#include "core/vr/eye_separation.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/focus_spot.h"
 #include "game/bioshock1r/gaze_pickup.h"
@@ -349,10 +350,14 @@ std::atomic<float> g_gameFovDeg{100.0f};
 std::atomic<int32_t> g_lastOptionFov{0};       // telemetry: what the option holds now
 
 // M4 rung 1: AlternateEye. Half-IPD camera shift per eye, eye picked by
-// vr::current_eye_sign() (0 while AER is off). 64 mm is BRVR's EyeSeparation=3.2
-// (it stores HALF the IPD, in cm) - a 0.5 mm per eye difference from the 63 that
-// shipped before, adopted for exact parity rather than because it is visible.
+// vr::current_eye_sign() (0 while AER is off). The distance is the headset's own;
+// g_ipdMm (the F10 slider) is for a headset that gives none. 64 mm is BRVR's
+// EyeSeparation=3.2 (it stores HALF the IPD, in cm).
 std::atomic<float> g_ipdMm{64.0f};
+float ipd_mm() {
+    return bvr::vr::rendered_eye_separation_mm(bvr::vr::headset_eye_separation_mm(),
+                                               g_ipdMm.load(std::memory_order_relaxed));
+}
 // Head-offset telemetry: the recenter-relative offset applied to loc this
 // frame, in UU - makes the world-scale slider's effect a number on screen.
 std::atomic<float> g_headOffX{0.0f}, g_headOffY{0.0f}, g_headOffZ{0.0f};
@@ -504,7 +509,7 @@ void apply_eye_offset(FVector* loc, const FRotator& rot, int sign) {
     float fwd[3], right[3], up[3];
     ue_rot_basis(rot, fwd, right, up);
     float halfIpdUu = static_cast<float>(sign) *
-                      (g_ipdMm.load(std::memory_order_relaxed) / 2000.0f) *
+                      (ipd_mm() / 2000.0f) *
                       g_worldScale.load(std::memory_order_relaxed);
     loc->x += right[0] * halfIpdUu;
     loc->y += right[1] * halfIpdUu;
@@ -2996,7 +3001,7 @@ float head_up_uu() {
 }
 
 float eye_half_separation_uu() {
-    return (g_ipdMm.load(std::memory_order_relaxed) / 2000.0f) * g_worldScale.load(std::memory_order_relaxed);
+    return (ipd_mm() / 2000.0f) * g_worldScale.load(std::memory_order_relaxed);
 }
 
 float foreground_lens_gain() {
@@ -3321,7 +3326,7 @@ void draw_debug_ui() {
             }
         }
         atomic_slider("World scale (UU per m)", g_worldScale, 10.0f, 200.0f);
-        atomic_slider("IPD (mm)", g_ipdMm, 55.0f, 75.0f);
+        atomic_slider("IPD (mm, if the headset gives none)", g_ipdMm, 55.0f, 75.0f);
         atomic_slider("Head offset up (UU)", g_headOffUpUu, -150.0f, 150.0f);
         atomic_slider("Head offset fwd (UU)", g_headOffFwdUu, -80.0f, 80.0f);
         if (ImGui::Button("Recenter (seated pose + view yaw)"))
