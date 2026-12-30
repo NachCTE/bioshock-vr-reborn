@@ -3,6 +3,7 @@
 #include "core/gfx/hud_capture.h"
 #include "core/ui/overlay.h"
 #include "core/util/log.h"
+#include "core/util/xr_math.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/aim.h"
 #include "game/bioshock1r/console_exec.h"
@@ -42,6 +43,26 @@ using AdvanceFn = void(__thiscall*)(uint8_t* movie, float dt, int32_t mouse);
 AdvanceFn g_advance = nullptr;
 uint8_t* g_mouseOff = nullptr;
 
+// While an F10 widget is held, the beam keeps the place it had against the controller. A setting that moves the game's
+// hands (world scale, hand size or place) would otherwise move the beam, the beam the value, and so on: it trembled.
+void hold_to_controller(bvr::vr::MenuPointerRay& ray) {
+    static float s_start[3], s_dir[3]; // in the aim pose's own frame
+    static bool s_have = false;
+    bvr::vr::HeadPose aim{};
+    if (!bvr::vr::get_hand_pose(1, true, aim)) return;
+    const float pos[3] = {aim.px, aim.py, aim.pz};
+    if (bvr::overlay::widget_held() && s_have) {
+        bvr::xrmath::quat_rotate(aim.qx, aim.qy, aim.qz, aim.qw, s_start, ray.start);
+        bvr::xrmath::quat_rotate(aim.qx, aim.qy, aim.qz, aim.qw, s_dir, ray.dir);
+        for (int i = 0; i < 3; ++i) ray.start[i] += pos[i];
+        return;
+    }
+    const float from[3] = {ray.start[0] - pos[0], ray.start[1] - pos[1], ray.start[2] - pos[2]};
+    bvr::xrmath::quat_rotate(-aim.qx, -aim.qy, -aim.qz, aim.qw, from, s_start);
+    bvr::xrmath::quat_rotate(-aim.qx, -aim.qy, -aim.qz, aim.qw, ray.dir, s_dir);
+    s_have = true;
+}
+
 // Game thread, the top movie only. True = the movie is to get the mouse on this frame.
 bool point(uint8_t* movie) {
     static bool s_held = false;              // the button is down in the movie, by us
@@ -67,7 +88,10 @@ bool point(uint8_t* movie) {
         // F10 is worked like a menu: the beam from the gun's hand, the hand F10 reads its trigger from.
         bvr::vr::MenuPointerRay ray;
         const bool point = palette::hands_drawn() && !hands::rig_hidden();
-        if (point) aim::pointing_ray_xr(1, ray.start, ray.dir);
+        if (point) {
+            aim::pointing_ray_xr(1, ray.start, ray.dir);
+            hold_to_controller(ray);
+        }
         g_hand.store(1, std::memory_order_relaxed);
         bvr::vr::request_menu_pointer(1, point ? &ray : nullptr);
     }

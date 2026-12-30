@@ -47,5 +47,7 @@ void set_pad_drive(bool on);
 // Reads the applied state, not the pending request, so a toggle issued twice
 // inside one present does not cancel itself out.
 bool visible();
+// True while a panel widget is held (a slider drag, the title bar). Any thread.
+bool widget_held();
 
 } // namespace bvr::overlay

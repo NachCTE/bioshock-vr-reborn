@@ -33,6 +33,7 @@ bool g_initialized = false;
 std::atomic<bool> g_separateLayer{false}; // BS1 opts in; existing adapters keep their path.
 std::atomic<unsigned> g_canvasW{0}, g_canvasH{0}; // set_panel_layout; 0 = the eye size
 std::atomic<float> g_spanDeg{0.0f};               // 0 = as wide as the view
+std::atomic<bool> g_widgetHeld{false};            // widget_held()
 // The panel drag, present thread only: the aim ray's yaw and height at the last frame it was held.
 bool g_dragging = false;
 float g_dragYaw = 0.0f, g_dragUp = 0.0f;
@@ -479,6 +480,7 @@ void DrawUi() {
     UpdateSliderTweak();
     if(auto* adapter=game::adapter(); adapter && adapter->drawSettingsUi()) {
         g_anyItemHovered=ImGui::IsAnyItemHovered() || ImGui::IsAnyItemActive();
+        g_widgetHeld.store(ImGui::IsAnyItemActive(),std::memory_order_relaxed);
         return;
     }
     // INTERIM DEFAULT, to be replaced by whatever ProbeWindowGeometry logs.
@@ -561,7 +563,8 @@ void DrawUi() {
                           "geometry probe in the log, so whatever\nlooks right in "
                           "the headset can be read back out and made the default.");
     ImGui::TextWrapped("Log: %%LOCALAPPDATA%%\\BioshockVR\\bioshockvr.log");
-    g_anyItemHovered = ImGui::IsAnyItemHovered() || ImGui::IsAnyItemActive();
+    g_anyItemHovered=ImGui::IsAnyItemHovered() || ImGui::IsAnyItemActive();
+    g_widgetHeld.store(ImGui::IsAnyItemActive(),std::memory_order_relaxed);
     ImGui::End();
 }
 
@@ -614,6 +617,7 @@ void on_present(IDXGISwapChain* swapchain) {
     g_visibleApplied.store(g_visible, std::memory_order_relaxed);
 
     if (!g_visible) {
+        g_widgetHeld.store(false, std::memory_order_relaxed);
         g_dragging = false;
         // The canvas and the game's menu art come back on the next open.
         if (g_canvas.texture()) {g_canvas.clear();if(auto* adapter=game::adapter()) adapter->settingsUiHidden();}
@@ -715,6 +719,8 @@ void set_panel_layout(unsigned canvasW, unsigned canvasH, float spanDeg) {
     g_spanDeg.store(spanDeg,std::memory_order_relaxed);
 }
 float panel_span_deg() { return g_spanDeg.load(std::memory_order_relaxed); }
+
+bool widget_held() { return g_widgetHeld.load(std::memory_order_relaxed); }
 
 void drag_panel(bool held) {
     bvr::vr::HeadPose aim{};
