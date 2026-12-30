@@ -12,6 +12,27 @@ inline QuadGeometry quad_geometry(float hudDepth,float tanH,float tanV) {
        depth<=0 || tanH<=0 || tanV<=0) return {};
     return {depth,2*depth*tanH,2*depth*tanV};
 }
+// An adapter's own panel size: a horizontal span in degrees and the canvas's aspect (width / height).
+inline QuadGeometry panel_geometry(float hudDepth,float spanDeg,float aspect) {
+    if(!(spanDeg>0 && spanDeg<180) || !(aspect>0)) return {};
+    const float tanH=std::tan(spanDeg*.5f*3.14159265f/180);
+    return quad_geometry(hudDepth,tanH,tanH/aspect);
+}
+// Where an opening panel stands: turned by the head's yaw plus the dragged offset. A curved panel's
+// centre is the head; a flat one is `depth` ahead of it.
+struct PanelPlacement { float x,y,z,yaw; };
+inline PanelPlacement panel_placement(const float head[3],float headYaw,float offsetYaw,float offsetUp,
+                                      float depth,bool curved) {
+    const float yaw=headYaw+offsetYaw, ahead=curved?0.0f:depth;
+    return {head[0]-std::sin(yaw)*ahead,head[1]+offsetUp,head[2]-std::cos(yaw)*ahead,yaw};
+}
+// The canvas fitted whole and centred in a target of another shape.
+struct Fit { float scale,x,y; };
+inline Fit letterbox(float canvasW,float canvasH,float targetW,float targetH) {
+    if(!(canvasW>0 && canvasH>0 && targetW>0 && targetH>0)) return {0,0,0};
+    const float sx=targetW/canvasW, sy=targetH/canvasH, scale=sx<sy?sx:sy;
+    return {scale,(targetW-canvasW*scale)*.5f,(targetH-canvasH*scale)*.5f};
+}
 inline bool quad_pixel(const float origin[3],const float direction[3],const QuadGeometry& q,
                        uint32_t w,uint32_t h,float* px,float* py) {
     if(q.depth<=0 || q.width<=0 || q.height<=0 || !w || !h || direction[2]>=-1e-5f) return false;

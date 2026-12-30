@@ -60,6 +60,9 @@ bool peek_head_pose(HeadPose& out);
 bool overlay_panel_pose(float pos[3], float quat[4], float* width, float* height);
 // True while that panel is curved (a cylinder layer); its pose is then the cylinder's centre.
 bool overlay_panel_cylinder(float* radius, float* centralAngle, float* aspectRatio);
+// Turns the open panel around the head and raises it. The offset is kept for the session and applied
+// to later openings; the vertical part stays within 1 m. Nothing when the panel is closed.
+void move_overlay_panel(float dYawRad, float dUpM);
 
 // --- M6: controller poses for decoupled aim ---------------------------------
 // Latest predicted GRIP pose of a hand (0 = left, 1 = right), located at the

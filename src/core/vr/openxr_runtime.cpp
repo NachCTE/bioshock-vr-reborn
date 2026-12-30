@@ -296,6 +296,16 @@ bool g_cylinderExtEnabled=false;
 bool g_gazeExtEnabled=false; // XR_EXT_eye_gaze_interaction
 bool g_overlayCurved=false;
 float g_overlayCyl[3]{}; // radius, central angle, aspect ratio
+// The latch's head, so a drag (move_overlay_panel, on Present) can place the panel again, and the
+// dragged offset that later openings keep. All under g_overlayPoseMutex.
+float g_overlayHead[3]{},g_overlayHeadYaw=0,g_overlayOffsetYaw=0,g_overlayOffsetUp=0,g_overlayDepth=0;
+// Call with g_overlayPoseMutex held.
+void place_overlay_panel() {
+    const auto p=bvr::overlay::panel_placement(g_overlayHead,g_overlayHeadYaw,g_overlayOffsetYaw,
+                                               g_overlayOffsetUp,g_overlayDepth,g_overlayCurved);
+    g_overlayPos[0]=p.x;g_overlayPos[1]=p.y;g_overlayPos[2]=p.z;
+    g_overlayQuat[0]=0;g_overlayQuat[1]=sinf(p.yaw*.5f);g_overlayQuat[2]=0;g_overlayQuat[3]=cosf(p.yaw*.5f);
+}
 uint32_t g_overlayW=0,g_overlayH=0;
 int64_t g_swapFormat = 0; // the format create_swapchains picked (lazy HUD create)
 std::atomic<float> g_hudDistM{1.30f};
@@ -6768,7 +6778,10 @@ void on_present_end(IDXGISwapChain* swapchain) {
             if(headset_half_fov_deg(&halfH,&halfV)) {
                 tanH=tanf(halfH/57.29578f);tanV=tanf(halfV/57.29578f);
             }
-            const auto geometry=bvr::overlay::quad_geometry(g_hudDistM.load(),tanH,tanV);
+            const float span=bvr::overlay::panel_span_deg(); // 0: as wide as the view
+            const auto geometry=span>0 && td.Height
+                ? bvr::overlay::panel_geometry(g_hudDistM.load(),span,static_cast<float>(td.Width)/static_cast<float>(td.Height))
+                : bvr::overlay::quad_geometry(g_hudDistM.load(),tanH,tanV);
             if(geometry.depth>0) {
                 // Latch once per opening: in front of the head, upright, facing it. Stays put until F10 closes.
                 if(!g_overlayPoseLatched) {
@@ -6780,14 +6793,12 @@ void on_present_end(IDXGISwapChain* swapchain) {
                         std::lock_guard<std::mutex> lk(g_overlayPoseMutex);
                         // Curved: the cylinder's centre is the head, its wall at the panel's depth.
                         g_overlayCurved=g_cylinderExtEnabled && td.Height>0;
-                        const float ahead=g_overlayCurved?0.0f:geometry.depth;
-                        g_overlayPos[0]=hp.px-sinf(yaw)*ahead;
-                        g_overlayPos[1]=hp.py;
-                        g_overlayPos[2]=hp.pz-cosf(yaw)*ahead;
+                        g_overlayHead[0]=hp.px;g_overlayHead[1]=hp.py;g_overlayHead[2]=hp.pz;
+                        g_overlayHeadYaw=yaw;g_overlayDepth=geometry.depth;
+                        place_overlay_panel();
                         g_overlayCyl[0]=geometry.depth;
                         g_overlayCyl[1]=bvr::overlay::cylinder_central_angle(geometry.width,geometry.depth);
                         g_overlayCyl[2]=td.Height ? static_cast<float>(td.Width)/static_cast<float>(td.Height) : 1.0f;
-                        g_overlayQuat[0]=0;g_overlayQuat[1]=sinf(yaw*.5f);g_overlayQuat[2]=0;g_overlayQuat[3]=cosf(yaw*.5f);
                         g_overlaySize[0]=geometry.width;g_overlaySize[1]=geometry.height;
                         g_overlayPoseLatched=true;
                     }
@@ -6809,6 +6820,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                             overlayQuad.subImage.swapchain=g_overlaySwapchain;
                             overlayQuad.subImage.imageRect={{0,0},{static_cast<int32_t>(td.Width),static_cast<int32_t>(td.Height)}};
                             if(g_overlayPoseLatched) {
+                                std::lock_guard<std::mutex> lk(g_overlayPoseMutex); // a drag writes these
                                 overlayQuad.pose.orientation={g_overlayQuat[0],g_overlayQuat[1],g_overlayQuat[2],g_overlayQuat[3]};
                                 overlayQuad.pose.position={g_overlayPos[0],g_overlayPos[1],g_overlayPos[2]};
                                 overlayQuad.size={g_overlaySize[0],g_overlaySize[1]};
@@ -7262,6 +7274,14 @@ bool get_head_pose(HeadPose& out) {
     g_consumedHeadQuat[3].store(out.qw, std::memory_order_relaxed);
     g_consumedHeadCount.fetch_add(1, std::memory_order_relaxed);
     return true;
+}
+
+void move_overlay_panel(float dYawRad, float dUpM) {
+    std::lock_guard<std::mutex> lk(g_overlayPoseMutex);
+    if (!g_overlayPoseLatched) return;
+    g_overlayOffsetYaw += dYawRad;
+    g_overlayOffsetUp = std::clamp(g_overlayOffsetUp + dUpM, -1.0f, 1.0f);
+    place_overlay_panel();
 }
 
 bool overlay_panel_pose(float pos[3], float quat[4], float* width, float* height) {
@@ -8357,6 +8377,7 @@ bool get_head_pose(HeadPose&) { return false; }
 bool peek_head_pose(HeadPose&) { return false; }
 bool overlay_panel_pose(float*, float*, float*, float*) { return false; }
 bool overlay_panel_cylinder(float*, float*, float*) { return false; }
+void move_overlay_panel(float, float) {}
 bool get_hand_pose(int, bool, HeadPose&) { return false; }
 void set_hand_offset(int, const float[3]) {}
 void set_comfort_veil(float) {}

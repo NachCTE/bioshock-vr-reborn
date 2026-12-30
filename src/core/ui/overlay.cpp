@@ -31,6 +31,11 @@ namespace {
 
 bool g_initialized = false;
 std::atomic<bool> g_separateLayer{false}; // BS1 opts in; existing adapters keep their path.
+std::atomic<unsigned> g_canvasW{0}, g_canvasH{0}; // set_panel_layout; 0 = the eye size
+std::atomic<float> g_spanDeg{0.0f};               // 0 = as wide as the view
+// The panel drag, present thread only: the aim ray's yaw and height at the last frame it was held.
+bool g_dragging = false;
+float g_dragYaw = 0.0f, g_dragUp = 0.0f;
 Canvas g_canvas;
 bool g_layerReady=false, g_drawReady=false;
 // Text size, independent of the window size (the two were reported wrong in
@@ -220,8 +225,12 @@ void InjectControllerPointer() {
                         o[2]-=1.0f;
                         haveRay=quad_pixel(o,dl,{1.0f,pw,ph},w,h,&px,&py);
                     }
-                } else
-                    haveRay=quad_pixel(origin,d,quad_geometry(depth,tanH,tanV),w,h,&px,&py);
+                } else {
+                    const float span=panel_span_deg();
+                    const auto quad=span>0 ? panel_geometry(depth,span,static_cast<float>(w)/static_cast<float>(h))
+                                           : quad_geometry(depth,tanH,tanV);
+                    haveRay=quad_pixel(origin,d,quad,w,h,&px,&py);
+                }
             } else {
                 const float ndcX = (d[0] / fwd) / tanH;
                 const float ndcY = (d[1] / fwd) / tanV;
@@ -597,6 +606,7 @@ void on_present(IDXGISwapChain* swapchain) {
     g_visibleApplied.store(g_visible, std::memory_order_relaxed);
 
     if (!g_visible) {
+        g_dragging = false;
         // The canvas and the game's menu art come back on the next open.
         if (g_canvas.texture()) {g_canvas.clear();if(auto* adapter=game::adapter()) adapter->settingsUiHidden();}
         return;
@@ -613,6 +623,8 @@ void on_present(IDXGISwapChain* swapchain) {
         if(g_separateLayer.load(std::memory_order_relaxed)) {
             unsigned nw=0,nh=0;
             if(bvr::vr::recommended_eye_size(&nw,&nh) && nw && nh) {bw=nw;bh=nh;}
+            const unsigned cw=g_canvasW.load(std::memory_order_relaxed), ch=g_canvasH.load(std::memory_order_relaxed);
+            if(cw && ch) {bw=cw;bh=ch;}
         }
         if (bw && bh) {
             const ImVec2 client = io.DisplaySize; // what the Win32 backend set
@@ -627,10 +639,18 @@ void on_present(IDXGISwapChain* swapchain) {
             POINT cur{};
             if (!g_controllerPointing && client.x > 0.0f && client.y > 0.0f && g_window &&
                 GetCursorPos(&cur) && ScreenToClient(g_window, &cur)) {
-                io.AddMousePosEvent(static_cast<float>(cur.x) * static_cast<float>(bw) /
-                                        client.x,
-                                    static_cast<float>(cur.y) * static_cast<float>(bh) /
-                                        client.y);
+                float mx = static_cast<float>(cur.x) * static_cast<float>(bw) / client.x;
+                float my = static_cast<float>(cur.y) * static_cast<float>(bh) / client.y;
+                // A canvas of its own shape is letterboxed on the desktop (draw_mirror): map into the same rectangle.
+                if (g_separateLayer.load(std::memory_order_relaxed) && g_canvasW.load(std::memory_order_relaxed)) {
+                    const Fit fit = letterbox(static_cast<float>(bw), static_cast<float>(bh),
+                                              g_renderTargetSize.x, g_renderTargetSize.y);
+                    if (fit.scale > 0.0f) {
+                        mx = (static_cast<float>(cur.x) * g_renderTargetSize.x / client.x - fit.x) / fit.scale;
+                        my = (static_cast<float>(cur.y) * g_renderTargetSize.y / client.y - fit.y) / fit.scale;
+                    }
+                }
+                io.AddMousePosEvent(mx, my);
             }
             io.DisplaySize = ImVec2(static_cast<float>(bw), static_cast<float>(bh));
         }
@@ -666,8 +686,44 @@ void draw_mirror() {
     if(!g_separateLayer.load(std::memory_order_relaxed) || !g_drawReady || !g_visible || !g_rtv) return;
     auto* data=ImGui::GetDrawData();
     if(data->DisplaySize.x<=0 || data->DisplaySize.y<=0) return;
+    const Fit fit=g_canvasW.load(std::memory_order_relaxed)
+        ? letterbox(data->DisplaySize.x,data->DisplaySize.y,g_renderTargetSize.x,g_renderTargetSize.y) : Fit{};
+    if(fit.scale>0) {
+        // The backend's viewport starts at 0,0: widen the projection around the canvas to place it.
+        const ImVec2 pos=data->DisplayPos, size=data->DisplaySize;
+        data->DisplayPos=ImVec2(-fit.x/fit.scale,-fit.y/fit.scale);
+        data->DisplaySize=ImVec2(g_renderTargetSize.x/fit.scale,g_renderTargetSize.y/fit.scale);
+        draw_target(g_context,g_rtv,data,ImVec2(fit.scale,fit.scale));
+        data->DisplayPos=pos;data->DisplaySize=size;
+        return;
+    }
     draw_target(g_context,g_rtv,data,ImVec2(g_renderTargetSize.x/data->DisplaySize.x,
                                           g_renderTargetSize.y/data->DisplaySize.y));
+}
+
+void set_panel_layout(unsigned canvasW, unsigned canvasH, float spanDeg) {
+    g_canvasW.store(canvasW,std::memory_order_relaxed);
+    g_canvasH.store(canvasH,std::memory_order_relaxed);
+    g_spanDeg.store(spanDeg,std::memory_order_relaxed);
+}
+float panel_span_deg() { return g_spanDeg.load(std::memory_order_relaxed); }
+
+void drag_panel(bool held) {
+    bvr::vr::HeadPose aim{};
+    if(!held) {g_dragging=false;return;}
+    float pos[3],quat[4],radius=0,unused=0;
+    // A failed read keeps the last sample, so the next good one still moves the panel by the whole change.
+    if(!bvr::vr::overlay_panel_pose(pos,quat,nullptr,nullptr) || !bvr::vr::get_hand_pose(1,true,aim)) return;
+    float depth=0;bvr::vr::get_hud_quad(&depth,nullptr,nullptr);
+    if(bvr::vr::overlay_panel_cylinder(&radius,&unused,&unused)) depth=radius;
+    float dir[3];
+    forward_of(&aim.qx,dir);
+    const float flat=std::sqrt(dir[0]*dir[0]+dir[2]*dir[2]);
+    if(flat<0.1f) return; // straight up or down: no yaw, no height
+    const float yaw=std::atan2(-dir[0],-dir[2]), up=depth*dir[1]/flat;
+    if(g_dragging)
+        bvr::vr::move_overlay_panel(std::remainder(yaw-g_dragYaw,6.2831853f),up-g_dragUp);
+    g_dragging=true;g_dragYaw=yaw;g_dragUp=up;
 }
 
 void on_resize() {
