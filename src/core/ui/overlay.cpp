@@ -710,7 +710,8 @@ float panel_span_deg() { return g_spanDeg.load(std::memory_order_relaxed); }
 
 void drag_panel(bool held) {
     bvr::vr::HeadPose aim{};
-    if(!held) {g_dragging=false;return;}
+    // Only while the controller owns the pointer: a real-mouse drag must not follow a controller lying on the desk.
+    if(!held || !g_controllerPointing) {g_dragging=false;return;}
     float pos[3],quat[4],radius=0,unused=0;
     // A failed read keeps the last sample, so the next good one still moves the panel by the whole change.
     if(!bvr::vr::overlay_panel_pose(pos,quat,nullptr,nullptr) || !bvr::vr::get_hand_pose(1,true,aim)) return;
