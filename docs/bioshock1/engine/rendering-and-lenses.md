@@ -289,6 +289,11 @@ reliable, but SetEvent-ing the engine's own events resumed threads into desynced
 queue state and crashed the drain (threaded-mode live test) - the watchdog is now
 detect-and-log by default (`reentry wdkick on` re-arms kicks for experiments only).
 
+**A load that looks like a deadlock (`stereo_rearm.h`).**
+A level load freezes builds and presents inside a hooked call too, so after 1.2 s the watchdog turns stereo off, and it turns it back on once frames keep coming.
+Where the game thread is says nothing about that: Present waits for the headset inside a hooked call, so at 7 fps, the rate with the headset off, the thread was inside in 94 % of the samples (simulator).
+Five samples that saw a new build or present are the proof, however far apart they come, and the game thread turns stereo back on at the start of its next build.
+
 **Render-done wait decoded (the deadlock site, session 6 late).** The game-thread wait
 where every hang strands is at 0x61D38E, inside a "kick render and wait" flush-point
 function (~0x61D340 area, `ret 8`) called from build site 0x4CDCD7: it stamps

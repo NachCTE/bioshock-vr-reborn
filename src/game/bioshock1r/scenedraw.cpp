@@ -25,6 +25,7 @@
 #include "game/bioshock1r/shadow_pack.h"
 #include "game/bioshock1r/shadow_share.h"
 #include "game/bioshock1r/skin_share.h"
+#include "game/bioshock1r/stereo_rearm.h"
 #include "game/bioshock1r/texture_order_turn.h"
 #include "game/bioshock1r/vrstereo_plan.h"
 
@@ -155,6 +156,7 @@ std::atomic<bool> g_wdKickEnabled{false};
 // watchdog must never resurrect a state the user turned off on purpose.
 std::atomic<bool> g_stereoAutoOff{false};
 std::atomic<bool> g_autoOffDouble{false}; // g_doubleCall as it was at auto-off
+std::atomic<bool> g_rearmDue{false}; // frames keep coming: the next whole build turns stereo back on
 std::atomic<bool>  g_poisoned{false};
 std::atomic<uint32_t> g_lastExcCode{0};
 std::atomic<uint32_t> g_lastExcRva{0};
@@ -364,32 +366,21 @@ DWORD WINAPI WatchdogMain(void*) {
     uint32_t lastBuilds = 0;
     uint64_t lastPresents = 0;
     int stallTicks = 0;
-    int healthyTicks = 0;
+    bvr::b1r::StereoRearm rearm;
     for (;;) {
         Sleep(100);
         if (g_watchdogExit.load(std::memory_order_relaxed)) return 0;
         if (!g_stereo.load(std::memory_order_relaxed)) {
             stallTicks = 0;
-            // Only ever re-arm what WE turned off. Requires the pipeline to be
-            // moving again AND the game thread to be outside our detours, for
-            // 500 ms - re-arming into a live deadlock would just re-wedge it.
+            // Only ever re-arm what WE turned off, and only once frames keep coming (stereo_rearm.h). The game
+            // thread does it at its next build, so no frame gets one eye.
             if (g_stereoAutoOff.load(std::memory_order_relaxed)) {
                 uint32_t b = g_buildEntries.load(std::memory_order_relaxed);
                 uint64_t p = bvr::d3d11_hook::present_count();
-                bool moving = (b != lastBuilds) || (p != lastPresents);
-                bool outside = g_activeDepth.load(std::memory_order_relaxed) == 0;
+                if (rearm.step(b != lastBuilds || p != lastPresents))
+                    g_rearmDue.store(true, std::memory_order_relaxed);
                 lastBuilds = b;
                 lastPresents = p;
-                if (moving && outside && ++healthyTicks >= 5) {
-                    g_doubleCall.store(g_autoOffDouble.load(std::memory_order_relaxed),
-                                       std::memory_order_relaxed);
-                    g_stereo.store(true, std::memory_order_relaxed);
-                    g_stereoAutoOff.store(false, std::memory_order_relaxed);
-                    healthyTicks = 0;
-                    BVR_LOG("[reentry] watchdog: pipeline moving again - stereo RE-ARMED "
-                            "(the auto-off was a false positive; hooks were never dropped)");
-                }
-                if (!moving || !outside) healthyTicks = 0;
             }
             continue;
         }
@@ -456,7 +447,8 @@ DWORD WINAPI WatchdogMain(void*) {
             g_stereo.store(false, std::memory_order_relaxed);
             g_doubleCall.store(false, std::memory_order_relaxed);
             stallTicks = 0;
-            healthyTicks = 0;
+            g_rearmDue.store(false, std::memory_order_relaxed);
+            rearm.reset();
         }
     }
 }
@@ -792,12 +784,24 @@ void maybe_second_build(void* ecx, void* edx, void* a1, void* a2, void* a3,
     }
 }
 
+// The watchdog's auto-off ends here, at the start of a whole frame. A deliberate 'stereo off' has cleared the flag.
+void rearm_stereo_if_due() {
+    if (!g_rearmDue.load(std::memory_order_relaxed)) return;
+    g_rearmDue.store(false, std::memory_order_relaxed);
+    if (!g_stereoAutoOff.exchange(false, std::memory_order_relaxed)) return;
+    g_doubleCall.store(g_autoOffDouble.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    g_stereo.store(true, std::memory_order_relaxed);
+    BVR_LOG("[reentry] watchdog: pipeline moving again - stereo RE-ARMED "
+            "(the auto-off was a false positive; hooks were never dropped)");
+}
+
 void __fastcall BuildDetour(void* ecx, void* edx, void* a1, void* a2, void* a3,
                             void* a4) {
     uint32_t tid = GetCurrentThreadId();
     int depth = g_activeDepth.fetch_add(1, std::memory_order_relaxed);
     if (depth == 0) {
         g_activeTid.store(tid, std::memory_order_relaxed);
+        rearm_stereo_if_due();
         alt_eye::begin_render_build();
     }
     uint32_t n = g_buildEntries.fetch_add(1, std::memory_order_relaxed) + 1;
