@@ -93,7 +93,8 @@ struct PreviewBackend final : Backend {
     void diagnostics(Tab tab) override {
         if(tab==Tab::Debug && theme::section("Runtime status"))
             ImGui::TextUnformatted("Preview fixture / no game connected");
-        if(tab==Tab::System && theme::section("Weapons")) {
+        if(tab==Tab::System) {
+            ImGui::TextColored(theme::accent_color(),"Weapons");
             theme::button("Give all weapons");ImGui::SameLine();theme::button("Give all weapons, upgraded");
             theme::note("Preview fixture: the live panel is cheats.cpp.");
         }
@@ -204,16 +205,27 @@ int main(int argc,char** argv) {
         return {"",{0,0},{0,0},0,true};
     };
     auto press=[&](ImVec2 point) {frame(point,false);frame(point,true);frame(point,false);frame();};
-    auto click=[&](const std::string& name) {
+    auto reveal=[&](const std::string& name)->Hit {
         auto hit=find(name);check(!hit.name.empty(),("hit exists: "+name).c_str());
-        if(hit.name.empty()) return;
+        if(hit.name.empty()) return hit;
         auto* window=ImGui::FindWindowByName(hit.window.c_str());
         while(window && window->ScrollMax.y<=0) window=window->ParentWindow; // cards do not scroll, the body does
         if(window) {
             ImGui::ScrollToRect(window,ImRect(hit.min,hit.max),ImGuiScrollFlags_KeepVisibleCenterY);
             frame();frame();hit=find(name);
         }
+        return hit;
+    };
+    auto click=[&](const std::string& name) {
+        const Hit hit=reveal(name);
+        if(hit.name.empty()) return;
         press(ImVec2((hit.min.x+hit.max.x)*.5f,(hit.min.y+hit.max.y)*.5f));
+    };
+    // The - and + buttons are squares on either side of the rail (menu_theme's FlatSlider).
+    auto nudge=[&](const std::string& name,int direction) {
+        const Hit hit=reveal(name);
+        const float reach=6*w/1600.f+(hit.max.y-hit.min.y)*.5f;
+        press(ImVec2(direction>0?hit.max.x+reach:hit.min.x-reach,(hit.min.y+hit.max.y)*.5f));
     };
     auto save=[&](const std::string& name) {
         context->CopyResource(staging.Get(),target.Get());D3D11_MAPPED_SUBRESOURCE map{};
@@ -286,13 +298,12 @@ int main(int argc,char** argv) {
         check(backend.saves==saves,"drag does not save every sample");
         frame(point,false);frame();check(backend.saves==saves+1,"slider saves on its own release");
         backend.set(Setting::SnapAngle,45);frame();
-        // The - and + buttons stand on either side of the rail (menu_theme's FlatSlider).
-        const float reach=6*w/1600.f+state.fontPixels*.72f;
-        const ImRect rail(find("SnapAngle").min,find("SnapAngle").max);
         saves=backend.saves;
-        press(ImVec2(rail.Max.x+reach,rail.GetCenter().y));
+        nudge("SnapAngle",1);
+        const Hit rail=find("SnapAngle");
+        check(rail.max.y-rail.min.y>=56*w/1600.f-1,"- and + are at least 2 degrees tall");
         check(backend.read(Setting::SnapAngle,-1)==46 && backend.saves==saves+1,"+ steps the slider once and saves once");
-        press(ImVec2(rail.Min.x-reach,rail.GetCenter().y));
+        nudge("SnapAngle",-1);
         check(backend.read(Setting::SnapAngle,-1)==45 && backend.saves==saves+2,"- steps the slider back and saves once");
     }
     {
@@ -312,6 +323,11 @@ int main(int argc,char** argv) {
     check(!find("HudElement.Health").name.empty(),"Show all expands it in place");
     choose_level("Basic");check(find("HudDistance").name.empty(),"Basic hides advanced HUD sliders");
     choose_level("Debug");
+    {
+        const Hit last=find("tab:Debug");
+        auto* sidebar=ImGui::FindWindowByName(last.window.c_str());
+        check(sidebar && last.max.y<=sidebar->InnerClipRect.Max.y+1,"the last sidebar entry is not clipped");
+    }
     choose_tab(Tab::Debug);
     check(find("section:Legacy arm solver").name.empty(),"mode 4 legacy sections absent from actual UI");
     choose_level("Basic");settle();
@@ -338,6 +354,20 @@ int main(int argc,char** argv) {
     click("StereoMethod:2");check(backend.read(Setting::StereoMethod,-1)==2,"AFW segment selects AFW live");
     choose_level("Advanced");check(!find("DlssModel").name.empty(),"Advanced exposes model");
     choose_level("Debug");check(!find("StereoMethod:1").name.empty(),"Debug exposes AER");
+
+    // Both hands selected: - and + step each hand from its own value.
+    backend.set(Setting::ViewLevel,1);choose_tab(Tab::Hands);settle();
+    backend.values[static_cast<size_t>(Setting::HandPitch)]={10,-20};
+    click("hand:Both");nudge("HandCalibTrimPitch",1);
+    check(backend.read(Setting::HandPitch,0)==11 && backend.read(Setting::HandPitch,1)==-19,"+ with Both keeps each hand's own value");
+    nudge("HandCalibTrimPitch",-1);
+    check(backend.read(Setting::HandPitch,0)==10 && backend.read(Setting::HandPitch,1)==-20,"- with Both keeps each hand's own value");
+    click("hand:Right");
+    check(theme::stepped_value(1,1,.2f,4,"%.2fx")==1.04f && theme::stepped_value(0,1,-180,180,"%+.1f deg")==1 &&
+          theme::stepped_value(0,1,-150,150,"%+.1f cm")==1,"steps follow the value's format");
+    choose_tab(Tab::Aim);settle();
+    check(find("ReticleSizeL").min.y>find("ReticleSize").min.y && find("ReticleSizeL").min.y<find("PlasmidSharedAim").min.y,
+          "the two reticle sizes are drawn together");
 
     // Every row the model offers is on some page, at every level, in both hand modes.
     backend.set(Setting::Upscaler,2);
@@ -373,7 +403,10 @@ int main(int argc,char** argv) {
     }
     backend.set(Setting::ViewLevel,0);state.tab=Tab::Comfort;settle();
     click("HeightPopup");settle();save("popup-height");
-    check(!find("Height").name.empty() && !find("recenter:Standing").name.empty(),"the height popup opens");
+    // The Viewpoint card records "Height" too, so ask for the popup's.
+    check(std::any_of(hits.begin(),hits.end(),[](const Hit& hit) {
+              return hit.name=="Height" && hit.window.find("##Popup")!=std::string::npos;
+          }) && !find("recenter:Standing").name.empty(),"the height popup opens");
     press(ImVec2(5,static_cast<float>(h)-5));
     check(layout,"the footer stays inside the window at every tier");
     check(aligned,"slider rails are vertically centered on their labels on every page");

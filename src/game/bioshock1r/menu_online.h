@@ -1,6 +1,6 @@
 #pragma once
 // BS1: the main menu without 2K's online services (the Legacy Edition's "DNA": news, boot messages, account link).
-// The title page makes the game connect to 2K. With F10 Display > Main menu > Turn off 2K services on, that
+// The title page makes the game connect to 2K. With F10 System > Main menu > Turn off 2K services on, that
 // connection fails at once, and the game goes on as it does without one: no "connecting" box, no news panel, no
 // messages before the menu. The movie shows the account status by itself, so that clip is hidden.
 // ENGINE_NOTES docs/bioshock1/engine/hud-and-flash.md "The main menu's 2K services".

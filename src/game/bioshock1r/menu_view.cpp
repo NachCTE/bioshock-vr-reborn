@@ -36,7 +36,7 @@ void label(const char* text,bool slider=false,const char* key=nullptr) {
     ImGui::TableNextRow();ImGui::TableSetColumnIndex(0);
     float controlOffset=0;
     if(slider) {
-        const float railHeight=ImGui::GetFrameHeight();
+        const float railHeight=theme::stepper_height();
         const float textHeight=ImGui::CalcTextSize(text,nullptr,false,ImGui::GetContentRegionAvail().x).y;
         ImGui::SetCursorPosY(ImGui::GetCursorPosY()+std::max(0.f,(railHeight-textHeight)*.5f));
         controlOffset=std::max(0.f,(textHeight-railHeight)*.5f);
@@ -105,6 +105,7 @@ void control(Backend& backend,const Spec& s,int hand) {
     label(s.label,s.kind==Kind::Slider,s.key);
     ImGui::BeginDisabled(reason!=nullptr);
     bool changed=false,commit=false;
+    int step=0; // a press of - or +
     if(s.id==Setting::Upscaler || s.kind==Kind::Toggle) {
         bool on=s.id==Setting::Upscaler?upscaler==1 || upscaler==2:value!=0;
         const bool before=on;
@@ -126,9 +127,8 @@ void control(Backend& backend,const Spec& s,int hand) {
         }
         record(s.key,reason!=nullptr);
     } else if(s.kind==Kind::Slider) {
-        bool stepped=false;
-        changed=theme::slider("##value",&value,s.min,s.max,s.format,&stepped);
-        commit=stepped || ImGui::IsItemDeactivatedAfterEdit();
+        changed=theme::slider("##value",&value,s.min,s.max,s.format,&step);
+        commit=step!=0 || ImGui::IsItemDeactivatedAfterEdit();
         record(s.key,reason!=nullptr);
         // Float-backed integer preferences retain integer semantics.
         if(s.id==Setting::LaserDots || s.id==Setting::SwingCooldown || s.id==Setting::SwingDelay ||
@@ -157,7 +157,13 @@ void control(Backend& backend,const Spec& s,int hand) {
         if(changed) {value=static_cast<float>(current)+s.min;commit=true;}
     }
     ImGui::EndDisabled();
-    if((changed||commit) && !reason) send(backend,s,hand,value,commit);
+    if((changed||commit) && !reason) {
+        // With both hands selected, - and + move each hand from its own value; a drag sets both to one.
+        if(step && hand==-1 && s.scope==Scope::Hand) {
+            for(int h=0;h<2;++h)
+                backend.edit(s.id,h,theme::stepped_value(backend.read(s.id,h),step,s.min,s.max,s.format),true);
+        } else send(backend,s,hand,value,commit);
+    }
     if(reason) theme::note(reason);
     else if(s.id==Setting::LockOnDisabled) theme::note(s.help);
     else if(s.help && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) tip(s.help);
@@ -195,8 +201,8 @@ void resolution_controls(Backend& backend,ViewState& state) {
         state.pixelPercent=r.outputW && r.outputH ? 100.f*(static_cast<float>(r.outputW)/r.referenceW)*
             (static_cast<float>(r.outputH)/r.referenceH):100.f;
     ImGui::TextUnformatted("Total pixels (%)");ImGui::SetNextItemWidth(-1);
-    bool stepped=false;
-    theme::slider("##RenderPixels",&state.pixelPercent,25.f,400.f,"%.0f%%",&stepped);record("RenderPixels");
+    int step=0;
+    theme::slider("##RenderPixels",&state.pixelPercent,25.f,400.f,"%.0f%%",&step);record("RenderPixels");
     if(ImGui::IsItemHovered()) tip("100% is 2750 x 2850. Both axes scale together. Press Set resolution to apply.");
     uint32_t w=0,h=0;display::pixel_size(r.referenceW,r.referenceH,state.pixelPercent,&w,&h);
     ImGui::TextWrapped("Preview: %ux%u | now %ux%u",w,h,r.outputW,r.outputH);
@@ -341,7 +347,7 @@ void card(Backend& backend,ViewState& state,Level level,const Context& context,c
         if(name==kResolution) resolution_controls(backend,state);
         std::size_t count=0;const Spec* all=specs(count);
         if(c.rows && ImGui::BeginTable("settings",2,ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("label",0,.43f);ImGui::TableSetupColumn("value",0,.57f);
+            ImGui::TableSetupColumn("label",0,.40f);ImGui::TableSetupColumn("value",0,.60f);
             for(std::size_t i=0;i<count;++i) {
                 const Spec& s=all[i];
                 if(s.id==Setting::StereoMethod || s.tab!=state.tab || name!=s.section || !visible(s,level,context)) continue;
@@ -350,7 +356,11 @@ void card(Backend& backend,ViewState& state,Level level,const Context& context,c
                     ImGui::TableNextRow();ImGui::TableSetColumnIndex(0);
                     theme::note("Shoulder position");
                 }
+                // The two reticle sizes are drawn together; their rows stand apart in the catalogue.
+                if(s.id==Setting::ReticleSizeL) continue;
                 control(backend,s,state.hand);
+                if(s.id==Setting::ReticleSize && visible(spec(Setting::ReticleSizeL),level,context))
+                    control(backend,spec(Setting::ReticleSizeL),state.hand);
             }
             ImGui::EndTable();
         }
@@ -443,9 +453,9 @@ void height_popup(Backend& backend,const Context& context,float height) {
     if(!ImGui::BeginPopup("Height offset")) return;
     ImGui::TextUnformatted("Height offset");ImGui::SetNextItemWidth(theme::unit(540));
     ImGui::BeginDisabled(!context.engineReady);
-    bool stepped=false;
-    bool changed=theme::slider("##height",&height,-150,150,"%+.0f cm",&stepped);
-    bool commit=stepped || ImGui::IsItemDeactivatedAfterEdit();record("Height");
+    int step=0;
+    bool changed=theme::slider("##height",&height,-150,150,"%+.0f cm",&step);
+    bool commit=step!=0 || ImGui::IsItemDeactivatedAfterEdit();record("Height");
     ImGui::EndDisabled();
     if(changed||commit) backend.edit(Setting::Height,-1,height,commit);
     theme::note("Adjust your viewpoint height without changing world scale.");
@@ -571,7 +581,8 @@ void draw(Backend& backend,ViewState& state,const ViewOptions& options) {
         ImGui::PushFont(nullptr,ImGui::GetStyle().FontSizeBase*.82f);
         const float statusHeight=ImGui::CalcTextSize(status.c_str(),nullptr,false,std::max(1.f,display.x-statusX-pad)).y;
         ImGui::PopFont();
-        const float footerHeight=std::max(frame,statusHeight)+theme::unit(20);
+        const float stepper=theme::stepper_height();
+        const float footerHeight=std::max(stepper,statusHeight)+theme::unit(20);
         const float bodyHeight=std::max(theme::unit(50),display.y-headerHeight-footerHeight);
 
         float sideWidth=theme::unit(300);
@@ -590,9 +601,11 @@ void draw(Backend& backend,ViewState& state,const ViewOptions& options) {
         ImGui::PopStyleVar();
         if(side) {
             const int tabs=static_cast<int>(level==Level::Debug?Tab::Count:Tab::Debug);
+            // Every entry fits, at any text size.
+            const float each=(ImGui::GetContentRegionAvail().y-ImGui::GetStyle().ItemSpacing.y*(tabs-1))/tabs;
             for(int i=0;i<tabs;++i) {
                 const auto tab=static_cast<Tab>(i);
-                if(theme::nav(tab_name(tab),state.tab==tab)) state.tab=tab;
+                if(theme::nav(tab_name(tab),state.tab==tab,each)) state.tab=tab;
                 record((std::string("tab:")+tab_name(tab)).c_str());
             }
         }
@@ -611,16 +624,15 @@ void draw(Backend& backend,ViewState& state,const ViewOptions& options) {
         dl->AddRectFilled(ImVec2(origin.x,origin.y+footerTop),ImVec2(origin.x+display.x,origin.y+display.y),
             theme::bar_color(),ImGui::GetStyle().WindowRounding,ImDrawFlags_RoundCornersBottom);
         dl->AddLine(ImVec2(origin.x,origin.y+footerTop),ImVec2(origin.x+display.x,origin.y+footerTop),theme::line_color(),theme::unit(2));
-        const float row=footerTop+(footerHeight-frame)*.5f;
-        ImGui::SetCursorPos(ImVec2(pad,row));
-        ImGui::AlignTextToFramePadding();
+        const float row=footerTop+(footerHeight-stepper)*.5f;
+        ImGui::SetCursorPos(ImVec2(pad,row+(stepper-ImGui::GetFontSize())*.5f));
         ImGui::TextUnformatted("Text size");record("label:TextSize");
         ImGui::SetCursorPos(ImVec2(sliderX,row));
         ImGui::SetNextItemWidth(sliderWidth);
         float percent=text*100.f;
-        bool stepped=false;
-        const bool changed=theme::slider("##text",&percent,80,150,"%.0f%%",&stepped);
-        const bool commit=stepped || ImGui::IsItemDeactivatedAfterEdit();record("TextSize");
+        int step=0;
+        const bool changed=theme::slider("##text",&percent,80,150,"%.0f%%",&step);
+        const bool commit=step!=0 || ImGui::IsItemDeactivatedAfterEdit();record("TextSize");
         if(changed||commit) backend.edit(Setting::TextSize,-1,percent/100.f,commit);
         ImGui::SetCursorPos(ImVec2(statusX,footerTop+(footerHeight-statusHeight)*.5f));
         ImGui::PushTextWrapPos(display.x-pad);

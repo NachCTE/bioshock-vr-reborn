@@ -13,7 +13,7 @@ namespace bvr::b1r::hudel {
 // of SetRes (centerBox +160, rightBox +320 on a 1280x720 stage) and FFDec
 // renders of the clips with their imported art (tools\flash-decode.py, then
 // the movie merged with sharedlibrary.swf). They assume the stage fills the
-// capture; F10 > HUD > Element rectangles > Dump the HUD checks that.
+// capture; F10 > HUD & Menus > Element rectangles > Dump the HUD checks that.
 // ENGINE_NOTES "The HUD's pieces" has each one's clip and ActionScript.
 //
 // `priority`: the lower number owns an overlap (hud_elements_plan.h). `state`:

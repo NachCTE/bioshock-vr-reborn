@@ -154,7 +154,7 @@ struct Context {
     bool cameraHook = false;
     bool engineReady = false;
     int profileHand = -1;
-    int hudPiece = 0; // the piece F10 > HUD > Adjust a piece shows the placement rows of
+    int hudPiece = 0; // the piece F10 > HUD & Menus > Adjust a piece shows the placement rows of
     std::string profile;
     std::string notice;
     bool hasBackup = false; // a settings backup exists

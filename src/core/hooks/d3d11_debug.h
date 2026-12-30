@@ -1,6 +1,6 @@
 #pragma once
 // The D3D11 debug layer on the GAME's device, as a diagnostic the tester arms for the next
-// launch (F10 > Diagnostics, or `d3ddebug on|break|off`). Off, this module does nothing.
+// launch (F10 > Debug, or `d3ddebug on|break|off`). Off, this module does nothing.
 //
 // Why: a crash inside the NVIDIA driver on one of its worker threads (five headset runs on
 // 2026-10-10 under the alternate frame warp, always nvwgf2um.dll+0x48153A, a read at 0x9370)

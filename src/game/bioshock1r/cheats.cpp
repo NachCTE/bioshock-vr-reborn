@@ -356,7 +356,8 @@ void give_all_weapons(void* playerPawn) {
 
 void draw_panel() {
     namespace theme = menu::theme;
-    if (!theme::section("Weapons")) return;
+    // Captions, not collapsing headers: the panel's Cheats card holds both lists open.
+    ImGui::TextColored(theme::accent_color(), "Weapons");
     if (theme::button("Give all weapons")) request_all_weapons(false);
     ImGui::SameLine();
     if (theme::button("Give all weapons, upgraded")) request_all_weapons(true);
@@ -364,7 +365,7 @@ void draw_panel() {
                 "own developer functions. Upgraded: both upgrades on every weapon, as New Game Plus starts them. "
                 "Runs as soon as a weapon is in your hand. Saving keeps them.");
     if (*g_status) ImGui::TextWrapped("%s", g_status);
-    if (!theme::section("Plasmids and EVE")) return;
+    ImGui::TextColored(theme::accent_color(), "Plasmids and EVE");
     if (theme::button("Give all plasmids")) request_all_plasmids();
     theme::note("Every active plasmid made available, as the game's own developer command gives one, and the first six "
                 "equipped (the most the plasmid track holds). The rest are in the Gene Bank. Saving keeps them.");

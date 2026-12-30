@@ -5,6 +5,8 @@
 #include <wrl/client.h>
 #include <imgui_internal.h>
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -351,32 +353,46 @@ static bool Heading(const char* label, bool open)
     ImGui::PopStyleColor(2);
     return result;
 }
-static bool FlatSlider(const char* id,float* value,float min,float max,const char* format,bool* stepped)
+// About 2 degrees on the canvas, for the trigger.
+static float StepperHeight() { return std::max(ImGui::GetFrameHeight(), U(56)); }
+static float SteppedValue(float value,int direction,float min,float max,const char* format)
+{
+    const char* point=strchr(format,'.');
+    float scale=1; // of the last digit shown; rounding by it lands on the nearest float
+    for(int i=point?atoi(point+1):0;i>0;--i) scale*=10;
+    const float unit=1/scale;
+    // A hundredth of the range, at most 1 and at least what is shown; whole degrees and counts over wide ranges.
+    float step=std::max(unit,std::round(std::min(1.f,(max-min)/100.f)*scale)/scale);
+    if((strstr(format,"deg") && max-min>=10) || (scale==1 && max-min>=4)) step=1;
+    return std::clamp(std::round((value+direction*step)*scale)/scale,min,max);
+}
+static bool FlatSlider(const char* id,float* value,float min,float max,const char* format,int* step)
 {
     const ImVec2 start=ImGui::GetCursorScreenPos();
-    const float width=ImGui::CalcItemWidth(), height=ImGui::GetFrameHeight(), gap=U(6);
+    const float width=ImGui::CalcItemWidth(), height=step?StepperHeight():ImGui::GetFrameHeight(), gap=U(6);
     char low[64],high[64],text[64];
     sprintf_s(low,format,min);sprintf_s(high,format,max);
     // The value is set a little smaller. One width for most values, so the rails of a card end on one line.
     const float valueSize=ImGui::GetStyle().FontSizeBase*.85f;
     ImGui::PushFont(nullptr,valueSize);
-    const float readout=std::max({ImGui::GetFontSize()*3.8f,ImGui::CalcTextSize(low).x,ImGui::CalcTextSize(high).x});
+    const float readout=std::max({ImGui::GetFontSize()*3.6f,ImGui::CalcTextSize(low).x,ImGui::CalcTextSize(high).x});
     ImGui::PopFont();
-    const float button=stepped?ImGui::GetFontSize()*1.45f:0.f;
-    const float track=std::max(U(40),width-readout-gap*(stepped?3.f:1.f)-button*2);
-    const float left=start.x+(stepped?button+gap:0.f);
+    const float button=step?height:0.f;
+    const float track=std::max(U(40),width-readout-gap*(step?3.f:1.f)-button*2);
+    const float left=start.x+(step?button+gap:0.f);
     bool changed=false;
-    if(stepped) {
-        const float step=strstr(format,".0f") && max-min>=4 ? 1.f : (max-min)/100.f;
+    if(step) {
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(0,0));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,U(14));
         for(int side=0;side<2;++side) {
-            ImGui::SetCursorScreenPos(ImVec2(side?left+track+gap:start.x,start.y+(height-button)*.5f));
+            ImGui::SetCursorScreenPos(ImVec2(side?left+track+gap:start.x,start.y));
             if(ImGui::Button(side?"+##more":"-##less",ImVec2(button,button))) {
-                *value=std::clamp(*value+(side?step:-step),min,max);
-                changed=*stepped=true;
+                *step=side?1:-1;
+                *value=SteppedValue(*value,*step,min,max,format);
+                changed=true;
             }
         }
-        ImGui::PopStyleVar();
+        ImGui::PopStyleVar(2);
     }
     ImGui::SetCursorScreenPos(ImVec2(left,start.y));
     ImGui::SetNextItemWidth(track);
@@ -401,7 +417,10 @@ static bool FlatSlider(const char* id,float* value,float min,float max,const cha
     // The value is only drawn: tell the window it is there, or a popup sizes itself without it.
     auto& used=ImGui::GetCurrentWindow()->DC.CursorMaxPos.x;
     used=std::max(used,start.x+width);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+        ImVec2(ImGui::GetStyle().FramePadding.x,(height-ImGui::GetFontSize())*.5f));
     changed|=ImGui::SliderFloat(id,value,min,max,format,ImGuiSliderFlags_AlwaysClamp);
+    ImGui::PopStyleVar();
     if(!typing) {ImGui::PopStyleVar();ImGui::PopStyleColor(6);}
     return changed;
 }
@@ -489,9 +508,13 @@ bool button(const char* label,ImVec2 size,bool selected){
     if(selected) ImGui::PopStyleColor(3);
     return pressed;
 }
-bool slider(const char* id,float* value,float minimum,float maximum,const char* format,bool* stepped){
-    return g_flat?FlatSlider(id,value,minimum,maximum,format,stepped):PaintedSlider(id,value,minimum,maximum,format);
+bool slider(const char* id,float* value,float minimum,float maximum,const char* format,int* step){
+    return g_flat?FlatSlider(id,value,minimum,maximum,format,step):PaintedSlider(id,value,minimum,maximum,format);
 }
+float stepped_value(float value,int direction,float minimum,float maximum,const char* format){
+    return SteppedValue(value,direction,minimum,maximum,format);
+}
+float stepper_height(){return StepperHeight();}
 bool section(const char* label){return g_flat?Heading(label,false):Section(label,false);}
 void toggle(const char* id,bool* value){
     const float height=ImGui::GetFontSize()*1.2f, width=height*1.95f, frame=ImGui::GetFrameHeight();
@@ -504,8 +527,8 @@ void toggle(const char* id,bool* value){
     if(ImGui::IsItemHovered()) dl->AddRect(ImVec2(pos.x,top),ImVec2(end.x,top+height),ImGui::GetColorU32(kIvory),r,0,U(2));
     dl->AddCircleFilled(ImVec2(*value?end.x-r:pos.x+r,top+r),r*.74f,ImGui::GetColorU32(*value?kKnob:kIvory));
 }
-bool nav(const char* label,bool selected){
-    const float height=ImGui::GetFontSize()*1.75f, width=ImGui::GetContentRegionAvail().x;
+bool nav(const char* label,bool selected,float maxHeight){
+    const float height=std::min(ImGui::GetFontSize()*1.75f,maxHeight), width=ImGui::GetContentRegionAvail().x;
     const ImVec2 a=ImGui::GetCursorScreenPos(), b(a.x+width,a.y+height);
     const bool pressed=ImGui::InvisibleButton(label,ImVec2(width,height),ImGuiButtonFlags_EnableNav);
     const bool hovered=ImGui::IsItemHovered();
