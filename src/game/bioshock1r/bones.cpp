@@ -10784,6 +10784,7 @@ bool m4_frame(const FrameContext& ctx, void* handsActor, int held, const bool va
         const bool gpR = m && aim::gun_plasmid();
         second_hands::tick(handsActor, (c || gp || gpR) && aim::gameplay_view(), gp ? 0 : 1, gp || gpR);
         second_hands::keep_gun(handsActor, aim::gun_plasmid_on(), aim::gameplay_view());
+        if (!aim::gun_plasmid_on()) second_hands::hypo_by_game(handsActor, aim::gameplay_view());
         hud_elements::keep_ammo_with_gun(handsActor);
         // Their left arm drawn in place of the game's - except while the left hand is on the gun (the fore-grip, a
         // part or a magazine of the manual reload), when the game's left arm is the one that holds it.
