@@ -28,7 +28,7 @@ void set_enabled(bool on);
 bool enabled();
 
 // Once per CalcView, after screens::on_calcview (it needs the map and the top movie).
-void on_calcview(void* pc, void* viewActor);
+void on_calcview(void* pc, void* viewActor, const FRotator* view);
 
 // The scene is up: the menu rides the HUD panel over the live world.
 bool active();

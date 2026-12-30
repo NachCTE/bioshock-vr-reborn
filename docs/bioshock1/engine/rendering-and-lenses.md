@@ -1649,6 +1649,10 @@ The hidden actors are saved by name and instance number (`menu-scene-hidden.txt`
 On the second load 1062 of 1065 saved names were found; the timed pass then hid 11 more, actors the level spawns after its start, whose names differ per load.
 The timed pass counts as in the frame whatever was drawn in those 1.5 s, wherever the head looked.
 `vrmenuscene cull off|on|reset` shows the hidden actors again, looks again, or also deletes the file.
+2026-12-29 (#350): the pass runs only after 1.5 s with the view within 20 degrees of the scene's camera.
+A pass run while the head looked away (a headset not yet worn) hid the lighthouse's base and stairs, and the saved list only grows, so they stayed hidden.
+The file's first line carries `v2`, so a list saved before this is looked for again.
+The body transfer stands down behind the menu: its yaw write does not stick on the pinned player, and each 2 s retry moved the view 1.1 degrees for a frame.
 
 **Memory: a level change holds two maps.** `UGameEngine::LoadMap` is RVA `0x4D7FB0` (engine vtable slot `+0x174`; the
 wrapper `Browse` calls is `0x4DA970`, slot `+0x178`). It drops the old level and collects garbage (`0x6F0D30`) before it

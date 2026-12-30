@@ -2651,7 +2651,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // flows draw over a live world, so no render-side signal can see them; the
     // engine's own movie stack names them exactly.
     screens::on_calcview(self, viewActor ? *viewActor : nullptr);
-    if (!quick_boot::on_calcview()) menu_scene::on_calcview(self, viewActor ? *viewActor : nullptr);
+    if (!quick_boot::on_calcview()) menu_scene::on_calcview(self, viewActor ? *viewActor : nullptr, rot);
     menu_pause(self, viewActor ? *viewActor : nullptr, strictGameplay);
     room_capture::on_calcview(strictGameplay); // the per-level room and the capture sweep
     // 2026-10-23 the animation snapshots' label (core/gfx/anim_shots): what is playing now, empty when nothing is -
@@ -2795,8 +2795,10 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     aim::set_aids_suppressed(noAids); // the ones drawn into the eye image, which core never sees
 
     {
+        // Not behind the main menu: the scene's camera is fixed, and a yaw written to its pinned player does not stick,
+        // so every retry moved the view aside for a frame (#350).
         int32_t moved = body::on_calcview(self, viewActor ? *viewActor : nullptr,
-                                          gameYawUnitsRaw, residualUnits, vrDrove);
+                                          gameYawUnitsRaw, residualUnits, vrDrove && !menu_scene::active());
         // Absorb EXACTLY what the body took - never the amount we asked for.
         // These two are the same integer, which is what makes the invariant a
         // theorem instead of a tolerance.
