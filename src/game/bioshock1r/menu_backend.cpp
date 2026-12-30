@@ -428,6 +428,8 @@ public:
         // A paused game may not drain the game-thread queue this frame. Keep
         // showing the pending edit, including on release, so the old module
         // value cannot overwrite the final slider sample before it is saved.
+        // Here and not in raw_read: saving the debug defaults must keep the player's own fallback value.
+        if(const float mm=vr::headset_eye_separation_mm();id==S::EyeSeparation && mm>0) return mm;
         std::lock_guard<std::mutex> lock(g_mutex);
         const auto scope=spec(id).scope;
         for(auto i=g_edits.rbegin();i!=g_edits.rend();++i)
@@ -459,6 +461,7 @@ public:
         c.cameraHook=camera::hook_live();c.engineReady=c.cameraHook;
         c.hudPiece=static_cast<int>(hud_elements::menu_read(S::HudPiece));
         vr::HeadPose pose{};c.tracking=vr::peek_head_pose(pose);
+        c.headsetEyes=vr::headset_eye_separation_mm()>0;
         std::lock_guard<std::mutex> lock(g_mutex);
         c.profile=g_profile;c.profileHand=g_profileHand;c.notice=g_notice;
         c.hasBackup=g_hasBackup.load();

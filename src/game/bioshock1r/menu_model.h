@@ -150,6 +150,7 @@ struct Context {
     bool solverV2 = false;
     bool hasSolverChoice = false;
     bool tracking = false;
+    bool headsetEyes = false; // the headset gives the eye distance, so the slider only shows it
     bool cameraHook = false;
     bool engineReady = false;
     int profileHand = -1;

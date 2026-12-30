@@ -133,6 +133,9 @@ void preference_tests() {
     b.set(Setting::AmmoModifier,2);
     check(disabled_reason(spec(Setting::R3Jump),b,1)!=nullptr,"R3 conflict is explained");
     check(disabled_reason(spec(Setting::ModelPitch),b,0)!=nullptr,"wrong-hand profile editing disabled");
+    check(disabled_reason(spec(Setting::EyeSeparation),b,-1)==nullptr,"eye separation is free without a headset value");
+    b.ctx.headsetEyes=true;
+    check(disabled_reason(spec(Setting::EyeSeparation),b,-1)!=nullptr,"eye separation only shows the headset's value");
 }
 }
 int main(int argc,char** argv) {
