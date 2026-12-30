@@ -2787,7 +2787,8 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     // can never disagree. A menu hides ours alone: the game draws no reticle
     // there, and its setting is not to change under a save.
     // The rescue of a Little Sister runs on the player's own camera, so no scene owns the view: the hands' state tells it.
-    const bool noAids = screens::view_covered() ||
+    // With F10 up too: its beam is the pointer, and the aim laser drawn into the eye image would stay on screen.
+    const bool noAids = bvr::overlay::visible() || screens::view_covered() ||
                         aids_hidden(aim_suppressed(), screens::player_out_of_play(), hud_elements::menu_over_hands(),
                                     hands_state::current(hands::hands_actor()) == hands_state::State::Scripted,
                                     research_camera::in_hand());

@@ -64,7 +64,9 @@ The first open lands on Controls and later opens return to the last category, as
 - Holding the trigger on the header moves the panel: the ray's yaw turns it around the player and its height follows the ray.
 - The pose is still latched at each open, in front of the player, plus the offset left by the last drag (kept for the session, not saved).
 At a later open that offset is limited to 40 degrees of turn and 30 of height, so the panel cannot open out of view.
-The panel is worked like the game's menus: the game's hands (or the controllers) are drawn over it and a beam from the gun's hand points, in place of the arrow. SteamVR keeps the panel on top of the hands.
+The panel is worked like the game's menus: the game's hands (or the controllers) are drawn over it and a beam from the gun's hand points, in place of the arrow. 
+SteamVR draws a quad over every projection layer, so there the panel is flat and drawn into the eye images, under the hands.
+The in-image aim laser is hidden while the panel is open.
 - The panel is opaque, so it can cover the hands, the gun or the HUD while they are being tuned; the player drags it aside once.
 - Body text is about 1 degree tall and rows at least 2 degrees, at Text size 100%.
 - The desktop mirror shows the canvas letterboxed, and the real mouse maps into the same rectangle.

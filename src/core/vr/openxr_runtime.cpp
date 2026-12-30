@@ -397,6 +397,7 @@ bool g_screensInEyes = false;  // this submit's layers leave them out
 bool g_modelBehindScreen = false; // the last submit had the standing model: its quads would cover a screen in the image
 struct OwnTexture { ID3D11Texture2D* tex; ID3D11ShaderResourceView* srv; };
 OwnTexture g_eyeScreenHud{}, g_eyeHands[2] = {}; // the HUD image's copy; each eye's image with the hands' mask in alpha
+OwnTexture g_eyeScreenPanel{}; // the F10 panel's copy, for the eye images
 struct ImageView { ID3D11Texture2D* tex; ID3D11RenderTargetView* rtv; };
 std::vector<ImageView> g_eyeImageRtvs;
 XrSwapchain g_fgSwapchains[2] = {XR_NULL_HANDLE, XR_NULL_HANDLE};
@@ -2826,6 +2827,7 @@ void destroy_eye_screens() {
     for (auto& v : g_eyeImageRtvs) v.rtv->Release();
     g_eyeImageRtvs.clear();
     drop(g_eyeScreenHud);
+    drop(g_eyeScreenPanel);
     for (OwnTexture& t : g_eyeHands) drop(t);
     g_eyeScreenCount = 0;
     g_eyeScreenDrawn[0] = g_eyeScreenDrawn[1] = false;
@@ -4792,6 +4794,17 @@ bool menu_pointer_ray(MenuPointerRay* out) {
 
 // An adapter with its own F10 panel size is worked like the game's menus: the beam, and the hands over it.
 bool f10_as_menu() { return bvr::overlay::visible() && bvr::overlay::panel_span_deg() > 0.0f; }
+
+// SteamVR draws a quad over every projection layer, so the hands cannot go over an F10 panel that is a layer: the panel
+// goes into the eye images instead, under the hands, as the menus do. True = the images have it, leave the layer out.
+bool keep_f10_in_eyes(const XrCompositionLayerQuad& panel, ID3D11Texture2D* tex, uint32_t w, uint32_t h) {
+    if (!g_fgInEyes || !f10_as_menu() || g_modelBehindScreen || panel.space != g_space || !ensure_own(g_eyeScreenPanel, w, h))
+        return false;
+    g_context->CopyResource(g_eyeScreenPanel.tex, tex);
+    g_fgWanted = true; // the next eye images bring their hands' mask
+    keep_eye_screen(panel, g_eyeScreenPanel.srv, static_cast<float>(w), static_cast<float>(h));
+    return g_eyeScreenDrawn[0] && g_eyeScreenDrawn[1];
+}
 
 // The beam on the F10 panel, built after the panel's layer so that it is on top of it.
 uint32_t build_f10_pointer(XrCompositionLayerQuad* quads, int budget) {
@@ -6840,7 +6853,8 @@ void on_present_end(IDXGISwapChain* swapchain) {
                         const float yaw=(f[0]*f[0]+f[2]*f[2]>0.01f)?atan2f(-f[0],-f[2]):0.0f;
                         std::lock_guard<std::mutex> lk(g_overlayPoseMutex);
                         // Curved: the cylinder's centre is the head, its wall at the panel's depth.
-                        g_overlayCurved=g_cylinderExtEnabled && td.Height>0;
+                        // Flat where it is drawn into the eye images (keep_f10_in_eyes): only quads go there.
+                        g_overlayCurved=g_cylinderExtEnabled && td.Height>0 && !(g_fgInEyes && span>0);
                         g_overlayHead[0]=hp.px;g_overlayHead[1]=hp.py;g_overlayHead[2]=hp.pz;
                         g_overlayHeadYaw=yaw;g_overlayDepth=geometry.depth;
                         bvr::overlay::reopen_offset(geometry.depth,g_overlayOffsetYaw,g_overlayOffsetUp);
@@ -6888,7 +6902,8 @@ void on_present_end(IDXGISwapChain* swapchain) {
                                 overlayCyl.centralAngle=g_overlayCyl[1];
                                 overlayCyl.aspectRatio=g_overlayCyl[2];
                                 layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&overlayCyl);
-                            } else
+                            } else if(layers[0]!=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj) ||
+                                      !keep_f10_in_eyes(overlayQuad,tex,td.Width,td.Height))
                                 layers[layerCount++]=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&overlayQuad);
                         }
                     }
@@ -6898,7 +6913,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
     }
 
     // An F10 that is worked like a menu: the game's hands (or the controllers) and the beam go over its panel.
-    // ponytail: SteamVR (g_fgInEyes) keeps the panel on top of the hands; the cylinder is not drawn into the eyes.
+    // SteamVR (g_fgInEyes) has its hands already: keep_f10_in_eyes drew the panel under them.
     if (layerCount && f10_as_menu() && bvr::overlay::layer_texture()) {
         const auto* frameProj =
             layers[0] == reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj) ? &proj : nullptr;
