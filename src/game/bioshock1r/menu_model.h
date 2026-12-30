@@ -156,7 +156,7 @@ struct Context {
     int hudPiece = 0; // the piece F10 > HUD > Adjust a piece shows the placement rows of
     std::string profile;
     std::string notice;
-    bool hasBackup = false; // a settings backup exists (Display > Settings backup)
+    bool hasBackup = false; // a settings backup exists
 };
 enum class Action { Recenter, RecenterScreen, SaveDebugDefaults, RetrySave, ResetMenuOverrides, Close,
     BackupSettings, RestoreDefaults, RestoreBackup };

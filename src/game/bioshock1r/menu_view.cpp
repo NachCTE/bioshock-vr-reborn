@@ -288,29 +288,6 @@ void draw_page(Backend& backend,ViewState& state,Level level,const Context& cont
         }
         ImGui::PopID();
     }
-    if(state.tab==Tab::Display && section("Settings backup")) {
-        struct Choice { const char* label; const char* ask; Action action; bool enabled; };
-        const Choice choices[]={
-            {"Restore defaults","Replace ALL your settings and calibration with the defaults?",Action::RestoreDefaults,true},
-            {"Create backup",context.hasBackup?"Replace the previous backup with the current settings?":
-                "Save a copy of the current settings?",Action::BackupSettings,true},
-            {"Restore backup","Replace your settings with the backup?",Action::RestoreBackup,context.hasBackup}};
-        for(const auto& c:choices) {
-            ImGui::PushID(c.label);
-            ImGui::BeginDisabled(!c.enabled);
-            if(theme::button(c.label,ImVec2(-1,0))) ImGui::OpenPopup("confirm");
-            record(c.label);
-            ImGui::EndDisabled();
-            if(ImGui::BeginPopupModal("confirm",nullptr,ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoTitleBar)) {
-                ImGui::TextUnformatted(c.ask);
-                if(theme::button("Yes")) {backend.action(c.action);ImGui::CloseCurrentPopup();}
-                ImGui::SameLine();if(theme::button("Cancel")) ImGui::CloseCurrentPopup();
-                ImGui::EndPopup();
-            }
-            ImGui::PopID();
-        }
-        theme::note("A restore applies the next time the game starts. The replaced files are kept in settings-backups.");
-    }
     if(state.tab==Tab::Cheats || state.tab==Tab::Runtime || state.tab==Tab::Diagnostics)
         backend.diagnostics(state.tab);
     if(level==Level::Debug && state.tab==Tab::Diagnostics) {
@@ -421,6 +398,33 @@ void draw(Backend& backend,ViewState& state,const ViewOptions& options) {
             ImGui::TableSetColumnIndex(3);
             if(theme::button("Close",ImVec2(-1,0))) backend.action(Action::Close);
             record("Close");
+            ImGui::EndTable();
+        }
+        // Settings backup: above the tabs, so no page can hide it. A restore applies at the next launch.
+        if(ImGui::BeginTable("backup",3,ImGuiTableFlags_SizingStretchSame)) {
+            struct Choice { const char* label; const char* ask; Action action; bool enabled; };
+            const Choice choices[]={
+                {"Restore defaults","Replace ALL settings and calibration with the defaults?\nApplies when the game next starts.",
+                    Action::RestoreDefaults,true},
+                {"Create backup",context.hasBackup?"Replace the previous backup with the current settings?":
+                    "Save a copy of the current settings?",Action::BackupSettings,true},
+                {"Restore backup","Replace the settings with the backup?\nApplies when the game next starts.",
+                    Action::RestoreBackup,context.hasBackup}};
+            for(const auto& c:choices) {
+                ImGui::TableNextColumn();
+                ImGui::PushID(c.label);
+                ImGui::BeginDisabled(!c.enabled);
+                if(theme::button(c.label,ImVec2(-1,0))) ImGui::OpenPopup("confirm");
+                record(c.label);
+                ImGui::EndDisabled();
+                if(ImGui::BeginPopupModal("confirm",nullptr,ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoTitleBar)) {
+                    ImGui::TextUnformatted(c.ask);
+                    if(theme::button("Yes")) {backend.action(c.action);ImGui::CloseCurrentPopup();}
+                    ImGui::SameLine();if(theme::button("Cancel")) ImGui::CloseCurrentPopup();
+                    ImGui::EndPopup();
+                }
+                ImGui::PopID();
+            }
             ImGui::EndTable();
         }
         const int tabCount=level==Level::Debug?10:8;

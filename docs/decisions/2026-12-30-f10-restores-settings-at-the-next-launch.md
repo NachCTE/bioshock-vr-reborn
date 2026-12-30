@@ -1,6 +1,6 @@
 # F10 restores settings at the next launch (BS1)
 
-F10 > Display > Settings backup has three buttons: Restore defaults, Create backup and Restore backup.
+F10 has three buttons above the tabs, so no page hides them: Restore defaults, Create backup and Restore backup.
 Settings from an earlier version survive an update, and the game had no way to drop them or to keep a known-good set.
 
 ## Choices
