@@ -170,6 +170,20 @@ struct GunKeep {
     }
 };
 
+// ---- a weapon in hand, across an equip -----------------------------------------------------------------------------
+// An equip leaves the hands empty for some frames (the gun asked back after a plasmid change, a weapon change). Read as
+// "no gun", that destroyed the second hands and let a wheel's held hand swap reach the game, which puts the gun away.
+struct WeaponLatch {
+    static constexpr uint64_t kGapMs = 1000; // the simulator's re-equip gap is about 350 ms
+    uint64_t seenMs = 0;
+    // `plasmidInHand`: the game's hands are in plasmid mode, which ends it at once. `known`: the held item is read.
+    bool step(bool plasmidInHand, bool known, uint64_t nowMs) {
+        if (plasmidInHand) seenMs = 0;
+        else if (known) seenMs = nowMs;
+        return seenMs && nowMs - seenMs < kGapMs;
+    }
+};
+
 // ---- the aim aids (laser, reticle) --------------------------------------------------------------------------------
 // 2026-12-16: the wrench and the research camera do not shoot along a ray: no aid while one is in hand. Nor before
 // the item is known (an empty key): a wrench just picked up showed the laser until its name was read.
