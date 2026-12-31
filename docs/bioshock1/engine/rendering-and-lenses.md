@@ -1487,6 +1487,7 @@ it is drawn after the flashes and hides them.
 2026-12-30 (#67), checked on VRTest in the simulator: `Rec_EyeVeins`, `Damage_Left`, `Damage_Right`, `Int_SheetingWater`, `ScreenDrips`, `Med_HeadSteam`, `Rec_FrostOver`, `GathererSaveWhiteOut` and `PlayerDeathOverlay` each reach every edge of both eyes.
 So does the flash and blood of real self-damage (the VRTest kit with `vrtest god off`, a grenade fired at the floor).
 No effect showed as a rectangle.
+With the per-eye camera turn on (both eyes every frame, 2026-12-31), `Rec_EyeVeins` and `ScreenDrips` also cover both eyes to every edge.
 The two textureless 5-vertex gameswf fills that stay on the HUD panel are the health and EVE bar colours, not damage or water tints (`aim-and-fire.md`).
 
 The classes are found with `StaticFindObject(UClass*, UObject* Outer, const TCHAR* name, BOOL exactClass)`, cdecl, RVA
