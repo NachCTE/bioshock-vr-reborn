@@ -4,6 +4,7 @@
 #include "palette.h"
 #include "patterns.h"
 #include "hud_elements.h"
+#include "temporal.h"
 #include "core/hooks/d3d11_hook.h"
 #include "core/gfx/frame_inspector.h"
 #include "core/ui/overlay.h"
@@ -724,6 +725,7 @@ void draw(ID3D11DeviceContext* ctx) {
     ctx->OMSetBlendState(g_blend, nullptr, 0xFFFFFFFF);
     ctx->OMSetDepthStencilState(g_dss[func], 0);
     ctx->DrawIndexed(static_cast<UINT>(g_model.indices.size()), 0, 0);
+    temporal::mask_mod_draw(ctx, static_cast<unsigned>(g_model.indices.size()), true);
     if (cam.screenOn && g_picValid) {
         ctx->IASetInputLayout(nullptr);
         ctx->VSSetShader(g_screenVs, nullptr, 0);
@@ -731,6 +733,7 @@ void draw(ID3D11DeviceContext* ctx) {
         ctx->PSSetShaderResources(3, 1, &g_picSrv);
         ctx->PSSetSamplers(1, 1, &g_clamp);
         ctx->Draw(kScreenVertices, 0);
+        temporal::mask_mod_draw(ctx, kScreenVertices, false);
     }
     if (g_draws.fetch_add(1, std::memory_order_relaxed) == 0) BVR_LOG("[camdraw] the camera drawn with the hands");
 }
