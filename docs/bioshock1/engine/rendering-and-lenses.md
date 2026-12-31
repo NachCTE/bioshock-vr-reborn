@@ -59,6 +59,26 @@ dumps (proj m00 factor through a combined matrix; camera held still). This is th
 independent ground truth that rendered hfov == the UShockUserSettings option value, and
 the future patch point for asymmetric per-eye projections (post-v1 backlog).
 
+### Fewer pixels for the same eye: each eye's camera turned (issue #135, default OFF)
+
+A Quest 3 eye through VDXR is 54 deg outward, 40 inward, 44 up and 55 down (`tools/xrsim/quest3-vdxr.ini`).
+The engine renders one symmetric frustum, so covering that eye takes 108 deg of hfov at the recommended size's aspect, and about a third of it is outside the eye.
+An exact off-centre projection would save 32.5 percent of the pixels, but it needs the engine's projection matrix, the screen-ray block it derives in cb0 (floats 12..18) and the foreground pass patched alike, which has not been reverse engineered.
+The option `EyeCant` (F10 > Graphics, or `vrasym on|off`) does without: it turns each eye's render camera to the middle of that eye's own fov (7 deg outward, 5.5 down), renders a symmetric frustum that covers it (`src/game/bioshock1r/eye_cant.h`) and tags the layer's pose with the same turn (`set_eye_cant` in core).
+Only the build's own CalcView is turned, so movement, AI and audio keep the head's orientation.
+
+Measured in the simulator (`-Headset quest3`, 1500x1554, 2026-12-30):
+
+- The hfov that covers both eyes drops from 108.1 to 104 deg.
+- At the same pixel density the render shrinks from 1500x1554 to 1309x1435, 80.6 percent of the pixels; the mod logs that size, and the user has to pick it, since the option does not resize anything.
+- At that size the game's own world lens reads 101 deg and the eye stays covered.
+- With the option off and on, against a forced 109 deg symmetric render, the static geometry lands on the same pixels (best shift 0,0 in both eyes), hands included, also with the head turned and rolled, and with DLSS on (there the difference stayed at the noise of the animated light).
+- The gain is against a render that covers the whole eye: a game FOV of 100, with no forced headset FOV, renders fewer pixels still and leaves black borders (77 to 80 percent of the eye image lit against 91 to 96).
+
+It applies only with both eyes rendered every frame: AER and AFW rebuild one eye from the other and assume parallel cameras, so the option stands down under them.
+The HUD panel, the aim laser and the menus are world quads and do not turn.
+Open and headset-only: effects the game draws in screen space (water on the lens, damage and injection overlays) are centred 14 deg apart between the eyes, and what the game finds by the camera's direction was not tested.
+
 **Scene-draw architecture (DR-5) - TWO-THREAD render command queue.** Session-4 model
 (byte walk 2026-07-24) CORRECTED by session-5 live hooks: what session 4 called the
 "frame root" (0x61D0F0) never runs in gameplay (pass-through hook: 0 entries / 70 s of
@@ -1467,6 +1487,7 @@ it is drawn after the flashes and hides them.
 2026-12-30 (#67), checked on VRTest in the simulator: `Rec_EyeVeins`, `Damage_Left`, `Damage_Right`, `Int_SheetingWater`, `ScreenDrips`, `Med_HeadSteam`, `Rec_FrostOver`, `GathererSaveWhiteOut` and `PlayerDeathOverlay` each reach every edge of both eyes.
 So does the flash and blood of real self-damage (the VRTest kit with `vrtest god off`, a grenade fired at the floor).
 No effect showed as a rectangle.
+With the per-eye camera turn on (both eyes every frame, 2026-12-31), `Rec_EyeVeins` and `ScreenDrips` also cover both eyes to every edge.
 The two textureless 5-vertex gameswf fills that stay on the HUD panel are the health and EVE bar colours, not damage or water tints (`aim-and-fire.md`).
 
 The classes are found with `StaticFindObject(UClass*, UObject* Outer, const TCHAR* name, BOOL exactClass)`, cdecl, RVA

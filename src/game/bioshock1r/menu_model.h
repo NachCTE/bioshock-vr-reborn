@@ -56,7 +56,7 @@ enum class Setting {
     BodyFollow, BodyRate, BodyDeadzone, RemoveBob, Vignette, VignetteStrength, WorldScale, ViewForward,
     CineDrive, HideBars, SceneTurning, SceneTurnRate, SceneRecentre, RotationFollow,
     HudPanel, HudDistance, HudWidth, HudHeight, HudSpread, HudSpreadY,
-    CustomFov, GameFov, ScreenPlacement, ScreenHeight, ScreenWidth, AutoStart,
+    CustomFov, GameFov, EyeCant, ScreenPlacement, ScreenHeight, ScreenWidth, AutoStart,
     HandMode, HandEnabled, ArmSolver, ArmTwist, HumerusTwist, WristFollow, ElbowSmoothing,
     LatePosition, GripRoll, ModelAimPose, HideInactive, ArmAppearance, FreeArmAppearance,
     AnimationAllowed, EquipAnimation, RenderLock, RenderLateral, RenderDepth,

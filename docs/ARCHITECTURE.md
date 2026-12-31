@@ -110,6 +110,8 @@ Known hard parts of re-entry and their mitigations:
 - **Asymmetric frusta**: phase 1 renders a symmetric FOV circumscribing the per-eye asymmetric
   frustum and submits matching symmetric XrFovf (slight pixel waste, correct output); phase 2
   patches the projection constant buffer for exact frusta.
+  BS1 has an option in between, default off: each eye's camera turned to the middle of its own fov
+  (`docs/bioshock1/engine/rendering-and-lenses.md`, issue #135).
 - **32-bit memory**: check/patch the LAA flag (tools/check-laa.ps1, deploy backup). Two eye
   swapchains at Quest-3-ish res ≈ 36 MB; total added GPU-visible ≈ well under 150 MB.
   `renderScale` config knob from day one.

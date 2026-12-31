@@ -18,6 +18,7 @@
 #include "core/input/swing.h"
 #include "core/input/xinput_bridge.h"
 #include "game/bioshock1r/comfort_vignette.h"
+#include "game/bioshock1r/eye_cant.h"
 #include "core/util/log.h"
 #include "game/bioshock1r/aim.h"
 #include "game/bioshock1r/alt_eye.h"
@@ -517,6 +518,56 @@ void apply_eye_offset(FVector* loc, const FRotator& rot, int sign) {
     loc->z += right[2] * halfIpdUu;
 }
 
+// Issue #135 (default OFF): each eye's camera turned to the middle of its own fov, so the symmetric
+// frustum the engine renders can be narrower (eye_cant.h). On, it sets the render fov itself, whatever the game
+// FOV settings say. Both eyes every frame only: the alternate-eye methods rebuild one eye from the other and
+// assume the two cameras are parallel.
+std::atomic<bool> g_eyeCant{false};
+eye_cant::Cant g_cant[2]; // game thread: this tick's turns, zero while not applied
+
+// This tick's turns, and the hfov that covers both eyes with them; 0 while the option is not applied.
+float plan_eye_cant(bool apply) {
+    g_cant[0] = g_cant[1] = {};
+    float lrud[2][4];
+    uint32_t w = 0, h = 0;
+    bvr::vr::eye_output_size(&w, &h);
+    const float fullHfovDeg = bvr::vr::suggested_hfov_deg(); // what covers both eyes unturned
+    if (!apply || !g_eyeCant.load(std::memory_order_relaxed) || !w || !h || fullHfovDeg <= 0.0f ||
+        !bvr::vr::headset_eye_fov(0, lrud[0]) || !bvr::vr::headset_eye_fov(1, lrud[1]))
+        return 0.0f;
+    for (int e = 0; e < 2; ++e) g_cant[e] = eye_cant::solve(lrud[e][0], lrud[e][1], lrud[e][2], lrud[e][3]);
+    const float needH = fmaxf(g_cant[0].tanH, g_cant[1].tanH), needV = fmaxf(g_cant[0].tanV, g_cant[1].tanV);
+    const float aspect = static_cast<float>(w) / static_cast<float>(h);
+    // Rounded up: the option field is a whole number of degrees.
+    const float hfov = fminf(ceilf(2.0f * atanf(fmaxf(needH, needV * aspect)) * 57.29578f), 160.0f);
+    static float logged = 0.0f;
+    static uint32_t loggedW = 0;
+    if (hfov != logged || w != loggedW) {
+        logged = hfov;
+        loggedW = w;
+        const float fullTanH = tanf(fullHfovDeg * 0.5f / 57.29578f);
+        const float kw = needH / fullTanH, kh = needV / (fullTanH / aspect);
+        BVR_LOG("[b1r] eye cant: L yaw %.2f pitch %.2f, R yaw %.2f pitch %.2f deg, hfov %.1f -> %.1f. Against the "
+                "unturned fov at the same pixel density: render %.0fx%.0f in place of %ux%u (%.1f%% of the pixels)",
+                g_cant[0].yaw * 57.29578f, g_cant[0].pitch * 57.29578f, g_cant[1].yaw * 57.29578f,
+                g_cant[1].pitch * 57.29578f, fullHfovDeg, hfov, w * kw, h * kh, w, h, 100.0f * kw * kh);
+    }
+    return hfov;
+}
+
+// Turn one eye's render camera (after its eye offset, which stays on the head's own axes).
+void apply_eye_cant(FRotator* rot, int eye) {
+    const eye_cant::Cant& c = g_cant[eye];
+    if (c.yaw == 0.0f && c.pitch == 0.0f) return;
+    float base[4], turn[4], out[4];
+    ue_rot_to_quat(*rot, base);
+    // UE yaw grows to the right, the cant's to the left.
+    ue_rot_to_quat(FRotator{static_cast<int32_t>(c.pitch * kRotUnitsPerRadian),
+                            static_cast<int32_t>(-c.yaw * kRotUnitsPerRadian), 0}, turn);
+    bvr::xrmath::quat_mul(base, turn, out);
+    *rot = ue_quat_to_rot(out);
+}
+
 // Automated-test seam: %LOCALAPPDATA%\BioshockVR\command.txt is polled at 1 Hz
 // on the game thread; when its write time changes, every line is applied and
 // logged. Lets a test harness drive the debug controls without the overlay.
@@ -697,6 +748,10 @@ void apply_command(const char* cmd, const char* args) {
                 on ? "ON" : "off",
                 g_fgFovWritten.load(std::memory_order_relaxed),
                 g_fgFovK.load(std::memory_order_relaxed));
+    } else if (strcmp(cmd, "vrasym") == 0) {
+        const bool on = strncmp(args, "on", 2) == 0;
+        if (on || strncmp(args, "off", 3) == 0) g_eyeCant.store(on, std::memory_order_relaxed);
+        BVR_LOG("[b1r] eye cant %s", g_eyeCant.load(std::memory_order_relaxed) ? "ON" : "off");
     } else if (strcmp(cmd, "fginfo") == 0) {
         BVR_LOG("[b1r] fginfo: pc=%p viewActor=%p hands=%p weapon=%p (fsweep/hexdump "
                 "targets)",
@@ -1682,7 +1737,10 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
             GetTickCount64() - g_srBaseStampMs <= 100) {
             *loc = g_srBaseLoc;
             *rot = g_srBaseRot;
-            if (g_srBaseEyed) apply_eye_offset(loc, *rot, +1);
+            if (g_srBaseEyed) {
+                apply_eye_offset(loc, *rot, +1);
+                apply_eye_cant(rot, 1);
+            }
             g_eyeCamLoc[1] = *loc; // fg view-sync stash, RIGHT eye
             g_eyeCamRot[1] = *rot;
             g_eyeCamStampMs[1] = GetTickCount64();
@@ -1701,6 +1759,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     g_original(self, edx, viewActor, loc, rot);
     menu_scene::override_camera(loc, rot);
     scenedraw::note_calcview();
+    g_cant[0] = g_cant[1] = {}; // planned again below while the VR drive runs
     int aerSignApplied = 0; // the AlternateEye offset this build renders with (temporal guides)
     FVector aerEyeTranslation{}; // render-only offset; never move the head/shoulders with it
 
@@ -2131,6 +2190,11 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         vrFov = g_forceHeadsetFov.load(std::memory_order_relaxed)
                     ? bvr::vr::suggested_hfov_deg()
                     : 0.0f; // 0 = leave the game's own FOV in place
+        // Issue #135: with each eye's camera turned to its own fov, the fov that takes (off: vrFov unchanged).
+        if (const float cantFov = plan_eye_cant(strictGameplay && !bvr::vr::cinematic_active() &&
+                                                scenedraw::stereo_active() && alt_eye::method() == alt_eye::kBoth);
+            cantFov > 0.0f)
+            vrFov = cantFov;
         vrDrove = true;
 
         // In-headset telemetry (vrbones log on): the RAW head sample this
@@ -2573,6 +2637,14 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
         // so this suppression is load-bearing, not belt-and-suspenders.
         g_srBaseEyed = strictGameplay && !bvr::vr::cinematic_active();
         if (g_srBaseEyed) apply_eye_offset(loc, *rot, -1);
+        // Issue #135: the render view only - the engine's other CalcView calls steer movement, AI and audio, and
+        // must not see a turned camera. Core is told in the same place, so the claim follows the render.
+        if (scenedraw::in_gameplay_build()) {
+            if (g_srBaseEyed) apply_eye_cant(rot, 0);
+            const float yaw[2] = {g_srBaseEyed ? g_cant[0].yaw : 0.0f, g_srBaseEyed ? g_cant[1].yaw : 0.0f};
+            const float pitch[2] = {g_srBaseEyed ? g_cant[0].pitch : 0.0f, g_srBaseEyed ? g_cant[1].pitch : 0.0f};
+            bvr::vr::set_eye_cant(yaw, pitch);
+        }
         g_eyeCamLoc[0] = *loc; // fg view-sync stash, LEFT eye
         g_eyeCamRot[0] = *rot;
         g_eyeCamStampMs[0] = GetTickCount64();
@@ -3072,6 +3144,7 @@ float menu_read(menu::Setting id) {
         case S::ViewForward: return g_headOffFwdUu.load(std::memory_order_relaxed)*100.f/g_worldScale.load(std::memory_order_relaxed);
         case S::CustomFov: return g_gameFovWrite.load(std::memory_order_relaxed) && !g_forceHeadsetFov.load(std::memory_order_relaxed);
         case S::RecenterMode: return static_cast<float>(g_recenterStanding.load(std::memory_order_relaxed));
+        case S::EyeCant: return static_cast<float>(g_eyeCant.load(std::memory_order_relaxed));
         default: return std::numeric_limits<float>::quiet_NaN();
     }
 }
@@ -3095,6 +3168,7 @@ bool menu_write(menu::Setting id, float value) {
         }
         case S::Height: set_head_up_cm(value); return true;
         case S::ViewForward: g_headOffFwdUu.store(value*g_worldScale.load(std::memory_order_relaxed)/100.f,std::memory_order_relaxed); return true;
+        case S::EyeCant: g_eyeCant.store(value != 0, std::memory_order_relaxed); return true;
         case S::CustomFov:
             g_forceHeadsetFov.store(false,std::memory_order_relaxed);
             g_gameFovWrite.store(value!=0,std::memory_order_relaxed); return true;

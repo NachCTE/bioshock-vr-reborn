@@ -593,6 +593,22 @@ XrPosef parallel_eye_tag(const XrPosef& l, const XrPosef& r, int eye, float ipdM
 
 // The pose an eye's image was rendered from, as its layer claims it. A Stereo pair may take another generation
 // (g_poseLag); both its eyes come from the same one, which the parallel tag needs.
+// Issue #135: the turn the adapter gave this eye's camera (set_eye_cant), applied to the pose its image claims.
+std::atomic<float> g_cantYaw[2] = {}, g_cantPitch[2] = {};
+XrPosef canted(XrPosef p, int eye) {
+    const float y = g_cantYaw[eye].load(std::memory_order_relaxed);
+    const float x = g_cantPitch[eye].load(std::memory_order_relaxed);
+    if (y == 0.0f && x == 0.0f) return p;
+    const float qy[4] = {0.0f, sinf(y * 0.5f), 0.0f, cosf(y * 0.5f)};
+    const float qx[4] = {sinf(x * 0.5f), 0.0f, 0.0f, cosf(x * 0.5f)};
+    const float q[4] = {p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w};
+    float t[4], o[4];
+    bvr::xrmath::quat_mul(qy, qx, t);
+    bvr::xrmath::quat_mul(q, t, o);
+    p.orientation = {o[0], o[1], o[2], o[3]};
+    return p;
+}
+
 XrPosef rendered_eye_pose(int eye, bool stereoPair) {
     const XrView* gen = g_viewsContent;
     if (stereoPair) {
@@ -600,9 +616,10 @@ XrPosef rendered_eye_pose(int eye, bool stereoPair) {
         if (lag == 0 && g_viewsValid) gen = g_views;
         else if (lag == 2 && g_viewsPrev2Valid) gen = g_viewsPrev2;
     }
-    return g_eyeTagRendered.load(std::memory_order_relaxed)
-               ? parallel_eye_tag(gen[0].pose, gen[1].pose, eye, g_eyeTagIpdMm.load(std::memory_order_relaxed))
-               : gen[eye].pose;
+    const XrPosef pose = g_eyeTagRendered.load(std::memory_order_relaxed)
+                             ? parallel_eye_tag(gen[0].pose, gen[1].pose, eye, g_eyeTagIpdMm.load(std::memory_order_relaxed))
+                             : gen[eye].pose;
+    return stereoPair ? canted(pose, eye) : pose; // only the two-eyes-a-tick path is ever turned
 }
 
 // M4 rung 2 (SequentialReentry): SPSC eye-tag ring, game thread pushes at
@@ -6285,7 +6302,9 @@ void on_present_end(IDXGISwapChain* swapchain) {
                     phase_record(kPhCapture, tCap);
                     // 2026-12-15: the hand screen's picture, from the left eye's image as captured.
                     if (projectionMode && target == 0)
-                        hand_screen_cut(g_images[0][index].texture, g_viewsContent[0].pose.orientation, seamTanH, seamTanV);
+                        hand_screen_cut(g_images[0][index].texture,
+                                        (srFrame ? canted(g_viewsContent[0].pose, 0) : g_viewsContent[0].pose).orientation,
+                                        seamTanH, seamTanV);
                     // Room snapshot: a world image (the projection layer is what shows it)
                     // goes into the room cube with the orientation the layer will claim
                     // for it - the attribution below, orientation only (the eye offset is
@@ -6304,7 +6323,7 @@ void on_present_end(IDXGISwapChain* swapchain) {
                             else if (lag == 2 && g_viewsPrev2Valid) gen = g_viewsPrev2;
                         }
                         room_snapshot_splat(g_images[target][index].texture,
-                                            gen[srFrame ? srEye : target].pose.orientation,
+                                            (srFrame ? canted(gen[srEye].pose, srEye) : gen[target].pose).orientation,
                                             seamTanH, seamTanV);
                     }
                 }
@@ -7876,6 +7895,20 @@ float headset_eye_separation_mm() {
     return g_headsetEyeSepMm.load(std::memory_order_relaxed);
 }
 
+bool headset_eye_fov(int eye, float lrud[4]) {
+    if (eye < 0 || eye > 1 || !g_viewsValid) return false;
+    const XrFovf& f = g_views[eye].fov;
+    lrud[0] = f.angleLeft; lrud[1] = f.angleRight; lrud[2] = f.angleUp; lrud[3] = f.angleDown;
+    return true;
+}
+
+void set_eye_cant(const float yaw[2], const float pitch[2]) {
+    for (int e = 0; e < 2; ++e) {
+        g_cantYaw[e].store(yaw[e], std::memory_order_relaxed);
+        g_cantPitch[e].store(pitch[e], std::memory_order_relaxed);
+    }
+}
+
 bool recommended_eye_size(uint32_t* w, uint32_t* h) {
     const uint32_t rw = g_recommendedEyeW.load(std::memory_order_relaxed);
     const uint32_t rh = g_recommendedEyeH.load(std::memory_order_relaxed);
@@ -8593,6 +8626,8 @@ bool headset_half_fov_deg(float* halfH, float* halfV) {
     if (halfV) *halfV = 0.0f;
     return false;
 }
+bool headset_eye_fov(int, float*) { return false; }
+void set_eye_cant(const float*, const float*) {}
 bool recommended_eye_size(uint32_t* w, uint32_t* h) {
     if (w) *w = 0;
     if (h) *h = 0;

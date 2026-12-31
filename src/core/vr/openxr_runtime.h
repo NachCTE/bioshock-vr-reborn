@@ -339,6 +339,14 @@ float suggested_hfov_deg();
 // sees, not any kind of letterbox.
 bool headset_half_fov_deg(float* halfHDeg, float* halfVDeg);
 
+// One eye's own field of view, as XrFovf in radians (left, right, up, down). False until the first xrLocateViews.
+bool headset_eye_fov(int eye, float lrud[4]);
+
+// Issue #135: the adapter renders each SequentialReentry eye with its camera turned from the headset's own
+// orientation (radians: yaw + left, then pitch + up, in the eye's frame), and the layer is tagged with that turn.
+// Still a symmetric fov. All zero (the default) leaves every pose exactly as it was.
+void set_eye_cant(const float yaw[2], const float pitch[2]);
+
 // The distance between the headset's eyes in mm, followed live. 0 until the first xrLocateViews.
 float headset_eye_separation_mm();
 
