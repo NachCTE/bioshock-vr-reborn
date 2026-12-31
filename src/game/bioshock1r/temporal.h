@@ -24,9 +24,15 @@
 #include "game/bioshock1r/menu_model.h"
 #include "game/shared/ue_math.h"
 
+struct ID3D11DeviceContext;
 namespace bvr::b1r { struct FrameContext; }
 
 namespace bvr::b1r::temporal {
+
+// Render thread, inside the draw tap: a draw of the mod's own that is held like a hand (the research camera) goes into
+// the hands mask too, or the held eye is rebuilt as if it stood still in the world (a ghost copy). Call right after the
+// draw, with its state still bound: `count` indices, or with `indexed` false that many vertices.
+void mask_mod_draw(ID3D11DeviceContext* ctx, unsigned count, bool indexed);
 
 // Adapter init (game thread): reads nothing from the engine; arms nothing while off.
 void init();

@@ -880,8 +880,9 @@ bool ensure_hand_depth(ID3D11DeviceContext* ctx, uint32_t w, uint32_t h) {
     return !d.failed;
 }
 
-void repeat_hand_draw(ID3D11DeviceContext* ctx) {
-    if (!active() || !hand_contact::drew_hands() || !g_seg.tex || !g_expectW || !g_tapIndexCount) return;
+// `count` indices from `start` of the bound buffers, or with `indexed` false that many vertices.
+void repeat_into_mask(ID3D11DeviceContext* ctx, unsigned count, unsigned start, int base, bool indexed) {
+    if (!active() || !hand_contact::drew_hands() || !g_seg.tex || !g_expectW || !count) return;
     bvr::frame_inspector::ScopedSuppress suppress;
     ID3D11DepthStencilState* ds = nullptr;
     UINT ref = 0;
@@ -903,7 +904,8 @@ void repeat_hand_draw(ID3D11DeviceContext* ctx) {
         ctx->OMSetRenderTargets(0, nullptr, g_handDepth.dsv);
         ctx->OMSetDepthStencilState(g_handDepth.state, 0);
         ctx->PSSetShader(nullptr, nullptr, 0);
-        ctx->DrawIndexed(g_tapIndexCount, g_tapStart, g_tapBase);
+        if (indexed) ctx->DrawIndexed(count, start, base);
+        else ctx->Draw(count, 0);
         ctx->PSSetShader(ps, nullptr, 0);
         ctx->OMSetRenderTargets(8, rtv, dsv);
         ctx->OMSetDepthStencilState(ds, ref);
@@ -911,6 +913,9 @@ void repeat_hand_draw(ID3D11DeviceContext* ctx) {
         rel(dsv); rel(ps);
     }
     rel(ds);
+}
+void repeat_hand_draw(ID3D11DeviceContext* ctx) {
+    repeat_into_mask(ctx, g_tapIndexCount, g_tapStart, g_tapBase, true);
 }
 void tap_draw_args(ID3D11DeviceContext* ctx, unsigned indexCount, unsigned startIndex, int baseVertex) {
     g_tapStart = startIndex; g_tapBase = baseVertex;
@@ -2115,6 +2120,10 @@ void draw_status() {
     if((mode==kDlaa || mode==kSr) && g_cstate.load()!=kUp)
         ImGui::Text("DLSS: %s",why_now().c_str());
     if(g_cstate.load()==kFailed && ImGui::Button("Retry DLSS")) g_retry.store(true);
+}
+
+void mask_mod_draw(ID3D11DeviceContext* ctx, unsigned count, bool indexed) {
+    repeat_into_mask(ctx, count, 0, 0, indexed);
 }
 
 } // namespace bvr::b1r::temporal
