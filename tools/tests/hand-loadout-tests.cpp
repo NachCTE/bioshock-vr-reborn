@@ -203,6 +203,17 @@ int main() {
         check(!k.ask(false, false, true, 2000), "gun keep: gun + plasmid off");
         check(!k.ask(true, false, true, 3000), "gun keep: off forgets the gun");
     }
+    // the gun through an equip: the hands are empty for some frames and it still counts
+    {
+        WeaponLatch w;
+        check(!w.step(false, false, 5), "weapon latch: empty hands with no gun seen are no gun");
+        check(w.step(false, true, 10), "weapon latch: a gun in hand");
+        check(w.step(false, false, 360), "weapon latch: kept across the equip's empty frames");
+        check(!w.step(false, false, 10 + WeaponLatch::kGapMs), "weapon latch: hands left empty end it");
+        check(w.step(false, true, 3000), "weapon latch: the gun again");
+        check(!w.step(true, false, 3010), "weapon latch: plasmid mode ends it at once");
+        check(!w.step(false, false, 3020), "weapon latch: nothing is kept from before the plasmid mode");
+    }
     printf("hand-loadout: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails ? 1 : 0;
 }

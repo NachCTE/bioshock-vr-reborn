@@ -2814,7 +2814,8 @@ void on_calcview(const FrameContext& ctx) {
     // 2026-10-25: what each hand holds this frame (hand_loadout.h - today's rules).
     {
         const bool plasmid = hands::active_hand() == 0;
-        const bool weapon = !plasmid && !g_weaponKey.empty();
+        static loadout::WeaponLatch s_latch; // the game thread
+        const bool weapon = s_latch.step(plasmid, !g_weaponKey.empty(), GetTickCount64());
         g_weaponInHand.store(weapon, std::memory_order_relaxed);
         const loadout::Loadout l = loadout::resolve(plasmid, g_weaponKey.c_str(), weapon, g_weaponKey.c_str(),
                                                     g_dualCast.load(std::memory_order_relaxed),
