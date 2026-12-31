@@ -901,6 +901,12 @@ a large shake. The offset is bounded at 60 deg and says so in the log if it ever
 reaches that, because an unbounded offset is an unbounded divergence between
 where you are looking and where the pawn is facing.
 
+**The held offset must be dropped for a Little Sister (2026-12-31, #393).**
+The offset is held until something clears it, and in play the controller-driven hands hide it.
+The rescue and the harvest play the game's own hands at the game's heading, so an offset of up to 60 deg showed them and her to the side.
+Neither raises a scripted window, so `update_freeze` reads the hands state (`ExorcisingGatherer`, `UsingGathererTool`) and clears the offset.
+The EVE injection plays the game's hands too and still keeps the offset.
+
 ### Turning yourself during a scripted scene
 
 A scripted sequence pushes `NullInput`, so the game discards stick input and a

@@ -5,6 +5,7 @@
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/body.h"
 #include "game/bioshock1r/hands.h"
+#include "game/bioshock1r/hands_state.h"
 #include "game/bioshock1r/patterns.h"
 #include "game/shared/ue_math.h"
 
@@ -791,6 +792,18 @@ void update_scripted_recentre(int gameDelta) {
 
 void update_freeze(int delta, float turnStickX, double dt) {
     if (!freeze_game_rot()) {
+        g_freezeOffsetUnits = 0.0f;
+        g_freezeHolding.store(0, std::memory_order_relaxed);
+        return;
+    }
+
+    // A Little Sister's rescue or harvest is played at the game's heading: she and the arms stand there, so a held
+    // offset shows them to the side (#393). Neither raises a scripted window, so ask the hands' state.
+    const wchar_t* state = hands_state::current_name(hands::hands_actor());
+    if (!wcscmp(state, L"ExorcisingGatherer") || !wcscmp(state, L"UsingGathererTool")) {
+        if (g_freezeOffsetUnits != 0.0f)
+            BVR_LOG("[b1r] scripted: %ls - view handed back to the game's heading (%.1f deg held)", state,
+                    g_freezeOffsetUnits / kRotUnitsPerDegree);
         g_freezeOffsetUnits = 0.0f;
         g_freezeHolding.store(0, std::memory_order_relaxed);
         return;
