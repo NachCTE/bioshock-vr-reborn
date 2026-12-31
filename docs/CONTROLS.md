@@ -9,6 +9,9 @@ Point the menu beam at it (it brightens) and pull the trigger, or press Touch A,
 The press does not reach the menu.
 Pages opened from the pause menu (Save, Load, Options) do not have it.
 
+BS1 (issue #80): **F10 > HUD & Menus > Menus > VR pause menu** (off by default) makes Menu in normal play open our own pause page on the VR panel instead: Resume, Save game, Load game, Game options and map (the game's own menu), VR settings, Quit to main menu.
+Point and pull the trigger; B or Menu closes it.
+
 **Today it is not, and the direction of the override is the opposite of what you
 would guess.** A saved `vrpreset.ini` loads *after* this file and wins — see
 [The F10 / ini relationship](#the-f10--ini-relationship-and-why-it-is-not-finished)
