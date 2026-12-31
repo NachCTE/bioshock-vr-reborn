@@ -377,3 +377,21 @@ Each rider keeps the offset from `Head` it had when first seen, moved 9 UU back,
 The 9 UU was set in the headset with `vrhelmet <forward> <right> <up>`; at the flat offset the visor sat too close to the eye.
 The riders are found once a second by their `Base`, through the level's actor list.
 Checked in the stereo simulator on 7-Gauntlet: the visor stays centred with the head turned 25 degrees, pitched 35 degrees and moved 20 cm forward.
+
+## Head-motion bobbing in sequential stereo, measured in the simulator (2026-12-30, #62)
+
+Setup: 1-Medical by `-loadmap`, "both eyes every frame", DLSS off, simulated Quest 3 at 72 Hz, `worldScale` 96, IPD 63 mm.
+A temporary log line recorded the final camera of each eye and the pose submitted with each eye image, every frame.
+No defect was found, and nothing was changed.
+
+- Still head, standing: the camera of each eye is identical from frame to frame (range 0.000 UU).
+- Still head, walking on flat ground: the camera height is constant (range 0.000 UU), so no game view bob reaches it.
+- Walking over a floor rise of 12 UU: the pawn's eye point jumps by up to 6.6 UU in one frame, and the camera rises by at most 0.88 UU per frame (`step_smooth.h`).
+- Walking into a wall: the pawn's eye point moves in steps of 0.25 UU over a 0.75 UU range, and the camera stays within 0.1 UU.
+- After stopping: the camera settles once by 0.44 UU (4.6 mm).
+- Eyes: 6.046 UU apart (63 mm at 96 UU/m), with the same rotation and height, and 0.3 m of head movement moved the camera 28.8 UU.
+- Pose tag: with the head still, yawing at 60 deg/s and moving, the submitted pose matched the pose the left eye was rendered with (position within 0.007 mm, rotation within the log's precision of 0.17 deg, where one generation at 60 deg/s is 0.83 deg).
+- While walking, CalcView runs more than once per tick and the first call can still return the previous position; the left eye's build always used the last call, which is the one the right eye replays (0 mismatches in 308 frames).
+
+Not covered: a real staircase, and anything the headset adds.
+The simulator has no prediction error and no reprojection, so it cannot show how the runtime handles head translation when the image is one frame old.
