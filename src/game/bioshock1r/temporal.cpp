@@ -56,7 +56,7 @@ uint64_t g_resolutionApplied = 0; // game thread
 std::atomic<int> g_quality{1};   // index into kRatios
 const float kRatios[5] = {1.3f, 1.5f, 1.72f, 2.0f, 3.0f};
 const char* const kQualityNames[5] = {"Ultra Quality", "Quality", "Balanced", "Performance", "Ultra Performance"};
-std::atomic<int> g_model{0};
+std::atomic<int> g_model{3};           // Fast CNN: model K made textures swim (#397)
 const int kModels = 6;   // tgpu::dlss_preset maps them to NVIDIA's presets
 const char* const kModelNames[kModels] = {"Transformer K", "Transformer J", "Transformer 2 M", "Fast CNN (E / F)",
                                           "Transformer 2 L", "NVIDIA's pick per mode"};

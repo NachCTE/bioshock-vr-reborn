@@ -42,7 +42,7 @@ Open work is in the GitHub Project (`docs/ROADMAP.md` links it).
 With DLSS or DLAA on model K, textures blurred and seemed to move with any head or hand motion, worse at lower quality modes.
 Fast CNN and Transformer 2 M did not show it.
 Turning off the jitter, the LOD bias, AFW or the sharpening changed nothing, and the live vector audit showed the motion vectors beating no motion.
-The cause is not known, and K is still the default.
+The cause is not known. Fast CNN is now the default; a saved Model choice is kept.
 GPU time per eye on an RTX 5070 Ti at 3000x3108 output: Fast CNN about 0.8 ms, K about 1.8 ms, M about 3.5 ms (few samples for M).
 
 ## Current controls and setup
