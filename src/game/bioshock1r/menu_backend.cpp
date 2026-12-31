@@ -27,6 +27,7 @@
 #include "screens.h"
 #include "menu_online.h"
 #include "menu_scene.h"
+#include "pause_menu.h"
 #include "resize.h"
 #include "scripted.h"
 #include "temporal.h"
@@ -218,6 +219,7 @@ float raw_read(Setting id,int hand) {
         case S::HandsPush: return hand_contact::push_on() ? 1.0f : 0.0f;
         case S::HandsPushStrength: return hand_contact::push_strength();
         case S::MenuScene: return menu_scene::enabled() ? 1.0f : 0.0f;
+        case S::PauseMenu: return pause_menu::enabled() ? 1.0f : 0.0f;
         case S::MenuOnlineOff: return menu_online::off() ? 1.0f : 0.0f;
         case S::HandsSolid: return hand_contact::solid_hands() ? 1.0f : 0.0f;
         case S::WholeGun: return hand_contact::whole_gun() ? 1.0f : 0.0f;
@@ -356,6 +358,7 @@ bool raw_write(Setting id,int hand,float value) {
         case S::HandsPush: hand_contact::set_push(value!=0);break;
         case S::HandsPushStrength: hand_contact::set_push_strength(value);break;
         case S::MenuScene: menu_scene::set_enabled(value!=0);break;
+        case S::PauseMenu: pause_menu::set_enabled(value!=0);break;
         case S::MenuOnlineOff: menu_online::set_off(value!=0);break;
         case S::HandsSolid: hand_contact::set_solid_hands(value!=0);break;
         case S::WholeGun: hand_contact::set_whole_gun(value!=0);break;

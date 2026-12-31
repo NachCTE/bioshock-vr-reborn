@@ -129,6 +129,7 @@ enum class Setting {
     MenuHands, // the game's hands or the controllers in a menu over the world (hud_elements.h)
     GazePickup, // the thing to use is the one the eyes are on (gaze_pickup.h), off by default
     HandSteady, HandSteadyStrength, // controller poses steadied against tremor (core's set_hand_smoothing), off by default
+    PauseMenu, // our own pause menu on the F10 panel instead of the game's (pause_menu.h), off by default
     Count
 };
 struct Spec {

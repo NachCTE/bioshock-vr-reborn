@@ -8,6 +8,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cwchar>
@@ -22,27 +23,6 @@ enum class State { Start, Loading, Done };
 State g_state = State::Start;
 uint64_t g_loadMs = 0;
 
-std::wstring newest_save() {
-    std::wstring newest;
-    PWSTR documents = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents))) {
-        WIN32_FIND_DATAW file;
-        FILETIME best{};
-        const HANDLE find =
-            FindFirstFileW((std::wstring(documents) + L"\\BioshockHD\\BioShock\\SaveGames\\*.bsb").c_str(), &file);
-        if (find != INVALID_HANDLE_VALUE) {
-            do {
-                if (CompareFileTime(&file.ftLastWriteTime, &best) <= 0) continue;
-                best = file.ftLastWriteTime;
-                newest = file.cFileName;
-            } while (FindNextFileW(find, &file));
-            FindClose(find);
-        }
-    }
-    CoTaskMemFree(documents);
-    return newest.substr(0, newest.rfind(L'.'));
-}
-
 // The console command the launch arguments ask for, or an empty one.
 std::wstring requested_command() {
     std::wstring command;
@@ -50,9 +30,9 @@ std::wstring requested_command() {
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     for (int i = 1; argv && i < argc; ++i) {
         if (!_wcsicmp(argv[i], L"-loadsave")) {
-            const std::wstring save = newest_save();
-            if (save.empty()) BVR_LOG("[quickboot] no saved game found - the game starts as usual");
-            else command = L"LOADGAME " + save;
+            const std::vector<Save> saves = list_saves();
+            if (saves.empty()) BVR_LOG("[quickboot] no saved game found - the game starts as usual");
+            else command = L"LOADGAME " + std::wstring(saves[0].name.begin(), saves[0].name.end());
         } else if (!_wcsnicmp(argv[i], L"-loadsave=", 10) && argv[i][10]) {
             command = std::wstring(L"LOADGAME ") + (argv[i] + 10);
         } else if (!_wcsnicmp(argv[i], L"-loadmap=", 9) && argv[i][9]) {
@@ -64,6 +44,39 @@ std::wstring requested_command() {
 }
 
 } // namespace
+
+std::vector<Save> list_saves() {
+    std::vector<std::pair<uint64_t, Save>> found;
+    PWSTR documents = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents))) {
+        WIN32_FIND_DATAW file;
+        const HANDLE find =
+            FindFirstFileW((std::wstring(documents) + L"\\BioshockHD\\BioShock\\SaveGames\\*.bsb").c_str(), &file);
+        if (find != INVALID_HANDLE_VALUE) {
+            do {
+                char name[MAX_PATH] = "";
+                sprintf_s(name, "%.*ls", static_cast<int>(wcsrchr(file.cFileName, L'.') - file.cFileName), file.cFileName);
+                FILETIME local{};
+                SYSTEMTIME t{};
+                FileTimeToLocalFileTime(&file.ftLastWriteTime, &local);
+                FileTimeToSystemTime(&local, &t);
+                // The game names its own saves by their date; only the others (QuickSave, AutoSave_...) add to it.
+                char label[MAX_PATH + 32];
+                sprintf_s(label, "%04u-%02u-%02u %02u:%02u:%02u   %s", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
+                          t.wSecond, name[0] >= '0' && name[0] <= '9' ? "" : name);
+                const uint64_t written = (static_cast<uint64_t>(file.ftLastWriteTime.dwHighDateTime) << 32) |
+                                         file.ftLastWriteTime.dwLowDateTime;
+                found.push_back({written, {name, label}});
+            } while (FindNextFileW(find, &file));
+            FindClose(find);
+        }
+    }
+    CoTaskMemFree(documents);
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<Save> saves;
+    for (auto& entry : found) saves.push_back(std::move(entry.second));
+    return saves;
+}
 
 bool on_calcview() {
     if (g_state == State::Done) return false;
