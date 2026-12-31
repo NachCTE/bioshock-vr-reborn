@@ -1464,6 +1464,11 @@ save brings back mid-flashback has no such paper. `Blending` is an `EFrameBuffer
 does not mind it, a plain texture lets the world through. With 1 (alpha blend) and a full alpha it is solid. With 0 (overwrite)
 it is drawn after the flashes and hides them.
 
+2026-12-30 (#67), checked on VRTest in the simulator: `Rec_EyeVeins`, `Damage_Left`, `Damage_Right`, `Int_SheetingWater`, `ScreenDrips`, `Med_HeadSteam`, `Rec_FrostOver`, `GathererSaveWhiteOut` and `PlayerDeathOverlay` each reach every edge of both eyes.
+So does the flash and blood of real self-damage (the VRTest kit with `vrtest god off`, a grenade fired at the floor).
+No effect showed as a rectangle.
+The two textureless 5-vertex gameswf fills that stay on the HUD panel are the health and EVE bar colours, not damage or water tints (`aim-and-fire.md`).
+
 The classes are found with `StaticFindObject(UClass*, UObject* Outer, const TCHAR* name, BOOL exactClass)`, cdecl, RVA
 0x6E7520. Derivation: the console's SET handler reports `Unrecognized class %s`; the call that decides it, at RVA 0x6EA910,
 goes there with `UClass::StaticClass` (0x1B5CF0) as the first argument. A null outer takes a dotted path, a null class any
