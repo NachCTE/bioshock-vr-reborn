@@ -33,6 +33,7 @@
 #include "game/bioshock1r/body.h"
 #include "game/bioshock1r/bones.h"
 #include "game/bioshock1r/attach_census.h"
+#include "game/bioshock1r/grip_tilt.h"
 #include "game/bioshock1r/handback.h"
 #include "game/bioshock1r/item_scale.h"
 #include "game/bioshock1r/menu_backend.h"
@@ -1448,12 +1449,24 @@ static void drive_off_hand(const FrameContext& ctx, void* target, int heldHand,
     bones::drive_free_hand(ctx, target, gp, freeHand, actorLoc, actorRot, gpRaw.rot);
 }
 
+bool grip_pose(int hand, bvr::vr::HeadPose& hp) {
+    if (!bvr::vr::get_hand_pose(hand, false, hp)) return false;
+    bvr::vr::HeadPose ray{};
+    if (bvr::input::frame_controllers() == 1 && bvr::vr::get_hand_pose(hand, true, ray)) {
+        const float aim[4] = {ray.qx, ray.qy, ray.qz, ray.qw};
+        float grip[4];
+        touch_grip_from_aim(aim, grip);
+        hp.qx = grip[0], hp.qy = grip[1], hp.qz = grip[2], hp.qw = grip[3];
+    }
+    return true;
+}
+
 // The pose a hand is drawn from: the controller's, its last one under the headset's own menu (HeldPose), or with that
 // controller off a resting place before the head (resting_hand), which stands still under that menu too. `restHead`: then
 // that head, for the arm.
 static bool drawn_pose(int hand, bool aimPose, bvr::vr::HeadPose& hp, bvr::vr::HeadPose* restHead = nullptr) {
     static HeldPose<bvr::vr::HeadPose> s_held[2][2];
-    const bool tracked = bvr::vr::get_hand_pose(hand, aimPose, hp);
+    const bool tracked = aimPose ? bvr::vr::get_hand_pose(hand, true, hp) : grip_pose(hand, hp);
     if (s_held[hand & 1][aimPose].step(tracked, bvr::vr::focus_lost(), GetTickCount64(), hp)) return true;
     if (g_mode.load(std::memory_order_relaxed) != 4) return false;
     static bvr::vr::HeadPose s_head;

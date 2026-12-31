@@ -2737,7 +2737,7 @@ void on_calcview(const FrameContext& ctx) {
         bool palm = false;
         bvr::vr::HeadPose gpz{};
         if (i == 0 && g_palmAim.load(std::memory_order_relaxed) && gun_plasmid() &&
-            bvr::vr::get_hand_pose(0, false, gpz)) {
+            hands::grip_pose(0, gpz)) {
             arm_ik::Vec o;
             const arm_ik::Quat r =
                 hand_grip::palm_ray(arm_ik::Quat{{gpz.qx, gpz.qy, gpz.qz, gpz.qw}}, arm_ik::Vec{gpz.px, gpz.py, gpz.pz},

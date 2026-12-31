@@ -1105,3 +1105,20 @@ Measured in the simulator with `vrhands attach` (census, `attach_census.cpp`) on
   bone x socket record x relative. The record is at (8, 1, 0.6) with its X along the bone's -Z and its Y along the
   bone's -X, so a relative written as if it sat straight on the bone turns the mesh about the wrong axis. Found by
   writing it both ways and turning the hand (simulator, headset). `RelativeRotation` is looked up by name.
+
+## 2026-12-30 - A Steam Frame controller's grip pose is not a Touch controller's
+
+The hands' rotation trims were tuned on Touch controllers, and they turn the hand from the runtime's grip pose.
+How that pose lies in the controller differs, so the same trims gave another hand on a Steam Frame.
+
+| Controller | Aim ray below the grip's forward | Handle below the grip's forward |
+|---|---|---|
+| Quest 3, VDXR's source and SteamVR's render model | 60 deg | about 13 deg |
+| Steam Frame, SteamVR's render model | 42.8 deg | 0 deg |
+
+The aim angles are the two poses' `rotate_xyz` in the render models' json files; the handle's is the middle line of the body mesh, cut along the grip's Z.
+Both columns say the hand must turn up on a Frame, by 13 to 17 degrees.
+On the headset the pistol's beam was 23 degrees under the aim ray; in the simulator 20, with its 40 degree aim.
+`hands::grip_pose` therefore takes a Frame's rotation from its aim ray, 60 degrees above it (`grip_tilt.h`), and the pistol then points along the ray.
+A long gun's barrel lies higher in the hand than the pistol's, so held in one hand it now points above the ray by the same amount as on a Touch controller.
+The position stays the grip pose's.
