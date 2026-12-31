@@ -21,6 +21,7 @@
 #include "game/bioshock1r/script_call.h"
 #include "game/bioshock1r/sound_engine.h"
 #include "game/shared/ue_math.h"
+#include "game/bioshock1r/reach_buzz.h"
 
 #include <windows.h>
 
@@ -134,7 +135,8 @@ wchar_t g_cls[64] = L"";
 int32_t g_lastHandle = 0;
 bool g_paused = false;
 int32_t g_heldW = 0, g_heldH = 0;
-uint64_t g_lastBuzzMs = 0, g_canMs = 0;
+ReachBuzz g_reachBuzz, g_pumpBuzz;
+uint64_t g_canMs = 0;
 uint64_t g_switchMs = 0; // the last ammunition switch seen (a reload begun soon after it is the switch's)
 bool g_can = true;
 int32_t g_lenName = -1;
@@ -1713,10 +1715,10 @@ void tick(const Frame& f) {
                     kUseName[static_cast<int>(use)], g_pump.backDone() ? "forward" : "back", po.strokeCm, cfg.strokeCm,
                     pi.alongCm, po.t, pi.held ? "" : " - not two-handed");
         }
-        if (use == PumpUse::ReloadEnd && !pi.held && f.now - g_lastBuzzMs >= 400) { // grab the fore-end: the hand is told where
-            g_lastBuzzMs = f.now;
-            bvr::vr::pulse_hand(f.freePhys, 0.25f, 30);
-        }
+        float amp = 0.25f;
+        int ms = 30;
+        if (use == PumpUse::ReloadEnd && !pi.held && g_pumpBuzz.step(f.now, 400, amp, ms)) // grab the fore-end: the hand is told where
+            bvr::vr::pulse_hand(f.freePhys, amp, ms);
     } else {
         if (s_useWas != PumpUse::None) {
             rr::PumpInput off;
@@ -1795,10 +1797,9 @@ void tick(const Frame& f) {
         if (rose && gun_state::dry_click_on_pull(g_state)) play_action(kind, gun_sounds::Action::DryFire, f.hands, f.weapon);
     }
     haptic(o.haptic, f);
-    if (o.buzz && f.now - g_lastBuzzMs >= kBuzzEveryMs) {
-        g_lastBuzzMs = f.now;
-        bvr::vr::pulse_hand(f.freePhys, kBuzzAmp, kBuzzMs);
-    }
+    float amp = kBuzzAmp;
+    int ms = kBuzzMs;
+    if (o.buzz && g_reachBuzz.step(f.now, kBuzzEveryMs, amp, ms)) bvr::vr::pulse_hand(f.freePhys, amp, ms);
     g_handLock = o.handLock;
     g_claim.store(o.claim, std::memory_order_relaxed);
     // For the grip arbiter (dial_input): a reload in progress that wants the grip owns it outright.
