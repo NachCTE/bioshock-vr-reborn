@@ -88,7 +88,7 @@ enum class Setting {
     // Grab and hand-over (dial_input.cpp's pad override).
     GrabEnabled, GrabDistance, GrabMirror, GrabMirrorGun,
     // The two-handed grip and the gunshot kick (two_hand.cpp).
-    TwoHandEnabled, TwoHandDistance, ShotHaptics, ShotHapticStrength,
+    TwoHandEnabled, TwoHandDistance, TwoHandOffFwd, TwoHandOffRight, TwoHandOffUp, ShotHaptics, ShotHapticStrength,
     // The manual reload (manual_reload.cpp).
     ManualReload, ReloadAbort,
     // The room around the flat screen (core/gfx/cube_snapshot).
