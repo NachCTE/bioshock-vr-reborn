@@ -6,6 +6,8 @@
 #include "core/hooks/pattern_scan.h"
 #include "core/util/log.h"
 
+#include "game/bioshock1r/holster.h"
+
 #include <windows.h>
 #include <atomic>
 #include <cstdio>
@@ -46,6 +48,7 @@ void* g_lastUser = nullptr;
 void __cdecl hook(void* movie, const char* command, const char* args, void* user) {
     g_lastMovie = movie;
     g_lastUser = user;
+    if (command && !strcmp(command, "SelectWeapon")) holster::wheel_picked();
     // 2026-12-11, gun + plasmid: with a gun out the game must never swap hands modes - the headset run of 12:32 lost
     // the gun to a bumper TAP (the wheel closed on no pick within ~150 ms and the swap came after it closed, past the
     // hold below). Any hand swap is dropped; every other command is logged (a few) to learn what a tap sends.

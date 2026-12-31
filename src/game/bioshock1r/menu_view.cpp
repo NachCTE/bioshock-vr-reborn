@@ -319,7 +319,7 @@ const char* const kTools="Status, captures and storage";
 // Each tab's cards, in order. A section missing here is never drawn (the preview checks every row is reached).
 const std::vector<const char*>& cards_of(Tab tab) {
     static const std::vector<const char*> kCards[static_cast<int>(Tab::Count)]={
-        {"Turning","Controller shortcuts","Buttons","Motion wrench","Grab and hand-over","Eye tracking"},
+        {"Turning","Controller shortcuts","Buttons","Motion wrench","Holster","Grab and hand-over","Eye tracking"},
         {"Viewpoint","Movement","Camera motion","World scale","Cutscenes and special cameras"},
         {"Hand and weapon size",kMoveHand,"Arms","Steadiness","Hands in the world","Research camera","Stored values (palm frame)",
          "Hand position","Hand rotation","Grip pivot","Arm visibility and game animations"},

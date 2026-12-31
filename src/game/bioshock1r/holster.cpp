@@ -1,5 +1,6 @@
 #include "game/bioshock1r/holster.h"
 
+#include "core/input/swing.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
 #include "game/bioshock1r/hands.h"
@@ -16,7 +17,7 @@
 namespace bvr::b1r::holster {
 namespace {
 
-constexpr uint16_t kRB = 0x0200; // the weapon role's grip (dial_input.cpp)
+constexpr uint16_t kLB = 0x0100, kRB = 0x0200; // the plasmid and weapon roles' grips (dial_input.cpp)
 enum Zone { kNone = 0, kShoulder, kHipWeapon, kHipFree }; // the hips by the hand's side: weapon hand's, the other's
 const char* const kZoneName[] = {"nowhere", "the shoulder", "the pistol's hip", "the wrench's hip"};
 
@@ -28,14 +29,18 @@ std::atomic<int> g_zone{kNone};       // the zone the weapon hand is in now
 std::atomic<int> g_pressed{kNone};    // XInput -> game thread: a claimed squeeze began in this zone
 std::atomic<int> g_released{kNone};   // ... and was let go in this one
 std::atomic<int> g_phys{1};           // the controller holding the weapon role
+std::atomic<int> g_drawHand{-1};      // XInput -> game thread: the other controller reached for the gun on the shoulder
+std::atomic<bool> g_live{false};      // game -> XInput thread: in play; in a menu or a scene the grips are the game's
+std::atomic<bool> g_picked{false};    // game thread: the wheel picked a weapon
 void* g_gun = nullptr;                // game thread: the gun that was put away
+void* g_hands = nullptr;              // game thread: the hands that held it (new ones: a load, the old gun is gone)
 bool g_hidden = false;                // game thread: we set its bHidden
 
-// The zone the weapon hand is in, on the headset's yaw (right +X, up +Y, forward -Z in XR).
+// The zone the hand in `slot` (the roles': 1 weapon, 0 plasmid) is in, its sides seen from the weapon hand's, on the headset's yaw (right +X, up +Y, forward -Z in XR).
 // ponytail: the head's yaw, not the body's; a head turned far to one side moves the zones with it.
-Zone zone_of(bool leftHanded) {
+Zone zone_of(int slot, bool leftHanded) {
     bvr::vr::HeadPose h{}, g{};
-    if (!bvr::vr::peek_head_pose(h) || !bvr::vr::get_hand_pose(1, false, g)) return kNone;
+    if (!bvr::vr::peek_head_pose(h) || !bvr::vr::get_hand_pose(slot, false, g)) return kNone;
     const float qx = h.qx, qy = h.qy, qz = h.qz, qw = h.qw;
     float fx = -(2 * (qx * qz + qw * qy)), fz = -(1 - 2 * (qx * qx + qy * qy));
     const float n = std::sqrt(fx * fx + fz * fz);
@@ -76,33 +81,46 @@ void show(void* gun, bool on) {
 } // namespace
 
 bool pad(bvr::input::PadOverride* p) {
-    static bool s_claimed = false, s_wasDown = false;
-    const bool on = g_enabled.load(std::memory_order_relaxed);
-    const int phys = p->leftHanded ? 0 : 1;
-    g_phys.store(phys, std::memory_order_relaxed);
-    const int zone = on ? zone_of(p->leftHanded) : kNone;
-    if (zone && zone != g_zone.load(std::memory_order_relaxed)) bvr::vr::pulse_hand(phys, 0.25f, 30); // lightly
-    g_zone.store(zone, std::memory_order_relaxed);
-    const bool down = (p->buttons & kRB) != 0;
-    if (down && !s_wasDown && zone) {
-        s_claimed = true;
-        g_pressed.store(zone, std::memory_order_relaxed);
-    } else if (!down && s_wasDown && s_claimed) {
-        s_claimed = false;
-        g_released.store(zone ? zone : -1, std::memory_order_relaxed); // -1: let go outside every zone
-    }
-    s_wasDown = down;
+    // By PHYSICAL controller: a draw with the other hand swaps the roles under a held grip.
+    static bool s_claimed[2] = {}, s_wasDown[2] = {};
+    static int s_zone[2] = {};
+    const bool on = g_enabled.load(std::memory_order_relaxed) && g_live.load(std::memory_order_relaxed);
+    const int weapon = p->leftHanded ? 0 : 1;
+    g_phys.store(weapon, std::memory_order_relaxed);
+    const bool away = g_holstered.load(std::memory_order_relaxed);
     bool changed = false;
-    if (s_claimed) {
-        p->buttons = static_cast<uint16_t>(p->buttons & ~kRB);
-        changed = true;
+    for (int phys = 0; phys < 2; ++phys) {
+        const bool isWeapon = phys == weapon;
+        const uint16_t bump = isWeapon ? kRB : kLB;
+        int zone = on ? zone_of(isWeapon ? 1 : 0, p->leftHanded) : kNone;
+        // The other hand has one holster: the shoulder, while the gun is there.
+        if (!isWeapon && !(away && zone == kShoulder && g_where.load(std::memory_order_relaxed) == kShoulder)) zone = kNone;
+        if (zone && zone != s_zone[phys]) bvr::vr::pulse_hand(phys, 0.25f, 30); // lightly
+        s_zone[phys] = zone;
+        if (isWeapon) g_zone.store(zone, std::memory_order_relaxed);
+        const bool down = (p->buttons & bump) != 0;
+        if (down && !s_wasDown[phys] && zone) {
+            s_claimed[phys] = true;
+            if (isWeapon) g_pressed.store(zone, std::memory_order_relaxed);
+            else g_drawHand.store(phys, std::memory_order_relaxed);
+        } else if (!down && s_wasDown[phys] && s_claimed[phys]) {
+            s_claimed[phys] = false;
+            if (isWeapon) g_released.store(zone ? zone : -1, std::memory_order_relaxed); // -1: outside every zone
+        }
+        s_wasDown[phys] = down;
+        if (s_claimed[phys] && down) {
+            p->buttons = static_cast<uint16_t>(p->buttons & ~bump);
+            changed = true;
+        }
     }
-    if (g_holstered.load(std::memory_order_relaxed) && p->rt) { // no shot from a gun that is away
+    if (away && p->rt) { // no shot from a gun that is away
         p->rt = 0;
         changed = true;
     }
     return changed;
 }
+
+void wheel_picked() { g_picked.store(true, std::memory_order_relaxed); }
 
 void tick(bool gameplay) {
     static bool s_drew = false; // the squeeze under way took a weapon out: its release puts nothing away
@@ -111,12 +129,14 @@ void tick(bool gameplay) {
     const bool on = g_enabled.load(std::memory_order_relaxed);
     const int phys = g_phys.load(std::memory_order_relaxed);
     bool away = g_holstered.load(std::memory_order_relaxed);
-    if (away && (!gameplay || !gun || !on || (g_gun && gun != g_gun))) {
+    g_live.store(gameplay, std::memory_order_relaxed);
+    const bool picked = g_picked.exchange(false, std::memory_order_relaxed); // the same weapon again, too
+    if (away && (!gameplay || !gun || !on || picked || (g_gun && gun != g_gun))) {
         // The game takes over (a menu, a scene, another weapon, nothing in the hand): forget it, and show the gun
         // again while it is safe to touch (still in play: a scene or a level change may have taken it).
         BVR_LOG("[holster] let go: %s", !gameplay ? "the game has the view" : !gun ? "no weapon in the hand"
-                                        : !on ? "turned off" : "another weapon");
-        if (g_hidden && g_gun && (gameplay || gun == g_gun)) show(g_gun, true);
+                                        : !on ? "turned off" : picked ? "picked on the wheel" : "another weapon");
+        if (g_hidden && g_gun && (gun == g_gun || (gameplay && hands::hands_actor() == g_hands))) show(g_gun, true);
         g_holstered.store(false, std::memory_order_relaxed);
         g_hidden = false;
         g_gun = nullptr;
@@ -144,6 +164,16 @@ void tick(bool gameplay) {
             }
         }
     }
+    const int drawHand = g_drawHand.exchange(-1, std::memory_order_relaxed);
+    if (gameplay && on && drawHand >= 0 && away) {
+        g_holstered.store(false, std::memory_order_relaxed);
+        away = false;
+        bvr::input::set_left_handed(drawHand == 0); // the gun goes to the hand that drew it
+        // The wrench swing watches the weapon hand's slot, which just changed controllers: shut its gate.
+        bvr::input::swing::publish_gate(false);
+        bvr::vr::pulse_hand(drawHand, 0.8f, 60);
+        BVR_LOG("[holster] taken off the shoulder by the %s hand", drawHand ? "right" : "left");
+    }
     if (gameplay && on && released) {
         const wchar_t* cls = gun ? patterns::object_class_name(gun) : nullptr;
         if (released > 0 && !s_drew && !away && gun && fits(released, cls)) {
@@ -159,6 +189,7 @@ void tick(bool gameplay) {
     }
     if (away) {
         g_gun = gun;
+        g_hands = hands::hands_actor();
         show(gun, false); // again whenever the game shows it (an animation notify can)
         g_hidden = true;
     } else if (g_hidden) {

@@ -143,7 +143,7 @@ bool grab(bvr::input::PadOverride* pad) {
     bool changed = false;
     const bool lhPad = pad->leftHanded;   // the mapping THESE bits were composed with
     const int gunPhys = lhPad ? 0 : 1;   // the controller holding the weapon role
-    const bool busy = wheel_state::open_kind() >= 0 || bvr::overlay::visible();
+    const bool busy = wheel_state::open_kind() >= 0 || bvr::overlay::visible() || holster::holstered(); // nothing to hold
     const bool menu = hud_elements::menu_over_hands() || menu_scene::active();
     // 2026-10-19: the two-handed grip goes first (its own F10 switch). While the hand without
     // the gun is at the gun's second grip (or holding it), that grip is the two-handed grip's and

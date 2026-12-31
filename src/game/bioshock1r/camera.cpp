@@ -2304,7 +2304,7 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
             s_swingFlipMs = swingNow;
         }
         const bool swingSettled = !s_swingFlipMs || swingNow - s_swingFlipMs > 400;
-        bvr::input::swing::publish_gate(strictGameplay && aim::weapon_key_is("Wrench") && swingSettled);
+        bvr::input::swing::publish_gate(strictGameplay && aim::weapon_key_is("Wrench") && swingSettled && !holster::holstered());
 
         static int s_lastViewState = -1;
         int viewState = strictGameplay ? 1 : 0;
