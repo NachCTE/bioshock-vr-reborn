@@ -8,6 +8,7 @@
 #include "hypo_hold.h"
 #include "hud_elements.h"
 #include "menu_pointer.h"
+#include "pause_menu.h"
 #include "menu_scene.h"
 #include "grip_owner.h"
 #include "bones.h"
@@ -340,6 +341,7 @@ bool override_sticks(bvr::input::PadOverride* pad) {
             }
         }
     }
+    if (pause_menu::filter_pad(pad)) return true;
     changed = menu_pointer::filter_pad(pad) || changed;
     // 2026-10-25: dual-wielded plasmids - the right trigger casts too (aim.cpp).
     changed = aim::dual_cast_pad(pad) || changed;

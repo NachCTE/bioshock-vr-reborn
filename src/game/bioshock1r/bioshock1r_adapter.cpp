@@ -3,6 +3,7 @@
 #include "game/bioshock1r/menu_backend.h"
 #include "game/bioshock1r/menu_theme.h"
 #include "game/bioshock1r/menu_view.h"
+#include "game/bioshock1r/pause_menu.h"
 
 #include "core/gfx/hud_capture.h"
 #include "core/gfx/frame_pacing.h"
@@ -308,6 +309,7 @@ void Bioshock1RAdapter::settingsUiHidden() {
 
 bool Bioshock1RAdapter::drawSettingsUi() {
     static menu::ViewState state;
+    if (pause_menu::draw()) return true;
     menu::draw(menu::live_backend(),state);
     return true;
 }

@@ -56,6 +56,7 @@
 #include "game/bioshock1r/menu_blur.h"
 #include "game/bioshock1r/menu_hands.h"
 #include "game/bioshock1r/menu_pointer.h"
+#include "game/bioshock1r/pause_menu.h"
 #include "game/bioshock1r/menu_scene.h"
 #include "game/bioshock1r/wheel_state.h"
 #include "game/bioshock1r/native_proof.h"
@@ -2730,6 +2731,10 @@ void __fastcall CalcViewDetour(void* self, void* edx, void** viewActor,
     screens::on_calcview(self, viewActor ? *viewActor : nullptr);
     if (!quick_boot::on_calcview()) menu_scene::on_calcview(self, viewActor ? *viewActor : nullptr, rot);
     menu_pause(self, viewActor ? *viewActor : nullptr, strictGameplay);
+    // Where the Menu button opens our pause page: the player's own play, with no game menu, wheel or scene up.
+    pause_menu::tick(self, strictGameplay && !screens::panel_screen_up() && !screens::view_covered() &&
+                               !screens::player_out_of_play() && wheel_state::open_kind() < 0 && !menu_scene::active() &&
+                               !scripted::scripted_window() && !scripted::bathysphere());
     room_capture::on_calcview(strictGameplay); // the per-level room and the capture sweep
     // 2026-10-23 the animation snapshots' label (core/gfx/anim_shots): what is playing now, empty when nothing is -
     // the hands' state when it is not an idle, a reload step, or a two-handed hold.

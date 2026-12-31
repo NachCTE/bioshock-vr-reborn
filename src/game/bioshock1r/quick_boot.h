@@ -8,9 +8,19 @@
 
 #pragma once
 
+#include <string>
+#include <vector>
+
 namespace bvr::b1r::quick_boot {
 
 // Once per CalcView, game thread. True until the requested level is up: the main menu's scene stays out of the way.
 bool on_calcview();
+
+struct Save {
+    std::string name;  // the file name without .bsb, as LOADGAME takes it
+    std::string label; // when it was written, and the name
+};
+// The saved games, newest first.
+std::vector<Save> list_saves();
 
 } // namespace bvr::b1r::quick_boot

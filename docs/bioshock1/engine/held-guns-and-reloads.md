@@ -1482,6 +1482,18 @@ draws them in the hands' own pass. It works in every map, in either hand, and to
   The hands and the held gun are not drawn while the card is up.
   The mesh's X runs to the viewer's left, so the photo is turned round for the card in the right hand; the left hand's
   mirror has done it already.
+- **A real render from the lens: measured, not built (2026-12-30, #143).**
+  A throwaway patch made `BuildDetour` call the scene build a third time after the second one, with CalcView yawed 90 degrees.
+  In the simulator (instance copy, Release, Quest 3 views at 3012x3122, `afw off`) several thousand third builds ran with no fault.
+  On 1-Medical with the pace uncapped, a third build every frame took the tick from 9.0 ms to 10.0 ms (111 to 100 builds/s), and every fourth frame did not move the average.
+  The third build's own mean was 1.1 to 1.2 ms there; the GPU was not timed, and other game copies were running.
+  So the engine accepts an extra view; what does not is everything of the mod's that hangs off a Present.
+  The build ends in a Present of its own, which the core takes for a frame: at 90 Hz it gets its own `xrWaitFrame`, the game drops from 90 to 45 ticks/s, and the camera's view is submitted to the headset as a mono frame.
+  A real version needs that Present swallowed whole (a new core seam that returns before the game's Present, the XR frame, the HUD capture roll and the classifiers).
+  It also needs the third build's draws kept from the HUD redirect, the live FOV watch (the lens is narrower), DLSS/AFW history, the hands' draw hooks and the shadow sharing (which reads "second build" as "same view").
+  AFW, the other stereo method, has one build per tick and would need its own pass.
+  The build renders at the eye's size: there is no small target without a viewport resize, which is far too costly per frame.
+  Every Nth frame lowers the average cost, not the peak: that one tick still carries a whole extra view.
 - **Corners on world quads.** `HudElementQuad.cornerFrac` (core, additive) clears a quad's corners to transparent in
   the HUD swapchain image, one-pixel rows. The in-world menus and the grading card take F10's flat-screen corner
   rounding. Tutorials and messages (`PanelKind::Other`) can ride the HUD like the pause menu, map and machines

@@ -163,6 +163,20 @@ so head AND hand rotate together in the world while the in-game body does not
 residual/cull sweep is the instrument that quantifies where the boundary sits
 in each direction.
 
+**The sweep, measured 2026-12-30 (#57): there is no cull angle.**
+The instrument is one `dumpframe` per head pose, counting the draws of the hands and gun by index count: 26178 (4 draws), 14595 (2) and 7704 (2).
+They are absent from the dump when the player has no hands, which is the control.
+The head yaw went through 360 degrees in 15-degree steps, in the four combinations of these two:
+
+- the controllers following the head (the whole body turns), or parked in the world 0.45 m ahead of the starting view (a head-only glance);
+- `vrbody on` or `vrbody off`.
+
+All 96 frames drew the same 8 draws, including with the parked hands fully behind the view.
+So the engine does not cull the rig by the angle between the hands, the body and the view.
+A hand that leaves the picture in a glance has left the frustum, not been culled.
+Measured on VRTest in the simulator with the pistol.
+Not covered: head pitch, other weapons, and a hand a few units from the camera (the near-anchor case in `rendering-and-lenses.md`).
+
 ## The recenter reference and the runtime's own moves of LOCAL (2026-12-27)
 
 `g_recenterPose` is a head pose in the LOCAL space, so it is only good for the space it was taken in.
@@ -365,6 +379,24 @@ If the prompt appears that way and not otherwise, the servo has stalled - it
 fails open to the plain kill, and a frozen engine pitch is invisible until
 something the engine owns aims with it.
 
+
+## Head-motion bobbing in sequential stereo, measured in the simulator (2026-12-30, #62)
+
+Setup: 1-Medical by `-loadmap`, "both eyes every frame", DLSS off, simulated Quest 3 at 72 Hz, `worldScale` 96, IPD 63 mm.
+A temporary log line recorded the final camera of each eye and the pose submitted with each eye image, every frame.
+No defect was found, and nothing was changed.
+
+- Still head, standing: the camera of each eye is identical from frame to frame (range 0.000 UU).
+- Still head, walking on flat ground: the camera height is constant (range 0.000 UU), so no game view bob reaches it.
+- Walking over a floor rise of 12 UU: the pawn's eye point jumps by up to 6.6 UU in one frame, and the camera rises by at most 0.88 UU per frame (`step_smooth.h`).
+- Walking into a wall: the pawn's eye point moves in steps of 0.25 UU over a 0.75 UU range, and the camera stays within 0.1 UU.
+- After stopping: the camera settles once by 0.44 UU (4.6 mm).
+- Eyes: 6.046 UU apart (63 mm at 96 UU/m), with the same rotation and height, and 0.3 m of head movement moved the camera 28.8 UU.
+- Pose tag: with the head still, yawing at 60 deg/s and moving, the submitted pose matched the pose the left eye was rendered with (position within 0.007 mm, rotation within the log's precision of 0.17 deg, where one generation at 60 deg/s is 0.83 deg).
+- While walking, CalcView runs more than once per tick and the first call can still return the previous position; the left eye's build always used the last call, which is the one the right eye replays (0 mismatches in 308 frames).
+
+Not covered: a real staircase, and anything the headset adds.
+The simulator has no prediction error and no reprojection, so it cannot show how the runtime handles head translation when the image is one frame old.
 
 ## The player's Head actor and the Big Daddy helmet (2026-12-21, #154)
 

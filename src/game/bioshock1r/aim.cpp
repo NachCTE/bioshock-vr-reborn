@@ -330,15 +330,17 @@ std::atomic<int> g_reticleColor[2] = {{5}, {1}}; // [0] the left hand, [1] the r
 std::atomic<int> g_laserColor[2] = {{5}, {1}};
 constexpr float kReticleColors[8][3] = {{1, 1, 1}, {1, 60.0f / 255.0f, 40.0f / 255.0f}, {0.3f, 1, 0.35f}, {0.35f, 0.55f, 1},
                                         {1, 0.9f, 0.25f},   {0.45f, 0.85f, 1}, {1, 0.4f, 0.9f}, {1, 0.6f, 0.15f}};
-float reticle_deg(int hand) {
-    return (hand ? g_dotSizeDeg : g_dotSizeDegL).load(std::memory_order_relaxed);
+// The look of a ray's aids is set per PHYSICAL hand; the rays are indexed by role, which a gun in the left hand swaps.
+int physical_hand(int role) { return (role ? 1 : 0) ^ (bvr::input::left_handed() ? 1 : 0); }
+float reticle_deg(int role) {
+    return (physical_hand(role) ? g_dotSizeDeg : g_dotSizeDegL).load(std::memory_order_relaxed);
 }
-const float* reticle_rgb(int hand) {
-    const int c = g_reticleColor[hand ? 1 : 0].load(std::memory_order_relaxed);
+const float* reticle_rgb(int role) {
+    const int c = g_reticleColor[physical_hand(role)].load(std::memory_order_relaxed);
     return kReticleColors[c >= 0 && c < 8 ? c : 0];
 }
-const float* laser_rgb(int hand) {
-    const int c = g_laserColor[hand ? 1 : 0].load(std::memory_order_relaxed);
+const float* laser_rgb(int role) {
+    const int c = g_laserColor[physical_hand(role)].load(std::memory_order_relaxed);
     return kReticleColors[c >= 0 && c < 8 ? c : 0];
 }
 // The aim's hit along a ray: the image processing's depth march when it has one, else the engine's trace.
@@ -2737,7 +2739,7 @@ void on_calcview(const FrameContext& ctx) {
         bool palm = false;
         bvr::vr::HeadPose gpz{};
         if (i == 0 && g_palmAim.load(std::memory_order_relaxed) && gun_plasmid() &&
-            bvr::vr::get_hand_pose(0, false, gpz)) {
+            hands::grip_pose(0, gpz)) {
             arm_ik::Vec o;
             const arm_ik::Quat r =
                 hand_grip::palm_ray(arm_ik::Quat{{gpz.qx, gpz.qy, gpz.qz, gpz.qw}}, arm_ik::Vec{gpz.px, gpz.py, gpz.pz},
@@ -2814,7 +2816,8 @@ void on_calcview(const FrameContext& ctx) {
     // 2026-10-25: what each hand holds this frame (hand_loadout.h - today's rules).
     {
         const bool plasmid = hands::active_hand() == 0;
-        const bool weapon = !plasmid && !g_weaponKey.empty();
+        static loadout::WeaponLatch s_latch; // the game thread
+        const bool weapon = s_latch.step(plasmid, !g_weaponKey.empty(), GetTickCount64());
         g_weaponInHand.store(weapon, std::memory_order_relaxed);
         const loadout::Loadout l = loadout::resolve(plasmid, g_weaponKey.c_str(), weapon, g_weaponKey.c_str(),
                                                     g_dualCast.load(std::memory_order_relaxed),
@@ -2864,8 +2867,8 @@ void on_calcview(const FrameContext& ctx) {
     const int h2 = r2 == &g_plasmidRayR ? 1 : 0;
     // 2026-12-16: each ray takes its hand's aim style (F10 Aim style); the wrench and the camera take none.
     const bool live = ctx.vrDriving && g_gameplayView;
-    int st0 = loadout::no_aim_item(g_weaponKey.c_str()) ? kStyleNothing : style_of(lh);
-    int st1 = r2 ? style_of(h2) : kStyleNothing;
+    int st0 = loadout::no_aim_item(g_weaponKey.c_str()) ? kStyleNothing : style_of(physical_hand(lh));
+    int st1 = r2 ? style_of(physical_hand(h2)) : kStyleNothing;
     const bool beam0 = st0 != kStyleDots, beam1 = st1 != kStyleDots;
     lc.enabled = live && style_laser(st0);
     lc.beam = beam0;

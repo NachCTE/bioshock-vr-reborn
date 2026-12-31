@@ -22,6 +22,7 @@ using S = menu::Setting;
 
 std::atomic<bool> g_on{true};
 std::atomic<float> g_grabCm{12.0f};       // BRVR TwoHandGrabRadius; release = grab + 8 (BRVR 20)
+std::atomic<float> g_offCm[3] = {}; // #75: forward, right, up of the other hand on the gun
 constexpr float kReleaseExtraCm = 8.0f;
 constexpr float kBuzzAmp = 0.35f;         // BRVR hapticGrabAmp - the hand-over grab's buzz
 constexpr int kBuzzMs = 60;               // hapticGrabMs
@@ -249,10 +250,17 @@ bool pad(bvr::input::PadOverride* pad, int gunPhys, bool busy, bool* changed, bo
 bool held() { return g_held.load(std::memory_order_relaxed); }
 void take_held_grip() { g_takeHeld.store(true, std::memory_order_relaxed); }
 
+void off_hand_offset_cm(float cm[3]) {
+    for (int i = 0; i < 3; ++i) cm[i] = g_offCm[i].load(std::memory_order_relaxed);
+}
+
 float menu_read(menu::Setting id) {
     switch (id) {
         case S::TwoHandEnabled: return g_on.load() ? 1.0f : 0.0f;
         case S::TwoHandDistance: return g_grabCm.load();
+        case S::TwoHandOffFwd: return g_offCm[0].load();
+        case S::TwoHandOffRight: return g_offCm[1].load();
+        case S::TwoHandOffUp: return g_offCm[2].load();
         case S::ShotHaptics: return g_shots.load() ? 1.0f : 0.0f;
         case S::ShotHapticStrength: return g_shotAmp.load();
         default: return manual_reload::menu_read(id);
@@ -266,6 +274,9 @@ bool menu_write(menu::Setting id, float value) {
                 BVR_LOG("[twohand] two-handed grip %s", value != 0 ? "ON" : "off");
             return true;
         case S::TwoHandDistance: g_grabCm.store(value); return true;
+        case S::TwoHandOffFwd: g_offCm[0].store(value); return true;
+        case S::TwoHandOffRight: g_offCm[1].store(value); return true;
+        case S::TwoHandOffUp: g_offCm[2].store(value); return true;
         case S::ShotHaptics:
             if (g_shots.exchange(value != 0) != (value != 0))
                 BVR_LOG("[twohand] gunshot haptics %s", value != 0 ? "ON" : "off");

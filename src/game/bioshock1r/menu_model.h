@@ -68,7 +68,7 @@ enum class Setting {
     PinPosition, PinRotation, HideHeldArm, BoneProbes,
     HandsArmsSize, ShoulderBarForward, ShoulderBarRight, ShoulderBarUp, ShoulderWidth, WeaponFollowsHands,
     HandPitch, HandYaw, HandRoll, HandGripForward, HandGripRight, HandGripUp,
-    UpperArmLength, ForearmLength, ShowArms,
+    UpperArmLength, ForearmLength, ShowArms, ShowControllers,
     Upscaler, DlssQuality, DlssModel, DlssSharpen, StereoMethod, AfwTint, TemporalAudit,
     PlasmidFxAlong, PlasmidFxAcross, PlasmidFxOut, PlasmidBeamDown,
     AfwRebuild, AfwHandGain, AfwHandsMask, AfwHandFollow, AfwStillShade, HandDepthProbe,
@@ -88,7 +88,7 @@ enum class Setting {
     // Grab and hand-over (dial_input.cpp's pad override).
     GrabEnabled, GrabDistance, GrabMirror, GrabMirrorGun,
     // The two-handed grip and the gunshot kick (two_hand.cpp).
-    TwoHandEnabled, TwoHandDistance, ShotHaptics, ShotHapticStrength,
+    TwoHandEnabled, TwoHandDistance, TwoHandOffFwd, TwoHandOffRight, TwoHandOffUp, ShotHaptics, ShotHapticStrength,
     // The manual reload (manual_reload.cpp).
     ManualReload, ReloadAbort,
     // The room around the flat screen (core/gfx/cube_snapshot).
@@ -129,6 +129,7 @@ enum class Setting {
     MenuHands, // the game's hands or the controllers in a menu over the world (hud_elements.h)
     GazePickup, // the thing to use is the one the eyes are on (gaze_pickup.h), off by default
     HandSteady, HandSteadyStrength, // controller poses steadied against tremor (core's set_hand_smoothing), off by default
+    PauseMenu, // our own pause menu on the F10 panel instead of the game's (pause_menu.h), off by default
     Count
 };
 struct Spec {

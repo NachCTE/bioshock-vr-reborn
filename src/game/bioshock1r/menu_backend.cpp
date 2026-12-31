@@ -27,6 +27,7 @@
 #include "screens.h"
 #include "menu_online.h"
 #include "menu_scene.h"
+#include "pause_menu.h"
 #include "resize.h"
 #include "scripted.h"
 #include "temporal.h"
@@ -139,6 +140,7 @@ float raw_read(Setting id,int hand) {
         case S::UpperArmLength: case S::ForearmLength:
             bones::m4_segment_lengths(&a,&b);return id==S::UpperArmLength?a:b;
         case S::ShowArms: return bones::menu_read(S::ArmAppearance,hand)==1;
+        case S::ShowControllers: return bvr::vr::controllers_shown()?1.0f:0.0f;
         case S::PlasmidFxAlong: case S::PlasmidFxAcross: case S::PlasmidFxOut:
             bones::plasmid_fx_cm(&a,&b,&c);return id==S::PlasmidFxAlong?a:id==S::PlasmidFxAcross?b:c;
         case S::PlasmidBeamDown: return bones::plasmid_beam_down_deg();
@@ -217,6 +219,7 @@ float raw_read(Setting id,int hand) {
         case S::HandsPush: return hand_contact::push_on() ? 1.0f : 0.0f;
         case S::HandsPushStrength: return hand_contact::push_strength();
         case S::MenuScene: return menu_scene::enabled() ? 1.0f : 0.0f;
+        case S::PauseMenu: return pause_menu::enabled() ? 1.0f : 0.0f;
         case S::MenuOnlineOff: return menu_online::off() ? 1.0f : 0.0f;
         case S::HandsSolid: return hand_contact::solid_hands() ? 1.0f : 0.0f;
         case S::WholeGun: return hand_contact::whole_gun() ? 1.0f : 0.0f;
@@ -268,6 +271,7 @@ bool raw_write(Setting id,int hand,float value) {
             bones::m4_segment_lengths(&a,&b);
             bones::set_m4_segment_lengths(id==S::UpperArmLength?value:a,id==S::ForearmLength?value:b);break;
         case S::ShowArms: bones::menu_write(S::ArmAppearance,hand,value!=0?1.0f:2.0f);break;
+        case S::ShowControllers: bvr::vr::show_controllers(value!=0);break;
         case S::PlasmidFxAlong: case S::PlasmidFxAcross: case S::PlasmidFxOut:
             bones::plasmid_fx_cm(&a,&b,&c);
             bones::set_plasmid_fx_cm(id==S::PlasmidFxAlong?value:a,id==S::PlasmidFxAcross?value:b,id==S::PlasmidFxOut?value:c);break;
@@ -354,6 +358,7 @@ bool raw_write(Setting id,int hand,float value) {
         case S::HandsPush: hand_contact::set_push(value!=0);break;
         case S::HandsPushStrength: hand_contact::set_push_strength(value);break;
         case S::MenuScene: menu_scene::set_enabled(value!=0);break;
+        case S::PauseMenu: pause_menu::set_enabled(value!=0);break;
         case S::MenuOnlineOff: menu_online::set_off(value!=0);break;
         case S::HandsSolid: hand_contact::set_solid_hands(value!=0);break;
         case S::WholeGun: hand_contact::set_whole_gun(value!=0);break;
@@ -587,7 +592,10 @@ void profile_changed(const char* key,int hand) {
     {
         std::lock_guard<std::mutex> lock(g_mutex);g_profile=profile;g_profileHand=profile.empty()?-1:hand;
     }
-    if(!g_loaded || profile.empty()) return;
+    if(profile.empty()) return;
+    // A weapon with no saved entry starts with the other hand where the game holds it, not where the last gun's sliders left it.
+    for(auto id:{S::TwoHandOffFwd,S::TwoHandOffRight,S::TwoHandOffUp}) raw_write(id,1,0);
+    if(!g_loaded) return;
     for(const auto& [name,p]:g_preferences.entries())
         if(p.profile==profile && p.hand==hand) raw_write(p.id,p.hand,p.value);
 }

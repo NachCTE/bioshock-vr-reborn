@@ -44,6 +44,10 @@ bool melee(const void* holdable);
 // the gun, the other one).
 void shot(int gunPhys, int offPhys, bool shotEvent, uint64_t nowMs);
 
+// The player's own nudge of the other hand's place on the gun in hand (F10, saved per weapon):
+// forward, right and up on the gun, cm. Zero: where the game holds it.
+void off_hand_offset_cm(float cm[3]);
+
 // ---- XInput thread (dial_input.cpp) ----
 // The grip of the hand WITHOUT the gun (`gunPhys` the physical hand with it): grabs, lets go,
 // withholds its bumper while it is the grip's, buzzes while it could grab. True when this frame

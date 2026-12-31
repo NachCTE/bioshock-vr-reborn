@@ -70,6 +70,7 @@ so they may cut into the body or stand off it until the placement is tuned (F10 
 photo's cone sits on the controller's aim pose, turned by hand to match the drawn lens. The grading card is shown as
 the whole HUD capture, not cropped to the card; it showed blocks missing in one simulator capture, not looked into.
 The photo on the card (2026-12-28) is the same re-projection, taken without the hands.
+A real render from the lens was measured on 2026-12-30 and not built: the engine takes a third scene build (about 1 ms of CPU on 1-Medical, no fault), but its Present reaches the headset and halves the tick rate, so an option needs that frame hidden from the core and every per-frame pass of the mod first (ENGINE_NOTES, "A real render from the lens").
 
 ## BioShock 2
 
