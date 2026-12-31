@@ -1657,6 +1657,9 @@ The timed pass counts as in the frame whatever was drawn in those 1.5 s, whereve
 2026-12-29 (#350): the pass runs only after 1.5 s with the view within 20 degrees of the scene's camera.
 A pass run while the head looked away (a headset not yet worn) hid the lighthouse's base and stairs, and the saved list only grows, so they stayed hidden.
 The file's first line carries `v2`, so a list saved before this is looked for again.
+2026-12-30: only actors behind the camera (more than 100 degrees from its heading) are hidden.
+With the view level, the statue and light on top of the lighthouse are above the frame, so the pass hid them and saved them, and they were missing when the player looked up.
+The filter applies to the saved list too, so an old file needs no reset.
 The body transfer stands down behind the menu: its yaw write does not stick on the pinned player, and each 2 s retry moved the view 1.1 degrees for a frame.
 
 **Memory: a level change holds two maps.** `UGameEngine::LoadMap` is RVA `0x4D7FB0` (engine vtable slot `+0x174`; the
