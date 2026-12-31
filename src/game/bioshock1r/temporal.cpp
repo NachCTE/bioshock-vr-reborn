@@ -1543,6 +1543,15 @@ void dump_tick(ID3D11DeviceContext* ctx, const bvr::vr::HeldFrame& hf, const Eye
             "fgGain=%.4f\nfgBandUu=%.2f\nhandsFromFresh=%d\ntint=%d\nfgTanGain=%.5f\n", p.grid, (int)p.refine, (int)p.staleTest, p.edgeRel,
             p.edgeAbsUu, p.staleRel, p.staleAbsUu, p.nearerRel, p.skyUu, p.fgGain, p.fgBandUu, (int)p.handsFromFresh, (int)p.tint,
             p.fgTanGain);
+    // What the held eye's hands were moved by, so a replay rebuilds what the game did.
+    fprintf(meta, "stillHands=%d\nhandFullUu=%.3f\nhandZeroUu=%.3f\n", (int)p.stillHands, A.handFullUu, A.handZeroUu);
+    for (int h = 0; h < 2; ++h) {
+        const tgpu::Params::HandMotion& m = A.hand[h];
+        fprintf(meta, "hand%d=%d %.4f %.4f %.4f %.4f %.4f %.4f %.4f", h, (int)m.valid, m.weight, m.cur[0], m.cur[1], m.cur[2],
+                m.prev[0], m.prev[1], m.prev[2]);
+        for (int i = 0; i < 9; ++i) fprintf(meta, " %.7f", m.m[i]);
+        fprintf(meta, "\n");
+    }
     fprintf(meta, "fresh.valid=%d\nfresh.build=%llu\nfresh.stampMs=%llu\n", (int)B.valid, (unsigned long long)F.build,
             (unsigned long long)F.stampMs);
     meta_camera(meta, "fresh.cam", B.cam);

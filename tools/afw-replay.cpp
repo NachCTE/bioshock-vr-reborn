@@ -173,12 +173,33 @@ HandStats hand_depth(const std::vector<uint8_t>& depth, const std::vector<uint8_
     return s;
 }
 float lum(const uint8_t* p, bool bgra) { return bgra ? 0.114f * p[0] + 0.587f * p[1] + 0.299f * p[2] : 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]; }
-struct Score { double mean = 0, hand = 0, differ = 0; size_t handN = 0; };
+// `edge` is the error within kEdge mask texels of the hands' outline (both sides of it), where the
+// silhouette artifacts live: the hand region alone leaves out the world the hands just uncovered.
+struct Score { double mean = 0, hand = 0, differ = 0, edge = 0, edgeDiffer = 0; size_t handN = 0, edgeN = 0; };
+constexpr int kEdge = 12;
+std::vector<uint8_t> edge_band(const std::vector<uint8_t>& mask, uint32_t w, uint32_t h) {
+    std::vector<uint32_t> sum((size_t)(w + 1) * (h + 1), 0);
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            sum[(size_t)(y + 1) * (w + 1) + x + 1] = (mask[(size_t)y * w + x] > 127) + sum[(size_t)y * (w + 1) + x + 1] +
+                sum[(size_t)(y + 1) * (w + 1) + x] - sum[(size_t)y * (w + 1) + x];
+    std::vector<uint8_t> band((size_t)w * h, 0);
+    for (int y = 0; y < (int)h; ++y)
+        for (int x = 0; x < (int)w; ++x) {
+            const int x0 = std::max(x - kEdge, 0), y0 = std::max(y - kEdge, 0);
+            const int x1 = std::min(x + kEdge + 1, (int)w), y1 = std::min(y + kEdge + 1, (int)h);
+            const uint32_t n = sum[(size_t)y1 * (w + 1) + x1] - sum[(size_t)y0 * (w + 1) + x1] -
+                               sum[(size_t)y1 * (w + 1) + x0] + sum[(size_t)y0 * (w + 1) + x0];
+            band[(size_t)y * w + x] = n > 0 && n < (uint32_t)((x1 - x0) * (y1 - y0));
+        }
+    return band;
+}
 // got: RGBA8 (the replay's or the game's rebuild), truth: the capture's next fresh image (its own channel order).
 Score score(const std::vector<uint8_t>& got, bool gotBgra, const std::vector<uint8_t>& truth, bool truthBgra,
             const std::vector<uint8_t>& handMask, uint32_t mw, uint32_t mh, uint32_t w, uint32_t h) {
     Score s;
-    size_t n = 0, nd = 0;
+    size_t n = 0, nd = 0, ned = 0;
+    const std::vector<uint8_t> band = handMask.empty() ? std::vector<uint8_t>() : edge_band(handMask, mw, mh);
     const uint32_t b = w / 40;
     for (uint32_t y = b; y < h - b; ++y)
         for (uint32_t x = b; x < w - b; ++x) {
@@ -196,10 +217,12 @@ Score score(const std::vector<uint8_t>& got, bool gotBgra, const std::vector<uin
             if (!handMask.empty()) {
                 const uint32_t mx = x * mw / w, my = y * mh / h;
                 if (handMask[(size_t)my * mw + mx] > 127) { s.hand += e; ++s.handN; }
+                if (band[(size_t)my * mw + mx]) { s.edge += e; ++s.edgeN; if (std::fabs(gl - tl) > 40.0f) ++ned; }
             }
         }
     s.mean /= std::max<size_t>(n, 1); s.differ = (double)nd / std::max<size_t>(n, 1);
     if (s.handN) s.hand /= s.handN;
+    if (s.edgeN) { s.edge /= s.edgeN; s.edgeDiffer = (double)ned / s.edgeN; }
     return s;
 }
 
@@ -282,6 +305,22 @@ ProbeOut probe_pair(const std::vector<uint8_t>& L, bool lBgra, const std::vector
     return o;
 }
 
+// Where the next present shows this instant again (same hands, its camera at this rebuild's target),
+// the score has no motion in it: `exact`. `moved`: the held image is from another hand pose or head.
+void truth_of(Meta& m, Meta& mn, bool* exact, bool* moved) {
+    auto near3 = [](const float* a, const float* b) {
+        return std::fabs(a[0] - b[0]) + std::fabs(a[1] - b[1]) + std::fabs(a[2] - b[2]) < 0.05f;
+    };
+    const tg::Camera t = camera_of(m["target.cam"]), n = camera_of(mn["fresh.cam"]);
+    *exact = near3(t.loc, n.loc) && near3(t.fwd, n.fwd);
+    const tg::Camera f = camera_of(m["fresh.cam"]), h = camera_of(m["held.cam"]);
+    *moved = !near3(f.fwd, h.fwd);
+    for (const char* g : {"grip0", "grip1"}) {
+        *exact = *exact && m[std::string("fresh.") + g] == mn[std::string("fresh.") + g];
+        *moved = *moved || m[std::string("fresh.") + g] != m[std::string("held.") + g];
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -318,8 +357,9 @@ int main(int argc, char** argv) {
     if (!n) return 1;
     af::WarpGpu warp;
     char why[256] = "";
-    double sumReplay = 0, sumGame = 0, sumHandReplay = 0, sumHandGame = 0, sumDiffer = 0;
+    double sumReplay = 0, sumGame = 0, sumHandReplay = 0, sumHandGame = 0, sumDiffer = 0, sumEdge = 0, sumEdgeDiffer = 0;
     int scored = 0, replayed = 0, beforeEye = -1;
+    double cls[2][5] = {};   // exact truth only, [still|moved]: n, mean, hand, outline, outline differ
     af::Source before;   // the previous present's held image: the fresh eye's own one before this
     for (int p = 0; p < n; ++p) {
         char buf[512];
@@ -413,6 +453,19 @@ int main(int argc, char** argv) {
         A.foregroundCameraValid = m["held.foregroundCameraValid"] == "1";
         if (A.foregroundCameraValid) A.foregroundCam = camera_of(m["held.foregroundCam"]);
         af::Params q;
+        // The held eye's hands as the game moved them (captures from before this have neither key).
+        A.handFullUu = m.count("handFullUu") ? strtof(m["handFullUu"].c_str(), nullptr) : 0.0f;
+        A.handZeroUu = m.count("handZeroUu") ? strtof(m["handZeroUu"].c_str(), nullptr) : 0.0f;
+        q.stillHands = m["stillHands"] == "1";
+        for (int i = 0; i < 2; ++i) {
+            const char* p = m[i ? "hand1" : "hand0"].c_str();
+            float v[17] = {};
+            for (int k = 0; k < 17 && *p; ++k) v[k] = strtof(p, (char**)&p);
+            auto& hm2 = A.hand[i];
+            hm2.valid = v[0] != 0.0f; hm2.weight = v[1];
+            for (int k = 0; k < 3; ++k) { hm2.cur[k] = v[2 + k]; hm2.prev[k] = v[5 + k]; }
+            for (int k = 0; k < 9; ++k) hm2.m[k] = v[8 + k];
+        }
         q.w = w; q.h = h; q.target = camT;
         q.refine = refineArg >= 0 ? refineArg != 0 : m["refine"] == "1";
         q.grid = gridArg > 0 ? gridArg : atoi(m["grid"].c_str());
@@ -448,11 +501,20 @@ int main(int argc, char** argv) {
                 const Score sr = score(replay, false, next, is_bgra(nc.fmt), haveNm ? nextMask : std::vector<uint8_t>(), nm.w, nm.h, w, h);
                 printf("   vs the next native frame of eye %d: replay mean error %.4f, hand region %.4f (%zu px), %.2f%% of pixels differ by > 40/255",
                        held, sr.mean, sr.hand, sr.handN, sr.differ * 100);
+                printf(" | hand outline %.4f, %.2f%% differ (%zu px)", sr.edge, sr.edgeDiffer * 100, sr.edgeN);
+                sumEdge += sr.edge; sumEdgeDiffer += sr.edgeDiffer;
                 sumReplay += sr.mean; sumHandReplay += sr.hand; sumDiffer += sr.differ;
                 if (haveRb && rb.w == w && rb.h == h) {
                     const Score sg = score(rebuilt, false, next, is_bgra(nc.fmt), haveNm ? nextMask : std::vector<uint8_t>(), nm.w, nm.h, w, h);
                     printf(" | the game's own rebuild: mean %.4f, hand region %.4f", sg.mean, sg.hand);
                     sumGame += sg.mean; sumHandGame += sg.hand;
+                }
+                bool exact = false, moved = false;
+                truth_of(m, mn, &exact, &moved);
+                printf("\n   truth %s, held image %s", exact ? "EXACT" : "a step later", moved ? "MOVED" : "still");
+                if (exact) {
+                    double* c = cls[moved];
+                    c[0] += 1; c[1] += sr.mean; c[2] += sr.hand; c[3] += sr.edge; c[4] += sr.edgeDiffer;
                 }
                 printf("\n   (only STILL frames compare cleanly: head motion between the two presents is real difference, not error)\n");
                 ++scored;
@@ -467,8 +529,13 @@ int main(int argc, char** argv) {
         rel(tfc); rel(tfd); rel(tfm); rel(thc); rel(thd); rel(thm);
     }
     if (scored)
-        printf("\nover %d scored presents: replay mean %.4f hand %.4f differ %.2f%% | the game's rebuild mean %.4f hand %.4f\n", scored,
-               sumReplay / scored, sumHandReplay / scored, 100 * sumDiffer / scored, sumGame / scored, sumHandGame / scored);
+        printf("\nover %d scored presents: replay mean %.4f hand %.4f differ %.2f%% outline %.4f (%.2f%% differ) | the game's rebuild mean %.4f hand %.4f\n", scored,
+               sumReplay / scored, sumHandReplay / scored, 100 * sumDiffer / scored, sumEdge / scored, 100 * sumEdgeDiffer / scored,
+               sumGame / scored, sumHandGame / scored);
+    for (int k = 0; k < 2; ++k)
+        if (cls[k][0] > 0)
+            printf("exact-truth %s presents %.0f: replay mean %.5f hand %.5f outline %.5f (%.3f%% differ)\n", k ? "MOVED" : "still",
+                   cls[k][0], cls[k][1] / cls[k][0], cls[k][2] / cls[k][0], cls[k][3] / cls[k][0], 100 * cls[k][4] / cls[k][0]);
     printf("pictures in %s (BMP: *_fresh, *_held, *_rebuilt_ingame, *_replay, *_depth, *_mask)\n", out.c_str());
     warp.shutdown();
     rel(g_ctx); rel(g_dev);

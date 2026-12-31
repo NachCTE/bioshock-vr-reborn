@@ -776,6 +776,28 @@ int main() {
                     check(hidden && total>500 && red<total*.1,
                           "wall that neither eye saw is filled from the wall, not from the hand",
                           "%zu of %zu pixels red",red,total);
+                    // A white rim one pixel outside the held hand, as antialiasing leaves it: it must not
+                    // stay behind where the hand was. The still-hands rule skips it, so that is the control.
+                    Render rim=held.image;
+                    for(uint32_t y=0;y<H;++y) for(uint32_t x=1;x+1<W;++x) {
+                        const size_t n=(size_t)y*W+x;
+                        if(!held.mask[n] && (held.mask[n-1] || held.mask[n+1])) rim.rgba[n]=0xFFFFFFFFu;
+                    }
+                    Gpu gr;af::Source R=source_of(gr,rim,W,H,za.image,DW,DH,a);R.mask=mas;
+                    const auto nowC=glow(draw(b,W,H,-3,radius,1)),nowZ=draw(b,DW,DH,-3,radius,1),want=draw(a,W,H,-3,radius,1);
+                    Gpu gn;af::Source N=source_of(gn,nowC.image,W,H,nowZ.image,DW,DH,b);
+                    auto* nt=make_tex(DW,DH,DXGI_FORMAT_R8_UNORM,D3D11_BIND_SHADER_RESOURCE,nowZ.mask.data(),DW);
+                    auto* ns=srv_of(nt);N.mask=ns;
+                    auto white=[&](bool still) {
+                        af::Params q=p;q.stillHands=still;
+                        if(!warp.run(dev,ctx,R,N,q,why,sizeof(why))) return (size_t)W*H;
+                        const auto out=readback(warp.out());size_t n=0;
+                        for(size_t i=0;i<(size_t)W*H;++i) n+=!want.mask[i] && out[i*4]>.9f && out[i*4+1]>.9f;
+                        return n;
+                    };
+                    const size_t stays=white(true),left=white(false);
+                    check(stays>50 && left<stays*.25,"a moved hand leaves no rim behind","%zu rim pixels, %zu without the rule",left,stays);
+                    rel(ns);rel(nt);
                 }
                 rel(ms);rel(mt);
             }

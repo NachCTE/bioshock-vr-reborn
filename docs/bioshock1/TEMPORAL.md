@@ -996,8 +996,31 @@ Three faults of `refined_compose` were behind it:
 - **Cracks in the sleeve.** A fold the fresh eye cannot see let the world through.
   A gap with fresh hand on two opposite sides at one depth is now filled from the hand (`hand_crack`).
 
+**2026-12-30: the dotted outline of where a hand was.**
+Measured on 1-Medical in the simulator, 1536x1600, on captures taken under `pace step`.
+The controllers moved every second step, so the next present shows the rebuilt instant again and the score has no motion in it.
+`afw-replay.ps1` prints that as `exact-truth` and adds an `outline` score, the error within 12 mask texels of the hands' outline.
+The capture now records how the hands were moved and whether they were still, so a replay reproduces the game's rebuild to four decimals (before, a moving hand did not).
+
+The held eye's world texels beside its hand carry the hand's antialiased rim.
+They were reprojected as world, and stayed as a bright one-pixel dotted line where the hand had been.
+While a controller moves, such a pixel now takes the fresh eye's pixel of the same surface, or the held eye's own world 4 texels away where the fresh eye cannot see it.
+
+| Outline error, DLSS off | still hands (the floor) | sweep | fast swing | head moving | head turning |
+|---|---|---|---|---|---|
+| Before | 0.00440 | 0.01011 | 0.01049 | 0.00751 | 0.00731 |
+| After | 0.00440 | 0.01011 | 0.01044 | 0.00717 | 0.00706 |
+
+The mean barely sees a one-pixel line.
+Pixels of the outline more than 10/255 brighter than the native frame fell from 5166 to 4068 with the head moving, from 4694 to 4118 turning, from 5125 to 4991 in the sweep and from 8836 to 8736 in the fast swing.
+With DLAA on, the outline error went from 0.00942 to 0.00940 (sweep) and from 0.00629 to 0.00617 (head), and the bright pixels fell by 5% and 19%.
+There, pixels more than 10/255 darker rose by 4% and 12%, because the fresh eye's pixel has less of the glow around the hands.
+The hand region and the whole image did not change.
+**Not headset-tested.**
+
 Still open: the tops of the fingers and some plasmid parts are missing from the hands mask, so they are carried as world.
 On a detailed floor the fill is blurred, because the pixels it replaces exist in neither image.
+A faint dark outline of the old hand (the glow) is still visible on a flat background.
 
 ## 2026-12-27: a film or a flickering light showed each eye another moment with AFW
 

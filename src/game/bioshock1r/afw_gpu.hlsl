@@ -505,7 +505,7 @@ float4 refined_compose(float4 pos) {
     const bool worldOnly=outDims.z>0.5f;
     const bool goodA=a.err<=1.5f && !stale && (!worldOnly || !a.hand);
     const bool goodB=b.err<=1.5f && (!worldOnly || !b.hand);
-    bool chooseA=false;float2 uv=target;int cls=-1;
+    bool chooseA=false,rim=false;float2 uv=target;int cls=-1;
     if(goodB && b.hand) {
         // Same surface in both eyes and nothing moved: keep this eye's own highlights.
         chooseA=outDims.w>0.5f && goodA && a.hand && abs(a.z-b.z)<=b.z*0.01f+0.5f;
@@ -525,6 +525,19 @@ float4 refined_compose(float4 pos) {
         const float eb=!b.hand?b.err:1e9;
         if(min(ea,eb)<6.0f) {chooseA=ea<=eb;uv=chooseA?a.uv:b.uv;cls=8;}
     }
+    // A held world texel beside its hand carries that hand's antialiased rim. Where the hand has
+    // moved on, it stayed behind as a dotted outline: take the fresh eye's pixel of the same surface.
+    if(cls==0 && outDims.w<0.5f && !worldOnly && !a.hand && beside_hand(true,a.uv)) {
+        if(goodB && !b.hand && !beside_hand(false,b.uv)) {chooseA=false;uv=b.uv;cls=1;rim=true;}
+        else {
+            // The fresh eye cannot see it: the held eye's own world just clear of the rim.
+            const float2 t=4.0f/source_dims(true);
+            [loop] for(int k=0;k<8;++k) {
+                const float2 s=uv+kAround[k]*t;
+                if(!beside_hand(true,s)) {uv=s;break;}
+            }
+        }
+    }
     float2 crack;
     if(cls==0 && useB && !worldOnly && !a.hand && !goodB && hand_crack(sp,4,crack)) {
         chooseA=false;uv=crack;cls=4;
@@ -532,7 +545,7 @@ float4 refined_compose(float4 pos) {
     float4 color;
     if(cls>=0) {
         color=source_color(chooseA,uv);
-        if(cls==1 && useA && !worldOnly && (a.hand || za.y>0.5f)) color.rgb=saturate(color.rgb+held_look(sp)*(1-changed(b.world,b.uv)));
+        if(cls==1 && useA && !worldOnly && (rim || a.hand || za.y>0.5f)) color.rgb=saturate(color.rgb+held_look(sp)*(1-changed(b.world,b.uv)));
     } else if(useB && !worldOnly && hand_crack(sp,8,uv)) {
         color=source_color(false,uv);cls=4;
     } else {
