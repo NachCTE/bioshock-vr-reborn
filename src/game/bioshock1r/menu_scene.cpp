@@ -14,6 +14,7 @@
 #include <MinHook.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -33,6 +34,7 @@ constexpr int kListFrames = 3; // the menu's first frame is empty, and its secon
 constexpr uint64_t kCullAfterMs = 1500; // what the world drew in this long after the menu came up is the scene's frame
 constexpr int kMaxCulled = 8192;
 constexpr int kAheadUnits = 3640; // 20 degrees: the view counts as looking at the scene
+constexpr float kBehindCos = -0.17f; // only actors more than 100 degrees from the camera's heading are hidden
 constexpr int kMinDrawn = 8; // fewer drawn actors than this: the renderer did not stamp them, and nothing is hidden
 
 enum class State { Idle, Loading, Active, Failed };
@@ -167,12 +169,13 @@ void unhide_culled() {
 
 // The actor fields the cull reads, found once per scene through the player.
 struct ActorFields {
-    int32_t render = -1, draw = -1, owner = -1;
+    int32_t render = -1, draw = -1, owner = -1, loc = -1;
     bool find(void* pawn) {
         render = script::property_offset(pawn, L"LastRenderTime");
         draw = script::property_offset(pawn, L"DrawType");
         owner = script::property_offset(pawn, L"Owner");
-        return render >= 0 && draw >= 0 && owner >= 0;
+        loc = script::property_offset(pawn, L"Location");
+        return render >= 0 && draw >= 0 && owner >= 0 && loc >= 0;
     }
 };
 
@@ -186,6 +189,16 @@ bool cullable(void* a, void* pawn, void* pc, const ActorFields& f, float* render
         !script::get_bool(a, L"bHidden", &hidden) || hidden)
         return false;
     return rd(a, f.render, rendered);
+}
+
+// Behind the camera, by heading alone. What is ahead is never hidden, drawn or not: the head looks up and aside, and the
+// top of the lighthouse is above the frame that the pass sees.
+bool behind(void* a, const ActorFields& f) {
+    FVector at{};
+    if (!rd(a, f.loc, &at)) return false;
+    const float yaw = g_camRot.yaw * (6.28318531f / 65536.0f);
+    const float dx = at.x - g_camLoc.x, dy = at.y - g_camLoc.y;
+    return dx * cosf(yaw) + dy * sinf(yaw) < kBehindCos * sqrtf(dx * dx + dy * dy);
 }
 
 // An actor's name with its instance number: the same placed actor has the same one in every load of the map.
@@ -259,7 +272,9 @@ void hide_saved(void* pawn, void* pc) {
     std::wstring key;
     float rendered = 0.0f;
     for (int i = 0; i < num; ++i)
-        if (cullable(actors[i], pawn, pc, fields, &rendered) && actor_key(actors[i], &key) && names.count(key)) hide(actors[i]);
+        if (cullable(actors[i], pawn, pc, fields, &rendered) && behind(actors[i], fields) && actor_key(actors[i], &key) &&
+            names.count(key))
+            hide(actors[i]);
     BVR_LOG("[menuscene] cull: %d of %zu saved actors hidden at the start", g_numCulled, names.size());
 }
 
@@ -288,7 +303,7 @@ void cull_unseen(void* pawn, void* pc, float since) {
     struct ClassCount { const wchar_t* cls; int n; } top[16] = {};
     for (int i = 0; i < num; ++i) {
         float rendered = 0.0f;
-        if (!cullable(actors[i], pawn, pc, fields, &rendered) || rendered >= since) continue;
+        if (!cullable(actors[i], pawn, pc, fields, &rendered) || rendered >= since || !behind(actors[i], fields)) continue;
         const int was = g_numCulled;
         hide(actors[i]);
         if (g_numCulled == was) continue;
