@@ -589,7 +589,10 @@ void profile_changed(const char* key,int hand) {
     {
         std::lock_guard<std::mutex> lock(g_mutex);g_profile=profile;g_profileHand=profile.empty()?-1:hand;
     }
-    if(!g_loaded || profile.empty()) return;
+    if(profile.empty()) return;
+    // A weapon with no saved entry starts with the other hand where the game holds it, not where the last gun's sliders left it.
+    for(auto id:{S::TwoHandOffFwd,S::TwoHandOffRight,S::TwoHandOffUp}) raw_write(id,1,0);
+    if(!g_loaded) return;
     for(const auto& [name,p]:g_preferences.entries())
         if(p.profile==profile && p.hand==hand) raw_write(p.id,p.hand,p.value);
 }

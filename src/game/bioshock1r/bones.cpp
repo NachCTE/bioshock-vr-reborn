@@ -9411,6 +9411,16 @@ void m4_compose(bool late) {
             A = s_gsub;
         }
     }
+    // #75: the player's nudge of the other hand on this gun - cm on the drawn gun to rig units in the grip bone's
+    // frame (gun_geometry: x along the gun, y across, z up). Added to the grab point and to the held wrist alike,
+    // and mirrored with the gun from there.
+    ik::Vec offGrip{};
+    {
+        float cm[3];
+        two_hand::off_hand_offset_cm(cm);
+        const float drawn = g_wDrawnScale.load(std::memory_order_relaxed) * k;
+        if (drawn > 1e-4f) offGrip = ik::Vec{cm[0], cm[1], cm[2]} * (g_m4.uuPerCm / drawn);
+    }
     // ---- 2026-10-21: THE HAND POSE ENGINE (hand_pose.h; HELD_GUN_MATRIX.md section 10, step 3b) ---------------
     // One decision per frame for the free hand - a wrist source and a finger source read off the gun's state record
     // and the hands' state - and one builder: the hand in the game's own left-hand frame, each source blended in
@@ -9498,7 +9508,7 @@ void m4_compose(bool late) {
                     const ik::Quat rq = ik::normalized(ik::mul(gq0, ik::normalized(ik::quat(rest->wristQ))));
                     // 2026-10-22: the wrist rides the pump as it is worked (the fist's measured travel to the rear
                     // stop, gun_geometry::Gun::pumpBack): 223bbe5 moved the grab point and left the drawn hand here.
-                    ik::Vec wristRel = ik::vec(rest->wristP);
+                    ik::Vec wristRel = ik::vec(rest->wristP) + offGrip;
                     if (const gun_geometry::Gun* row = gun_row(curGun)) wristRel = wristRel + row->pumpBack * manual_reload::pump_back();
                     // (2026-10-22, late: reflecting this wrist about the gun's plane like the anchor was tried and
                     // put EVERY gun's mirrored free hand off to the left - the pair mirror already lands the rest
@@ -9849,7 +9859,7 @@ void m4_compose(bool late) {
                         const ik::Quat aq = ik::normalized(ik::quat(A[patterns::kBoneWeaponAttach].q));
                         const ik::Vec ap = ik::vec(A[patterns::kBoneWeaponAttach].p);
                         // 2026-10-22: on the pump as it is worked (the fist's measured travel to the rear stop).
-                        ik::Vec rel = gun_geometry::grip_point(*row, manual_reload::pump_back());
+                        ik::Vec rel = gun_geometry::grip_point(*row, manual_reload::pump_back()) + offGrip;
                         // (A gun both hands grip at one spot - the crossbow's stock - keeps that spot, 2026-10-22.)
                         if (g_m4.mirror && !row->gripSameSpot) rel = gun_geometry::mirror_point(rel, ik::vec(g_mirU), g_mirPlane);
                         anc = ap + ik::rotate(aq, rel);
