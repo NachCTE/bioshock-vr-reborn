@@ -759,6 +759,7 @@ void write_state_json() {
     fprintf(f, "  \"sessionState\": \"%s\",\n", session_state_name(snap.state));
     fprintf(f, "  \"sessionRunning\": %s,\n", session_is_running() ? "true" : "false");
     fprintf(f, "  \"actionsAttached\": %s,\n", actions_attached() ? "true" : "false");
+    fprintf(f, "  \"hapticPulses\": %u,\n", g.hapticPulses.load());
     fprintf(f, "  \"hapticRejects\": %u,\n", g.hapticRejects.load());
     fprintf(f, "  \"focusPolicy\": \"%s\",\n",
             g.focusPolicy == FocusPolicy::Vdxr
