@@ -89,6 +89,7 @@ enum class Setting {
     GrabEnabled, GrabDistance, GrabMirror, GrabMirrorGun,
     // The two-handed grip and the gunshot kick (two_hand.cpp).
     TwoHandEnabled, TwoHandDistance, TwoHandOffFwd, TwoHandOffRight, TwoHandOffUp, ShotHaptics, ShotHapticStrength,
+    ReachBuzzStyle,
     // The manual reload (manual_reload.cpp).
     ManualReload, ReloadAbort,
     // The room around the flat screen (core/gfx/cube_snapshot).

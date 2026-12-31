@@ -19,6 +19,7 @@
 #include "core/ui/overlay.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/reach_buzz.h"
 
 #include <windows.h>
 #include <imgui.h>
@@ -125,7 +126,8 @@ constexpr uint64_t kBuzzEveryMs = 50;   // hapticGrabEveryMs
 int g_grabPhys = -1;                    // the physical hand (0 left, 1 right) holding a grab
 bool g_eligible = false;
 bool g_physGripWas[2] = {};
-uint64_t g_lastBuzzMs = 0, g_lastProbeMs = 0;
+uint64_t g_lastProbeMs = 0;
+ReachBuzz g_reachBuzz;
 std::atomic<int> g_handovers{0};
 std::atomic<float> g_liveDistCm{-1.0f};
 
@@ -246,10 +248,10 @@ bool grab(bvr::input::PadOverride* pad) {
         g_handovers.fetch_add(1, std::memory_order_relaxed);
     }
     // The buzz means "you could grab here", so it stops once you have.
-    if (g_eligible && g_grabPhys < 0 && freeClaimedPhys < 0 && now - g_lastBuzzMs >= kBuzzEveryMs) {
-        g_lastBuzzMs = now;
-        vr::pulse_hand(1 - gunPhys, kBuzzAmp, kBuzzMs);
-    }
+    float amp = kBuzzAmp;
+    int ms = kBuzzMs;
+    if (g_eligible && g_grabPhys < 0 && freeClaimedPhys < 0 && g_reachBuzz.step(now, kBuzzEveryMs, amp, ms))
+        vr::pulse_hand(1 - gunPhys, amp, ms);
     // BRVR's probe: twice a second while the hands are near, so a run shows the distance.
     if (tracked && cm < 25.0f && now - g_lastProbeMs >= 500) {
         g_lastProbeMs = now;

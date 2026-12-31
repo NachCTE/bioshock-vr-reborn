@@ -7,6 +7,7 @@
 #include "core/input/xinput_bridge.h"
 #include "core/util/log.h"
 #include "core/vr/openxr_runtime.h"
+#include "game/bioshock1r/reach_buzz.h"
 
 #include <windows.h>
 #include <imgui.h>
@@ -60,7 +61,8 @@ Snap get_snap() {
 // XInput thread.
 Grip g_grip;
 bool g_suppressUntilUp = false;
-uint64_t g_lastBuzzMs = 0, g_lastProbeMs = 0;
+ReachBuzz g_reachBuzz;
+uint64_t g_lastProbeMs = 0;
 std::atomic<bool> g_held{false};
 std::atomic<bool> g_takeHeld{false}; // take_held_grip: the next pad() counts a squeeze already down as a press
 std::atomic<int> g_grabs{0};
@@ -230,10 +232,9 @@ bool pad(bvr::input::PadOverride* pad, int gunPhys, bool busy, bool* changed, bo
         *changed = true;
     }
     // The buzz means "you could grab here", so it stops once you have (BRVR).
-    if (o.eligible && !o.held && now - g_lastBuzzMs >= kBuzzEveryMs) {
-        g_lastBuzzMs = now;
-        bvr::vr::pulse_hand(freePhys, kBuzzAmp, kBuzzMs);
-    }
+    float amp = kBuzzAmp;
+    int ms = kBuzzMs;
+    if (o.eligible && !o.held && g_reachBuzz.step(now, kBuzzEveryMs, amp, ms)) bvr::vr::pulse_hand(freePhys, amp, ms);
     // BRVR's probe, twice a second while the hand is near the grab point.
     if (fresh && !s.paused && s.distCm >= 0.0f && s.distCm < 25.0f && now - g_lastProbeMs >= 500) {
         g_lastProbeMs = now;
@@ -263,6 +264,7 @@ float menu_read(menu::Setting id) {
         case S::TwoHandOffUp: return g_offCm[2].load();
         case S::ShotHaptics: return g_shots.load() ? 1.0f : 0.0f;
         case S::ShotHapticStrength: return g_shotAmp.load();
+        case S::ReachBuzzStyle: return g_reachBuzzContinuous.load() ? 1.0f : 0.0f;
         default: return manual_reload::menu_read(id);
     }
 }
@@ -282,6 +284,7 @@ bool menu_write(menu::Setting id, float value) {
                 BVR_LOG("[twohand] gunshot haptics %s", value != 0 ? "ON" : "off");
             return true;
         case S::ShotHapticStrength: g_shotAmp.store(value); return true;
+        case S::ReachBuzzStyle: g_reachBuzzContinuous.store(value != 0); return true;
         default: return manual_reload::menu_write(id, value);
     }
 }

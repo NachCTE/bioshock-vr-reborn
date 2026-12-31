@@ -161,6 +161,7 @@ add_library(bioshockvr SHARED
     game/bioshock1r/script_call.cpp
     game/bioshock1r/cheats.cpp
     game/bioshock1r/script_call.h
+    game/bioshock1r/reach_buzz.h
     game/bioshock1r/two_hand.cpp
     game/bioshock1r/two_hand.h
     game/bioshock1r/two_hand_math.h
