@@ -163,6 +163,20 @@ so head AND hand rotate together in the world while the in-game body does not
 residual/cull sweep is the instrument that quantifies where the boundary sits
 in each direction.
 
+**The sweep, measured 2026-12-30 (#57): there is no cull angle.**
+The instrument is one `dumpframe` per head pose, counting the draws of the hands and gun by index count: 26178 (4 draws), 14595 (2) and 7704 (2).
+They are absent from the dump when the player has no hands, which is the control.
+The head yaw went through 360 degrees in 15-degree steps, in the four combinations of these two:
+
+- the controllers following the head (the whole body turns), or parked in the world 0.45 m ahead of the starting view (a head-only glance);
+- `vrbody on` or `vrbody off`.
+
+All 96 frames drew the same 8 draws, including with the parked hands fully behind the view.
+So the engine does not cull the rig by the angle between the hands, the body and the view.
+A hand that leaves the picture in a glance has left the frustum, not been culled.
+Measured on VRTest in the simulator with the pistol.
+Not covered: head pitch, other weapons, and a hand a few units from the camera (the near-anchor case in `rendering-and-lenses.md`).
+
 ## The recenter reference and the runtime's own moves of LOCAL (2026-12-27)
 
 `g_recenterPose` is a head pose in the LOCAL space, so it is only good for the space it was taken in.
