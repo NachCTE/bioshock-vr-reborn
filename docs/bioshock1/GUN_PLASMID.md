@@ -92,7 +92,7 @@ this rather than patching the engine.
   simulator, 2026-12-30). The game reloads on the press, so the press is kept back only while a hypo could be used.
   Without gun + plasmid the game's own hands inject (`HypoSwap`): `SwitchToPlasmids`, `UseHypoByClassName` once they
   idle, `SwitchToWeapons` once the injection is over.
-- **Headset checks:**
+- **Headset checks: done (2026-12-31; accepted by the owner, the wheel lock checked in the simulator):**
   - the cast animation on the plasmid hand;
   - the gun staying in the hand over several plasmid changes;
   - the palm aim and its tilt;

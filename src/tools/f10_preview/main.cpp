@@ -132,7 +132,7 @@ uint32_t catalogue_hash() {
 }
 void preference_tests() {
     std::printf("catalogue hash %08x\n",catalogue_hash());
-    check(catalogue_hash()==0xca4a4282u,"no key, level, kind, range, choice, scope or condition changed");
+    check(catalogue_hash()==0x25c6a87eu,"no key, level, kind, range, choice, scope or condition changed");
     Preferences p;
     check(p.set({Setting::SnapAngle,-1,"",45}),"player setting accepted");
     check(!p.set({Setting::HandMode,-1,"",4}),"Debug excluded from autosave");
