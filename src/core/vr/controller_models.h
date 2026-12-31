@@ -35,6 +35,7 @@ struct Frame {
     ID3D11DeviceContext* context;
     int64_t format; // the eye swapchains': R8G8B8A8, sRGB or not
     uint32_t eyeWidth = 0; // an eye image's pixels across, for draw_standing
+    float opacity = 1.0f; // of the controllers draw() draws
 };
 // Writes up to `room` layers with the models to `out` and returns how many. They stay valid until the next call.
 uint32_t draw(const Frame& frame, const XrCompositionLayerBaseHeader** out, uint32_t room);

@@ -40,7 +40,7 @@ cbuffer Draw : register(b0) {
     column_major float4x4 viewProj;
     float4 color;
     float3 eye;  float textured;
-    float gamma; float3 pad;
+    float gamma; float opacity; float2 pad;
 };
 Texture2D tex : register(t0);
 SamplerState samp : register(s0);
@@ -62,7 +62,11 @@ float4 ps(V i) : SV_Target {
     n /= max(length(n), 1e-8);
     float3 l = normalize(eye + float3(0, 0.4, 0) - i.at);
     float3 lit = base * (0.25 + 0.75 * abs(dot(n, l)));
-    return float4(gamma > 0 ? pow(saturate(lit), 1 / 2.2) : lit, 1);
+    if (opacity < 1) { // over the game: a dark controller shows by its shape
+        float edge = 1 - abs(dot(n, normalize(eye - i.at)));
+        lit += float3(0.3, 0.75, 1) * (0.12 + 0.9 * edge * edge);
+    }
+    return float4(gamma > 0 ? pow(saturate(lit), 1 / 2.2) : lit, 1) * opacity; // premultiplied
 }
 // The standing model: a warm lamp in front of it, up and to the left, and the night from above.
 Texture2D bumps : register(t1);
@@ -85,7 +89,7 @@ float4 stand(V i) : SV_Target {
 )";
 
 struct Constants {
-    float world[16], viewProj[16], color[4], eye[3], textured, gamma, pad[3];
+    float world[16], viewProj[16], color[4], eye[3], textured, gamma, opacity = 1.0f, pad[2];
 };
 
 template <class T> void rel(T*& p) {
@@ -775,6 +779,7 @@ void render(const Frame& f, const std::vector<Part>& parts, const std::vector<Wi
         view_projection(view, k.viewProj);
         memcpy(k.eye, &view.pose.position, sizeof k.eye);
         k.gamma = srgb(f.format) ? 0.0f : 1.0f;
+        k.opacity = f.opacity;
         for (const Part& p : parts) {
             ID3D11ShaderResourceView* image = p.mesh->image >= 0 ? p.asset->images[p.mesh->image] : nullptr;
             memcpy(k.world, p.world, sizeof k.world);

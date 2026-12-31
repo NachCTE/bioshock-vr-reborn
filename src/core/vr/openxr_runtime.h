@@ -733,6 +733,9 @@ struct MenuPointerRay {
 void request_menu_pointer(int hand, const MenuPointerRay* ray = nullptr);
 // The drawn hand's ray while a request with one is live. False = the controller points.
 bool menu_pointer_drawn_ray(MenuPointerRay* out);
+// The controller models half transparent over the game, to line the drawn hands up with them. Off unless a game asks.
+void show_controllers(bool on);
+bool controllers_shown();
 // Where the beam met the picture at the last submitted frame: 0..1 from its top left corner. False = it missed.
 bool menu_pointer_hit(float* u, float* v);
 
